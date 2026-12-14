@@ -77,11 +77,8 @@ class Template extends View
             throw new Exception('"' . $this->path . '" template is not readable or not found');
         }
 
-        // First replace the variables inside the params. Then replace the variables in the template
-        $this->params = array_merge($this->params, \str_replace(\array_keys($this->params), \array_values($this->params), $this->params));
-        $template = \str_replace(\array_keys($this->params), \array_values($this->params), $template);
-
-        return $template;
+        // One pass, so placeholders inside a param value stay literal
+        return \strtr($template, $this->params);
     }
 
     /**
@@ -144,6 +141,31 @@ class Template extends View
         $parsed = \array_merge($parsed, $query2);
 
         return \http_build_query($parsed);
+    }
+
+    /**
+     * Merge URL.
+     *
+     * Merge array of params to the query string of a URL
+     *
+     * @param string $url
+     * @param array $params
+     *
+     * @return string
+     */
+    public static function mergeURL(string $url, array $params): string
+    {
+        $parsed = self::parseURL($url) ?: [];
+        $parsed['query'] = self::mergeQuery($parsed['query'] ?? '', $params);
+
+        // Hash routers (https://example.com/#/recovery) read params from the fragment's own query
+        $fragment = $parsed['fragment'] ?? '';
+        if (\str_starts_with($fragment, '/')) {
+            [$route, $query] = \array_pad(\explode('?', $fragment, 2), 2, '');
+            $parsed['fragment'] = $route . '?' . self::mergeQuery($query, $params);
+        }
+
+        return self::unParseURL($parsed);
     }
 
     /**

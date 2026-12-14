@@ -3,6 +3,11 @@ includes:
 
 parameters:
     level: max
+    scanFiles:
+        - stubs/Domain.php
+        - stubs/Email.php
+    scanDirectories:
+        - stubs/Validator
     paths:
         - src
         - tests

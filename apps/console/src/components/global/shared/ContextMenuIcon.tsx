@@ -9,9 +9,13 @@ interface ContextMenuIconProps {
 /** 8px gap between leading icon and label - matches menu item `gap-2`. */
 export const menuItemIconGapClassName = 'gap-2'
 
+/**
+ * One text line tall and pinned to the item's top, so the icon sits beside
+ * the first line of a label that wraps or carries a description.
+ */
 export function ContextMenuIcon({ icon: Icon }: ContextMenuIconProps) {
   return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center [&_svg]:m-0">
+    <span className="flex h-[1lh] w-4 shrink-0 items-center justify-center self-start [&_svg]:m-0">
       <Icon className="size-4 shrink-0" />
     </span>
   )

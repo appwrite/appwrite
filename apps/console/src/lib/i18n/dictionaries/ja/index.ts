@@ -10,10 +10,13 @@ import { jaMarketingDictionary } from './marketing'
 import { jaProductPagesDictionary } from './product-pages'
 import { jaPricingDictionary } from './pricing'
 import { jaVideosDictionary } from './videos'
+import { jaReviewsDictionary } from './reviews'
+import { jaSandboxesDictionary } from './sandboxes'
 import { jaAlternativesDictionary } from './alternatives'
 import { jaEnterpriseDictionary } from './enterprise'
 import { jaSolutionsDictionary } from './solutions'
 import { jaCampaignsDictionary } from './campaigns'
+import { jaOnboardingDictionary } from './onboarding'
 
 /**
  * Merged Japanese dictionary keyed by English source strings.
@@ -36,4 +39,7 @@ export const jaDictionary: Record<string, string> = {
   ...jaSitesDictionary,
   ...jaDatabasesDictionary,
   ...jaVideosDictionary,
+  ...jaReviewsDictionary,
+  ...jaOnboardingDictionary,
+  ...jaSandboxesDictionary,
 }

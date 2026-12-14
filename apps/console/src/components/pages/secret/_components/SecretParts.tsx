@@ -1,3 +1,4 @@
+import '@/styles/secret.css'
 import { Link } from '@tanstack/react-router'
 import type { CSSProperties, ReactNode } from 'react'
 import { Fragment } from 'react'
@@ -53,7 +54,7 @@ export function BrandTitle({ children }: { children: string }) {
   return (
     <>
       {children.replace(/[.。]\s*$/, '')}
-      <span className="text-[var(--brand-cta)]">_</span>
+      <span aria-hidden="true" className="heading-cursor" />
     </>
   )
 }

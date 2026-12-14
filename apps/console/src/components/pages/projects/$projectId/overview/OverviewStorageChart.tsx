@@ -1,7 +1,13 @@
 'use client'
 
 import { memo, useMemo, type ReactNode } from 'react'
-import { Area, AreaChart, ResponsiveContainer, Tooltip } from 'recharts'
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+} from 'recharts'
 import { useParams } from '@tanstack/react-router'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -27,16 +33,17 @@ import {
   createUsageChartAxisTickFormatter,
   formatCompactBytes,
 } from '@/lib/usage/format-metric'
-import {
-  fillChartPointsGaps,
-} from '@/lib/usage/usage-events-common'
+import { fillChartPointsGaps } from '@/lib/usage/usage-events-common'
 import { resolveUsageDateBounds } from '@/lib/usage/usage-date-range'
 import {
   DEFAULT_USAGE_CHART_INTERVAL,
   resolveUsageChartIntervalForRange,
   type UsageChartInterval,
 } from '@/lib/usage/chart-interval'
-import { UsageChartXAxis, UsageChartYAxis } from '@/components/global/shared/ChartXAxis'
+import {
+  UsageChartXAxis,
+  UsageChartYAxis,
+} from '@/components/global/shared/ChartXAxis'
 import { USAGE_CHART_RESPONSIVE_CONTAINER_PROPS } from '@/lib/usage/chart-layout'
 import { USAGE_CHART_FADE_IN_CLASS_NAME } from '@/lib/usage/usage-chart-loading'
 import type { DateRange } from 'react-day-picker'
@@ -69,8 +76,9 @@ const STORAGE_SERIES = [
   },
 ]
 
-const SKELETON_CHART_STROKE = 'hsl(var(--muted-foreground) / 0.4)'
-const SKELETON_CHART_FILL = 'hsl(var(--muted-foreground))'
+const SKELETON_CHART_STROKE = 'var(--muted-foreground)'
+const SKELETON_CHART_STROKE_OPACITY = 0.4
+const SKELETON_CHART_FILL = 'var(--muted-foreground)'
 const SKELETON_WAVE = [
   0.42, 0.58, 0.51, 0.68, 0.59, 0.72, 0.64, 0.7, 0.55, 0.74, 0.62, 0.69,
 ] as const
@@ -96,7 +104,14 @@ function buildSkeletonChartData(
   chartInterval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
 ): OverviewStorageChartPoint[] {
   const { from, to } = resolveUsageDateBounds(dateRange)
-  const resolvedInterval = resolveUsageChartIntervalForRange(chartInterval, dateRange)
+  const resolvedInterval = resolveUsageChartIntervalForRange(
+    chartInterval,
+    dateRange,
+    undefined,
+    {
+      refine: false,
+    },
+  )
   const shell = fillChartPointsGaps(new Map(), from, to, resolvedInterval)
   const peak = 2_000_000_000
 
@@ -139,7 +154,9 @@ function StorageTooltip({ active, payload }: StorageTooltipProps) {
 
   return (
     <div className="rounded-lg border border-border bg-popover px-3 py-2.5">
-      <p className="mb-2 text-[12px] font-medium text-foreground">{data.date}</p>
+      <p className="mb-2 text-[12px] font-medium text-foreground">
+        {data.date}
+      </p>
       <div className="space-y-1.5">
         {STORAGE_SERIES.map((series) => (
           <div
@@ -160,7 +177,9 @@ function StorageTooltip({ active, payload }: StorageTooltipProps) {
           </div>
         ))}
         <div className="flex items-center justify-between gap-6 border-t border-border pt-1.5">
-          <span className="text-[11px] text-muted-foreground">{t('Total')}</span>
+          <span className="text-[11px] text-muted-foreground">
+            {t('Total')}
+          </span>
           <span className="text-[12px] font-medium text-foreground">
             <MetricValueWithUnit
               value={format(data.total)}
@@ -200,15 +219,14 @@ export const OverviewStorageChart = memo(function OverviewStorageChart({
   const showEmptyState = !isLoading && chartData.length === 0
   const activeChartData = showChartSkeleton ? skeletonChartData : chartData
   const resolvedChartInterval = useMemo(
-    () => resolveUsageChartIntervalForRange(chartInterval, dateRange),
+    () =>
+      resolveUsageChartIntervalForRange(chartInterval, dateRange, undefined, {
+        refine: false,
+      }),
     [chartInterval, dateRange],
   )
   const axisMax = useMemo(
-    () =>
-      activeChartData.reduce(
-        (max, point) => Math.max(max, point.total),
-        0,
-      ),
+    () => activeChartData.reduce((max, point) => Math.max(max, point.total), 0),
     [activeChartData],
   )
   const yAxisTickFormatter = useMemo(
@@ -249,7 +267,9 @@ export const OverviewStorageChart = memo(function OverviewStorageChart({
             <OverviewChartPanelError
               title={t(errorTitle)}
               message={
-                typeof errorMessage === 'string' ? t(errorMessage) : errorMessage
+                typeof errorMessage === 'string'
+                  ? t(errorMessage)
+                  : errorMessage
               }
               onRetry={onRetry}
               upgradeOrgId={upgradeOrgId}
@@ -282,10 +302,12 @@ export const OverviewStorageChart = memo(function OverviewStorageChart({
                   {...USAGE_CHART_RESPONSIVE_CONTAINER_PROPS}
                   minHeight={OVERVIEW_CHART_HEIGHT}
                 >
-                  <AreaChart
-                    data={activeChartData}
-                    margin={USAGE_CHART_MARGIN}
-                  >
+                  <AreaChart data={activeChartData} margin={USAGE_CHART_MARGIN}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="var(--border)"
+                      vertical={false}
+                    />
                     <defs>
                       {showChartSkeleton ? (
                         <linearGradient
@@ -343,6 +365,7 @@ export const OverviewStorageChart = memo(function OverviewStorageChart({
                         type="monotone"
                         dataKey="total"
                         stroke={SKELETON_CHART_STROKE}
+                        strokeOpacity={SKELETON_CHART_STROKE_OPACITY}
                         fill="url(#overview-storage-skeleton-gradient)"
                         strokeWidth={1.5}
                         isAnimationActive={!CHART_ANIMATION_DISABLED}

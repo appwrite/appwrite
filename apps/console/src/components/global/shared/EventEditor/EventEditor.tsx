@@ -20,7 +20,11 @@ import {
   getResourceActions,
   DOCS_LINK,
 } from '@/lib/events-editor/events-model'
-import { buildChannelString, isValidChannelString, REALTIME_CHANNELS_DOCS_LINK } from '@/lib/realtime/channel-builder'
+import {
+  buildChannelString,
+  isValidChannelString,
+  REALTIME_CHANNELS_DOCS_LINK,
+} from '@/lib/realtime/channel-builder'
 import { useEventBuilder } from '@/lib/events-editor/use-event-builder'
 import { EventResourceIdSelector } from './EventResourceIdSelector'
 import type { EventEditorModalProps } from './types'
@@ -80,9 +84,7 @@ export function EventEditor({
   const showResourceRow = resources.length > 0
   const showActionRow = !channelMode && builder.selection.service
   const showAttributeRow =
-    !channelMode &&
-    selectedAction?.columns &&
-    selectedAction.columns.length > 0
+    !channelMode && selectedAction?.columns && selectedAction.columns.length > 0
 
   const resolvedDocsLink =
     docsLink ?? (channelMode ? REALTIME_CHANNELS_DOCS_LINK : DOCS_LINK)

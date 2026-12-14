@@ -120,7 +120,11 @@ export function getDocsPageBreadcrumbs(
   const globalLabel = getGlobalNavRootLabel(slug)
   if (globalLabel) crumbs.push(globalLabel)
 
-  return appendSlugPathTitles(crumbs, '', slug, pageMap).filter(Boolean)
+  // A top-level page whose nav label matches its title (Appwrite Zero) would
+  // otherwise read "Appwrite Zero / Appwrite Zero".
+  return appendSlugPathTitles(crumbs, '', slug, pageMap).filter(
+    (crumb, index, all) => Boolean(crumb) && crumb !== all[index - 1],
+  )
 }
 
 export function formatDocsBreadcrumbs(breadcrumbs: string[]): string {

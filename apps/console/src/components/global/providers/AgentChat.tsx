@@ -1,8 +1,6 @@
 import {
-  createContext,
   memo,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -58,7 +56,6 @@ import {
   Settings,
 } from 'lucide-react'
 import {
-  ThinkingBubble,
   scaleSphereSize,
   defaultParticleCountForSize,
   SPHERE_PARTICLE_COUNT_MIN,
@@ -125,9 +122,6 @@ import {
   useConsoleTeam,
   activeProjectsQueryOptions,
   organizationProjectScopeQueryOptions,
-  consoleAccountQueryOptions,
-  useAIChatActiveConversationId,
-  useAIChatPanelOpen,
   useAIChatPinnedConversationIds,
   useAssistantAutomations,
   type AssistantAutomation,
@@ -136,9 +130,17 @@ import {
   type AssistantModel,
 } from '@/lib/react-query/hooks'
 import { parsePinnedProjectIds } from '@/lib/team-prefs-keys'
-import { GRID_DEFAULT_PAGE_SIZE, isClientQueryEnabled } from '@/lib/react-query/hooks/constants'
+import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import { useConsoleRightPane } from '@/components/global/providers/ConsoleRightPaneContext'
+import {
+  AgentChatStateProvider,
+  useAgentChat,
+} from '@/components/global/providers/AgentChatContext'
+import {
+  AgentChatRuntime,
+  isAgentBlockedPath,
+} from '@/components/global/providers/AgentChatRuntime'
+export { useAgentChat }
 import { useEnsureAppwriteMcpConnected } from '@/lib/assistant/ensure-appwrite-mcp'
 import {
   APPWRITE_ASSISTANT_MCP_ID,
@@ -170,8 +172,6 @@ import {
   VOICE_SUBMIT_MARKER,
 } from '@/components/global/providers/agent/VoiceRecordingMeter'
 import { useAgentConversationFavicon } from '@/hooks/use-agent-conversation-favicon'
-import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
-import { isConsoleRightPanePath } from '@/lib/docs/docs-preview-context'
 import {
   agentAutomationCreatePath,
   agentAutomationDetailPath,
@@ -179,11 +179,9 @@ import {
   agentConversationPath,
   agentIndexPath,
   agentSettingsPath,
-  isAgentPagePath,
   preferredOrganizationId,
 } from '@/lib/assistant/agent-paths'
 import { parseOrganizationIdFromPath } from '@/lib/organization-overview-prefetch'
-import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { getApiEndpoint, sdk } from '@/lib/appwrite/sdk'
 import {
@@ -218,7 +216,6 @@ import {
   AGENT_NEW_AUTOMATION_SHORTCUT_COMBOS,
   AGENT_NEW_SHORTCUT_COMBOS,
   AGENT_NEW_SHORTCUT_RAW,
-  AGENT_TOGGLE_SHORTCUT_COMBOS,
 } from '@/lib/assistant/agent-shortcuts'
 import { formatDisplayKeys } from '@/lib/keyboard-shortcuts/display'
 import { ShortcutGlyphs } from '@/components/global/shared/ShortcutGlyphs'
@@ -310,39 +307,6 @@ function assistantConversationAutomationId(
   return nonEmptyId(conversation.automationId)
 }
 
-interface AgentChatContextValue {
-  isOpen: boolean
-  activeConversationId: string | null
-  openChat: () => void
-  closeChat: () => void
-  toggleChat: () => void
-  setActiveConversationId: (conversationId: string | null) => void
-  /**
-   * Open the agent surface (pane or org agent page) and create a new agent conversation.
-   * Safe to call from the header create menu before the panel is mounted.
-   */
-  requestCreateAgent: () => void
-  /** Monotonic tick; AgentPanelContent watches this to run a pending create. */
-  pendingCreateAgentTick: number
-  /** Returns true once if a create was requested; clears the pending flag. */
-  consumePendingCreateAgent: () => boolean
-}
-
-const AgentChatContext = createContext<AgentChatContextValue | null>(null)
-const AUTH_ROUTE_PATHNAMES = new Set([
-  '/sign-in',
-  '/sign-up',
-  '/recovery',
-  '/mfa',
-  '/join',
-  '/sign-out',
-  '/verify-email',
-])
-
-function isAgentBlockedPath(pathname: string): boolean {
-  return AUTH_ROUTE_PATHNAMES.has(pathname)
-}
-
 const CONVERSATION_TIME_GROUPS = [
   'Today',
   'Yesterday',
@@ -398,229 +362,12 @@ function groupConversationsByTime(
 }
 
 export function AgentChatProvider({ children }: { children: React.ReactNode }) {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const params = useParams({ strict: false }) as {
-    projectId?: string
-    orgId?: string
-  }
-  const { project } = useProject(params.projectId)
-  const { activeContent, showAgent, hideRightPane } = useConsoleRightPane()
-  const isAgentBlocked = useMemo(
-    () => isAgentBlockedPath(location.pathname),
-    [location.pathname],
-  )
-  const isMarketingPage = useIsMarketingPage()
-  const isConsolePath = useMemo(
-    () => isConsoleRightPanePath(location.pathname),
-    [location.pathname],
-  )
-  const onAgentPage = useMemo(
-    () => isAgentPagePath(location.pathname),
-    [location.pathname],
-  )
-  const { data: account } = useQuery({
-    ...consoleAccountQueryOptions(),
-    enabled: !isAgentBlocked && isClientQueryEnabled,
-  })
-  const { isOpen, setIsOpen } = useAIChatPanelOpen(account)
-  const { activeConversationId, setActiveConversationId } =
-    useAIChatActiveConversationId(account)
-  const hasRestoredOpenPrefRef = useRef(false)
-  const pendingCreateAgentRef = useRef(false)
-  const [pendingCreateAgentTick, setPendingCreateAgentTick] = useState(0)
-
-  const resolveAgentOrgId = useCallback(async (): Promise<string | null> => {
-    const fromRoute =
-      params.orgId?.trim() ||
-      parseOrganizationIdFromPath(location.pathname) ||
-      project?.teamId?.trim() ||
-      preferredOrganizationId(
-        (account as { prefs?: Record<string, unknown> } | undefined)?.prefs,
-      )
-    if (fromRoute) return fromRoute
-    if (!account) return null
-    try {
-      return await resolvePostAuthOrganizationId(account, queryClient)
-    } catch {
-      return null
-    }
-  }, [
-    account,
-    location.pathname,
-    params.orgId,
-    project?.teamId,
-    queryClient,
-  ])
-
-  const navigateToAgentPage = useCallback(
-    async (hrefForOrg?: (orgId: string) => string) => {
-      const orgId = await resolveAgentOrgId()
-      if (!orgId) return
-      const path = hrefForOrg ? hrefForOrg(orgId) : agentIndexPath(orgId)
-      void navigate({ to: path as never })
-    },
-    [navigate, resolveAgentOrgId],
-  )
-
-  const openChat = useCallback(() => {
-    if (isAgentBlocked || isMarketingPage) return
-    if (onAgentPage) return
-    if (!isConsolePath) {
-      // Header is visible on some console routes where the docked pane is not
-      // (e.g. `/`). Open the full agent surface instead of silently no-oping.
-      void navigateToAgentPage()
-      return
-    }
-    showAgent()
-    setIsOpen(true)
-  }, [
-    isAgentBlocked,
-    isConsolePath,
-    isMarketingPage,
-    navigateToAgentPage,
-    onAgentPage,
-    setIsOpen,
-    showAgent,
-  ])
-  const closeChat = useCallback(() => {
-    setIsOpen(false)
-    hideRightPane()
-  }, [hideRightPane, setIsOpen])
-  const toggleChat = useCallback(() => {
-    if (isAgentBlocked || isMarketingPage) return
-    if (onAgentPage) return
-    if (!isConsolePath) {
-      openChat()
-      return
-    }
-    if (activeContent === 'agent') {
-      closeChat()
-      return
-    }
-    openChat()
-  }, [
-    activeContent,
-    closeChat,
-    isAgentBlocked,
-    isConsolePath,
-    isMarketingPage,
-    onAgentPage,
-    openChat,
-  ])
-
-  const onToggleAgentShortcut = useCallback(() => {
-    toggleChat()
-  }, [toggleChat])
-
-  useKeyboardShortcut(AGENT_TOGGLE_SHORTCUT_COMBOS[0], onToggleAgentShortcut, {
-    enabled: true,
-    ignoreInputs: false,
-    capture: true,
-  })
-  useKeyboardShortcut(AGENT_TOGGLE_SHORTCUT_COMBOS[1], onToggleAgentShortcut, {
-    enabled: true,
-    ignoreInputs: false,
-    capture: true,
-  })
-
-  const consumePendingCreateAgent = useCallback(() => {
-    if (!pendingCreateAgentRef.current) return false
-    pendingCreateAgentRef.current = false
-    return true
-  }, [])
-
-  const requestCreateAgent = useCallback(() => {
-    if (isAgentBlocked || isMarketingPage) return
-    pendingCreateAgentRef.current = true
-    setPendingCreateAgentTick((tick) => tick + 1)
-    if (onAgentPage) {
-      return
-    }
-    // Always use the dedicated agent surface for "New Agent" from the header.
-    setIsOpen(false)
-    hideRightPane()
-    void navigateToAgentPage()
-  }, [
-    hideRightPane,
-    isAgentBlocked,
-    isMarketingPage,
-    navigateToAgentPage,
-    onAgentPage,
-    setIsOpen,
-  ])
-
-  useEffect(() => {
-    if (onAgentPage || !isConsolePath || isMarketingPage) {
-      if (isOpen) {
-        setIsOpen(false)
-      }
-      if (activeContent === 'agent') {
-        hideRightPane()
-      }
-    }
-  }, [
-    activeContent,
-    hideRightPane,
-    isConsolePath,
-    isMarketingPage,
-    isOpen,
-    onAgentPage,
-    setIsOpen,
-  ])
-
-  useEffect(() => {
-    if (isAgentBlocked && isOpen) {
-      setIsOpen(false)
-      hideRightPane()
-    }
-  }, [hideRightPane, isAgentBlocked, isOpen, setIsOpen])
-
-  useEffect(() => {
-    if (hasRestoredOpenPrefRef.current || !account || isAgentBlocked || !isOpen) {
-      return
-    }
-    hasRestoredOpenPrefRef.current = true
-    showAgent()
-  }, [account, isAgentBlocked, isOpen, showAgent])
-
   return (
-    <AgentChatContext.Provider
-      value={{
-        isOpen,
-        activeConversationId,
-        openChat,
-        closeChat,
-        toggleChat,
-        setActiveConversationId,
-        requestCreateAgent,
-        pendingCreateAgentTick,
-        consumePendingCreateAgent,
-      }}
-    >
+    <AgentChatStateProvider>
+      <AgentChatRuntime />
       {children}
-    </AgentChatContext.Provider>
+    </AgentChatStateProvider>
   )
-}
-
-export function useAgentChat() {
-  const context = useContext(AgentChatContext)
-  if (!context) {
-    // Return no-op functions if used outside provider
-    return {
-      isOpen: false,
-      activeConversationId: null,
-      openChat: () => {},
-      closeChat: () => {},
-      toggleChat: () => {},
-      setActiveConversationId: () => {},
-      requestCreateAgent: () => {},
-      pendingCreateAgentTick: 0,
-      consumePendingCreateAgent: () => false,
-    }
-  }
-  return context
 }
 
 const suggestedQuestions = [

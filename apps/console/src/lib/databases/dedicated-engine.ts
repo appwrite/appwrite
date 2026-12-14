@@ -55,7 +55,7 @@ export const DEDICATED_FEATURE_UNAVAILABLE =
 
 /** Stand-in for the removed `Models.DedicatedDatabaseQueryExplanation`. */
 export type DedicatedDatabaseQueryExplanation = {
-  plan: Record<string, any>[]
+  plan: Record<string, unknown>[]
   raw: string
 }
 

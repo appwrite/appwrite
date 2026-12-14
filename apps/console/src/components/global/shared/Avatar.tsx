@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Ghost } from 'lucide-react'
-
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
@@ -9,19 +14,18 @@ import {
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
 import {
+  getTeamPhotoVersion,
+  subscribeTeamPhotoVersion,
+  withTeamPhotoVersion,
+} from '@/lib/team-photo'
+import {
   getUserPhotoVersion,
   subscribeUserPhotoVersion,
   withUserPhotoVersion,
 } from '@/lib/user-photo'
 import { cn } from '@/lib/utils'
-
-type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
-
-interface InitialsAvatarProps {
-  name?: string
-  size?: AvatarSize
-  className?: string
-}
+import { InitialsAvatar, type AvatarSize } from './InitialsAvatar'
+export { InitialsAvatar }
 
 interface PhotoAvatarProps {
   /**
@@ -60,6 +64,20 @@ interface PhotoAvatarProps {
   className?: string
 }
 
+interface TeamAvatarProps {
+  teamId: string
+  /**
+   * Resolve `teamId` against this project's teams (`sdk.forProject`) instead
+   * of the console's organizations.
+   */
+  projectId?: string
+  /** Used for the initials shown while the photo loads or when it fails. */
+  name?: string
+  placeholder?: 'initials' | 'blank'
+  size?: AvatarSize
+  className?: string
+}
+
 interface EmailAvatarProps {
   /** Raw email address; hashed client-side so only the SHA-256 hash reaches the API. */
   email?: string
@@ -87,55 +105,6 @@ const sizePixels: Record<AvatarSize, number> = {
 }
 
 const loadedPhotoSrcs = new Set<string>()
-
-function getInitials(name?: string): string {
-  if (!name) return '?'
-
-  // Remove special characters, emojis, and keep only letters and spaces
-  const cleaned = name.replace(/[^\p{L}\s]/gu, '').trim()
-
-  if (!cleaned) return '?'
-
-  const parts = cleaned.split(/\s+/).filter((part) => part.length > 0)
-
-  if (parts.length === 0) return '?'
-
-  if (parts.length === 1) {
-    // Get first letter from the single part
-    const firstLetter = parts[0].match(/\p{L}/u)?.[0]
-    return firstLetter ? firstLetter.toUpperCase() : '?'
-  }
-
-  // Get first letter from first and last parts
-  const firstLetter = parts[0].match(/\p{L}/u)?.[0]
-  const lastLetter = parts[parts.length - 1].match(/\p{L}/u)?.[0]
-
-  if (!firstLetter || !lastLetter) return '?'
-
-  return (firstLetter + lastLetter).toUpperCase()
-}
-
-export function InitialsAvatar({
-  name,
-  size = 'md',
-  className,
-}: InitialsAvatarProps) {
-  const trimmedName = name?.trim() || ''
-  const initials = getInitials(trimmedName)
-  const isAnonymous = trimmedName.length === 0
-
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-200 font-medium leading-none text-zinc-600 dark:bg-accent dark:text-muted-foreground',
-        sizeClasses[size],
-        className,
-      )}
-    >
-      {isAnonymous ? <Ghost className="h-4 w-4" /> : initials}
-    </div>
-  )
-}
 
 /**
  * Profile photo via `avatars.getPhoto({ userId })`.
@@ -204,7 +173,10 @@ export function PhotoAvatar({
         height: pixels,
         userId: trimmedUserId,
       })
-      return isSelf ? withUserPhotoVersion(url, photoVersion) : url
+      // Project users change through the project's user photo card, which bumps the same version
+      return isSelf || !consoleScoped
+        ? withUserPhotoVersion(url, photoVersion)
+        : url
     }
 
     if (useCurrentUser && consoleScoped) {
@@ -292,6 +264,75 @@ export function PhotoAvatar({
           'transition-opacity duration-300 ease-out',
           loaded ? 'opacity-100' : 'opacity-0',
         )}
+      />
+    </span>
+  )
+}
+
+/**
+ * Team photo via `avatars.getTeamPhoto`: an organization, or a project's team
+ * with `projectId`. The API falls back to the team's initials, then a
+ * placeholder, when no photo was uploaded.
+ */
+export function TeamAvatar({
+  teamId,
+  projectId,
+  name,
+  placeholder = 'initials',
+  size = 'md',
+  className,
+}: TeamAvatarProps) {
+  const version = useSyncExternalStore(
+    subscribeTeamPhotoVersion,
+    getTeamPhotoVersion,
+    getTeamPhotoVersion,
+  )
+  const pixels = sizePixels[size]
+  const trimmedProjectId = projectId?.trim() || ''
+  const src = useMemo(() => {
+    const avatars = trimmedProjectId
+      ? sdk.forProject(trimmedProjectId).avatars
+      : sdk.forConsole.avatars
+    const url = avatars.getTeamPhoto({
+      teamId,
+      width: pixels,
+      height: pixels,
+    })
+    // A project's team photo needs `teams.read`, which the console session has only in admin mode
+    return withTeamPhotoVersion(
+      trimmedProjectId ? withAdminMode(url) : url,
+      version,
+    )
+  }, [teamId, trimmedProjectId, pixels, version])
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+
+  if (failedSrc === src) {
+    return <InitialsAvatar name={name} size={size} className={className} />
+  }
+
+  return (
+    <span
+      className={cn(
+        'relative flex shrink-0 overflow-hidden rounded-full bg-zinc-200 dark:bg-accent',
+        sizeClasses[size],
+        className,
+      )}
+    >
+      {placeholder === 'initials' ? (
+        <InitialsAvatar
+          name={name}
+          size={size}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        />
+      ) : null}
+      <img
+        src={src}
+        alt=""
+        width={pixels}
+        height={pixels}
+        decoding="async"
+        onError={() => setFailedSrc(src)}
+        className="relative z-[1] h-full w-full rounded-full object-cover"
       />
     </span>
   )

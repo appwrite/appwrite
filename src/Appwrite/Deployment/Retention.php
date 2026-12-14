@@ -41,17 +41,34 @@ readonly class Retention
      * resource queries narrow every pass to that resource's deployments that may retire at all.
      *
      * Age passes come first. The count cutoff is only looked up once they have been consumed, so it sees what they
-     * left behind; a failed lookup throws from the iteration after the age passes were handed out.
+     * left behind; a failed lookup throws from the iteration after the age passes were handed out. When
+     * `$refreshResourceBeforeCount` is set, it runs immediately before the filtered cutoff lookup so protected
+     * deployments stay excluded from the count cap even if they became protected while age passes were retiring
+     * deployments; it is skipped when total finished deployments for `$resource` already fit within `maxCount`.
      *
      * @param list<Query> $resource
+     * @param null|callable(list<Query>): list<Query> $refreshResourceBeforeCount
      * @return \Generator<int, Pass>
      */
-    public function passes(Database $dbForProject, array $resource, int $requested, \DateTime $now): \Generator
-    {
+    public function passes(
+        Database $dbForProject,
+        array $resource,
+        int $requested,
+        \DateTime $now,
+        ?callable $refreshResourceBeforeCount = null,
+    ): \Generator {
         yield from $this->ages($requested, $now);
 
         if ($this->maxCount === 0) {
             return;
+        }
+
+        if ($refreshResourceBeforeCount !== null) {
+            if (empty($dbForProject->find('deployments', [...$resource, ...$this->cutoff()]))) {
+                return;
+            }
+
+            $resource = $refreshResourceBeforeCount($resource);
         }
 
         $cutoff = $dbForProject->find('deployments', [...$resource, ...$this->cutoff()]);

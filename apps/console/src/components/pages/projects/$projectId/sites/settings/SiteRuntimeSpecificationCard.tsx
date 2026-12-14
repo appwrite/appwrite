@@ -84,7 +84,10 @@ export function SiteRuntimeSpecificationCard({
   }
 
   const footerNote = hasUnavailableSpecifications(specifications) ? (
-    <SpecificationsUpgradeNote orgId={project?.teamId} />
+    <SpecificationsUpgradeNote
+      orgId={project?.teamId}
+      analytics="site-runtime-spec-upgrade"
+    />
   ) : undefined
 
   return (

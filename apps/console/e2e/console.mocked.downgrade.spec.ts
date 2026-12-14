@@ -214,6 +214,8 @@ const PLAN_CHANGE_LIMITS: Models.PlanChangeLimits = {
   projects: compliance('projects', PROJECTS.length, FREE_PLAN.projects),
   members: compliance('members', MEMBERSHIPS.length, FREE_PLAN.members),
   domains: compliance('domains', 0, FREE_PLAN.domains),
+  probes: compliance('probes', 0, 0),
+  escalations: compliance('escalations', 0, 0),
   nonCompliantProjects: 1,
   projectCompliance: [
     projectCompliance(ALPHA, PROJECT_RESOURCES[ALPHA.$id].buckets.length),
@@ -444,9 +446,9 @@ async function openDowngradeWizard(page: Page, state: MockState) {
   await mockAppwriteApi(page, state)
   await page.goto(`/upgrade?orgId=${ORG_ID}`, { waitUntil: 'domcontentloaded' })
 
+  // The plan cards hand a downgrade to the plan change wizard.
   await page
-    .getByRole('radio')
-    .filter({ hasText: FREE_PLAN.name })
+    .getByRole('button', { name: `Downgrade to ${FREE_PLAN.name}` })
     .click({ timeout: 30_000 })
   await expect(selectionCard(page, 'Projects')).toBeVisible({ timeout: 30_000 })
 }
@@ -477,6 +479,30 @@ async function stageOrganizationSelections(page: Page) {
 }
 
 test.describe('plan downgrade deletions (mocked API)', () => {
+  test('the plan picked on the cards is not offered again', async ({
+    page,
+  }) => {
+    // Arrange
+    const state = createMockState()
+
+    // Act
+    await openDowngradeWizard(page, state)
+
+    // Assert
+    await expect(
+      page.getByRole('heading', { name: `Downgrade to ${FREE_PLAN.name}` }),
+    ).toBeVisible()
+    await expect(page.getByText(/^Select plan/)).toHaveCount(0)
+    await expect(page.getByRole('radio', { name: /Pro/ })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Back to plans' }).click()
+    await expect(page).not.toHaveURL(/plan=/)
+    await expect(
+      page.getByRole('button', { name: `Downgrade to ${FREE_PLAN.name}` }),
+    ).toBeVisible()
+    expect(state.mutations).toEqual([])
+  })
+
   test('marking projects stages the deletion behind a visible confirmation', async ({
     page,
   }) => {

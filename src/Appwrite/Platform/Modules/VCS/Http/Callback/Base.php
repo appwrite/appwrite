@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Callback;
 
+use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -31,6 +32,7 @@ abstract class Base extends Action
 {
     use HTTP;
     use AppwritePermission;
+    use Ownership;
 
     /**
      * Provider key in the `vcs` config registry.
@@ -89,13 +91,7 @@ abstract class Base extends Action
         // Authorize action put in state, anyone with their own valid
         // authorization code could pass an arbitrary projectId here and
         // attach their VCS account as an installation on another project.
-        $signingKey = System::getEnv('_APP_OPENSSL_KEY_V1', '');
-
-        if (empty($signingKey)) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Signing key is not configured. Please configure _APP_OPENSSL_KEY_V1 in .env file.');
-        }
-
-        $state = State::verify($state, $signingKey);
+        $state = State::verify($state, ...EncryptionKey::accepted());
 
         if ($state === null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid state parameter. Please restart the installation from the Appwrite Console.');
@@ -133,6 +129,7 @@ abstract class Base extends Action
             return;
         }
 
+
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
         $hostname = $platform['consoleHostname'] ?? '';
 
@@ -162,38 +159,47 @@ abstract class Base extends Action
             return;
         }
 
-        $projectInternalId = $project->getSequence();
+        $installation = $this->writeInstallationAsMember($dbForPlatform, $authorization, $user, $projectId, function (Document $project) use ($dbForPlatform, $providerInstallationId, $key, $projectId, $owner, $refreshToken, $accessToken, $accessTokenExpiry): Document {
+            $projectInternalId = $project->getSequence();
 
-        $installation = $dbForPlatform->findOne('installations', [
-            Query::equal('providerInstallationId', [$providerInstallationId]),
-            Query::equal('projectInternalId', [$projectInternalId]),
-            Query::equal('provider', [$key]),
-        ]);
+            $installation = $dbForPlatform->findOne('installations', [
+                Query::equal('providerInstallationId', [$providerInstallationId]),
+                Query::equal('projectInternalId', [$projectInternalId]),
+                Query::equal('provider', [$key]),
+            ]);
 
-        if ($installation->isEmpty()) {
-            $teamId = $project->getAttribute('teamId', '');
+            if ($installation->isEmpty()) {
+                $teamId = $project->getAttribute('teamId', '');
 
-            $installation = $dbForPlatform->createDocument('installations', new Document([
-                '$id' => Id::unique(),
-                '$permissions' => $this->getPermissions($teamId, $projectId),
-                'providerInstallationId' => $providerInstallationId,
-                'projectId' => $projectId,
-                'projectInternalId' => $projectInternalId,
-                'provider' => $key,
-                'organization' => $owner,
-                'personal' => true,
-                'personalRefreshToken' => $refreshToken,
-                'personalAccessToken' => $accessToken,
-                'personalAccessTokenExpiry' => $accessTokenExpiry,
-            ]));
-        } else {
-            $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
-                'organization' => $owner,
-                'personal' => true,
-                'personalRefreshToken' => $refreshToken,
-                'personalAccessToken' => $accessToken,
-                'personalAccessTokenExpiry' => $accessTokenExpiry,
-            ]));
+                $installation = $dbForPlatform->createDocument('installations', new Document([
+                    '$id' => Id::unique(),
+                    '$permissions' => $this->getPermissions($teamId, $projectId),
+                    'providerInstallationId' => $providerInstallationId,
+                    'projectId' => $projectId,
+                    'projectInternalId' => $projectInternalId,
+                    'provider' => $key,
+                    'organization' => $owner,
+                    'personal' => true,
+                    'personalRefreshToken' => $refreshToken,
+                    'personalAccessToken' => $accessToken,
+                    'personalAccessTokenExpiry' => $accessTokenExpiry,
+                ]));
+            } else {
+                $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+                    'organization' => $owner,
+                    'personal' => true,
+                    'personalRefreshToken' => $refreshToken,
+                    'personalAccessToken' => $accessToken,
+                    'personalAccessTokenExpiry' => $accessTokenExpiry,
+                ]));
+            }
+
+            return $installation;
+        });
+
+        if ($installation === null) {
+            $this->failure($response, $redirectFailure, 'You are no longer a member of the organization that owns this project. Please restart the installation from the Appwrite Console.', Exception::USER_UNAUTHORIZED);
+            return;
         }
 
         $response

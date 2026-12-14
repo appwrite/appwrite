@@ -1,10 +1,24 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { lazy, Suspense } from 'react'
 import { z } from 'zod'
-import { CreateProviderWizardView } from '@/components/pages/projects/$projectId/messaging/providers/create/CreateProviderWizardView'
 import { pageTitle } from '@/lib/utils/page-title'
 
+const CreateProviderWizardView = lazy(() =>
+  import(
+    '@/components/pages/projects/$projectId/messaging/providers/create/CreateProviderWizardView'
+  ).then((m) => ({ default: m.CreateProviderWizardView })),
+)
+
+function CreateProviderWizardPage() {
+  return (
+    <Suspense fallback={null}>
+      <CreateProviderWizardView />
+    </Suspense>
+  )
+}
+
 /**
- * Outcome of the Resend one-click setup OAuth2 round trip
+ * Outcome of the one-click setup OAuth2 round trip (Resend, Bird)
  * (see `src/lib/smtp/quick-setup.ts`). The provider redirects straight back
  * here, because the OAuth2 token flow keeps the console session.
  *
@@ -16,6 +30,7 @@ import { pageTitle } from '@/lib/utils/page-title'
 const createProviderSearchSchema = z.object({
   smtpSetup: z.enum(['connected', 'failed']).optional().catch(undefined),
   smtpProvider: z.string().optional().catch(undefined),
+  smtpTarget: z.string().optional().catch(undefined),
   error: z.string().optional().catch(undefined),
 })
 
@@ -28,5 +43,5 @@ export const Route = createFileRoute(
   validateSearch: createProviderSearchSchema,
   // Disable lazy split for this route to match other create wizards.
   codeSplitGroupings: [],
-  component: CreateProviderWizardView,
+  component: CreateProviderWizardPage,
 })

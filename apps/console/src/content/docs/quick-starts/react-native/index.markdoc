@@ -36,6 +36,8 @@ Head to the [Appwrite Console](https://cloud.appwrite.io/console).
 
 If this is your first time using Appwrite, create an account and create your first project.
 
+{% partial file="zero-no-account.md" /%}
+
 Then, under **Add a platform**, add a **Android app** or a **Apple app**.
 
 {% tabs %}
@@ -234,3 +236,10 @@ Run your project with `npx expo start`.
 Explore the React Native playground
 {% /arrow_link %}
 {% /section %}
+
+# Next steps {% #next-steps %}
+
+- **Google and other providers:** add [OAuth2 login](/docs/products/auth/oauth2). In Expo, set the URL scheme to `appwrite-callback-<PROJECT_ID>` in `app.json`.
+- **Push notifications:** send them with [Appwrite Push](/docs/products/messaging/appwrite-push), Appwrite's own push provider, which needs no Firebase project. It uses native modules, so it runs in a development build, not in Expo Go. You can also send through [FCM](/docs/products/messaging/fcm) and [APNs](/docs/products/messaging/apns).
+- **Image uploads:** upload photos to [Storage](/docs/products/storage/upload-download) and request resized or converted versions with [image transformations](/docs/products/storage/images).
+- **Realtime data:** subscribe to database changes with [Realtime](/docs/apis/realtime).

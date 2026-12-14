@@ -80,6 +80,18 @@ function parseIdArray(value: unknown): string[] {
   )
 }
 
+/** Push image: API returns `{ bucketId, fileId, url }`; older messages may hold a `bucketId:fileId` string. */
+function parseMessagingPushImage(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object') {
+    const { bucketId, fileId } = value as Record<string, unknown>
+    if (typeof bucketId === 'string' && typeof fileId === 'string') {
+      return `${bucketId}:${fileId}`
+    }
+  }
+  return ''
+}
+
 /** Email attachments: API may return `bucketId:fileId` strings or `{ bucketId, fileId }` objects. */
 function parseMessagingEmailAttachments(value: unknown): string[] {
   if (value == null) return []
@@ -120,6 +132,7 @@ import {
 import { MessagingTargetsModal } from '../_components/MessagingTargetsModal'
 import { MessagingRecipientUsersModal } from '../_components/MessagingRecipientUsersModal'
 import { EmailAttachmentRow } from '../_components/EmailAttachmentRow'
+import { MessageOverview } from '../_components/MessageOverview'
 import {
   Select,
   SelectContent,
@@ -630,7 +643,7 @@ export function View({
             : t('The message has been deleted')
       toast.success(statusMessage)
       navigate({
-        to: '/projects/$projectId/messaging/',
+        to: '/projects/$projectId/messaging/messages',
         params: { projectId: projectId! },
       })
     },
@@ -794,7 +807,7 @@ export function View({
 
   const handleBack = () => {
     navigate({
-      to: '/projects/$projectId/messaging/',
+      to: '/projects/$projectId/messaging/messages',
       params: { projectId: projectId! },
     })
   }
@@ -861,7 +874,8 @@ export function View({
     return [
       {
         id: 'compose',
-        label: t('Compose'),
+        // Only a draft can still change; a message that left reads as its overview.
+        label: isDraft ? t('Compose') : t('Overview'),
         to: '/projects/$projectId/messaging/$messageId',
         params: { projectId, messageId },
       },
@@ -872,7 +886,7 @@ export function View({
         params: { projectId, messageId },
       },
     ]
-  }, [hasComposeSettingsTabs, projectId, messageId, t])
+  }, [hasComposeSettingsTabs, projectId, messageId, isDraft, t])
 
   const messageDetailActiveTab = isMessageSettingsPath ? 'settings' : 'compose'
 
@@ -880,6 +894,8 @@ export function View({
     !!message && (!hasComposeSettingsTabs || !isMessageSettingsPath)
   const showMessageSettings =
     !!message && hasComposeSettingsTabs && isMessageSettingsPath
+  const showCompose = showMessageMain && isDraft
+  const showOverview = showMessageMain && !isDraft
 
   const messageServiceHeaderTitle = useMemo(() => {
     if (message?.providerType === 'email') {
@@ -1062,7 +1078,7 @@ export function View({
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6 pt-4 sm:pt-6">
         <div className="space-y-6">
           {/* Email: compose (metadata and delete live under Settings) */}
-          {message.providerType === 'email' && showMessageMain && (
+          {message.providerType === 'email' && showCompose && (
             <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
               <div className="px-6 py-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1369,7 +1385,7 @@ export function View({
             </div>
           )}
 
-          {message.providerType === 'sms' && showMessageMain && (
+          {message.providerType === 'sms' && showCompose && (
             <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
               <div className="px-6 py-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1424,7 +1440,7 @@ export function View({
             </div>
           )}
 
-          {message.providerType === 'push' && showMessageMain && (
+          {message.providerType === 'push' && showCompose && (
             <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
               <div className="px-6 py-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1500,9 +1516,10 @@ export function View({
                             {t('Selected:')} {pushImage.name}
                           </p>
                         )}
-                        {!pushImage && message.data?.image && (
+                        {!pushImage && parseMessagingPushImage(message.data?.image) && (
                           <p className="mt-1.5 text-[12px] text-muted-foreground">
-                            {t('Current image:')} {message.data.image}
+                            {t('Current image:')}{' '}
+                            {parseMessagingPushImage(message.data?.image)}
                           </p>
                         )}
                       </div>
@@ -1758,7 +1775,18 @@ export function View({
             </div>
           )}
 
-          {showMessageMain && (
+          {showOverview && projectId && (
+            <MessageOverview
+              projectId={projectId}
+              message={message}
+              targetsById={displayTargetById}
+              buckets={buckets}
+              onReschedule={() => setScheduleDialogOpen(true)}
+              onCancelSchedule={() => setCancelScheduleOpen(true)}
+            />
+          )}
+
+          {showCompose && (
           <>
           {/* Update Topics Card */}
           <div className="rounded-xl border border-border bg-card/50 overflow-hidden">

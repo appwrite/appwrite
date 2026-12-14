@@ -352,10 +352,7 @@ function getTypeScriptType(col: ColumnSchema): string {
  * Formats schema as SVG diagram
  */
 export function formatSchemaAsSVG(schema: DatabaseSchema): string {
-  const isDark =
-    typeof window !== 'undefined' &&
-    (isHtmlDarkChrome() ||
-      window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const isDark = isHtmlDarkChrome()
 
   const cardColor = isDark ? '#242424' : '#ffffff'
   const foregroundColor = isDark ? '#ffffff' : '#000000'
@@ -434,14 +431,13 @@ function escapeXml(text: string): string {
 }
 
 /**
- * Generates deep link URL for opening schema in Cursor IDE
- * Based on: https://cursor.com/docs/integrations/deeplinks
+ * Deep link that opens the schema in a new Grok Build chat. Grok Build
+ * (Cursor until Nov 30, 2026) still registers Cursor's `cursor://` scheme.
  */
-export function getCursorDeepLink(schema: DatabaseSchema): string {
+export function getGrokBuildDeepLink(schema: DatabaseSchema): string {
   const json = formatSchemaAsJSON(schema)
   const prompt = `Here is my database schema:\n\n${json}\n\nHelp me understand and work with this database structure.`
   const encoded = encodeURIComponent(prompt)
-  // Cursor uses app protocol: cursor://anysphere.cursor-deeplink/prompt?text=...
   return `cursor://anysphere.cursor-deeplink/prompt?text=${encoded}`
 }
 

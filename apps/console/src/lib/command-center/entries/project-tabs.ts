@@ -19,6 +19,7 @@ import {
   Layers,
   Mail,
   Megaphone,
+  Radio,
   Send,
   Settings,
   Shield,
@@ -177,6 +178,24 @@ const PROJECT_TABS: CommandEntry[] = [
     to: (ctx) => `/projects/${ctx.projectId}/auth/policies/passkeys`,
   },
   {
+    id: 'project.tab.auth.policies.realtime',
+    scopes: ['project'],
+    kind: 'tab',
+    group: 'Auth',
+    label: 'Auth · Policies · Realtime',
+    description: 'Require a session to subscribe to realtime channels',
+    icon: Radio,
+    keywords: [
+      'realtime',
+      'websocket',
+      'guest',
+      'anonymous',
+      'unauthenticated',
+    ],
+    available: (ctx) => canShowAuthSecuritySettings(ctx.access, ctx.features),
+    to: (ctx) => `/projects/${ctx.projectId}/auth/policies/realtime`,
+  },
+  {
     id: 'project.tab.auth.social-providers',
     scopes: ['project'],
     kind: 'tab',
@@ -308,7 +327,6 @@ const PROJECT_TABS: CommandEntry[] = [
       'codec',
     ],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
     to: (ctx) => `/projects/${ctx.projectId}/videos/profiles`,
   },
@@ -385,6 +403,19 @@ const PROJECT_TABS: CommandEntry[] = [
     keywords: ['smtp', 'email', 'mail', 'server'],
     available: (ctx) => canShowProjectSettings(ctx.access, ctx.features),
     to: (ctx) => `/projects/${ctx.projectId}/settings/smtp`,
+  },
+  {
+    id: 'project.tab.settings.identity-servers',
+    scopes: ['project'],
+    kind: 'tab',
+    group: 'Settings',
+    label: 'Settings · Identity servers',
+    description: 'LDAP directory sign-in',
+    icon: Server,
+    keywords: ['identity', 'ldap', 'directory', 'active directory', 'sso'],
+    available: (ctx) =>
+      isCloudProfile() && canShowProjectSettings(ctx.access, ctx.features),
+    to: (ctx) => `/projects/${ctx.projectId}/settings/identity-servers/ldap`,
   },
 
   // ── Security ────────────────────────────────────────────────────────────

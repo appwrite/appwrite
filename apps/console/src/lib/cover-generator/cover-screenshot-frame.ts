@@ -77,25 +77,6 @@ export const COVER_HERO_SCREENSHOT_FRAME = {
   imageOpacity: 0.95,
 } as const
 
-export function getCoverScreenshotFrameRadii(closed: boolean): {
-  topLeft: number
-  topRight: number
-  bottomLeft: number
-  bottomRight: number
-} {
-  const { outerRadius, defaultInnerRadius, paddingX } = COVER_HERO_SCREENSHOT_FRAME
-  const bottomRadius = closed
-    ? Math.max(defaultInnerRadius, outerRadius - paddingX)
-    : 0
-
-  return {
-    topLeft: defaultInnerRadius,
-    topRight: defaultInnerRadius,
-    bottomLeft: bottomRadius,
-    bottomRight: bottomRadius,
-  }
-}
-
 export type CoverScreenshotGlassColors = {
   shellFill: string
   shellBorder: string
@@ -133,27 +114,6 @@ export function getCoverScreenshotGlassColors(
     shellFill: 'rgba(113, 113, 122, 0.035)',
     shellBorder: 'rgba(113, 113, 122, 0.08)',
     chromeDotFill: 'rgba(113, 113, 122, 0.3)',
-  }
-}
-
-/** CSS color-mix values for live preview (matches homepage Tailwind classes). */
-export function getCoverScreenshotGlassPreviewStyles(
-  themeId: CoverThemeId,
-): CoverScreenshotGlassColors {
-  const theme = getCoverTheme(themeId)
-
-  if (theme.family === 'dark') {
-    return {
-      shellFill: `color-mix(in oklch, ${theme.muted} 10%, transparent)`,
-      shellBorder: `color-mix(in oklch, ${theme.muted} 30%, transparent)`,
-      chromeDotFill: `color-mix(in oklch, ${theme.mutedForeground} 30%, transparent)`,
-    }
-  }
-
-  return {
-    shellFill: `color-mix(in oklch, ${theme.mutedForeground} 3.5%, transparent)`,
-    shellBorder: `color-mix(in oklch, ${theme.mutedForeground} 8%, transparent)`,
-    chromeDotFill: `color-mix(in oklch, ${theme.mutedForeground} 30%, transparent)`,
   }
 }
 

@@ -31,6 +31,25 @@ final class TemplateTest extends TestCase
         $this->assertEquals('Hello WORLD', $this->object->render());
     }
 
+    public function testRenderKeepsPlaceholdersInValuesLiteral(): void
+    {
+        $template = Template::fromString('<a href="{{redirect}}">{{team}}</a>');
+        $template
+            ->setParam('{{redirect}}', 'https://{{team}}.example.com/join?secret=abc')
+            ->setParam('{{team}}', 'evil.com/x?');
+
+        $this->assertSame('<a href="https://{{team}}.example.com/join?secret=abc">evil.com/x?</a>', $template->render(useContent: true));
+    }
+
+    public function testRenderDoesNotExpandSelfReferences(): void
+    {
+        $value = \str_repeat('{{client}}', 100);
+        $template = Template::fromString('{{client}} {{client}}');
+        $template->setParam('{{client}}', $value);
+
+        $this->assertSame($value . ' ' . $value, $template->render(useContent: true));
+    }
+
     public function testParseURL(): void
     {
         $url = $this->object->parseURL('https://appwrite.io/demo');
@@ -54,6 +73,18 @@ final class TemplateTest extends TestCase
     public function testMergeQuery(): void
     {
         $this->assertEquals('key1=value3&key2=value2&key4=value4', $this->object->mergeQuery('key1=value1&key2=value2', ['key1' => 'value3', 'key4' => 'value4']));
+    }
+
+    public function testMergeURL(): void
+    {
+        $this->assertSame('https://appwrite.io/demo?key1=value1&key2=value2', Template::mergeURL('https://appwrite.io/demo?key1=value1', ['key2' => 'value2']));
+        $this->assertSame('https://appwrite.io/?key2=value2#section', Template::mergeURL('https://appwrite.io/#section', ['key2' => 'value2']));
+    }
+
+    public function testMergeURLHashRoute(): void
+    {
+        $this->assertSame('https://appwrite.io/?key2=value2#/recovery?key2=value2', Template::mergeURL('https://appwrite.io/#/recovery', ['key2' => 'value2']));
+        $this->assertSame('https://appwrite.io/?key1=value1&key2=value2#/recovery?key3=value3&key2=value2', Template::mergeURL('https://appwrite.io/?key1=value1#/recovery?key3=value3', ['key2' => 'value2']));
     }
 
     public function testFromCamelCaseToSnake(): void

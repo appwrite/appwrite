@@ -48,7 +48,10 @@ export function UsageChartXAxis({
   dy = CHART_X_AXIS_DEFAULT_DY,
 }: UsageChartXAxisProps) {
   const resolvedInterval = useMemo(
-    () => resolveUsageChartIntervalForRange(chartInterval, dateRange),
+    () =>
+      resolveUsageChartIntervalForRange(chartInterval, dateRange, undefined, {
+        refine: false,
+      }),
     [chartInterval, dateRange],
   )
   const { from: rangeFrom, to: rangeTo } = useMemo(
@@ -115,6 +118,8 @@ type SeriesChartXAxisProps = {
 type UsageChartYAxisProps = {
   tickFormatter?: (value: number) => string
   domain?: YAxisProps['domain']
+  /** Exact tick values; the chart picks its own when omitted. */
+  ticks?: YAxisProps['ticks']
   width?: number
   tick?: YAxisProps['tick']
   /** Force integer ticks — avoids duplicate labels on small count axes. */
@@ -130,6 +135,7 @@ type UsageChartYAxisProps = {
 export function UsageChartYAxis({
   tickFormatter,
   domain,
+  ticks,
   width = USAGE_CHART_Y_AXIS_WIDTH,
   tick,
   allowDecimals,
@@ -138,9 +144,7 @@ export function UsageChartYAxis({
   tickFill = 'currentColor',
 }: UsageChartYAxisProps) {
   const tickProps =
-    typeof tick === 'object' && tick != null && !Array.isArray(tick)
-      ? tick
-      : {}
+    typeof tick === 'object' && tick != null && !Array.isArray(tick) ? tick : {}
 
   return (
     <YAxis
@@ -150,6 +154,7 @@ export function UsageChartYAxis({
       tickLine={false}
       width={width}
       domain={domain}
+      ticks={ticks}
       allowDecimals={allowDecimals}
       tickFormatter={tickFormatter}
       tick={{

@@ -25,9 +25,7 @@ import {
 } from '@/lib/utils/overlay-lock'
 import {
   Plus,
-  Key,
   Table2,
-  CheckCircle2,
   Trash2,
   ArrowUpDown,
   ArrowUp,
@@ -37,7 +35,6 @@ import {
   X,
   Check,
   BarChart3,
-  Lightbulb,
   BookOpen,
   FileText,
   Copy,
@@ -94,7 +91,6 @@ import {
   updateConsoleTeamPrefs,
 } from '@/lib/react-query/hooks'
 import {
-  COLUMNS_INDEXES_DEFAULT_PAGE_SIZE,
   ROWS_DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks/constants'
 import { RowContextMenu } from '../_components/RowContextMenu'
@@ -116,7 +112,9 @@ import {
 
 
 import { useIsMobile } from '@/hooks/use-mobile'
-import type { Models } from '@appwrite.io/console'
+import { Query } from '@appwrite.io/console'
+import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
+import { parseNumericField } from '@/lib/numeric-field'
 import type { editor } from 'monaco-editor'
 import {
   dbNavLink,
@@ -140,7 +138,7 @@ import {
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { EmptyState } from '@/components/global/shared/EmptyState'
-import { MenuItemContent, MenuItemIcon } from '@/components/global/shared/ContextMenuIcon'
+import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { SampleDataModal } from './SampleData'
 import { generateSampleRows, type Column } from '@/lib/utils/sample-data'
@@ -162,8 +160,6 @@ import {
   useSearch,
 } from '@tanstack/react-router'
 import {
-  getPage,
-  getLimit,
   encodeSort,
   queryParamToMap,
 } from '@/lib/table-filters'
@@ -228,90 +224,16 @@ import { translate, useT } from '@/lib/i18n/translate'
 
 const DB_KIND = 'vectorsdb' as const satisfies DatabaseRouteKind
 
-/** Database list item: API may return extra backup/createdAt fields */
-type DatabaseWithBackup = Models.Database & {
-  hasBackupPolicy?: boolean
-  backupPolicyCount?: number
-  backupPolicy?: { name?: string }
-  createdAt?: string
-  updatedAt?: string
-}
 
-interface IndexColumnEntry {
-  column: string
-  order: 'ASC' | 'DESC' | null
-  length: number | null
-}
 
-// Helper function for column type colors
-const getColumnTypeColor = (type: string) => {
-  const colors: Record<string, string> = {
-    string:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    varchar:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    text: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    mediumtext:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    longtext:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    integer:
-      'bg-purple-500/10 text-purple-600 dark:text-purple-400',
-    bigint:
-      'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-    float:
-      'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
-    boolean:
-      'bg-green-500/10 text-green-600 dark:text-green-400',
-    datetime:
-      'bg-orange-500/10 text-orange-600 dark:text-orange-400',
-    email: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400',
-    ip: 'bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20',
-    url: 'bg-pink-500/10 text-pink-600 dark:text-pink-400 border-pink-500/20',
-    enum: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    relationship:
-      'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-    vector:
-      'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400 border-fuchsia-500/20',
-  }
-  return colors[type] || 'bg-muted text-muted-foreground'
-}
 
-const getColumnDisplayType = (column: Record<string, unknown>) => {
-  const type = typeof column.type === 'string' ? column.type : 'string'
-  const format = typeof column.format === 'string' ? column.format : null
 
-  if (
-    format &&
-    (type === 'string' ||
-      type === 'varchar' ||
-      type === 'datetime' ||
-      type === 'date')
-  ) {
-    return format
-  }
-
-  return type
-}
-
-// Helper function for index type colors
-const getIndexTypeColor = (type: string) => {
-  const colors: Record<string, string> = {
-    key: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    unique:
-      'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    fulltext:
-      'bg-purple-500/10 text-purple-600 dark:text-purple-400',
-  }
-  return colors[type] || 'bg-muted text-muted-foreground'
-}
 
 // Reusable table styles for spreadsheet views
 const stickyTheadClass = 'sticky top-0 z-20 bg-background'
 const headerCellBorderClass =
   'border-e border-border shadow-[inset_0_1px_0_0_var(--border),inset_0_-1px_0_0_var(--border)]'
 const bodyCellBorderClass = 'border-b border-e border-border'
-const lastCellBorderClass = 'border-b border-border'
 
 /** Checkbox + row-actions column width; documents list uses `table-fixed` so edges stay this size. */
 const ROWS_TABLE_EDGE_COL_PX = 40
@@ -472,10 +394,6 @@ interface RowEditDrawerProps {
   presentation?: 'drawer' | 'inline'
 }
 
-function formatDateTimeLocalForInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 /** Parse a comma-separated string into an array, with optional type coercion per element. */
 function parseCommaSeparatedToArray(
@@ -598,10 +516,7 @@ function getRelationshipTableId(columnInfo?: unknown): string | undefined {
   return col?.relatedTableId || col?.relatedTable || undefined
 }
 
-function getRelationshipRowLabel(
-  row: Record<string, unknown>,
-  columns: unknown[],
-): string {
+function getRelationshipLabelKey(columns: unknown[]): string | null {
   const labelColumn = columns.find((column) => {
     const col = column as { type?: string } | undefined
     const key = getTableColumnKey(column)
@@ -619,7 +534,14 @@ function getRelationshipRowLabel(
     )
   })
 
-  const labelKey = labelColumn ? getTableColumnKey(labelColumn) : null
+  return labelColumn ? getTableColumnKey(labelColumn) : null
+}
+
+function getRelationshipRowLabel(
+  row: Record<string, unknown>,
+  columns: unknown[],
+): string {
+  const labelKey = getRelationshipLabelKey(columns)
   const labelValue =
     labelKey && typeof row[labelKey] === 'string' ? row[labelKey] : null
 
@@ -651,6 +573,8 @@ function RelationshipField({
   const databaseId = params.databaseId as string | undefined
   const relatedTableId = getRelationshipTableId(columnInfo)
   const isMulti = isMultiRelationship(columnInfo)
+  const [search, setSearch] = useState('')
+  const searchTerm = useDebouncedValue(search.trim(), 300)
 
   const { rows: relatedRows, isLoading: relatedRowsLoading } =
     useProjectTableRows(
@@ -674,6 +598,29 @@ function RelationshipField({
     100,
   )
 
+  const labelKey = getRelationshipLabelKey(relatedColumns)
+  // Rows outside the first page are only found by asking the API for them
+  const { rows: searchedRows, isFetching: searchFetching } =
+    useProjectTableRows(
+      projectId,
+      databaseId,
+      searchTerm ? relatedTableId : undefined,
+      DB_KIND,
+      0,
+      100,
+      undefined,
+      'desc',
+      '$createdAt',
+      labelKey
+        ? [
+            Query.or([
+              Query.startsWith('$id', searchTerm),
+              Query.contains(labelKey, [searchTerm]),
+            ]),
+          ]
+        : [Query.startsWith('$id', searchTerm)],
+    )
+
   // Values arrive as populated rows: ids drive the selection, the rows label
   // entries that are outside the related table's first page.
   const currentItems = Array.isArray(currentValue)
@@ -695,7 +642,7 @@ function RelationshipField({
       label: getRelationshipRowLabel(row, relatedColumns),
     })
   }
-  for (const relatedRow of relatedRows) {
+  for (const relatedRow of [...relatedRows, ...searchedRows]) {
     const row = relatedRow as Record<string, unknown>
     if (typeof row.$id !== 'string') continue
     optionsById.set(row.$id, {
@@ -703,7 +650,13 @@ function RelationshipField({
       label: getRelationshipRowLabel(row, relatedColumns),
     })
   }
-  const options = [...optionsById.values()]
+  const query = search.trim().toLowerCase()
+  const options = [...optionsById.values()].filter(
+    (option) =>
+      !query ||
+      selectedValues.includes(option.value) ||
+      `${option.value} ${option.label}`.toLowerCase().includes(query),
+  )
 
   if (!relatedTableId) {
     return (
@@ -734,6 +687,8 @@ function RelationshipField({
             relatedRowsLoading ? t('Loading related rows…') : t('Add related row')
           }
           searchPlaceholder={t('Search related rows…')}
+          onSearchChange={setSearch}
+          isFetching={searchFetching}
           emptyMessage={
             relatedRowsLoading ? t('Loading related rows…') : t('No related rows')
           }
@@ -799,6 +754,8 @@ function RelationshipField({
           relatedRowsLoading ? t('Loading related rows…') : t('Select related row')
         }
         searchPlaceholder={t('Search related rows…')}
+        onSearchChange={setSearch}
+        isFetching={searchFetching}
         emptyMessage={
           relatedRowsLoading ? t('Loading related rows…') : t('No related rows')
         }
@@ -1166,14 +1123,6 @@ function RowEditDrawer({
     )
   }
 
-  // Detect RTL content
-  const isRTL = (text: string | null | undefined): boolean => {
-    if (!text || typeof text !== 'string') return false
-    // Check for RTL characters (Arabic, Hebrew, etc.)
-    const rtlPattern =
-      /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/
-    return rtlPattern.test(text)
-  }
 
   const handleArrayItemChange = (
     key: string,
@@ -2115,11 +2064,15 @@ function RowEditDrawer({
                                                 return null
                                               }
                                             })()
-                                          : fieldType === 'integer'
-                                            ? parseInt(e.target.value, 10) ||
-                                              null
-                                            : parseFloat(e.target.value) ||
-                                              null
+                                          : (() => {
+                                              const parsed = parseNumericField(
+                                                e.target.value,
+                                              )
+                                              if (parsed === undefined) return null
+                                              return fieldType === 'integer'
+                                                ? Math.trunc(parsed)
+                                                : parsed
+                                            })()
                                     handleFieldChange(key, val)
                                   }}
                                   min={
@@ -2132,7 +2085,7 @@ function RowEditDrawer({
                                       ? undefined
                                       : columnInfo?.max
                                   }
-                                  step={fieldType === 'double' ? 0.1 : 1}
+                                  step={fieldType === 'double' ? 'any' : 1}
                                   placeholder={isRequired ? undefined : 'NULL'}
                                   className="h-9 text-[13px]"
                                 />
@@ -2196,13 +2149,11 @@ function RowEditDrawer({
                                         const stringValue = isNull
                                           ? ''
                                           : String(item ?? '')
-                                        const charCount = stringValue.length
                                         const hasLimit =
                                           (colType === 'string' ||
                                             colType === 'varchar') &&
                                           size !== null &&
                                           size > 0
-                                        const isRTLContent = isRTL(stringValue)
                                         const showNullCheckbox = !isRequired
                                         const setRef = (
                                           el:
@@ -2254,10 +2205,6 @@ function RowEditDrawer({
                                         const isDateTimeType =
                                           colType === 'datetime' ||
                                           colType === 'date'
-                                        const showFooter =
-                                          !isBoolType &&
-                                          !isEnumType &&
-                                          (hasLimit || showNullCheckbox)
 
                                             return (
                                               <>
@@ -2314,7 +2261,7 @@ function RowEditDrawer({
                                                     step={
                                                       colType === 'double' ||
                                                         colType === 'float'
-                                                        ? 0.1
+                                                        ? 'any'
                                                         : 1
                                                     }
                                                     placeholder={`Item ${index + 1}`}
@@ -3091,7 +3038,6 @@ export function RowsSpreadsheet({
   onCreateRowReady,
   onRowsCountChange,
   canWriteRows = true,
-  canWriteTables = true,
   rowsUrlSearch,
   rowsUrlPage = 1,
   rowsUrlLimit = ROWS_DEFAULT_PAGE_SIZE,
@@ -3753,9 +3699,6 @@ export function RowsSpreadsheet({
     openRowInDrawer(row, { focusedField: null, initialTab: 'data' })
   }
 
-  const handleOpenPermissionsRow = (row: RowData) => {
-    openRowInDrawer(row, { focusedField: null, initialTab: 'permissions' })
-  }
 
   const handleCellClick = (row: RowData, key: string, event: MouseEvent) => {
     if (handleRowMultiSelectPointer(row.$id, event)) return

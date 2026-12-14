@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Globe,
   Handshake,
+  Blocks,
   Key,
   Store,
   Plus,
@@ -24,6 +25,7 @@ import {
   canAccessOrgSettingsMembers,
   canAccessOrgSettingsOverview,
   canCreateProject,
+  canCreateOrgApiKey,
   canInviteOrgMember,
   canShowOrgApiKeysSettings,
   canShowOrgBillingNav,
@@ -31,6 +33,7 @@ import {
   canShowOrgDomainsTab,
   canShowOrgMarketplaceTab,
   canShowOrgOAuthAppsSettings,
+  canShowOrgInstalledAppsSettings,
   canShowOrgSettingsTab,
 } from '@/lib/console-access-checks'
 import { registerCommands } from '../registry'
@@ -143,6 +146,25 @@ const ORG_SETTINGS_TABS: CommandEntry[] = [
     to: (ctx) => `/organizations/${ctx.orgId}/settings/oauth-apps`,
   },
   {
+    id: 'org.tab.settings.installations',
+    scopes: ['organization'],
+    kind: 'tab',
+    group: 'Settings',
+    label: 'Settings · Installed apps',
+    description: 'Marketplace apps installed on this organization',
+    icon: Blocks,
+    keywords: [
+      'installed',
+      'apps',
+      'installations',
+      'marketplace',
+      'uninstall',
+    ],
+    available: (ctx) =>
+      canShowOrgInstalledAppsSettings(ctx.access, ctx.features),
+    to: (ctx) => `/organizations/${ctx.orgId}/settings/installations`,
+  },
+  {
     id: 'org.tab.settings.partners',
     scopes: ['organization'],
     kind: 'tab',
@@ -179,6 +201,11 @@ const ORG_CREATE: CommandEntry[] = [
     icon: Key,
     keywords: ['new', 'api', 'key', 'token', 'org'],
     available: (ctx) => canShowOrgApiKeysSettings(ctx.access, ctx.features),
+    disabled: (ctx) => !canCreateOrgApiKey(ctx.access, ctx.features),
+    disabledReason: (ctx) =>
+      canCreateOrgApiKey(ctx.access, ctx.features)
+        ? undefined
+        : "You don't have permission to create API keys.",
     to: (ctx) => `/organizations/${ctx.orgId}/settings/partners`,
   },
   {

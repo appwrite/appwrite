@@ -7,6 +7,8 @@ import {
   PerspectiveCamera,
   Vector3,
   type Group,
+  type Material,
+  type Mesh,
 } from 'three'
 import ThreeGlobe from 'three-globe'
 import { useThree, Canvas, extend, useFrame } from '@react-three/fiber'
@@ -29,6 +31,17 @@ extend({ ThreeGlobe: ThreeGlobe })
 const RING_PROPAGATION_SPEED = 3
 const CAMERA_Z = 300
 const ARC_STROKE = 0.3
+/**
+ * three-globe builds its layers (the land hexes are the heavy one) in a task
+ * debounced 1ms after their props change. Timers run in expiry order, so one
+ * set after the props fires once that build is done, even if it blocked.
+ */
+const LAYER_BUILD_WAIT_MS = 50
+
+/** Points and rings take one color: a gradient arc lends its first. */
+function arcStartColor(color: string | string[]): string {
+  return Array.isArray(color) ? (color[0] ?? '') : color
+}
 
 function applyGlobeLand(globe: ThreeGlobe, landColor: string) {
   globe
@@ -65,8 +78,30 @@ interface WorldProps {
   /** When false, pauses the WebGL render loop (e.g. globe scrolled off-screen). */
   active?: boolean
   maxPixelRatio?: number
-  /** Fires once after the first rendered frame. */
+  /** Fires once, on the first frame drawn with the land and markers in place. */
   onReady?: () => void
+}
+
+/** The globes a `World` has built, and whether it has gone and destroyed them. */
+type GlobeInstances = { live: Set<ThreeGlobe>; closed: boolean }
+
+/**
+ * three-globe has no `dispose()`: `_destructor()` stops its own rAF loop and layer
+ * tickers, which otherwise keep running and hold the globe forever.
+ */
+function destroyGlobe(globe: ThreeGlobe) {
+  globe.parent?.remove(globe)
+  globe._destructor()
+  globe.traverse((object) => {
+    const mesh = object as Mesh
+    mesh.geometry?.dispose()
+    const materials: Material[] = Array.isArray(mesh.material)
+      ? mesh.material
+      : mesh.material
+        ? [mesh.material]
+        : []
+    for (const material of materials) material.dispose()
+  })
 }
 
 function FirstFrameNotifier({ onReady }: { onReady?: () => void }) {
@@ -163,7 +198,14 @@ export function Globe({
   data,
   markers = [],
   active = true,
-}: WorldProps) {
+  instances,
+  onLayersBuilt,
+}: WorldProps & {
+  /** Live globes, so `World` can destroy them when its canvas unmounts. */
+  instances?: GlobeInstances
+  /** Fires once three-globe has built the layers set at first mount. */
+  onLayersBuilt?: () => void
+}) {
   const globeRef = useRef<ThreeGlobe | null>(null)
   const groupRef = useRef<Group | null>(null)
   const [isInitialized, setIsInitialized] = useState(false)
@@ -174,10 +216,14 @@ export function Globe({
   dataRef.current = data
   const markersRef = useRef(markers)
   markersRef.current = markers
+  const onLayersBuiltRef = useRef(onLayersBuilt)
+  onLayersBuiltRef.current = onLayersBuilt
 
   useEffect(() => {
-    if (!globeRef.current && groupRef.current) {
+    // A canvas root can finish setting up after `World` has gone: build nothing then.
+    if (!globeRef.current && groupRef.current && !instances?.closed) {
       globeRef.current = new ThreeGlobe({ animateIn: false })
+      instances?.live.add(globeRef.current)
       groupRef.current.add(globeRef.current)
       applyGlobeLand(globeRef.current, resolvedRef.current.polygonColor)
       setIsInitialized(true)
@@ -185,15 +231,25 @@ export function Globe({
 
     return () => {
       const globe = globeRef.current
-      const group = groupRef.current
-      if (globe && group) {
-        group.remove(globe)
-        globe.dispose?.()
+      if (globe) {
+        destroyGlobe(globe)
+        instances?.live.delete(globe)
       }
       globeRef.current = null
       setIsInitialized(false)
     }
-  }, [])
+  }, [instances])
+
+  // The canvas stops drawing off-screen; stop three-globe's arc and ring tickers too.
+  useEffect(() => {
+    const globe = globeRef.current
+    if (!globe || !isInitialized) return
+    if (active) {
+      globe.resumeAnimation()
+    } else {
+      globe.pauseAnimation()
+    }
+  }, [active, isInitialized])
 
   useEffect(() => {
     if (!globeRef.current || !isInitialized) return
@@ -261,7 +317,7 @@ export function Globe({
         points.push({
           size: pointSize,
           order: arc.order,
-          color: arc.color,
+          color: arcStartColor(arc.color),
           lat: arc.startLat,
           lng: arc.startLng,
           radius: 2,
@@ -270,7 +326,7 @@ export function Globe({
         points.push({
           size: pointSize,
           order: arc.order,
-          color: arc.color,
+          color: arcStartColor(arc.color),
           lat: arc.endLat,
           lng: arc.endLng,
           radius: 2,
@@ -331,6 +387,16 @@ export function Globe({
     }
   }, [data, isInitialized, markers])
 
+  // After the effects above have set every layer, so it outlasts their build.
+  useEffect(() => {
+    if (!isInitialized) return
+    const timer = window.setTimeout(
+      () => onLayersBuiltRef.current?.(),
+      LAYER_BUILD_WAIT_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [isInitialized])
+
   useEffect(() => {
     if (!active || !globeRef.current || !isInitialized) return
     if (data.length === 0 && markers.length === 0) return
@@ -375,7 +441,7 @@ export function Globe({
           .map((arc) => ({
             lat: arc.startLat,
             lng: arc.startLng,
-            color: arc.color,
+            color: arcStartColor(arc.color),
           })),
       )
     }, 2000)
@@ -441,6 +507,28 @@ export function World({
   const eventSourceRef = useRef<HTMLDivElement>(null)
   const webglAvailable = useWebGLAvailable()
   const skippedReadyRef = useRef(false)
+  const [layersBuilt, setLayersBuilt] = useState(false)
+  const [globes] = useState<GlobeInstances>(() => ({
+    live: new Set(),
+    closed: false,
+  }))
+  const mountedRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      // R3F does not run the canvas children's cleanups when the canvas unmounts
+      // (e.g. the theme `key` remount), so their globes would animate forever.
+      // Wait a tick: StrictMode remounts straight away and keeps the same globes.
+      window.setTimeout(() => {
+        if (mountedRef.current) return
+        globes.closed = true
+        for (const globe of globes.live) destroyGlobe(globe)
+        globes.live.clear()
+      })
+    }
+  }, [globes])
 
   useEffect(() => {
     if (webglAvailable !== false || skippedReadyRef.current) return
@@ -473,13 +561,21 @@ export function World({
       >
         <WebGLRendererConfig maxPixelRatio={maxPixelRatio} />
         <CameraSync />
-        <FirstFrameNotifier onReady={onReady} />
+        {/* A frame before the land is built shows a bare sphere: wait for it. */}
+        <FirstFrameNotifier onReady={layersBuilt ? onReady : undefined} />
         <GlobeRenderControl active={active} />
         <GlobeLights
           key={`${globeConfig.evenLighting ? 'even' : 'dir'}-${globeConfig.ambientLight}-${globeConfig.directionalLeftLight}-${globeConfig.pointLight}`}
           globeConfig={globeConfig}
         />
-        <Globe globeConfig={globeConfig} data={data} markers={markers} active={active} />
+        <Globe
+          globeConfig={globeConfig}
+          data={data}
+          markers={markers}
+          active={active}
+          instances={globes}
+          onLayersBuilt={() => setLayersBuilt(true)}
+        />
         <OrbitControls
           enablePan={false}
           enableZoom={false}

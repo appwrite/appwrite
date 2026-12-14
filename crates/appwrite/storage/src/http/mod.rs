@@ -1,0 +1,16 @@
+//! HTTP actions, one file per route (`Modules/Storage/Http`).
+
+pub mod buckets;
+
+use appwrite_core::platform::Route;
+
+pub const ROUTES: &[Route] = &[
+    // Buckets
+    buckets::get::ROUTE,
+    buckets::list::ROUTE,
+    // Files
+    buckets::files::get::ROUTE,
+    buckets::files::list::ROUTE,
+    buckets::files::download::ROUTE,
+    buckets::files::view::ROUTE,
+];

@@ -1,4 +1,21 @@
-import { changelogCount } from './content'
+/**
+ * Counted from the entry file names, without loading the entries: the badge
+ * sits in the header of every page, and the entries are hundreds of KB.
+ * Matches `changelogCount` in `./content`, which loads every entry.
+ */
+const paths = Object.keys(
+  import.meta.glob('/src/content/changelog/entries/*.markdoc', {
+    query: '?raw',
+    import: 'default',
+  }),
+)
+const changelogCount = paths.length
+
+// The inbox shows the six latest entries. Their date-based filenames include a numeric suffix on busy days.
+export const latestSlugs = paths
+  .map((path) => path.slice(path.lastIndexOf('/') + 1, -'.markdoc'.length))
+  .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+  .slice(0, 6)
 
 export const CHANGELOG_SEEN_COUNT_KEY = 'console.changelogSeenCount'
 

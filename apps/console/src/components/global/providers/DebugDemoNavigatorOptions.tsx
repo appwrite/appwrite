@@ -18,6 +18,13 @@ import {
 } from '@/lib/debug-overrides'
 import type { OrgSetupPreviewPhase } from '@/routes/_public/debug.org-setup-preview'
 import { EDUCATION_PLAN_PREVIEW_VIEWS } from '@/lib/debug-demos/education-plan-preview'
+import { ONBOARDING_PATH, ONBOARDING_STEPS } from '@/lib/onboarding/flow'
+import {
+  DEFAULT_ONBOARDING_SIMULATION_SCENARIO,
+  setOnboardingSimulationScenario,
+  startOnboardingSimulation,
+  useOnboardingSimulation,
+} from '@/lib/onboarding/simulation'
 
 const VERIFY_EMAIL_STATUSES = ['pending', 'confirming'] as const
 const GIT_CONTRIBUTOR_STATUSES = ['awaiting', 'success', 'error'] as const
@@ -68,6 +75,10 @@ export function DebugDemoNavigatorOptions({
   )
 
   const pathname = location.pathname
+
+  if (currentDemoId === 'console-onboarding') {
+    return <OnboardingDemoOptions />
+  }
 
   if (currentDemoId === 'tools-fullscreen-loader') {
     return (
@@ -408,8 +419,8 @@ export function DebugDemoNavigatorOptions({
         search: {
           phase: nextPhase,
           mode: nextMode,
-          payment: nextPayment,
-          activation: nextActivation,
+          payment: String(nextPayment),
+          activation: String(nextActivation),
         },
         replace: true,
       })
@@ -466,6 +477,86 @@ export function DebugDemoNavigatorOptions({
   }
 
   return null
+}
+
+const ONBOARDING_STEP_LABELS = {
+  community: 'Community',
+  source: 'Source',
+  role: 'Role',
+  project: 'Project',
+  connect: 'Connect',
+} as const
+
+/** Steps and scenario for the simulated new-account onboarding flow. */
+function OnboardingDemoOptions() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const simulation = useOnboardingSimulation()
+  const params = parseSearchParams(location.searchStr ?? '')
+  const scenario =
+    simulation?.scenario ?? DEFAULT_ONBOARDING_SIMULATION_SCENARIO
+  const currentStep =
+    location.pathname === ONBOARDING_PATH
+      ? (params.get('step') ?? simulation?.prefs.step)
+      : null
+
+  return (
+    <>
+      <OptionsSection label="Onboarding step">
+        <OptionButtonRow>
+          {ONBOARDING_STEPS.map((step, index) => (
+            <OptionChip
+              key={step}
+              active={currentStep === step}
+              onClick={() => {
+                if (!simulation) startOnboardingSimulation({ step })
+                navigate({
+                  to: ONBOARDING_PATH,
+                  search: { step },
+                  replace: true,
+                })
+              }}
+            >
+              {index + 1}. {ONBOARDING_STEP_LABELS[step]}
+            </OptionChip>
+          ))}
+        </OptionButtonRow>
+      </OptionsSection>
+      <OptionsSection label="Simulated account">
+        <ToggleRow
+          id="demo-onboarding-projects"
+          label="Organization has projects"
+          checked={scenario.hasProjects}
+          onCheckedChange={(checked) =>
+            setOnboardingSimulationScenario({ hasProjects: checked })
+          }
+        />
+        <ToggleRow
+          id="demo-onboarding-agent"
+          label="Agent already connected"
+          checked={scenario.agentConnected}
+          onCheckedChange={(checked) =>
+            setOnboardingSimulationScenario({ agentConnected: checked })
+          }
+        />
+        <OptionButtonRow>
+          <OptionChip
+            active={false}
+            onClick={() => {
+              startOnboardingSimulation()
+              navigate({
+                to: ONBOARDING_PATH,
+                search: { step: 'community' },
+                replace: true,
+              })
+            }}
+          >
+            Restart as new account
+          </OptionChip>
+        </OptionButtonRow>
+      </OptionsSection>
+    </>
+  )
 }
 
 function OptionsSection({

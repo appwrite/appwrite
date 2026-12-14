@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { isKnownLaunchEventId } from '@/lib/init/init-event-catalog'
 import {
   getInitMockCurrentDayDefault,
   isValidInitMockCurrentDay,
@@ -7,10 +8,7 @@ import {
   type InitTicketTypeId,
   isInitTicketTypeId,
 } from '@/lib/init/ticket-types'
-import {
-  USER_OS_VALUES,
-  type UserOsOverride,
-} from '@/lib/user-os'
+import { USER_OS_VALUES, type UserOsOverride } from '@/lib/user-os'
 import { clearLegacyPreLaunchDebugOverride } from '@/lib/pre-launch'
 import { syncMockLocaleCountryCookie } from '@/lib/locale/visitor-country'
 
@@ -23,9 +21,10 @@ export const DEBUG_OVERRIDE_KEYS = {
   mockCloudStatusAlert: 'debug:mockCloudStatusAlert',
   showFullscreenLoader: 'debug:showFullscreenLoader',
   showFunctionsLocalEditor: 'debug:showFunctionsLocalEditor',
-  showProjectAgents: 'debug:showProjectAgents',
   showConstruction: 'debug:showConstruction',
   mockInitCurrentDay: 'debug:mockInitCurrentDay',
+  /** When set, `/init` uses this launch event instead of the featured one. */
+  mockInitActiveEventId: 'debug:mockInitActiveEventId',
   mockInitTicketType: 'debug:mockInitTicketType',
   previewInitReactionConfetti: 'debug:previewInitReactionConfetti',
   initLowPowerAnimations: 'debug:initLowPowerAnimations',
@@ -85,11 +84,6 @@ export type DebugOverrides = {
    */
   showFunctionsLocalEditor: boolean
   /**
-   * When true, exposes the project Agents page and lands new projects on it
-   * from the project root. When false, the root always opens Overview. Default false.
-   */
-  showProjectAgents: boolean
-  /**
    * When true, show the DEV construction bar at the top of the header stack.
    * Default true, or VITE_CONSTRUCTION when set.
    */
@@ -100,6 +94,11 @@ export type DebugOverrides = {
    * never follows the calendar. Defaults to before-event.
    */
   mockInitCurrentDay: number
+  /**
+   * Force a specific Init launch event in this browser. Null uses production
+   * resolution (featured event, Init 4 by default).
+   */
+  mockInitActiveEventId: string | null
   /** Mock Init ticket tier on /init. Null uses account rules (gold, silver, standard). */
   mockInitTicketType: InitTicketTypeId | null
   /** When true, Init reaction confetti triggers with a single online user. */
@@ -181,7 +180,24 @@ function readInitDayFromStorage(key: string): number {
   return parsed
 }
 
-function readNullableInitTicketTypeFromStorage(key: string): InitTicketTypeId | null {
+/** True when a day was picked in the debug menu, even one equal to the default. */
+export function hasInitDayOverride(): boolean {
+  const raw = getStorage()?.getItem(DEBUG_OVERRIDE_KEYS.mockInitCurrentDay)
+  if (raw === null || raw === undefined) return false
+  return isValidInitMockCurrentDay(Number.parseInt(raw, 10))
+}
+
+function readNullableInitActiveEventIdFromStorage(key: string): string | null {
+  const storage = getStorage()
+  if (!storage) return null
+  const raw = storage.getItem(key)
+  if (raw === null || raw === 'auto') return null
+  return isKnownLaunchEventId(raw) ? raw : null
+}
+
+function readNullableInitTicketTypeFromStorage(
+  key: string,
+): InitTicketTypeId | null {
   const storage = getStorage()
   if (!storage) return null
   const raw = storage.getItem(key)
@@ -230,6 +246,14 @@ function readUserOsOverrideFromStorage(): UserOsOverride {
   return 'auto'
 }
 
+let lastSyncedMockLocaleCountry: string | null | undefined
+
+export function readMockLocaleCountryOverride(): string | null {
+  return readNullableCountryCodeFromStorage(
+    DEBUG_OVERRIDE_KEYS.mockLocaleCountry,
+  )
+}
+
 export function loadDebugOverrides(): DebugOverrides {
   clearLegacyPreLaunchDebugOverride()
 
@@ -255,16 +279,15 @@ export function loadDebugOverrides(): DebugOverrides {
       DEBUG_OVERRIDE_KEYS.showFunctionsLocalEditor,
       false,
     ),
-    showProjectAgents: readBooleanFromStorage(
-      DEBUG_OVERRIDE_KEYS.showProjectAgents,
-      false,
-    ),
     showConstruction: readBooleanFromStorage(
       DEBUG_OVERRIDE_KEYS.showConstruction,
       getShowConstructionDefault(),
     ),
     mockInitCurrentDay: readInitDayFromStorage(
       DEBUG_OVERRIDE_KEYS.mockInitCurrentDay,
+    ),
+    mockInitActiveEventId: readNullableInitActiveEventIdFromStorage(
+      DEBUG_OVERRIDE_KEYS.mockInitActiveEventId,
     ),
     mockInitTicketType: readNullableInitTicketTypeFromStorage(
       DEBUG_OVERRIDE_KEYS.mockInitTicketType,
@@ -305,7 +328,11 @@ export function loadDebugOverrides(): DebugOverrides {
       DEBUG_OVERRIDE_KEYS.mockLocaleCountry,
     ),
   }
-  if (typeof window !== 'undefined') {
+  if (
+    typeof window !== 'undefined' &&
+    overrides.mockLocaleCountry !== lastSyncedMockLocaleCountry
+  ) {
+    lastSyncedMockLocaleCountry = overrides.mockLocaleCountry
     syncMockLocaleCountryCookie(overrides.mockLocaleCountry)
   }
   return overrides
@@ -366,7 +393,6 @@ export const FEATURE_FLAGS_MENU_DEBUG_KEYS = [
   'showActivityChart',
   'showNativeAppBar',
   'showSuccessTeamCard',
-  'showProjectAgents',
   'showConstruction',
   'unlockOnboardingLocks',
   'previewOnboardingComplete',
@@ -383,7 +409,6 @@ export const FEATURE_FLAGS_MENU_DEBUG_DEFAULTS: Pick<
   showActivityChart: false,
   showNativeAppBar: false,
   showSuccessTeamCard: false,
-  showProjectAgents: false,
   showConstruction: getShowConstructionDefault(),
   unlockOnboardingLocks: false,
   previewOnboardingComplete: false,
@@ -402,6 +427,7 @@ export function resetFeatureFlagsMenuDebugOverrides() {
 
 /** Keys toggled from Debug → Settings → Init (not other debug sections). */
 export const INIT_MENU_DEBUG_KEYS = [
+  'mockInitActiveEventId',
   'mockInitCurrentDay',
   'mockInitTicketType',
   'previewInitReactionConfetti',
@@ -421,7 +447,9 @@ export function resetInitMenuDebugOverrides() {
 }
 
 /** Reset a single debug override from the Feature flags submenu to its default. */
-export function resetFeatureFlagsMenuDebugOverride(key: FeatureFlagsMenuDebugKey) {
+export function resetFeatureFlagsMenuDebugOverride(
+  key: FeatureFlagsMenuDebugKey,
+) {
   const storage = getStorage()
   if (!storage) return
   storage.removeItem(DEBUG_OVERRIDE_KEYS[key])
@@ -456,9 +484,9 @@ export function getDefaultDebugOverrides(): DebugOverrides {
     mockCloudStatusAlert: 'live',
     showFullscreenLoader: ephemeralOverrides.showFullscreenLoader ?? false,
     showFunctionsLocalEditor: false,
-    showProjectAgents: false,
     showConstruction: getShowConstructionDefault(),
     mockInitCurrentDay: getInitMockCurrentDayDefault(),
+    mockInitActiveEventId: null,
     mockInitTicketType: null,
     previewInitReactionConfetti: false,
     initLowPowerAnimations: 'auto',
@@ -472,19 +500,54 @@ export function getDefaultDebugOverrides(): DebugOverrides {
   }
 }
 
+function areDebugOverridesEqual(
+  a: DebugOverrides,
+  b: DebugOverrides,
+): boolean {
+  return (
+    a.showNativeAppBar === b.showNativeAppBar &&
+    a.showActivityChart === b.showActivityChart &&
+    a.showSuccessTeamCard === b.showSuccessTeamCard &&
+    a.mockCloudStatusAlert === b.mockCloudStatusAlert &&
+    a.showFullscreenLoader === b.showFullscreenLoader &&
+    a.showFunctionsLocalEditor === b.showFunctionsLocalEditor &&
+    a.showConstruction === b.showConstruction &&
+    a.mockInitCurrentDay === b.mockInitCurrentDay &&
+    a.mockInitActiveEventId === b.mockInitActiveEventId &&
+    a.mockInitTicketType === b.mockInitTicketType &&
+    a.previewInitReactionConfetti === b.previewInitReactionConfetti &&
+    a.initLowPowerAnimations === b.initLowPowerAnimations &&
+    a.userOs === b.userOs &&
+    a.unlockOnboardingLocks === b.unlockOnboardingLocks &&
+    a.previewOnboardingComplete === b.previewOnboardingComplete &&
+    a.previewCommunitySupportWizard === b.previewCommunitySupportWizard &&
+    a.pageDirection === b.pageDirection &&
+    a.language === b.language &&
+    a.mockLocaleCountry === b.mockLocaleCountry
+  )
+}
+
 export function useDebugOverrides(): DebugOverrides {
   // Do not read localStorage during useState init — that diverges from SSR and
-  // remounts the app shell (visible as a white flash).
+  // remounts the app shell (visible as a white flash). Skip the post-mount
+  // state update when stored values match defaults so hydration does not
+  // trigger a full-tree re-render for normal visitors.
   const [overrides, setOverrides] = useState(getDefaultDebugOverrides)
   useEffect(() => {
-    setOverrides(loadDebugOverrides())
-    return subscribeToDebugOverrides(setOverrides)
+    const apply = (next: DebugOverrides) =>
+      setOverrides((prev) => (areDebugOverridesEqual(prev, next) ? prev : next))
+    apply(loadDebugOverrides())
+    return subscribeToDebugOverrides(apply)
   }, [])
   return overrides
 }
 
 export function getPageDirection(): PageDirectionOverride {
-  return loadDebugOverrides().pageDirection
+  return readStringFromStorage(
+    DEBUG_OVERRIDE_KEYS.pageDirection,
+    ['ltr', 'rtl'] as const,
+    'ltr',
+  )
 }
 
 export function isPageRtl(): boolean {

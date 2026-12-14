@@ -22,7 +22,6 @@ import {
   computeMysqlRowsTableWidthPx,
   getMysqlRowsDataColumnColStyle,
   getMysqlRowsDataColumnHeaderStyle,
-  MYSQL_BODY_CELL_BORDER_CLASS,
   MYSQL_DATA_COLUMN_RESIZE_RAIL_HANDLE_CLASS,
   MYSQL_HEADER_CELL_BORDER_CLASS,
   MYSQL_ROWS_TABLE_EDGE_COL_PX,

@@ -21,7 +21,7 @@ export const Route = createFileRoute('/_marketing/cookies')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: CookiesPage,
 })

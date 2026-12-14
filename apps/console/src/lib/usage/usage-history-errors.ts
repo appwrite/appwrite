@@ -1,5 +1,10 @@
 export const USAGE_HISTORY_LIMIT_EXCEEDED_TYPE = 'limit_history_exceeded'
 export const USAGE_ADDON_NOT_FOUND_TYPE = 'addon_not_found'
+export const USAGE_RATE_LIMIT_EXCEEDED_TYPE = 'general_rate_limit_exceeded'
+/** Console-side: a gauge chart would need more reads than it may send. */
+export const USAGE_GAUGE_RANGE_TOO_LARGE_TYPE = 'usage_gauge_range_too_large'
+/** Console-side: one interval bucket holds more rows than one read returns. */
+export const USAGE_GAUGE_BUCKET_TOO_LARGE_TYPE = 'usage_gauge_bucket_too_large'
 
 function getErrorCandidate(error: unknown): {
   code?: number
@@ -49,18 +54,39 @@ export function isUsageAddonNotFoundError(error: unknown): boolean {
   )
 }
 
+export function isUsageRateLimitError(error: unknown): boolean {
+  const candidate = getErrorCandidate(error)
+  if (!candidate) return false
+
+  return (
+    (candidate.code ?? candidate.status) === 429 ||
+    candidate.type === USAGE_RATE_LIMIT_EXCEEDED_TYPE
+  )
+}
+
+function hasErrorType(error: unknown, type: string): boolean {
+  return getErrorCandidate(error)?.type === type
+}
+
 export type UsageChartErrorCopy = {
   title: string
   message: string
   isRetentionLimit: boolean
   isAddonNotFound: boolean
+  /** Retrying sends the same reads again, so only a new range or interval helps. */
+  isTooLarge?: boolean
   retentionDays?: number
 }
 
 export function shouldSuppressUsageChartRetry(
-  copy: Pick<UsageChartErrorCopy, 'isRetentionLimit' | 'isAddonNotFound'>,
+  copy: Pick<
+    UsageChartErrorCopy,
+    'isRetentionLimit' | 'isAddonNotFound' | 'isTooLarge'
+  >,
 ): boolean {
-  return copy.isRetentionLimit || copy.isAddonNotFound
+  return (
+    copy.isRetentionLimit || copy.isAddonNotFound || Boolean(copy.isTooLarge)
+  )
 }
 
 export function resolveUsageChartErrorCopy(
@@ -75,6 +101,38 @@ export function resolveUsageChartErrorCopy(
         'Enable the Premium Geo DB addon for this project to view city and country usage breakdowns.',
       isRetentionLimit: false,
       isAddonNotFound: true,
+    }
+  }
+
+  if (hasErrorType(error, USAGE_GAUGE_RANGE_TOO_LARGE_TYPE)) {
+    return {
+      title: 'Too much data for this interval',
+      message: 'Choose a coarser interval or a shorter date range.',
+      isRetentionLimit: false,
+      isAddonNotFound: false,
+      isTooLarge: true,
+    }
+  }
+
+  if (hasErrorType(error, USAGE_GAUGE_BUCKET_TOO_LARGE_TYPE)) {
+    return {
+      title: 'Too many resources to chart',
+      message:
+        'This chart sums more resources per interval than one usage read returns.',
+      isRetentionLimit: false,
+      isAddonNotFound: false,
+      isTooLarge: true,
+    }
+  }
+
+  // Before the retention check, which also matches on message text.
+  if (isUsageRateLimitError(error)) {
+    return {
+      title: 'Too many usage requests',
+      message:
+        'Usage reads for this project are rate limited. Try again in a minute.',
+      isRetentionLimit: false,
+      isAddonNotFound: false,
     }
   }
 

@@ -26,16 +26,29 @@ import {
 } from '@/lib/appwrite/sdk' // pragma: allowlist secret
 import {
   clearConsoleAccountCache,
-  getConsoleAccountSync,
-  getConsoleAccountUnauthenticatedError,
-  setConsoleAccountCache,
-} from '@/lib/console-account-cache'
-import {
+  commitConsoleAccountToCaches,
+  CONSOLE_ACCOUNT_GC_TIME_MS,
+  CONSOLE_ACCOUNT_STALE_TIME_MS,
+  consoleAccountQueryOptions,
+  ensureConsoleAccountOnAuthRoute,
+  ensureConsoleAccountQueryData,
   fetchConsoleAccount,
-  getConsoleAccountFromSingleton,
-  hasLikelyConsoleSession,
+  getConsoleAccountFromCache,
+  getConsoleAccountSync,
+  isConsoleAccountQuerySettled,
+  isConsoleAccountUser,
+  isConsoleMfaRequiredError,
+  isConsoleSigningOut,
+  purgeConsoleAccountCaches,
+  refreshConsoleAccountAfterAuth,
+  setConsoleAccountCache,
+  setConsoleSigningOut,
+  shouldRevalidateConsoleAccount,
+  shouldRevalidateConsoleAccountOnAuthRoute,
+  type ConsoleAccountCache,
   type FetchConsoleAccountOptions,
-} from '@/lib/console-account-get'
+} from './console-account'
+import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
 import {
   clearConsoleImpersonationSession,
   getConsoleAccountQueryRevision,
@@ -47,7 +60,6 @@ import {
   resolvePostAuthRedirect,
 } from '@/lib/post-auth-navigation'
 import { registerPasskey } from '@/lib/passkeys'
-import { isHttpUnauthorizedError } from '@/lib/utils/error-formatting'
 import {
   buildDatabasesSidebarWidthPrefs,
   buildMysqlSqlEditorHeightPrefs,
@@ -102,9 +114,6 @@ import {
   mergeApiExplorerColumnsLayoutIntoPrefs,
   mergeApiExplorerExpandedProductGroupIntoPrefs,
   mergeApiExplorerResponseSplitLayoutIntoPrefs,
-  mergeCoverGeneratorColumnsLayoutIntoPrefs,
-  mergeDiagramGeneratorPropertiesSplitLayoutIntoPrefs,
-  mergeGeneratorPanelVisibilityIntoPrefs,
   mergeBuildNotificationsOptedOutIntoPrefs,
   mergeCliShellHeightPxIntoPrefs,
   mergeCliShellHistoryIntoPrefs,
@@ -131,9 +140,6 @@ import {
   parseApiExplorerColumnsLayout,
   parseApiExplorerExpandedProductGroup,
   parseApiExplorerResponseSplitLayout,
-  parseCoverGeneratorColumnsLayout,
-  parseDiagramGeneratorPropertiesSplitLayout,
-  parseGeneratorPanelVisibility,
   parseBuildNotificationsOptedOut,
   parseCliShellHeightPx,
   parseCliShellOpen,
@@ -150,27 +156,17 @@ import {
   sanitizeAccountPrefsForWrite,
   mergeDismissedBannerPrefs,
   clearDismissedBannerPrefs,
-  mergeAgentsDismissedProjectIdsPrefs,
-  mergePremiumGeoOverviewDismissedProjectIdsPrefs,
+  mergeExperimentsSeenAtPrefs,
   USER_PREFS_KEY_FEATURE_NOTIFICATIONS,
   type UserPrefs,
 } from '@/lib/user-prefs-keys'
+import { queueAccountPrefsWrite } from '@/lib/account-prefs-queue'
 import {
   API_EXPLORER_COLUMNS_DEFAULT_LAYOUT,
   API_EXPLORER_RESPONSE_SPLIT_DEFAULT_LAYOUT,
-  COVER_GENERATOR_COLUMNS_DEFAULT_LAYOUT,
-  DIAGRAM_GENERATOR_PROPERTIES_SPLIT_DEFAULT_LAYOUT,
   normalizeApiExplorerColumnsLayout,
   normalizeApiExplorerResponseSplitLayout,
-  normalizeCoverGeneratorColumnsLayout,
-  normalizeDiagramGeneratorPropertiesSplitLayout,
 } from '@/lib/resizable-layout'
-import {
-  GENERATOR_PANEL_VISIBILITY_DEFAULT,
-  readGeneratorPanelVisibilityFromStorage,
-  writeGeneratorPanelVisibilityToStorage,
-  type GeneratorPanelVisibility,
-} from '@/lib/generator/panel-visibility'
 import type {
   SavedFilter,
   SavedImageTransformPreset,
@@ -179,52 +175,27 @@ import { DEFAULT_STALE_TIME } from './constants'
 import { useConsoleTeam, useUpdateConsoleTeamPrefs } from './teams'
 import { randomUUID } from '@/lib/random-uuid'
 
-export type ConsoleAccountCache = { prefs?: Record<string, unknown> }
-
-/**
- * Account is cached under `['account', 'console', consoleImpersonationRevision]`.
- * `getQueryData(['account', 'console'])` never matches - use prefix query (see useSidebarCollapsed).
- */
-export function getConsoleAccountFromCache(
-  queryClient: QueryClient,
-): ConsoleAccountCache | undefined {
-  const rows = queryClient.getQueriesData<ConsoleAccountCache>({
-    queryKey: ['account', 'console'],
-  })
-  for (const [, data] of rows) {
-    if (data) return data
-  }
-  return undefined
-}
-
-/** Account query stays fresh for the session; only explicit invalidation refetches. */
-export const CONSOLE_ACCOUNT_STALE_TIME_MS = Number.POSITIVE_INFINITY
-
-/** Keep settled account state for the session (including guest 401). */
-export const CONSOLE_ACCOUNT_GC_TIME_MS = Number.POSITIVE_INFINITY
-
-export type { FetchConsoleAccountOptions }
 export {
+  clearConsoleAccountCache,
+  commitConsoleAccountToCaches,
+  CONSOLE_ACCOUNT_GC_TIME_MS,
+  CONSOLE_ACCOUNT_STALE_TIME_MS,
+  consoleAccountQueryOptions,
+  ensureConsoleAccountOnAuthRoute,
+  ensureConsoleAccountQueryData,
   fetchConsoleAccount,
-  getConsoleAccountFromSingleton as getConsoleAccountSync,
-} from '@/lib/console-account-get'
-export { clearConsoleAccountCache, setConsoleAccountCache }
-
-function isConsoleAccountUser(value: unknown): value is Models.User {
-  return !!value && typeof value === 'object' && '$id' in value
-}
-
-/** Write account to both the module singleton and every cached React Query entry. */
-export function commitConsoleAccountToCaches(
-  queryClient: QueryClient,
-  account: Models.User,
-  revision: number = getConsoleAccountQueryRevision(),
-): void {
-  setConsoleAccountCache(account, revision)
-  queryClient.setQueriesData<Models.User>(
-    { queryKey: ['account', 'console'] },
-    account,
-  )
+  getConsoleAccountFromCache,
+  getConsoleAccountSync,
+  isConsoleAccountQuerySettled,
+  isConsoleMfaRequiredError,
+  isConsoleSigningOut,
+  purgeConsoleAccountCaches,
+  refreshConsoleAccountAfterAuth,
+  setConsoleAccountCache,
+  shouldRevalidateConsoleAccount,
+  shouldRevalidateConsoleAccountOnAuthRoute,
+  type ConsoleAccountCache,
+  type FetchConsoleAccountOptions,
 }
 
 /**
@@ -292,61 +263,7 @@ export function syncConsoleAccountSingletonFromQueryClient(
   syncConsoleAccountAfterMutation(queryClient)
 }
 
-/**
- * Console `account.get` - shared by route loaders (prefetch prefs before child
- * loaders) and auth UI. Pass `revision` from `useConsoleImpersonationRevision` when
- * overriding `queryFn` in components.
- */
-export function consoleAccountQueryOptions(options?: { revision?: number }) {
-  const revision = options?.revision ?? getConsoleAccountQueryRevision()
-  return queryOptions({
-    queryKey: ['account', 'console', revision],
-    queryFn: () => fetchConsoleAccount({ revision }),
-    staleTime: CONSOLE_ACCOUNT_STALE_TIME_MS,
-    gcTime: CONSOLE_ACCOUNT_GC_TIME_MS,
-    retry: false,
-    // A guest 401 has no data, so each newly mounted `useAuth()` would refetch
-    // it and flip `isLoading`, unmounting and remounting itself in a loop.
-    retryOnMount: false,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    enabled: typeof window !== 'undefined',
-    placeholderData: () => getConsoleAccountSync(revision),
-  })
-}
-
-export function isConsoleAccountQuerySettled(
-  queryClient: QueryClient,
-  revision?: number,
-): boolean {
-  const { queryKey } = consoleAccountQueryOptions({ revision })
-  const state = queryClient.getQueryState(queryKey)
-  return state?.status === 'success' || state?.status === 'error'
-}
-
-export function isConsoleMfaRequiredError(error: unknown): boolean {
-  return (
-    error instanceof AppwriteException &&
-    error.type === 'user_more_factors_required'
-  )
-}
-
-/** Drop module singleton + React Query account entries (e.g. before MFA challenge). */
-export function purgeConsoleAccountCaches(queryClient: QueryClient): void {
-  clearConsoleAccountCache()
-  void queryClient.cancelQueries({ queryKey: ['account', 'console'] })
-  queryClient.removeQueries({ queryKey: ['account', 'console'] })
-}
-
 const CONSOLE_SIGN_OUT_COVER_ID = 'console-sign-out-cover'
-
-/** True while sign-out is in progress (covers SPA auth redirects / UI thrash). */
-let consoleSigningOut = false
-
-export function isConsoleSigningOut(): boolean {
-  return consoleSigningOut
-}
 
 /**
  * Opaque full-viewport cover so async session delete cannot flash logged-out
@@ -408,13 +325,13 @@ export async function performConsoleSignOut(
     requireServerRevocation?: boolean
   },
 ): Promise<void> {
-  if (consoleSigningOut) {
+  if (isConsoleSigningOut()) {
     if (options?.requireServerRevocation) {
       throw new Error('Console sign-out is already in progress')
     }
     return
   }
-  consoleSigningOut = true
+  setConsoleSigningOut(true)
   showConsoleSignOutCover()
 
   // Consent switching must revoke the underlying operator session, never an
@@ -436,7 +353,7 @@ export async function performConsoleSignOut(
         if (impersonatedUserId) {
           applyConsoleImpersonateUserId(impersonatedUserId)
         }
-        consoleSigningOut = false
+        setConsoleSigningOut(false)
         if (typeof document !== 'undefined') {
           document.getElementById(CONSOLE_SIGN_OUT_COVER_ID)?.remove()
         }
@@ -523,87 +440,6 @@ export async function navigateToConsoleMfaAfterSession(
     to: '/mfa',
     search: redirectUrl ? { redirect: redirectUrl } : undefined,
   })
-}
-
-/** Guest 401 may be cached while a session cookie exists (e.g. right after sign-in). */
-export function shouldRevalidateConsoleAccount(
-  queryClient: QueryClient,
-  revision: number = getConsoleAccountQueryRevision(),
-): boolean {
-  const cachedAccount = getConsoleAccountFromCache(queryClient)
-  if (cachedAccount && isConsoleAccountUser(cachedAccount)) return false
-
-  if (getConsoleAccountUnauthenticatedError(revision)) return true
-
-  const { queryKey } = consoleAccountQueryOptions({ revision })
-  const state = queryClient.getQueryState(queryKey)
-  if (state?.status === 'error' && isHttpUnauthorizedError(state.error)) {
-    return true
-  }
-  if (state?.status === 'error' && isConsoleMfaRequiredError(state.error)) {
-    return true
-  }
-
-  return false
-}
-
-/** Auth routes: also fetch when a session exists but account is not in any cache yet. */
-export function shouldRevalidateConsoleAccountOnAuthRoute(
-  queryClient: QueryClient,
-  revision: number = getConsoleAccountQueryRevision(),
-): boolean {
-  if (shouldRevalidateConsoleAccount(queryClient, revision)) return true
-  if (!hasLikelyConsoleSession()) return false
-
-  const { queryKey } = consoleAccountQueryOptions({ revision })
-  const hasAccount =
-    getConsoleAccountFromSingleton(revision) ??
-    queryClient.getQueryData<Models.User>(queryKey)
-  return !hasAccount
-}
-
-/**
- * Force a fresh `account.get`, then sync the module singleton and React Query.
- * Use after sign-in, sign-up, MFA, and when clearing stale guest cache on auth pages.
- */
-export async function refreshConsoleAccountAfterAuth(
-  queryClient: QueryClient,
-): Promise<Models.User> {
-  purgeConsoleAccountCaches(queryClient)
-  const revision = getConsoleAccountQueryRevision()
-  const account = await fetchConsoleAccount({ revision, force: true })
-  commitConsoleAccountToCaches(queryClient, account, revision)
-  return account
-}
-
-export async function ensureConsoleAccountOnAuthRoute(
-  queryClient: QueryClient,
-): Promise<void> {
-  if (!shouldRevalidateConsoleAccountOnAuthRoute(queryClient)) return
-  try {
-    await refreshConsoleAccountAfterAuth(queryClient)
-  } catch {
-    // Guest on auth pages is expected.
-  }
-}
-
-/** Prefetch or refresh console account for protected route loaders. */
-export async function ensureConsoleAccountQueryData(
-  queryClient: QueryClient,
-): Promise<Models.User | undefined> {
-  if (shouldRevalidateConsoleAccountOnAuthRoute(queryClient)) {
-    try {
-      return await refreshConsoleAccountAfterAuth(queryClient)
-    } catch {
-      return undefined
-    }
-  }
-
-  try {
-    return await queryClient.ensureQueryData(consoleAccountQueryOptions())
-  } catch {
-    return undefined
-  }
 }
 
 // ============================================================================
@@ -992,6 +828,42 @@ export function useUpdateSessionInvalidation(
 }
 
 /**
+ * Hook to sign out every user in the project
+ *
+ * @param projectId - The project ID
+ */
+export function useDeleteProjectSessions(projectId: string | null | undefined) {
+  return useMutation({
+    mutationFn: async () => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+
+      return await sdk.forProject(projectId).project.deleteSessions()
+    },
+  })
+}
+
+/**
+ * Hook to force every user in the project to reset their password
+ *
+ * @param projectId - The project ID
+ */
+export function useDeleteProjectPasswords(
+  projectId: string | null | undefined,
+) {
+  return useMutation({
+    mutationFn: async () => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+
+      return await sdk.forProject(projectId).project.deletePasswords()
+    },
+  })
+}
+
+/**
  * Hook to update project mock phone numbers
  *
  * @param projectId - The project ID
@@ -1217,6 +1089,52 @@ export function useUpdateDenyCorporateEmailPolicy(
       return await projectEmailPolicyService(
         projectId,
       ).updateDenyCorporateEmailPolicy({ enabled })
+    },
+    onSuccess: () => {
+      invalidateProjectAuthQueries(queryClient, projectId)
+    },
+  })
+}
+
+/**
+ * Hook to update the deny realtime guests policy.
+ */
+export function useUpdateDenyRealtimeGuestsPolicy(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .project.updateDenyRealtimeGuestsPolicy({ enabled })
+    },
+    onSuccess: () => {
+      invalidateProjectAuthQueries(queryClient, projectId)
+    },
+  })
+}
+
+/**
+ * Hook to update the account switching (account devices) policy.
+ */
+export function useUpdateAccountDevicesPolicy(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .project.updateAccountDevicesPolicy({ enabled })
     },
     onSuccess: () => {
       invalidateProjectAuthQueries(queryClient, projectId)
@@ -1507,7 +1425,7 @@ export function useDeleteAccountPasskey() {
  */
 function diffAccountPrefs(
   previous: Record<string, unknown> | undefined,
-  next: Record<string, string | number | boolean>,
+  next: Record<string, unknown>,
 ): {
   added: Record<string, unknown>
   changed: Record<string, { from: unknown; to: unknown }>
@@ -1545,6 +1463,7 @@ function getAccountPrefsCallerStack(): string[] {
       .filter((line) => {
         if (!line) return false
         if (line.includes('updateAccountPrefs')) return false
+        if (line.includes('changeAccountPrefs')) return false
         if (line.includes('getAccountPrefsCallerStack')) return false
         if (line.includes('diffAccountPrefs')) return false
         if (line.includes('node_modules')) return false
@@ -1569,9 +1488,48 @@ function getAccountPrefsCallerStack(): string[] {
  *   in-memory singleton. Needed after optimistic cache patches (the singleton
  *   already looks like the write, so the unchanged check would skip the API).
  */
-export async function updateAccountPrefs(
+export function updateAccountPrefs(
   prefs: Record<string, unknown>,
   reason = 'unknown',
+  options?: { force?: boolean },
+): Promise<Models.User | undefined> {
+  // Captured before the queue, which would hide the caller.
+  const caller = getAccountPrefsCallerStack()
+  return queueAccountPrefsWrite(() =>
+    writeAccountPrefs(prefs, reason, caller, options),
+  )
+}
+
+/**
+ * Change account preferences against the server's latest copy. The read and
+ * the write take one turn in this tab's write queue, so no other write from
+ * this tab lands between them. Writes from other tabs and devices still can:
+ * `updatePrefs` replaces every key at once.
+ *
+ * @param change - Builds the full prefs to save from the latest prefs.
+ * @param reason - Short label for debug logs.
+ */
+export function changeAccountPrefs(
+  change: (latest: Record<string, unknown>) => Record<string, unknown>,
+  reason = 'unknown',
+  options?: { force?: boolean },
+): Promise<Models.User | undefined> {
+  const caller = getAccountPrefsCallerStack()
+  return queueAccountPrefsWrite(async (isCurrent) => {
+    const latest = (await sdk.forConsole.account.getPrefs()) as Record<
+      string,
+      unknown
+    >
+    // The sign-in may have changed while the read was pending.
+    if (!isCurrent()) return undefined
+    return writeAccountPrefs(change(latest), reason, caller, options)
+  })
+}
+
+async function writeAccountPrefs(
+  prefs: Record<string, unknown>,
+  reason: string,
+  caller: string[],
   options?: { force?: boolean },
 ): Promise<Models.User | undefined> {
   if (hasConsoleImpersonationSessionTarget()) {
@@ -1586,7 +1544,6 @@ export async function updateAccountPrefs(
     Object.keys(diff.added).length > 0 ||
     Object.keys(diff.changed).length > 0 ||
     diff.removed.length > 0
-  const caller = getAccountPrefsCallerStack()
   const force = options?.force === true
 
   if (!hasDiff && !force) {
@@ -1749,26 +1706,33 @@ export function useToggleFeatureNotification() {
 /**
  * Persist dismissal of a console banner in `console.dismissedBanners`.
  */
+export async function dismissConsoleBannerForAccount(
+  queryClient: QueryClient,
+  bannerId: string,
+) {
+  const account = getConsoleAccountFromCache(queryClient)
+
+  if (!account) {
+    throw new Error('Account data not available')
+  }
+
+  const updatedPrefs = mergeDismissedBannerPrefs(account.prefs, bannerId)
+  const updatedAccount = await updateAccountPrefs(
+    updatedPrefs,
+    'dismiss-console-banner',
+  )
+  syncConsoleAccountAfterMutation(queryClient, {
+    apiResult: updatedAccount,
+  })
+  return updatedAccount
+}
+
 export function useDismissConsoleBanner() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (bannerId: string) => {
-      const account = getConsoleAccountFromCache(queryClient)
-
-      if (!account) {
-        throw new Error('Account data not available')
-      }
-
-      const updatedPrefs = mergeDismissedBannerPrefs(account.prefs, bannerId)
-
-      return await updateAccountPrefs(updatedPrefs, 'dismiss-console-banner')
-    },
-    onSuccess: (updatedAccount) => {
-      syncConsoleAccountAfterMutation(queryClient, {
-        apiResult: updatedAccount,
-      })
-    },
+    mutationFn: (bannerId: string) =>
+      dismissConsoleBannerForAccount(queryClient, bannerId),
   })
 }
 
@@ -1802,62 +1766,22 @@ export function useClearConsoleBannerDismissal() {
 }
 
 /**
- * Persist dismissal of the project Agents landing in
- * `console.agents.dismissedProjectIds`.
+ * Record in `console.previews.seenAt` that the user opened the previews popover.
  */
-export function useDismissProjectAgentsLanding() {
+export function useMarkExperimentsSeen() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (projectId: string) => {
+    mutationFn: async (seenAt: Date) => {
       const account = getConsoleAccountFromCache(queryClient)
 
       if (!account) {
         throw new Error('Account data not available')
       }
 
-      const updatedPrefs = mergeAgentsDismissedProjectIdsPrefs(
-        account.prefs,
-        projectId,
-      )
+      const updatedPrefs = mergeExperimentsSeenAtPrefs(account.prefs, seenAt)
 
-      return await updateAccountPrefs(
-        updatedPrefs,
-        'dismiss-project-agents-landing',
-      )
-    },
-    onSuccess: (updatedAccount) => {
-      syncConsoleAccountAfterMutation(queryClient, {
-        apiResult: updatedAccount,
-      })
-    },
-  })
-}
-
-/**
- * Persist dismissal of the Premium Geo DB overview promo for a project in
- * `console.premiumGeoOverview.dismissedProjectIds`.
- */
-export function useDismissPremiumGeoOverviewPromo() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (projectId: string) => {
-      const account = getConsoleAccountFromCache(queryClient)
-
-      if (!account) {
-        throw new Error('Account data not available')
-      }
-
-      const updatedPrefs = mergePremiumGeoOverviewDismissedProjectIdsPrefs(
-        account.prefs,
-        projectId,
-      )
-
-      return await updateAccountPrefs(
-        updatedPrefs,
-        'dismiss-premium-geo-overview-promo',
-      )
+      return await updateAccountPrefs(updatedPrefs, 'mark-experiments-seen')
     },
     onSuccess: (updatedAccount) => {
       syncConsoleAccountAfterMutation(queryClient, {
@@ -2330,148 +2254,6 @@ export function useApiExplorerResponseSplitLayout(
     API_EXPLORER_RESPONSE_SPLIT_DEFAULT_LAYOUT,
     mergeApiExplorerResponseSplitLayoutIntoPrefs,
   )
-}
-
-/** Templates | canvas | properties column split (`console.coverGenerator.columnsLayout`). */
-export function useCoverGeneratorColumnsLayout(
-  account: ConsoleAccountCache | undefined,
-) {
-  return usePersistedPanelLayoutPref(
-    account,
-    parseCoverGeneratorColumnsLayout,
-    normalizeCoverGeneratorColumnsLayout,
-    COVER_GENERATOR_COLUMNS_DEFAULT_LAYOUT,
-    mergeCoverGeneratorColumnsLayoutIntoPrefs,
-  )
-}
-
-/** Diagram generator: properties | layers split in diagram generator (`console.diagramGenerator.propertiesSplitLayout`). */
-export function useDiagramGeneratorPropertiesSplitLayout(
-  account: ConsoleAccountCache | undefined,
-) {
-  return usePersistedPanelLayoutPref(
-    account,
-    parseDiagramGeneratorPropertiesSplitLayout,
-    normalizeDiagramGeneratorPropertiesSplitLayout,
-    DIAGRAM_GENERATOR_PROPERTIES_SPLIT_DEFAULT_LAYOUT,
-    mergeDiagramGeneratorPropertiesSplitLayoutIntoPrefs,
-  )
-}
-
-/** Left/right panel visibility for the generator (`console.generator.panelVisibility`). */
-export function useGeneratorPanelVisibility(
-  account: ConsoleAccountCache | undefined,
-) {
-  const queryClient = useQueryClient()
-  const hydratedRef = useRef(false)
-  const visibilityRef = useRef<GeneratorPanelVisibility>(
-    GENERATOR_PANEL_VISIBILITY_DEFAULT,
-  )
-  const [visibility, setVisibility] = useState<GeneratorPanelVisibility>(() =>
-    readGeneratorPanelVisibilityFromStorage(),
-  )
-
-  useEffect(() => {
-    if (!account) {
-      hydratedRef.current = false
-      return
-    }
-    if (hydratedRef.current) return
-    hydratedRef.current = true
-    const parsed =
-      parseGeneratorPanelVisibility(account.prefs as UserPrefs | undefined) ??
-      readGeneratorPanelVisibilityFromStorage()
-    visibilityRef.current = parsed
-    setVisibility(parsed)
-  }, [account])
-
-  const updateMutation = useMutation({
-    mutationFn: async (value: GeneratorPanelVisibility) => {
-      if (!account) {
-        throw new Error('Account data not available')
-      }
-      return await updateAccountPrefs(
-        mergeGeneratorPanelVisibilityIntoPrefs(
-          (account.prefs ?? {}) as UserPrefs,
-          value,
-        ),
-        'generator-panel-visibility',
-      )
-    },
-    onMutate: async (value) => {
-      queryClient.setQueriesData<{ prefs?: Record<string, unknown> }>(
-        { queryKey: ['account', 'console'] },
-        (current) =>
-          current
-            ? {
-                ...current,
-                prefs: mergeGeneratorPanelVisibilityIntoPrefs(
-                  (current.prefs ?? {}) as UserPrefs,
-                  value,
-                ),
-              }
-            : current,
-      )
-    },
-    onSuccess: (updatedAccount) => {
-      syncConsoleAccountAfterMutation(queryClient, {
-        apiResult: updatedAccount,
-      })
-    },
-  })
-
-  const persistVisibility = useCallback(
-    (value: GeneratorPanelVisibility) => {
-      writeGeneratorPanelVisibilityToStorage(value)
-      if (account) updateMutation.mutate(value)
-    },
-    [account, updateMutation],
-  )
-
-  const setLeftOpen = useCallback(
-    (open: boolean | ((prev: boolean) => boolean)) => {
-      setVisibility((prev) => {
-        const nextLeft = typeof open === 'function' ? open(prev.left) : open
-        if (nextLeft === prev.left) return prev
-        const next = { ...prev, left: nextLeft }
-        visibilityRef.current = next
-        persistVisibility(next)
-        return next
-      })
-    },
-    [persistVisibility],
-  )
-
-  const setRightOpen = useCallback(
-    (open: boolean | ((prev: boolean) => boolean)) => {
-      setVisibility((prev) => {
-        const nextRight = typeof open === 'function' ? open(prev.right) : open
-        if (nextRight === prev.right) return prev
-        const next = { ...prev, right: nextRight }
-        visibilityRef.current = next
-        persistVisibility(next)
-        return next
-      })
-    },
-    [persistVisibility],
-  )
-
-  const toggleLeft = useCallback(() => {
-    setLeftOpen((prev) => !prev)
-  }, [setLeftOpen])
-
-  const toggleRight = useCallback(() => {
-    setRightOpen((prev) => !prev)
-  }, [setRightOpen])
-
-  return {
-    leftOpen: visibility.left,
-    rightOpen: visibility.right,
-    setLeftOpen,
-    setRightOpen,
-    toggleLeft,
-    toggleRight,
-  }
 }
 
 /** Open services product group in the API explorer (`console.apiExplorer.expandedProductGroup`). */

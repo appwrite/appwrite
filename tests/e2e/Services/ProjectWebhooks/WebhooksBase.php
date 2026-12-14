@@ -58,9 +58,27 @@ trait WebhooksBase
 
     public static function getWebhookSignature(array $webhook, string $signatureKey): string
     {
-        $payload = json_encode($webhook['data']);
+        $payload = $webhook['body'];
         $url     = $webhook['url'];
         return base64_encode(hash_hmac('sha1', $url . $payload, $signatureKey, true));
+    }
+
+    /**
+     * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
+     * signature over "deliveryId.timestamp.body".
+     */
+    protected function assertSignature256(array $webhook, string $signatureKey): void
+    {
+        $deliveryId = $webhook['headers']['X-Appwrite-Webhook-Delivery-Id'] ?? '';
+        $timestamp = $webhook['headers']['X-Appwrite-Webhook-Timestamp'] ?? '';
+
+        $this->assertNotEmpty($deliveryId);
+        $this->assertTrue(\ctype_digit($timestamp));
+        $this->assertLessThanOrEqual(300, \abs(\time() - (int) $timestamp));
+        $this->assertSame(
+            'sha256=' . \hash_hmac('sha256', $deliveryId . '.' . $timestamp . '.' . $webhook['body'], $signatureKey),
+            $webhook['headers']['X-Appwrite-Webhook-Signature-256'] ?? ''
+        );
     }
 
     /**
@@ -1517,7 +1535,7 @@ trait WebhooksBase
 
         $webhook = $this->getLastRequest($this->webhookEventProbe("teams.{$id}.update.prefs"));
         $signatureKey = $this->getProject()['signatureKey'];
-        $payload = json_encode($webhook['data']);
+        $payload = $webhook['body'];
         $url     = $webhook['url'];
         $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $signatureKey, true));
 

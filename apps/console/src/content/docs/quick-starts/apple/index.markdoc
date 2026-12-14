@@ -32,6 +32,8 @@ Head to the [Appwrite Console](https://cloud.appwrite.io/console).
 
 If this is your first time using Appwrite, create an account and create your first project.
 
+{% partial file="zero-no-account.md" /%}
+
 Then, under **Add a platform**, add an **Apple app**. Choose any of **iOS**, **macOS**, **watchOS** or **tvOS** as your Apple platform. If you are creating a multi-platform app, you can add more platforms later.
 
 Add your app's **product name** and **bundle identifier**, your bundle identifier is the one entered when creating an Xcode project. For existing projects, you should use the **bundle identifier** from your project files **Identity** section.
@@ -52,7 +54,7 @@ The SDK requires Xcode 16.3 or later and supports iOS 15, macOS 12, tvOS 15 and 
 
 In the **Package URL** search box, enter https://github.com/appwrite/sdk-for-apple. 
 
-Once the SDK is found, use `21.0.0` as version, select **Up to Next Major Version** as your **Dependency Rule** and click **Add Package**.
+Once the SDK is found, use `21.1.1` as version, select **Up to Next Major Version** as your **Dependency Rule** and click **Add Package**.
 
 When dependency resolution is complete, click **Add Package** again to add the SDK package to your target.
 
@@ -242,3 +244,10 @@ Use the [Appwrite CLI](/docs/products/databases/type-generation) to generate mod
 {% section #step-7 step=7 title="All set" %}
 Run your project by clicking **Start active scheme** in Xcode.
 {% /section %}
+
+# Next steps {% #next-steps %}
+
+- **Sign in with Apple:** use [native sign-in](/docs/products/auth/native-sign-in#apple) to exchange the ID token from `AuthenticationServices` for an Appwrite session, without a web redirect.
+- **Realtime data:** subscribe to database changes with [Realtime](/docs/apis/realtime), so every device sees updates as they happen.
+- **Files:** upload photos and documents to [Storage](/docs/products/storage/upload-download) and serve resized images with [image transformations](/docs/products/storage/images).
+- **Push notifications:** send them through [APNs](/docs/products/messaging/apns) or [Appwrite Push](/docs/products/messaging/appwrite-push) with Appwrite Messaging.

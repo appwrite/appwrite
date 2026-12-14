@@ -3,10 +3,11 @@ import { useLocation } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import { useProject } from '@/lib/react-query/hooks'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import { organizationPlanQueryOptions } from '@/lib/react-query/hooks/organizations'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
+import { redactUrl } from '@/lib/sentry/redact-url'
 import {
   captureExceptionWithContext,
   isSentryReportingEnabled,
@@ -50,14 +51,10 @@ function extractCurrentService(pathname: string): string | null {
 }
 
 /**
- * Provider component that sets Sentry context with user and navigation data.
- * This can be placed anywhere in the app - it gracefully handles missing auth.
+ * Sibling component that syncs Sentry user, route, and plan context on Console
+ * routes without wrapping children (safe to lazy-mount outside marketing pages).
  */
-export function SentryContextProvider({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export function SentryContextSync() {
   const location = useLocation()
   const { account, isAuthenticated } = useAuth()
   const accountUser = account as Models.User | undefined
@@ -69,13 +66,13 @@ export function SentryContextProvider({
   const orgIdFromUrl = extractOrgId(location.pathname)
   const currentOrgId = projectId
     ? (project?.teamId ?? undefined)
-    : (orgIdFromUrl ??
-        (accountUser?.prefs?.organization as string | undefined))
+    : (orgIdFromUrl ?? (accountUser?.prefs?.organization as string | undefined))
 
   // Use shared plan query so we don't duplicate API calls (loader already fetches on project pages)
   const { data: orgPlan } = useQuery({
     ...organizationPlanQueryOptions(currentOrgId),
-    enabled: !!currentOrgId && typeof window !== 'undefined' && features.billing,
+    enabled:
+      !!currentOrgId && typeof window !== 'undefined' && features.billing,
   })
 
   const skipMarketing = isMarketingPage({ pathname: location.pathname })
@@ -129,7 +126,7 @@ export function SentryContextProvider({
           projectId: routeProjectId,
           orgId,
           service,
-          fullUrl: location.href,
+          fullUrl: redactUrl(location.href),
         })
 
         if (routeProjectId) {
@@ -182,5 +179,22 @@ export function SentryContextProvider({
     }
   }, [orgPlan, skipMarketing])
 
-  return <>{children}</>
+  return null
+}
+
+/**
+ * Provider component that sets Sentry context with user and navigation data.
+ * This can be placed anywhere in the app - it gracefully handles missing auth.
+ */
+export function SentryContextProvider({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return (
+    <>
+      <SentryContextSync />
+      {children}
+    </>
+  )
 }

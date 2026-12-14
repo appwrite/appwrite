@@ -28,6 +28,7 @@ use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Request;
 use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Action;
@@ -47,6 +48,8 @@ abstract class Base extends Action
     // Cached state outlives MULTIPART_TTL until purged, so expired staging can still be found and aborted.
     protected const int MULTIPART_RETENTION = 100 * 365 * 86400;
     protected const int MULTIPART_MAX_PARTS = 10000;
+    // Page size when findObject() scans the case and accent variants of a key for the exact one.
+    protected const int FIND_OBJECT_PAGE = 100;
 
     public function __construct(string $method)
     {
@@ -77,6 +80,7 @@ abstract class Base extends Action
             ->inject('publisherForFunctions')
             ->inject('queueForWebhooks')
             ->inject('eventProcessor')
+            ->inject('plan')
             ->callback($this->action(...));
     }
 
@@ -97,9 +101,10 @@ abstract class Base extends Action
         FunctionPublisher $publisherForFunctions,
         Event $queueForWebhooks,
         EventProcessor $eventProcessor,
+        array $plan,
     ): void {
         try {
-            $this->route($request, $response, $dbForProject, $project, $team, $user, $deviceForFiles, $locks, $cache, $queueForEvents, $publisherForDeletes, $publisherForAudits, $queueForRealtime, $publisherForFunctions, $queueForWebhooks, $eventProcessor);
+            $this->route($request, $response, $dbForProject, $project, $team, $user, $deviceForFiles, $locks, $cache, $queueForEvents, $publisherForDeletes, $publisherForAudits, $queueForRealtime, $publisherForFunctions, $queueForWebhooks, $eventProcessor, $plan);
         } catch (Contention $error) {
             $this->sendError($response, 'SlowDown', 'The object is busy. Please retry.', $request->getURI(), Response::STATUS_CODE_SERVICE_UNAVAILABLE);
         } catch (AppwriteException $error) {
@@ -109,11 +114,37 @@ abstract class Base extends Action
         }
     }
 
-    abstract protected function route(Request $request, Response $response, Database $dbForProject, Document $project, Document $team, User $user, Device $deviceForFiles, callable $locks, Cache $cache, Event $queueForEvents, DeletePublisher $publisherForDeletes, AuditPublisher $publisherForAudits, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, EventProcessor $eventProcessor): void;
+    abstract protected function route(Request $request, Response $response, Database $dbForProject, Document $project, Document $team, User $user, Device $deviceForFiles, callable $locks, Cache $cache, Event $queueForEvents, DeletePublisher $publisherForDeletes, AuditPublisher $publisherForAudits, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, EventProcessor $eventProcessor, array $plan): void;
 
-    protected function authorize(Request $request, Document $project, Document $team, User $user, array $scopes): void
+    /**
+     * Verifies the request's AWS Signature V4 and makes the signing API key the request's actor, as the `api` hooks do
+     * for project API keys. A session or JWT sent alongside the signature grants nothing here, so it must not be the
+     * user events carry nor the one audits name.
+     *
+     * @return Document The actor audits record: the signing key
+     */
+    protected function authorize(Request $request, Document $project, Document $team, User $user, Event $queueForEvents, array $scopes): Document
     {
-        (new SignatureV4())->verify($request, $project, $team, $user, $scopes);
+        $key = (new SignatureV4())->verify($request, $project, $team, $user, $scopes);
+        $name = (string) $key->getAttribute('name', '');
+        $email = 'app.' . $project->getId() . '@service.' . $request->getHostname();
+
+        $queueForEvents->setUser(new User([
+            '$id' => '',
+            'status' => true,
+            'type' => ACTOR_TYPE_KEY_PROJECT,
+            'email' => $email,
+            'password' => '',
+            'name' => $name,
+        ]));
+
+        return new Document([
+            '$id' => $key->getId(),
+            '$sequence' => $key->getSequence(),
+            'name' => $name,
+            'email' => $email,
+            'type' => ACTOR_TYPE_KEY_PROJECT,
+        ]);
     }
 
     protected function parts(Request $request): array
@@ -145,6 +176,10 @@ abstract class Base extends Action
 
     protected function bucket(Database $dbForProject, string $bucketId): Document
     {
+        // The bucket ID is a segment of every object's storage path, so one such as `..` would leave the project's directory.
+        if (!(new UID())->isValid($bucketId)) {
+            throw new AppwriteException(AppwriteException::STORAGE_BUCKET_NOT_FOUND);
+        }
         $bucket = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
         if ($bucket->isEmpty() || !$bucket->getAttribute('enabled', true)) {
             throw new AppwriteException(AppwriteException::STORAGE_BUCKET_NOT_FOUND);
@@ -296,6 +331,10 @@ abstract class Base extends Action
             }
         }
         $this->validateFileConstraints($bucket, (string) ($upload['name'] ?? $upload['key'] ?? ''), $size);
+        // Completion requires part 1 and a retry must resend the same bytes, so part 1 decides the type.
+        if ($partNumber === 1) {
+            $this->validateContent($bucket, (string) ($upload['name'] ?? $upload['key'] ?? ''), $body);
+        }
 
         $metadata = $upload['metadata'] ?? [];
         $deviceMetadata = $metadata['device'] ?? [];
@@ -450,6 +489,24 @@ abstract class Base extends Action
     }
 
     /**
+     * Same rule as the REST upload: a signed extension must sniff as one of the bucket's allowed formats.
+     */
+    protected function validateContent(Document $bucket, string $name, string $body): void
+    {
+        $allowed = $bucket->getAttribute('allowedFileExtensions', []);
+        $formats = Config::getParam('storage-formats');
+        if (empty($allowed) || !isset($formats['signatures'][\strtolower(\pathinfo($name, PATHINFO_EXTENSION))])) {
+            return;
+        }
+
+        $mimeType = (new \finfo(FILEINFO_MIME_TYPE))->buffer($body);
+        $types = \array_merge(...\array_map(fn (string $extension): array => $formats['signatures'][\strtolower(\ltrim($extension, '.'))] ?? [], $allowed));
+        if (!\in_array($mimeType, $types, true)) {
+            throw new AppwriteException(AppwriteException::STORAGE_FILE_TYPE_UNSUPPORTED, 'File content type not allowed');
+        }
+    }
+
+    /**
      * The gateway does not scan objects, so it refuses writes the REST upload would scan.
      */
     protected function validateAntivirus(Document $bucket, Device $deviceForFiles, int $size): void
@@ -563,13 +620,13 @@ abstract class Base extends Action
         ));
     }
 
-    protected function enqueueAudit(AuditPublisher $publisherForAudits, Request $request, Document $project, User $user, string $event, Document $resource, string $resourceType): void
+    protected function enqueueAudit(AuditPublisher $publisherForAudits, Request $request, Document $project, Document $actor, string $event, Document $resource, string $resourceType): void
     {
         $publisherForAudits->enqueue(new AuditMessage(
             event: $event,
             payload: [],
             project: $project,
-            user: $user,
+            user: $actor,
             resource: $resourceType . '/' . $resource->getId(),
             mode: 'api',
             ip: $request->getIP(),
@@ -578,8 +635,31 @@ abstract class Base extends Action
         ));
     }
 
-    protected function createBucket(Database $dbForProject, string $bucketId): void
+    /**
+     * The per-file limit a new bucket gets, as the REST endpoint gives it: the plan's fileSize
+     * (in MB), or the platform's storage limit where the plan sets none.
+     *
+     * @param array<string, mixed> $plan
+     */
+    public static function maximumFileSize(array $plan): int
     {
+        if (empty($plan['fileSize'])) {
+            return (int) System::getEnv('_APP_STORAGE_LIMIT', 0);
+        }
+
+        return (int) $plan['fileSize'] * 1000 * 1000;
+    }
+
+    /**
+     * @param array<string, mixed> $plan The organization's plan, which caps each file
+     */
+    protected function createBucket(Database $dbForProject, string $bucketId, array $plan): void
+    {
+        $validator = new UID();
+        if (!$validator->isValid($bucketId)) {
+            throw new AppwriteException(AppwriteException::GENERAL_ARGUMENT_INVALID, $validator->getDescription());
+        }
+
         $files = (Config::getParam('collections', [])['buckets'] ?? [])['files'] ?? [];
         if (empty($files)) {
             throw new AppwriteException(AppwriteException::GENERAL_SERVER_ERROR, 'Files collection is not configured.');
@@ -596,7 +676,7 @@ abstract class Base extends Action
                 '$collection' => 'buckets',
                 '$permissions' => $permissions,
                 'name' => $bucketId,
-                'maximumFileSize' => (int) System::getEnv('_APP_STORAGE_LIMIT', 0),
+                'maximumFileSize' => self::maximumFileSize($plan),
                 'allowedFileExtensions' => [],
                 'fileSecurity' => false,
                 'enabled' => true,
@@ -639,6 +719,7 @@ abstract class Base extends Action
         $folder = $object['folder'];
         $name = $object['name'];
         $this->validateFileConstraints($bucket, $name, \strlen($body));
+        $this->validateContent($bucket, $name, $body);
         $previousPath = $existing?->getAttribute('path', '') ?? '';
         $path = $existing === null
             ? $this->path($deviceForFiles, $bucket, $fileId, $name)
@@ -821,11 +902,6 @@ abstract class Base extends Action
             }
         }
 
-        $sse = $request->getHeaderLine('x-amz-server-side-encryption');
-        if ($sse !== '') {
-            $metadata['serverSideEncryption'] = $sse;
-        }
-
         foreach ([
             'cache-control' => 'cacheControl',
             'content-disposition' => 'contentDisposition',
@@ -849,23 +925,6 @@ abstract class Base extends Action
         return $metadata;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    protected function deleteObjectKeys(string $body): array
-    {
-        if (!\preg_match_all('/<Key>\s*([^<]+)\s*<\/Key>/', $body, $matches)) {
-            return [];
-        }
-
-        return \array_map('html_entity_decode', $matches[1]);
-    }
-
-    protected function deleteQuiet(string $body): bool
-    {
-        return \preg_match('/<Quiet>\s*true\s*<\/Quiet>/i', $body) === 1;
-    }
-
     protected function getObject(Database $dbForProject, Document $bucket, string $key): Document
     {
         $file = $this->findObject($dbForProject, $bucket, $key);
@@ -880,13 +939,31 @@ abstract class Base extends Action
         $collection = 'bucket_' . $bucket->getSequence();
         $object = $this->objectPath($key);
         // Storage allows duplicate names; like listings, a key resolves to its oldest file.
-        $file = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->findOne($collection, [
-            Query::equal('folder', [$object['folder']]),
-            Query::equal('name', [$object['name']]),
-            Query::orderAsc('$sequence'),
-        ]));
+        // The database compares folder and name without case or accents, so `a/X.txt` also matches `a/x.txt`.
+        // S3 keys are exact, so keep only a file whose key is byte-for-byte the requested one.
+        $cursor = null;
+        do {
+            $queries = [
+                Query::equal('folder', [$object['folder']]),
+                Query::equal('name', [$object['name']]),
+                Query::orderAsc('$sequence'),
+                Query::limit(self::FIND_OBJECT_PAGE),
+            ];
+            if ($cursor !== null) {
+                $queries[] = Query::cursorAfter($cursor);
+            }
 
-        return $file->isEmpty() ? null : $file;
+            $files = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->find($collection, $queries));
+            foreach ($files as $file) {
+                if ($file->getAttribute('folder', '') === $object['folder'] && $file->getAttribute('name') === $object['name']) {
+                    return $file;
+                }
+            }
+
+            $cursor = \end($files) ?: null;
+        } while (\count($files) === self::FIND_OBJECT_PAGE);
+
+        return null;
     }
 
     /**

@@ -9,7 +9,7 @@ import {
 import { DOMAINS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { Query } from '@appwrite.io/console'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 
 export const Route = createFileRoute(
   '/_public/projects/$projectId/sites/$siteId',
@@ -50,13 +50,16 @@ export const Route = createFileRoute(
 
       // Fetch critical data before rendering to prevent layout shifts
       await Promise.all([
-        // Fetch recent deployments (first 4)
+        // Fetch recent deployments for the overview tab
         queryClient.ensureQueryData(
-          siteDeploymentsQueryOptions(projectId, siteId, 0, 4, [
+          siteDeploymentsQueryOptions(projectId, siteId, 0, 5, [
             Query.select([
               'status',
               'type',
               'resourceId',
+              'buildSize',
+              'sourceSize',
+              'buildDuration',
               'providerRepositoryUrl',
               'providerRepositoryOwner',
               'providerRepositoryName',

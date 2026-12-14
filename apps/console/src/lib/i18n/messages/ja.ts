@@ -72,28 +72,21 @@ export const jaCatalog: EnCatalog = {
       accountMenu: {
         ...enCatalog.app.header.accountMenu,
         user: 'ユーザー',
-        account: 'アカウント',
-        projects: 'プロジェクト',
-        domains: 'ドメイン',
+        goToConsole: 'コンソールへ移動',
         memberSince: '登録日',
-        accountStatus: 'アカウントステータス',
         accountId: 'アカウント ID',
         copyAccountId: 'アカウント ID をコピー',
         copied: 'コピーしました',
-        active: '有効',
-        inactive: '無効',
         twoFactorEnabled: '2FA 有効',
         twoFactorDisabled: '2FA 無効',
         passwordBreached: 'パスワード漏洩あり',
-        console: 'コンソール',
         home: 'ホーム',
         docs: 'ドキュメント',
         changelog: '変更履歴',
         admin: '管理',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'ダッシュボード',
         impersonate: 'なりすまし',
+        hideHolidayDecorations: 'ホリデー装飾を非表示',
       },
       search: {
         ...enCatalog.app.header.search,
@@ -124,6 +117,7 @@ export const jaCatalog: EnCatalog = {
         github: 'GitHub',
         x: 'X',
         youtube: 'YouTube',
+        youtubeChannels: 'YouTube チャンネル',
         linkedIn: 'LinkedIn',
         instagram: 'Instagram',
         discord: 'Discord',
@@ -158,13 +152,17 @@ export const jaCatalog: EnCatalog = {
           storage: 'ストレージ',
           functions: 'Functions',
           messaging: 'メッセージング',
+          videos: '動画',
           realtime: 'Realtime',
           agent: 'Agent',
+          zero: 'Zero',
           hosting: 'ホスティング',
           domains: 'Domains',
           network: 'Network',
           analytics: 'アナリティクス',
           firewall: 'Firewall',
+          reviews: 'コードレビュー',
+          mcp1: 'MCP1',
         },
         learn: {
           ...enCatalog.app.footer.expanded.learn,
@@ -215,6 +213,7 @@ export const jaCatalog: EnCatalog = {
           vsPlanetScale: 'Appwrite vs. PlanetScale', // pragma: allowlist secret
           vsPostHog: 'Appwrite vs. PostHog', // pragma: allowlist secret
           vsPlausible: 'Appwrite vs. Plausible', // pragma: allowlist secret
+          vsMux: 'Appwrite vs. Mux', // pragma: allowlist secret
           nextjsHosting: 'Next.js ホスティング',
           reactHosting: 'React ホスティング',
           vueHosting: 'Vue.js ホスティング',
@@ -238,17 +237,18 @@ export const jaCatalog: EnCatalog = {
         apps: 'アプリ',
         agents: 'Agents',
         apiKeys: 'API キー',
-        explorer: 'Explorer',
+        playground: 'プレイグラウンド',
         auth: '認証',
         databases: 'データベース',
         storage: 'ストレージ',
         functions: 'Functions',
         messaging: 'メッセージング',
         videos: '動画',
+        sandboxes: 'サンドボックス',
+        reviews: 'コードレビュー',
         sites: 'サイト',
         distribution: 'Distribution',
         activity: 'アクティビティ',
-        realtime: 'Realtime',
         logs: 'ログ',
         usage: '使用量',
         analytics: 'アナリティクス',
@@ -297,12 +297,31 @@ export const jaCatalog: EnCatalog = {
       ...enCatalog.website.home,
       seoDescription:
         'Appwrite は、認証、データベース、ストレージ、Functions、メッセージング、サイトを備えたオープンソースの開発者向けプラットフォームです。エージェントと開発者のためのオープンソースクラウド。', // pragma: allowlist secret
-      announcementNew: 'Breaking',
-      announcementText: 'Appwrite 2.0 の発表を嬉しく思います',
+      announcementNew: 'Init 5',
+      announcementText: 'TablesDB で JOIN と集計',
       heroTitleLineOne: 'エージェント＆開発者のための',
       heroTitleLineTwo: 'オープンソースクラウド',
+      heroTitleVariants: {
+        team: { lineOne: '数百人のチームのように', lineTwo: '開発しよう' },
+        backend: {
+          lineOne: 'あらゆるアプリのための',
+          lineTwo: 'バックエンドとホスティング',
+        },
+        agent: {
+          lineOne: 'AI エージェントが作ったものを',
+          lineTwo: 'そのままリリース',
+        },
+        factory: {
+          lineOne: 'あなたのソフトウェア工場は',
+          lineTwo: 'ここから始まる',
+        },
+        'open-factory': {
+          lineOne: 'オープンソースの',
+          lineTwo: 'ソフトウェア工場',
+        },
+      },
       heroDescriptionLineOne:
-        'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストの OSS プラットフォームです。', // pragma: allowlist secret
+        'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'エージェントに Auth、DB、ストレージ、Functions、メッセージング、Realtime、ホスティングを提供し、すべてが一つの場所に。',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -312,12 +331,7 @@ export const jaCatalog: EnCatalog = {
         '使用量グラフ、アプリ、API キーを表示する Appwrite コンソールの概要', // pragma: allowlist secret
       startProject: 'プロジェクトを開始',
       viewDocs: 'ドキュメントを見る',
-      mcpIncluded: 'MCP 同梱',
       toolsHeading: 'お気に入りのフレームワーク、言語、エージェント向けに最適化',
-      productsHeadingLineOne: '必要なサービスをすべて',
-      productsHeadingLineTwo: '一つのプラットフォームに',
-      productsDescription:
-        '最初のプロトタイプから本番スケールまで、統一感のあるモジュラープロダクトで構築できます。',
       securityHeading: 'アーキテクチャのすべてのレイヤーに組み込まれたセキュリティ',
       securityDescription:
         'セキュリティファーストのアプローチにより、Appwrite はプロダクトとユーザーをデフォルトで安全に保ち、厳格なポリシーへの準拠を容易にします。', // pragma: allowlist secret
@@ -374,7 +388,32 @@ export const jaCatalog: EnCatalog = {
           'トラフィックルール、不正利用コントロール、エッジセキュリティでアプリを保護します。',
         realtimeDescription:
           'プロジェクト全体のイベントをリアルタイムで購読し、反応できます。',
-        firewallNewLabel: '新着',
+      },
+      productBoard: {
+        headingLineOne: 'ほかはすべて',
+        headingLineTwo: 'この部分集合',
+        description:
+          '最初のテーブルから深夜3時のアラートまで、すべてのプロダクトがひとつのプラットフォームに組み込まれています。コンソールもひとつ、請求もひとつ。つなぎ合わせる手間はありません。',
+        newLabel: '新着',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          '一度アップロードするだけで、字幕付きのアダプティブな HLS・DASH・CMAF を配信。プレーヤーはどこにでも埋め込めます。',
+        domainsDescription:
+          '160 以上の TLD でドメインを検索・購入・移管。Appwrite DNS と証明書の発行もおまかせです。',
+        analyticsDescription:
+          'Sites と Auth に組み込まれた Cookie 不要のアナリティクス。サインイン済みのユーザーを名前で、ページごと・イベントごとに追えます。ボットや AI エージェントも識別されます。',
+        monitorsDescription:
+          '使用量のしきい値や失敗したエンドポイントをアラート。Beep でスマートフォンに、またはメールや Webhook で受け取れます。',
+        reviewsDescription:
+          'GitHub・GitLab・Gitea・Bitbucket のすべてのプルリクエストを AI がコードレビュー。デプロイのすぐ隣で確認できます。',
+      },
+      agentZero: {
+        question: 'エージェントですか？',
+        action: 'ログイン不要の Zero で始めよう',
       },
     },
     products: {
@@ -384,6 +423,8 @@ export const jaCatalog: EnCatalog = {
         startBuilding: '構築を開始',
         viewDocs: 'ドキュメントを見る',
         viewPricing: '料金を見る',
+        appStore: 'App Store からダウンロード',
+        googlePlay: 'Google Play で入手',
       },
       productNames: {
         ...enCatalog.website.products.productNames,
@@ -392,8 +433,10 @@ export const jaCatalog: EnCatalog = {
         storage: 'ストレージ',
         functions: 'Functions',
         messaging: 'メッセージング',
+        videos: '動画',
         sites: 'サイト',
         analytics: 'アナリティクス',
+        reviews: 'コードレビュー',
       },
       explore: {
         ...enCatalog.website.products.explore,
@@ -422,16 +465,21 @@ export const jaCatalog: EnCatalog = {
           storageTagline: 'CDN でファイルをアップロード、変換、配信。',
           functionsTagline: '大規模な API、Cron ジョブ、イベントハンドラー。',
           messagingTagline: 'トピックとターゲットでメール、SMS、プッシュ。',
+          videosTagline: '字幕付きのアダプティブ HLS、DASH、CMAF ストリーミング。',
           sitesTagline: 'Git から静的、SSR、CSR デプロイ。',
           realtimeName: 'Realtime',
           realtimeTagline: 'ライブイベント、チャンネル、プレゼンス。',
           agentName: 'Agent',
           agentTagline: 'チャットでプロジェクトを確認し、承認済みの操作を実行。',
+          zeroTagline: 'あなたやエージェントのための本物のプロジェクト。サインアップ不要。',
           domainsName: 'Domains',
           domainsTagline: 'ドメインの検索、購入、移管、管理。',
-          analyticsTagline: 'Cookie 不要の Web・アプリ分析。ボットと AI も可視化。',
+          analyticsTagline: 'Sites と Auth に組み込まれた、Cookie 不要の分析。',
+          monitorsTagline: '使用量のしきい値と、応答しないエンドポイントを通知。',
+          beepTagline: 'すべてのプロジェクトのアラートと使用量を、スマートフォンで。',
           firewallName: 'Firewall',
           firewallTagline: 'プロジェクトルールで拒否、レート制限、リダイレクト。',
+          reviewsTagline: 'デプロイと同じ場所で、すべてのプルリクエストを AI がコードレビュー。',
           advisorName: 'Advisor',
           advisorTagline: 'セキュリティとパフォーマンスのインサイト。',
         },

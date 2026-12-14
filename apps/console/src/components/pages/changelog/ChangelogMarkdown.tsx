@@ -15,6 +15,7 @@ import {
 import { Info } from '@/components/pages/docs/markdoc/Info'
 import { MultiCode } from '@/components/pages/docs/markdoc/MultiCode'
 import { DocsImage } from '@/components/pages/docs/markdoc/DocsImage'
+import { Video } from '@/components/pages/docs/markdoc/Video'
 import {
   Blockquote,
   Heading,
@@ -94,11 +95,7 @@ const markdocComponents = {
       </a>
     </div>
   ),
-  Video: ({ src, title }: { src?: string; title?: string }) => (
-    <div className="not-prose my-6 overflow-hidden rounded-xl border border-border">
-      <video src={src} controls className="w-full" title={title} />
-    </div>
-  ),
+  Video,
   Youtube: MarkdocYoutube,
   RateLimitStrategyAnimation,
   IndexLookupAnimation,

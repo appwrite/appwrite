@@ -1,3 +1,4 @@
+import type { MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
@@ -97,8 +98,11 @@ export function useUsageChartBrushSelect({
   }
 
   const onMouseDown = useCallback(
-    (state: ChartMouseEvent) => {
-      if (!canSelect) return
+    (state: ChartMouseEvent, event?: SyntheticEvent) => {
+      // Only the primary button selects; a right-click opens the chart's menu.
+      const button =
+        event && 'button' in event ? (event as ReactMouseEvent).button : 0
+      if (!canSelect || button !== 0) return
       const index = readIndex(state)
       if (index == null) return
       selectingRef.current = true

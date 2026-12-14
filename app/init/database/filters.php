@@ -1,12 +1,13 @@
 <?php
 
+use Appwrite\Auth\EncryptionKey;
 use Appwrite\Network\Platform;
 use Appwrite\OpenSSL\OpenSSL;
+use Appwrite\Platform\Modules\Videos\Base as Videos;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Query\Schema\ColumnType;
-use Utopia\System\System;
 
 Database::addFilter(
     'casting',
@@ -159,6 +160,20 @@ Database::addFilter(
     }
 );
 
+Database::addFilter(
+    'subQueryRuleRecords',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        return $database->getAuthorization()->skip(fn () => $database
+            ->find('ruleRecords', [
+                Query::equal('ruleInternalId', [$document->getSequence()]),
+                Query::limit(APP_LIMIT_SUBQUERY),
+            ]));
+    }
+);
+
 // Dev keys were removed in 2.3.0, but installs that have not yet run the V25
 // migration still carry this filter on the projects collection. Without it
 // registered, every project document fails to decode.
@@ -194,6 +209,19 @@ Database::addFilter(
     function (mixed $value, Document $document, Database $database) {
         return  $database->getAuthorization()->skip(fn () => $database->find('sessions', [
             Query::equal('userInternalId', [$document->getSequence()]),
+            Query::limit(APP_LIMIT_SUBQUERY),
+        ]));
+    }
+);
+
+Database::addFilter(
+    'subQueryDeviceSessions',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        return  $database->getAuthorization()->skip(fn () => $database->find('sessions', [
+            Query::equal('deviceInternalId', [$document->getSequence()]),
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));
     }
@@ -265,10 +293,10 @@ Database::addFilter(
         $resourceType = match ($document->getCollection()) {
             'functions' => ['function'],
             'sites' => ['site'],
-            default => ['function', 'site']
+            default => [],
         };
 
-        return $database->getAuthorization()->skip(fn () => $database
+        return empty($resourceType) ? [] : $database->getAuthorization()->skip(fn () => $database
             ->find('variables', [
                 Query::equal('resourceInternalId', [$document->getSequence()]),
                 Query::equal('resourceType', $resourceType),
@@ -282,7 +310,11 @@ Database::addFilter(
 Database::addFilter(
     'encrypt',
     function (mixed $value) {
-        $key = System::getEnv('_APP_OPENSSL_KEY_V1');
+        $version = EncryptionKey::version();
+        $key = EncryptionKey::get($version);
+        if ($key === '') {
+            throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
+        }
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
         $tag = null;
 
@@ -291,7 +323,7 @@ Database::addFilter(
             'method' => OpenSSL::CIPHER_AES_128_GCM,
             'iv' => \bin2hex($iv),
             'tag' => \bin2hex($tag ?? ''),
-            'version' => '1',
+            'version' => $version,
         ], JSON_UNESCAPED_SLASHES);
     },
     function (mixed $value) {
@@ -299,7 +331,7 @@ Database::addFilter(
             return;
         }
         $value = json_decode($value, true);
-        $key = System::getEnv('_APP_OPENSSL_KEY_V' . $value['version']);
+        $key = EncryptionKey::get((string) $value['version']);
 
         return OpenSSL::decrypt($value['data'], $value['method'], $key, 0, hex2bin($value['iv']), hex2bin($value['tag']));
     }
@@ -485,6 +517,77 @@ Database::addFilter(
                 Query::equal('resourceInternalId', [$document->getSequence()]),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]));
+    }
+);
+
+Database::addFilter(
+    'subQueryRenditions',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        // Same find as the master manifest, for every output a manifest can request. The column is
+        // per video, so the caller keeps the renditions for its own output. Skip the video
+        // subqueries so decoding a rendition does not load its segments.
+        return $database->getAuthorization()->skip(fn () => $database->skipFilters(
+            fn () => $database->find('videosRenditions', [
+                Query::equal('videoInternalId', [$document->getSequence()]),
+                Query::equal('output', Videos::OUTPUTS),
+                Query::equal('status', [Videos::STATUS_READY]),
+                // Lowest resolution first so a player can open on the cheapest rung.
+                Query::orderAsc('height'),
+                Query::orderAsc('width'),
+                Query::orderAsc('videoBitRate'),
+                Query::limit(APP_LIMIT_SUBQUERY),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
+    }
+);
+
+Database::addFilter(
+    'subQueryCaptions',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        // Skip the video subqueries so decoding a caption does not load its segments.
+        return $database->getAuthorization()->skip(fn () => $database->skipFilters(
+            fn () => $database->find('videosCaptions', [
+                Query::equal('videoInternalId', [$document->getSequence()]),
+                Query::orderAsc(),
+                Query::limit(APP_LIMIT_SUBQUERY),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
+    }
+);
+
+Database::addFilter(
+    'subQueryRenditionSegments',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        return $database->getAuthorization()->skip(fn () => $database->find('videosRenditionsSegments', [
+            Query::equal('renditionInternalId', [$document->getSequence()]),
+            Query::orderAsc('$sequence'),
+            Query::limit(PHP_INT_MAX),
+        ]));
+    }
+);
+
+Database::addFilter(
+    'subQueryCaptionSegments',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        return $database->getAuthorization()->skip(fn () => $database->find('videosCaptionsSegments', [
+            Query::equal('captionInternalId', [$document->getSequence()]),
+            Query::orderAsc('$sequence'),
+            Query::limit(PHP_INT_MAX),
+        ]));
     }
 );
 
