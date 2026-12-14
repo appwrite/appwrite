@@ -1346,6 +1346,8 @@ export async function createDowngradeFeedback(params: {
   message: string
   fromPlanId: string
   toPlanId: string
+  /** Likelihood to recommend Appwrite, 1 to 5, null when skipped. */
+  score: number | null
 }) {
   if (!params.organizationId) {
     throw new Error('Organization ID is required')
