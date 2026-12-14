@@ -16,10 +16,8 @@ import {
 import { getConsoleAccountFromCache } from '@/lib/react-query/hooks/auth'
 import { parseTablesDbRowsListColumnsFromPrefs } from '@/lib/user-prefs-keys'
 import { ROWS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import {
-  listSearchSchema,
-  parseListSearch,
-} from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { pageTitle } from '@/lib/utils/page-title'
 import { isHttpNotFoundError } from '@/lib/utils/error-formatting'
 import { throwRedirectCollectionsDbFromTablesChild, throwRedirectPostgresDbKind, throwRedirectMysqlDbKind } from '@/lib/database-route-redirects'

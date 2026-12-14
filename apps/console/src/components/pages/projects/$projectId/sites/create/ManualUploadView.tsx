@@ -1,7 +1,7 @@
 /**
  * Manual Upload View Component
  *
- * Upload a tar.gz file containing site source code.
+ * Upload a .tar or .tar.gz file containing site source code.
  */
 
 import { useState, useRef, useEffect } from 'react'
@@ -129,7 +129,7 @@ export function ManualUploadView() {
 
     const file = files[0]
     if (!isDeploymentArchive(file)) {
-      toast.error(t('Only .tar.gz files are supported'))
+      toast.error(t('Only .tar and .tar.gz files are supported'))
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
@@ -376,7 +376,9 @@ export function ManualUploadView() {
             {t('Upload file')}
           </h3>
           <p className="text-[12px] text-muted-foreground mt-1">
-            {t('Upload a .tar.gz file containing your site source code')}
+            {t(
+              'Upload a .tar or .tar.gz file containing your site source code',
+            )}
           </p>
         </div>
         <div className="border-t border-border" />
@@ -411,10 +413,10 @@ export function ManualUploadView() {
                 <span className="text-[12px] text-muted-foreground mt-1">
                   {maxFileSizeBytes ? (
                     <>
-                      {t('Only .tar.gz files up to')} {maxMb}MB
+                      {t('Only .tar and .tar.gz files up to')} {maxMb}MB
                     </>
                   ) : (
-                    t('Only .tar.gz files are supported')
+                    t('Only .tar and .tar.gz files are supported')
                   )}
                 </span>
               </span>

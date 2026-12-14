@@ -411,8 +411,7 @@ function NotificationRow({
   const severity = severityOf(notification.type)
   const resolved = isResolvedAlert(notification)
   const { features } = useConsoleProfile()
-  const alertCtasEnabled = features.alertCtas
-  const links = alertCtasEnabled ? getNotificationLinks(notification) : []
+  const links = getNotificationLinks(notification)
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
   const menuProps = {
@@ -715,12 +714,6 @@ export function NotificationCenterPopover() {
       },
       {
         onSuccess: () => {
-          if (!notification.read) {
-            updateReadMutation.mutate({
-              notificationId: notification.$id,
-              read: true,
-            })
-          }
           toast.success(t('Alert acknowledged'), {
             description: t(
               "Your team sees that you're on it. It keeps firing until its monitor recovers.",

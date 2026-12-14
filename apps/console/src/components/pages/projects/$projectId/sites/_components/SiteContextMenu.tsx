@@ -41,6 +41,7 @@ import {
 } from '@/lib/utils/overlay-lock'
 import { useT } from '@/lib/i18n/translate'
 import { CreateMonitorMenuItem } from '../../monitors/_components/MonitorShortcuts'
+import { DomainMonitorContextSub } from '../../monitors/_components/DomainMonitor'
 
 export type SiteContextMenuSite = {
   $id: string
@@ -128,6 +129,11 @@ export function SiteContextMenu({
               resourceType: 'site',
               resourceId: site.$id,
             }}
+          />
+          <DomainMonitorContextSub
+            projectId={projectId}
+            resourceType="site"
+            resourceId={site.$id}
           />
           <ContextMenuSeparator />
           <ContextMenuSub>

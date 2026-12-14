@@ -86,7 +86,10 @@ impl WhenClause {
     /// A clause from its parts.
     ///
     /// PHP: `new WhenClause(...)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn new(
         kind: Kind,
         column: Option<String>,

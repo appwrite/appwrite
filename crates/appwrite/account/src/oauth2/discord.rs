@@ -6,7 +6,7 @@ use serde_json::{Map, Value as Json};
 
 use appwrite_core::Error;
 
-use super::{Failure, GET, OAuth2, Outcome, POST, Provider, empty, field, query, text, urlencode};
+use super::{Failure, GET, OAuth2, Outcome, POST, Provider, empty, field, is_true, query, text, urlencode};
 
 /// `$endpoint`.
 const ENDPOINT: &str = "https://discordapp.com/api";
@@ -166,7 +166,7 @@ impl Provider for Discord {
     }
 
     async fn is_email_verified(&mut self, access_token: &str) -> Outcome<bool> {
-        Ok(!empty(self.user(access_token).await?.get("verified")))
+        Ok(is_true(self.user(access_token).await?.get("verified")))
     }
 
     async fn user_name(&mut self, access_token: &str) -> Outcome<String> {

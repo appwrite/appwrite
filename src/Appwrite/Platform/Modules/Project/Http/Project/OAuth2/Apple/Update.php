@@ -106,6 +106,7 @@ class Update extends Base
                 'name' => 'Native client IDs',
                 'example' => '["com.example.app"]',
                 'hint' => 'App bundle IDs accepted as ID token audiences for native Sign in with Apple.',
+                'max' => self::NATIVE_CLIENT_IDS_MAX,
             ],
         ];
     }
@@ -142,7 +143,7 @@ class Update extends Base
             ->param('teamId', null, new Nullable(new Text(256, 0)), '\'Team ID\' of Apple OAuth2 app. For example: D4000000R6', optional: true)
             ->param('p8File', null, new Nullable(new Text(4096, 0)), 'Contents of the Apple OAuth2 app .p8 private key file. The secret key wrapped by the PEM markers is 200 characters long. For example: -----BEGIN PRIVATE KEY-----MIGTAg...jy2Xbna-----END PRIVATE KEY-----', optional: true)
             ->param('enabled', null, new Nullable(new Boolean()), 'Browser-based OAuth2 sign-in status. Set to true to enable new session creation through the redirect flow. Setting to true will trigger end-to-end credentials validation, and will throw if the credentials are invalid. Has no effect on native sign-in, which is controlled by nativeEnabled only.', true)
-            ->param('nativeClientIds', null, new Nullable(new ArrayList(new Text(256, 0), 20)), 'App bundle IDs accepted as ID token audiences for native Sign in with Apple. For example: com.example.app. Together with the Services ID, these are the only client IDs whose tokens are trusted. Pass an empty array to clear the list.', optional: true)
+            ->param('nativeClientIds', null, new Nullable(new ArrayList(new Text(256, 0), self::NATIVE_CLIENT_IDS_MAX)), 'App bundle IDs accepted as ID token audiences for native Sign in with Apple. For example: com.example.app. Together with the Services ID, these are the only client IDs whose tokens are trusted. Pass an empty array to clear the list.', optional: true)
             ->param('nativeEnabled', null, new Nullable(new Boolean()), 'Native Sign in with Apple status. This is the only switch for creating sessions from ID tokens obtained on device and is independent of enabled. Needs a Services ID or at least one native client ID to match tokens against, but no key or team ID: this method verifies a signature rather than redeeming an authorization code.', true)
             ->inject('response')
             ->inject('dbForPlatform')

@@ -11,7 +11,7 @@ import {
 import { forAgentsFaqItems } from '@/lib/for-agents/content'
 
 const PAGE_DESCRIPTION =
-  'Use Appwrite when a coding agent needs auth, databases, storage, functions, or hosting. Install skills, connect MCP, then build.'
+  'Use Appwrite when a coding agent needs auth, databases, storage, functions, or hosting. Build and deploy the whole app in one project, and start with no account.'
 
 export const Route = createFileRoute('/_marketing/for-agents')({
   ...marketingRouteLifetime,

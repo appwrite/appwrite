@@ -126,7 +126,7 @@ function eventsResponse(url: URL) {
     if (metric !== 'ai.requests') return []
     if (dimensions.includes('status')) return STATUSES
     if (dimensions.includes('resourceId')) {
-      return MODELS.map((model) => ({ ...model, resourceType: 'aiModel' }))
+      return MODELS.map((model) => ({ ...model, resourceType: 'aiModels' }))
     }
     return []
   }
@@ -319,7 +319,7 @@ test.describe('AI usage (mocked API)', () => {
     expect(byModel.length).toBeGreaterThan(0)
     for (const request of byModel) {
       expect(request.metrics).toEqual(['ai.requests'])
-      expect(request.filters).toEqual(['resourceType=aiModel'])
+      expect(request.filters).toEqual(['resourceType=aiModels'])
     }
   })
 

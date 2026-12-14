@@ -85,7 +85,10 @@ impl ParsedQuery {
     /// A parsed query from its parts.
     ///
     /// PHP: `new ParsedQuery(...)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn new(
         filters: Vec<Query>,
         selections: Vec<Query>,
@@ -571,7 +574,6 @@ impl Query {
     /// The query as JSON.
     ///
     /// PHP: `toString()`.
-    #[allow(clippy::inherent_to_string_shadow_display, clippy::inherent_to_string)]
     pub fn to_string(&self) -> Result<String> {
         value::json_encode(&Value::Array(self.to_array()), Flags::THROW_ON_ERROR)
             .map_err(|e| Error::query(format!("Invalid Json: {}", e.message())))

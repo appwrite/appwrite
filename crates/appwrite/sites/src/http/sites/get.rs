@@ -2,9 +2,9 @@
 
 use utopia_http::Response;
 
+use appwrite_compute::model::{self, SITE};
 use appwrite_core::Result;
 use appwrite_core::platform::{Context, Route};
-use appwrite_functions::model::{self, SITE};
 
 use crate::READ;
 

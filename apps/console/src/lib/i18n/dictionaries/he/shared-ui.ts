@@ -348,6 +348,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Spread the word': 'הפיצו את הבשורה',
   'Thank you for building with us.': 'תודה שאתם בונים איתנו.',
   'Just now': 'הרגע',
+  today: 'היום',
   'Ago relative time': 'לפני',
   'In relative time': 'בעוד',
   minute: 'דקה',
@@ -795,7 +796,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'No rows to display.': 'אין שורות להצגה.',
   'No matching settings': 'אין הגדרות תואמות',
   'Select project': 'בחירת פרויקט',
-  'Select date': 'בחירת תאריך',
   'Select date & time': 'בחירת תאריך ושעה',
   'Select branch': 'בחירת Branch',
   'Clone template': 'שכפול תבנית',
@@ -1341,8 +1341,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Browse documentation': 'עיון בדוקומנטציה',
 
   // Cover generator backgrounds
-  'Light backgrounds': 'רקעים בהירים',
-  'Dark backgrounds': 'רקעים כהים',
   'Plain, bottom pink & purple': 'חלק, ורוד וסגול מלמטה',
   'Plain, bottom teal ambient glow': 'חלק, זוהר טורקיז מלמטה',
   'Plain, monochrome shade glow': 'חלק, זוהר מונוכרום',
@@ -1354,7 +1352,6 @@ export const heSharedUiDictionary: Record<string, string> = {
     'רקע כהה אחיד עם שטיפות רכות בפינות בגוון כהה יותר של אותו צבע.',
 
   // Screenshot frames (cover generator, perspective cards)
-  'Screenshot preview': 'תצוגה מקדימה של צילום מסך',
   Green: 'ירוק',
   Amber: 'ענבר',
   Red: 'אדום',

@@ -5,6 +5,7 @@
 import { useCallback, useMemo } from 'react'
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   type InfiniteData,
   useMutation,
@@ -173,6 +174,98 @@ export function alertsInfiniteQueryOptions(
     enabled: !!projectId,
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
+  })
+}
+
+/** Alerts read per request while measuring uptime. */
+const UPTIME_PAGE_LIMIT = 500
+
+/** Pages read at most, so a check that flaps all quarter still loads quickly. */
+const UPTIME_MAX_PAGES = 10
+
+/**
+ * Every alert an endpoint check had open between `from` and `to`: the ones
+ * that started in the period, and the ones from before that were still open
+ * when it began. Kept under its own key, not `alerts`, since the feed's
+ * mutations rewrite cached alert pages in place.
+ */
+export function uptimeAlertsQueryOptions(
+  projectId: string | null | undefined,
+  from: Date,
+  to: Date,
+) {
+  return queryOptions({
+    queryKey: [
+      'uptime',
+      'project',
+      projectId,
+      from.toISOString(),
+      to.toISOString(),
+    ],
+    queryFn: async (): Promise<Alert[]> => {
+      const alerts = sdk.forProject(projectId!).alerts
+      const probes = Query.equal(
+        'type',
+        PROBE_TYPES.map((type) => type.value),
+      )
+      const start = from.toISOString()
+
+      const started: Alert[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < UPTIME_MAX_PAGES; page++) {
+        const response = await alerts.list({
+          queries: [
+            probes,
+            Query.greaterThanEqual('$createdAt', start),
+            Query.lessThan('$createdAt', to.toISOString()),
+            Query.orderDesc('$createdAt'),
+            Query.limit(UPTIME_PAGE_LIMIT),
+            ...(cursor ? [Query.cursorAfter(cursor)] : []),
+          ],
+          total: false,
+        })
+        const batch = (response.alerts ?? []) as Alert[]
+        started.push(...batch)
+        cursor = nextCursorAfter(batch, UPTIME_PAGE_LIMIT)
+        if (!cursor) break
+      }
+
+      // Begun before the period: resolved inside it, or still open.
+      const [resolvedLater, stillOpen] = await Promise.all([
+        alerts.list({
+          queries: [
+            probes,
+            Query.lessThan('$createdAt', start),
+            Query.greaterThanEqual('resolvedAt', start),
+            Query.limit(UPTIME_PAGE_LIMIT),
+          ],
+          total: false,
+        }),
+        alerts.list({
+          queries: [
+            probes,
+            Query.lessThan('$createdAt', start),
+            Query.equal('status', ['firing']),
+            Query.limit(UPTIME_PAGE_LIMIT),
+          ],
+          total: false,
+        }),
+      ])
+
+      const byId = new Map<string, Alert>()
+      for (const alert of [
+        ...started,
+        ...((resolvedLater.alerts ?? []) as Alert[]),
+        ...((stillOpen.alerts ?? []) as Alert[]),
+      ]) {
+        byId.set(alert.$id, alert)
+      }
+      return [...byId.values()]
+    },
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    placeholderData: keepPreviousData,
   })
 }
 
