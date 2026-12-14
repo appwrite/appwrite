@@ -8,7 +8,7 @@ mod support;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
 use serde_json::json;
-use support::{ADA, Answer, DEVICE, Stack, get, key, refused, remove_databases, stack, stack_configured, user};
+use support::{ADA, Answer, CY, DEVICE, Stack, get, key, refused, remove_databases, stack, stack_configured, user};
 use utopia_database::Value;
 
 /// SMTP and an SMS provider, so the token routes send.
@@ -130,6 +130,24 @@ async fn a_session_joins_the_device_the_browser_holds() {
     assert!(cookies.contains("a_device_p1=") && cookies.contains("a_device_p1_legacy="), "{cookies}");
     assert!(!cookies.contains("a_device_p1=eyJpZCI6ImQxIiwic2VjcmV0Ijoic2VjcmV0In0="), "{cookies}");
     remove_databases("joins_device");
+}
+
+#[utopia_async::test]
+async fn a_signed_in_caller_adds_an_anonymous_account_to_the_device() {
+    let stack = stack("device_adds_anonymous", "{}").await;
+    // The browser holds Cy's session and the device: the device lets another account join it.
+    let both = format!("{}; {}", CY.1, DEVICE.1);
+    let answer = stack.send("POST", "/v1/account/sessions/anonymous", &[("cookie", both.as_str())], json!({})).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let user_id = answer.body["userId"].as_str().unwrap().to_owned();
+    assert_ne!(user_id, "u3");
+    // The anonymous account starts empty: nothing of Cy's carries over.
+    let stored = stack.document("users", &user_id).await;
+    assert_eq!(stored.string("email"), None);
+    assert_ne!(stored.boolean("impersonator"), Some(true));
+    let device = stack.document("devices", "d1").await;
+    assert_eq!(device.string("activeSessionId"), answer.body["$id"].as_str().map(str::to_owned));
+    remove_databases("device_adds_anonymous");
 }
 
 #[utopia_async::test]
@@ -402,4 +420,56 @@ async fn an_oauth2_token_signs_in_as_its_identity() {
     // The identity's credentials are the client's own to read.
     assert_eq!(answer.body["providerAccessToken"], "provider-token");
     remove_databases("oauth2_token");
+}
+
+/// A QR token is issued to the user who approved the sign-in on another device: the session is
+/// theirs, with the `qr` provider and factor. MFA that the approving session passed counts too.
+#[utopia_async::test]
+async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
+    let stack = stack("qr_token", "{}").await;
+    let ada = stack.document("users", "u1").await;
+    let mut token = utopia_database::Document::default();
+    token.put("$id", Value::from("qt1"));
+    token.put("userId", Value::from("u1"));
+    token.put("userInternalId", Value::from(ada.sequence_i64().to_string().as_str()));
+    token.put("type", Value::Int(13));
+    token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("qr-secret").unwrap().as_str()));
+    token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
+    stack.db.create_document("tokens", token.clone()).await.unwrap();
+    // A second one, approved from a session that had completed MFA, and a third whose ID names a
+    // challenge of another type.
+    for (id, kind) in [("qt2", "qr"), ("qt3", "recoveryCode")] {
+        token.put("$id", Value::from(id));
+        stack.db.create_document("tokens", token.clone()).await.unwrap();
+        let mut challenge = utopia_database::Document::default();
+        challenge.put("$id", Value::from(id));
+        challenge.put("type", Value::from(kind));
+        challenge.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
+        challenge.put("qr", Value::Array([("mfa".into(), Value::Bool(true))].into_iter().collect()));
+        stack.db.create_document("challenges", challenge).await.unwrap();
+    }
+    stack.db.purge_cached_document("users", "u1").await.unwrap();
+
+    let redeem = json!({"tokenId": "qt1", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem.clone()).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!((&answer.body["userId"], &answer.body["provider"]), (&json!("u1"), &json!("qr")));
+    assert_eq!(answer.body["factors"], json!(["qr"]));
+    // A token is spent once.
+    assert_eq!(
+        refused(&stack.send("POST", "/v1/account/sessions/token", &[], redeem).await),
+        (401, "user_invalid_token")
+    );
+
+    let redeem = json!({"tokenId": "qt2", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!(answer.body["factors"], json!(["qr", "mfa"]));
+    assert_eq!(answer.body["mfaUpdatedAt"], json!(""));
+
+    let redeem = json!({"tokenId": "qt3", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!(answer.body["factors"], json!(["qr"]));
+    remove_databases("qr_token");
 }

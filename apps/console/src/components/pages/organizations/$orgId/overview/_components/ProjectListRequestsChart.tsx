@@ -8,8 +8,14 @@ import type { ProjectListRequestsUsageEntry } from '@/lib/react-query/hooks/usag
 import { RESOURCE_CARD_SECTION_DIVIDER_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import type { UsageChartPoint } from '@/lib/usage/usage-events-common'
 import { sumUsageChartPoints } from '@/lib/usage/usage-events-common'
-import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
-import { USAGE_CHART_FADE_IN_CLASS_NAME } from '@/lib/usage/usage-chart-loading'
+import {
+  CHART_ANIMATION_DISABLED,
+  useChartRefreshAnimation,
+} from '@/lib/usage/chart-animation'
+import {
+  USAGE_CHART_FADE_IN_CLASS_NAME,
+  usageChartRefreshingClassName,
+} from '@/lib/usage/usage-chart-loading'
 import {
   formatRequestsTotal,
   formatRequestsValue,
@@ -106,6 +112,8 @@ type ProjectListRequestsChartProps = {
   changePercent?: number
   chartPoints?: UsageChartPoint[]
   isLoading: boolean
+  /** Showing the line from the last visit while the fresh one loads. */
+  isRefreshing?: boolean
   isError?: boolean
   /** Locked / blocked: no chart, show unavailable copy instead of a zero series. */
   unavailable?: boolean
@@ -250,6 +258,8 @@ function ChartTooltip({
   )
 }
 
+type ChartAnimation = ReturnType<typeof useChartRefreshAnimation>
+
 type RequestsChartAreaProps = {
   chartData: Array<UsageChartPoint & { value: number }>
   gradientId: string
@@ -257,6 +267,7 @@ type RequestsChartAreaProps = {
   tooltipDisabled?: boolean
   height?: number
   usePortalTooltip?: boolean
+  animation?: ChartAnimation
 }
 
 function RequestsChartArea({
@@ -266,6 +277,7 @@ function RequestsChartArea({
   tooltipDisabled = false,
   height = PROJECT_LIST_REQUESTS_CHART_HEIGHT,
   usePortalTooltip = false,
+  animation = CHART_ANIMATION_DISABLED,
 }: RequestsChartAreaProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const strokeColor = isSkeleton ? SKELETON_CHART_STROKE : CHART_COLOR
@@ -356,7 +368,7 @@ function RequestsChartArea({
             strokeWidth={strokeWidth}
             fill={`url(#${gradientId})`}
             dot={false}
-            {...CHART_ANIMATION_DISABLED}
+            {...animation}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -371,6 +383,7 @@ function RequestsChartBlock({
   isLoading,
   isError,
   usePortalTooltip = false,
+  animation,
 }: {
   chartData: Array<UsageChartPoint & { value: number }>
   gradientId: string
@@ -378,6 +391,7 @@ function RequestsChartBlock({
   isLoading: boolean
   isError: boolean
   usePortalTooltip?: boolean
+  animation?: ChartAnimation
 }) {
   const t = useT()
   if (isError) {
@@ -400,6 +414,7 @@ function RequestsChartBlock({
         tooltipDisabled={isLoading}
         height={chartHeight}
         usePortalTooltip={usePortalTooltip}
+        animation={animation}
       />
     </div>
   )
@@ -409,6 +424,7 @@ export function ProjectListRequestsChart({
   changePercent = 0,
   chartPoints = [],
   isLoading,
+  isRefreshing = false,
   isError = false,
   unavailable = false,
   className,
@@ -416,6 +432,8 @@ export function ProjectListRequestsChart({
 }: ProjectListRequestsChartProps) {
   const t = useT()
   const gradientId = useId().replace(/:/g, '')
+  const animation = useChartRefreshAnimation(isRefreshing)
+  const refreshingClassName = usageChartRefreshingClassName(isRefreshing)
   const showUnavailable = unavailable || isError
   const hasPoints = chartPoints.length > 0
   const totalRequests = useMemo(
@@ -478,7 +496,10 @@ export function ProjectListRequestsChart({
       </span>
     </div>
   ) : (
-    <div className={cn('min-w-0', USAGE_CHART_FADE_IN_CLASS_NAME)}>
+    <div
+      key={formatRequestsTotal(totalRequests)}
+      className={cn('min-w-0', USAGE_CHART_FADE_IN_CLASS_NAME)}
+    >
       <span
         className={cn(
           valueTextLayoutClass,
@@ -493,6 +514,7 @@ export function ProjectListRequestsChart({
 
   const changeBadge = !isTable ? (
     <span
+      key={changePercent}
       className={cn(
         'ms-auto inline-flex h-3.5 shrink-0 items-center gap-0.5 text-[11px] font-medium leading-none tabular-nums',
         isLoading ? 'invisible' : USAGE_CHART_FADE_IN_CLASS_NAME,
@@ -543,14 +565,22 @@ export function ProjectListRequestsChart({
           height: PROJECT_LIST_REQUESTS_TABLE_ROW_MIN_HEIGHT,
           minHeight: PROJECT_LIST_REQUESTS_TABLE_ROW_MIN_HEIGHT,
         }}
-        aria-busy={isLoading}
+        aria-busy={isLoading || isRefreshing}
         aria-label={isLoading ? t('Loading request usage') : undefined}
       >
-        <div className="flex h-full w-11 shrink-0 items-center">
+        <div
+          className={cn(
+            'flex h-full w-11 shrink-0 items-center',
+            refreshingClassName,
+          )}
+        >
           {valueContent}
         </div>
         <div
-          className="relative min-w-0 flex-1 overflow-hidden"
+          className={cn(
+            'relative min-w-0 flex-1 overflow-hidden',
+            refreshingClassName,
+          )}
           style={{
             height: chartHeight,
             minHeight: chartHeight,
@@ -564,6 +594,7 @@ export function ProjectListRequestsChart({
               isLoading={isLoading}
               isError={isError}
               usePortalTooltip
+              animation={animation}
             />
           </div>
         </div>
@@ -575,7 +606,7 @@ export function ProjectListRequestsChart({
     <div
       className={cn('min-w-0', className)}
       style={{ minHeight: PROJECT_LIST_REQUESTS_CONTENT_MIN_HEIGHT }}
-      aria-busy={isLoading}
+      aria-busy={isLoading || isRefreshing}
       aria-label={
         isLoading
           ? t('Loading request usage')
@@ -595,7 +626,12 @@ export function ProjectListRequestsChart({
             <span className="ms-auto inline-flex h-3.5 w-9 shrink-0" aria-hidden />
           </>
         ) : showUnavailable ? null : (
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 items-center gap-2',
+              refreshingClassName,
+            )}
+          >
             {isZeroUsage ? (
               <>
                 {valueContent}
@@ -615,7 +651,10 @@ export function ProjectListRequestsChart({
       </div>
 
       <div
-        className="relative w-full min-w-0 overflow-hidden"
+        className={cn(
+          'relative w-full min-w-0 overflow-hidden',
+          refreshingClassName,
+        )}
         style={{ height: chartHeight }}
       >
         {showUnavailable ? (
@@ -628,6 +667,7 @@ export function ProjectListRequestsChart({
             isLoading={isLoading}
             isError={isError}
             usePortalTooltip
+            animation={animation}
           />
         )}
       </div>
@@ -659,6 +699,7 @@ function ProjectListRequestsChartFromUsage({
       className={className}
       variant={variant}
       isLoading={usage?.isLoading ?? true}
+      isRefreshing={usage?.isRefreshing ?? false}
       isError={usage?.isError ?? false}
       unavailable={usage?.unavailable === true}
       changePercent={usage?.data?.changePercent}

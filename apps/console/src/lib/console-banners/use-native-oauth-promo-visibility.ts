@@ -9,10 +9,7 @@ import {
   useDebugConsoleBannerPreviews,
 } from '@/lib/console-banners'
 import { isNativeOAuthPromoPath } from '@/lib/console-banners/native-oauth-promo-path'
-import {
-  isConsoleBannerDismissed,
-  type UserPrefs,
-} from '@/lib/user-prefs-keys'
+import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 
 const NATIVE_OAUTH_PROMO_BANNER = getConsoleBannerById(
   NATIVE_OAUTH_PROMO_BANNER_ID,
@@ -30,10 +27,11 @@ export function useNativeOAuthPromoVisibility(
   const dismissedFromPrefs = useMemo(
     () =>
       isConsoleBannerDismissed(
-        account?.prefs as UserPrefs | undefined,
+        (account as { prefs?: Record<string, unknown> } | null | undefined)
+          ?.prefs,
         NATIVE_OAUTH_PROMO_BANNER_ID,
       ),
-    [account?.prefs],
+    [account],
   )
 
   const scheduledVisible = isConsoleBannerVisible(NATIVE_OAUTH_PROMO_BANNER, {

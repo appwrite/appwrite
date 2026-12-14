@@ -120,7 +120,7 @@ const APP_RESOURCE_TOKEN_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_FILE_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_CACHE_UPDATE = 24 * 60 * 60; // 24 hours
 const APP_CACHE_BUSTER = 4327;
-const APP_VERSION_STABLE = '2.7.5';
+const APP_VERSION_STABLE = '2.8.0';
 const APP_READINESS_MARKER = '/tmp/.appwrite-ready';
 const APP_DATABASE_ATTRIBUTE_EMAIL = 'email';
 const APP_DATABASE_ATTRIBUTE_ENUM = 'enum';
@@ -217,6 +217,7 @@ const TOKEN_EXPIRATION_RECOVERY = 3600;            /* 1 hour */
 const TOKEN_EXPIRATION_CONFIRM = 3600 * 1;         /* 1 hour */
 const TOKEN_EXPIRATION_OTP = 60 * 15;            /* 15 minutes */
 const TOKEN_EXPIRATION_GENERIC = 60 * 15;        /* 15 minutes */
+const TOKEN_EXPIRATION_QR = 60 * 5;              /* 5 minutes */
 
 /**
  * Token Lengths.
@@ -225,6 +226,7 @@ const TOKEN_LENGTH_MAGIC_URL = 64;
 const TOKEN_LENGTH_VERIFICATION = 256;
 const TOKEN_LENGTH_RECOVERY = 256;
 const TOKEN_LENGTH_OAUTH2 = 64;
+const TOKEN_LENGTH_QR = 64;
 const TOKEN_LENGTH_SESSION = 256;
 
 /**
@@ -242,6 +244,20 @@ const TOKEN_TYPE_EMAIL = 9; // OTP
 const TOKEN_TYPE_VERIFICATION_OTP = 10;
 const TOKEN_TYPE_RECOVERY_OTP = 11;
 const TOKEN_TYPE_PASSKEY = 12;
+const TOKEN_TYPE_QR = 13;
+
+/**
+ * Type of the challenge a QR token is stored as until it is decided.
+ */
+const CHALLENGE_TYPE_QR = 'qr';
+
+/**
+ * QR Token Statuses.
+ */
+const QR_TOKEN_STATUS_PENDING = 'pending';
+const QR_TOKEN_STATUS_APPROVED = 'approved';
+const QR_TOKEN_STATUS_REJECTED = 'rejected';
+const QR_TOKEN_STATUS_EXPIRED = 'expired'; // Never stored: a pending token past its expiry reads as expired
 
 /**
  * Session Providers.
@@ -254,6 +270,7 @@ const SESSION_PROVIDER_OAUTH2 = 'oauth2';
 const SESSION_PROVIDER_TOKEN = 'token';
 const SESSION_PROVIDER_SERVER = 'server';
 const SESSION_PROVIDER_PASSKEY = 'passkey';
+const SESSION_PROVIDER_QR = 'qr';
 
 /**
  * Actor that performed the request (user, admin, guest, or API key).
@@ -554,6 +571,9 @@ const METRIC_NETWORK_OUTBOUND  = 'network.outbound';
 const METRIC_MAU = 'users.mau';
 const METRIC_DAU = 'users.dau';
 const METRIC_WAU = 'users.wau';
+const METRIC_TEAMS_MAU = 'teams.mau';
+const METRIC_TEAMS_WAU = 'teams.wau';
+const METRIC_TEAMS_DAU = 'teams.dau';
 const METRIC_USERS_PRESENCE = 'users.presence';
 const METRIC_WEBHOOKS = 'webhooks';
 const METRIC_PLATFORMS = 'platforms';

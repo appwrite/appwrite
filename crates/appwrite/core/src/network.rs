@@ -194,6 +194,16 @@ fn is_loopback(host: &str) -> bool {
     host == "localhost" || host.ends_with(".localhost") || LOOPBACK_ALIASES.contains(&host)
 }
 
+/// The platform hostnames a request carrying the console session may come from
+/// (`Platform::getConsoleHostnames`): loopback ones are left out unless the
+/// console itself is served from loopback (`console_hosts`).
+pub fn console_hostnames(hostnames: Vec<String>, console_hosts: &[&str]) -> Vec<String> {
+    if console_hosts.iter().any(|host| is_loopback(&host.to_lowercase())) {
+        return hostnames;
+    }
+    hostnames.into_iter().filter(|host| !is_loopback(&host.to_lowercase())).collect()
+}
+
 /// The host of a plain `http` URL a deployment that forces HTTPS refuses
 /// (`Origin::isValid`, `$requireHttps`): anyone on the network path can read or
 /// forge plain http, so only loopback may use it. `None` when it is allowed.
@@ -394,6 +404,35 @@ mod tests {
         ];
         assert_eq!(platform_hostnames(&platforms), ["app.example.com", "flutter.example.com"]);
         assert!(platform_schemes(&platforms).contains(&"appwrite-android".to_owned()));
+    }
+
+    #[test]
+    fn a_public_console_drops_loopback_hostnames() {
+        let hostnames = ["appwrite.io", "localhost", "cloud.appwrite.io", "127.0.0.1", "dev.localhost", "[::1]"];
+        let hostnames: Vec<String> = hostnames.map(str::to_owned).to_vec();
+        let console = console_hostnames(hostnames.clone(), &["cloud.appwrite.io", "cloud.appwrite.io"]);
+        assert_eq!(console, ["appwrite.io", "cloud.appwrite.io"]);
+        // No known console host is not a loopback console.
+        assert_eq!(console_hostnames(vec!["LocalHost".into(), "example.com".into()], &["", ""]), ["example.com"]);
+        // A console served from loopback keeps them, however it is named.
+        assert_eq!(console_hostnames(hostnames.clone(), &["localhost", "appwrite.test"]), hostnames);
+        assert_eq!(console_hostnames(hostnames.clone(), &["", "LocalHost"]), hostnames);
+        assert_eq!(console_hostnames(hostnames.clone(), &["127.0.0.1", ""]), hostnames);
+
+        // The refused shape: a loopback origin, by name or by address, on a public console.
+        for origin in [
+            "http://localhost",
+            "http://localhost:3000",
+            "https://dev.localhost",
+            "http://127.0.0.1:8080",
+            "http://[::1]",
+        ] {
+            assert!(validate_origin(origin, &console, &[], false).is_err(), "{origin}");
+            assert!(validate_origin(origin, &hostnames, &[], false).is_ok(), "{origin}");
+        }
+        for origin in ["https://cloud.appwrite.io", "https://appwrite.io"] {
+            assert!(validate_origin(origin, &console, &[], false).is_ok(), "{origin}");
+        }
     }
 
     #[test]

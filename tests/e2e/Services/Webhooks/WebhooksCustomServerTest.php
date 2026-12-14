@@ -252,6 +252,58 @@ final class WebhooksCustomServerTest extends Scope
         ]);
     }
 
+    public function testDeleteUserSessionEventHasCountryName(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $webhook = $this->createWebhook(
+            Id::unique(),
+            'User session delete events',
+            ['users.*.sessions.*.delete'],
+            true,
+            'http://request-catcher-webhook:5000/',
+            false,
+            null,
+            null
+        );
+        $this->assertEquals(201, $webhook['headers']['status-code']);
+        $webhookId = $webhook['body']['$id'];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Session Country',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $session = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $sessionId = $session['body']['$id'];
+        $this->assertNotEmpty($session['body']['countryName']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/sessions/' . $sessionId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        // The event carries the session's country name, as every other session response does
+        $this->assertEventually(function () use ($userId, $sessionId, $session) {
+            $delivery = $this->getLastRequest(function (array $request) use ($userId, $sessionId) {
+                $this->assertStringContainsString(
+                    "users.{$userId}.sessions.{$sessionId}.delete",
+                    (string) ($request['headers']['X-Appwrite-Webhook-Events'] ?? '')
+                );
+            });
+
+            $this->assertEquals($sessionId, $delivery['data']['$id']);
+            $this->assertEquals($session['body']['countryName'], $delivery['data']['countryName']);
+        }, 15000, 500);
+
+        $this->deleteWebhook($webhookId);
+    }
+
     public function testDeleteDeviceFiresSessionDeleteEvents(): void
     {
         $projectId = $this->getProject()['$id'];

@@ -21,11 +21,7 @@ import {
   databaseQueryOptions,
   dedicatedDatabasesQueryOptions,
   invalidateDatabaseModel,
-  productRouteKindQueryOptions,
-  projectQueryOptions,
   refetchProjectDatabaseLists,
-  resolveProductRouteKindForDatabase,
-  seedDatabaseProductRouteKind,
   tablesDatabaseMigrationsQueryKey,
   useActiveTablesDatabaseMigration,
   useProjectDatabase,
@@ -45,7 +41,7 @@ export const Route = createFileRoute(
   beforeLoad: async ({ params, context, location }) => {
     if (typeof window === 'undefined') return
     const { projectId, dbKind, databaseId } = params
-        throwRedirectPostgresDbKind(dbKind, { projectId, databaseId })
+    throwRedirectPostgresDbKind(dbKind, { projectId, databaseId })
     throwRedirectMysqlDbKind(dbKind, { projectId, databaseId })
     if (!isDatabaseRouteKind(dbKind)) {
       throw redirect({
@@ -65,20 +61,34 @@ export const Route = createFileRoute(
       return
     }
 
+    const [
+      { projectQueryOptions: loadProjectQueryOptions },
+      {
+        databaseQueryOptions: loadDatabaseQueryOptions,
+        dedicatedDatabasesQueryOptions: loadDedicatedDatabasesQueryOptions,
+        productRouteKindQueryOptions: loadProductRouteKindQueryOptions,
+        resolveProductRouteKindForDatabase: loadResolveProductRouteKind,
+        seedDatabaseProductRouteKind: loadSeedDatabaseProductRouteKind,
+      },
+    ] = await Promise.all([
+      import('@/lib/react-query/hooks/projects'),
+      import('@/lib/react-query/hooks/databases'),
+    ])
+
     // Pin product API routing before any get/probe so VectorsDB never hits DocumentsDB.
-    seedDatabaseProductRouteKind(projectId, databaseId, dbKind)
+    loadSeedDatabaseProductRouteKind(projectId, databaseId, dbKind)
 
     const { queryClient } = context
-    await queryClient.ensureQueryData(projectQueryOptions(projectId))
+    await queryClient.ensureQueryData(loadProjectQueryOptions(projectId))
 
-    const routeKindKey = productRouteKindQueryOptions(projectId, databaseId)
+    const routeKindKey = loadProductRouteKindQueryOptions(projectId, databaseId)
       .queryKey
     let expected = queryClient.getQueryData<
-      Awaited<ReturnType<typeof resolveProductRouteKindForDatabase>>
+      Awaited<ReturnType<typeof loadResolveProductRouteKind>>
     >(routeKindKey)
 
     if (expected !== dbKind) {
-      const resolved = await resolveProductRouteKindForDatabase(
+      const resolved = await loadResolveProductRouteKind(
         projectId,
         databaseId,
         dbKind,
@@ -90,7 +100,7 @@ export const Route = createFileRoute(
     }
 
     if (expected == null) {
-      expected = await resolveProductRouteKindForDatabase(
+      expected = await loadResolveProductRouteKind(
         projectId,
         databaseId,
         dbKind,
@@ -115,26 +125,26 @@ export const Route = createFileRoute(
     }
 
     // Re-seed after resolution in case cache was cleared during validation.
-    seedDatabaseProductRouteKind(projectId, databaseId, dbKind)
+    loadSeedDatabaseProductRouteKind(projectId, databaseId, dbKind)
 
     let status: string | null | undefined
     try {
       const database = await queryClient.ensureQueryData(
-        databaseQueryOptions(
+        loadDatabaseQueryOptions(
           projectId,
           databaseId,
           dbKind as DatabaseRouteKind,
         ),
       )
-        const productStatus = (database as { status?: string | null } | null)
-          ?.status
-        status = productStatus
+      const productStatus = (database as { status?: string | null } | null)
+        ?.status
+      status = productStatus
     } catch {
       status = undefined
     }
     try {
       const dedicated = await queryClient.ensureQueryData(
-        dedicatedDatabasesQueryOptions(projectId),
+        loadDedicatedDatabasesQueryOptions(projectId),
       )
       const dedicatedStatus = dedicated?.databases?.find(
         (db) => db.$id === databaseId,

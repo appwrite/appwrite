@@ -18,7 +18,7 @@ const QUEUE_ALLOWANCE: i64 = 900;
 /// privileged. Also the roles the executions store checks (`None`: every execution).
 pub(crate) async fn function(context: &mut Context) -> Result<(Document, Option<Vec<String>>)> {
     let db = context.db()?;
-    let id = context.required_str("functionId", &crate::http::uid(&db))?;
+    let id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
     let function = context.authorization.skip(db.get_document("functions", &id, Vec::new(), false)).await?;
     let unrestricted = context.is_key() || context.is_privileged();
     let enabled = function.get("enabled").is_some_and(|v| utopia_database::value::to_plain(v).truthy());
@@ -40,7 +40,8 @@ pub(crate) fn timeout(function: &Document) -> i64 {
 
 /// `$execution->getAttribute('status') === 'waiting' || ... 'processing'`.
 pub(crate) fn is_pending(execution: &Document) -> bool {
-    crate::http::is_text(execution, "status", "waiting") || crate::http::is_text(execution, "status", "processing")
+    appwrite_core::database::documents::is_text(execution, "status", "waiting")
+        || appwrite_core::database::documents::is_text(execution, "status", "processing")
 }
 
 /// Marks a pending execution `failed` when it was created `timeout` seconds ago or more
@@ -61,6 +62,10 @@ pub(crate) fn fail_when_timed_out(execution: &mut Document, timeout: i64) {
 
 /// An execution of the function: one of `functions` with its internal ID.
 pub(crate) fn belongs_to(execution: &Document, function: &Document) -> bool {
-    crate::http::is_text(execution, "resourceType", "functions")
-        && crate::http::is_text(execution, "resourceInternalId", &crate::http::sequence(function))
+    appwrite_core::database::documents::is_text(execution, "resourceType", "functions")
+        && appwrite_core::database::documents::is_text(
+            execution,
+            "resourceInternalId",
+            &appwrite_core::database::documents::sequence_text(function),
+        )
 }

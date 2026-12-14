@@ -5,11 +5,11 @@ use utopia_database::Value as DbValue;
 use utopia_database::datetime::Timestamp;
 use utopia_http::Response;
 
-use appwrite_core::Result;
 use appwrite_core::database::documents::{self, Session, text};
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::validators::CustomId;
+use appwrite_core::{Error, ErrorType, Result};
 
 use crate::audit;
 use crate::base;
@@ -31,6 +31,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &CustomId)?;
     require_server(context)?;
     let user = base::user_for_change(context, &user_id, &[]).await?;
+    if user.status == Some(false) {
+        return Err(Error::new(ErrorType::UserBlocked));
+    }
 
     let secret = utopia_auth::proofs::Token::default().token();
     let user_agent = context.user_agent("UNKNOWN");

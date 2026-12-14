@@ -249,7 +249,7 @@ async fn unported_lists_are_refused_with_their_reason() {
     let stack = stack("unported").await;
     let join = Query::join("people", "p", vec![Query::equal("title", ["x"])]).unwrap();
     for (target, reason) in [
-        (format!("{BOOKS}?transactionId=t1"), "transaction"),
+        ("/v1/databases/legacy/collections/posts/documents?transactionId=t1".to_owned(), "transaction"),
         (with(BOOKS, &[join]), "join"),
         ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
     ] {
@@ -402,14 +402,16 @@ async fn php_serves_what_rust_declines() {
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let php = fake_php(sent.clone());
-    let platform = |fallback: Option<String>, disabled: &[&str]| {
+    let platform = |fallback: Option<String>, disabled: &[&str], retired: &[&str]| {
         let cache = std::sync::Arc::new(utopia_cache::Memory::new());
         let disabled: Vec<String> = disabled.iter().map(|entry| (*entry).to_owned()).collect();
+        let retired: Vec<String> = retired.iter().map(|entry| (*entry).to_owned()).collect();
         let pools = pools.clone();
         async move {
             let configure = |config: &mut appwrite_core::config::Config| {
                 config.fallback = fallback;
                 config.routes_disabled = disabled;
+                config.fallback_retired = retired;
             };
             let hooks = std::sync::Arc::new(Elsewhere);
             support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
@@ -429,7 +431,7 @@ async fn php_serves_what_rust_declines() {
     let body = json!({"sent": "as is"});
 
     // Test for SUCCESS
-    let live = platform(Some(php.clone()), &[]).await;
+    let live = platform(Some(php.clone()), &[], &[]).await;
     let answer = support::send_json(&live, "GET", &target, &headers, Some(&body)).await;
     assert_eq!((answer.status, answer.raw.as_str()), (200, r#"{"php":true}"#));
     assert_eq!(answer.headers.get("set-cookie").map(String::as_str), Some("a=1, b=2"));
@@ -455,19 +457,26 @@ async fn php_serves_what_rust_declines() {
     assert_eq!(served.body["$id"], "r1", "a read Rust serves stays on Rust");
 
     let route = "GET /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId";
-    let switched = platform(Some(php.clone()), &[route]).await;
+    let switched = platform(Some(php.clone()), &[route], &[]).await;
     let answer = support::get(&switched, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
     assert_eq!(answer.raw, r#"{"php":true}"#);
     assert!(sent.lock().unwrap().pop().unwrap().starts_with("GET /v1/tablesdb/tables/tables/people/rows/r1 "));
 
     // Test for FAILURE
     for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
-        let declining = platform(fallback, &[disabled]).await;
+        let declining = platform(fallback, &[disabled], &[]).await;
         let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
     }
-    let refused = platform(None, &[]).await;
+    // `_APP_RUST_FALLBACK_RETIRED`: the route's own refusal answers, though PHP would.
+    for retired in ["databases", route] {
+        let retiring = platform(Some(php.clone()), &[route], &[retired]).await;
+        let answer = support::get(&retiring, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{retired}: {}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
+    }
+    let refused = platform(None, &[], &[]).await;
     let answer = support::get(&refused, BOOKS, &headers[..1]).await;
     assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
     assert!(sent.lock().unwrap().is_empty(), "PHP got a request it was not sent");
@@ -634,4 +643,148 @@ async fn an_edition_may_open_a_database_on_a_server_of_its_own() {
     let rows = support::get(&platform, "/v1/tablesdb/tables/tables/people/rows/r1", &keyed).await;
     assert_eq!(rows.status, 200, "{}", rows.raw);
     remove_databases("supplied");
+}
+
+/// Holds a page of `table` back until its total is counted, for at most `wait`: the page sees
+/// the count only when the two are read at once.
+struct Overlap {
+    table: String,
+    wait: std::time::Duration,
+    counted: utopia_async::sync::Notify,
+    overlapped: std::sync::Mutex<Vec<bool>>,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for Overlap {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        use utopia_database::event::Domain;
+        match event {
+            Domain::DocumentCounted { collection, .. } if *collection == self.table => self.counted.notify_one(),
+            Domain::DocumentFound { collection, .. } if *collection == self.table => {
+                let counted = utopia_async::timeout(self.wait, self.counted.notified()).await;
+                self.overlapped.lock().unwrap().push(counted.is_ok());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// An edition that opens each database as server-ce does, watched by [`Overlap`].
+struct Watched(std::sync::Arc<Overlap>);
+
+impl appwrite_core::platform::Hooks for Watched {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+            }
+            Ok(opened)
+        })
+    }
+}
+
+/// A list's page and total are read at once when the pool has a connection for each, so a slow
+/// total adds nothing to a slow page; a shadow process, whose pool is short already, a pool with
+/// one connection to spare, and a list without its total read the page alone.
+#[utopia_async::test]
+async fn a_list_counts_its_total_while_it_reads_the_page() {
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for (size, shadow, overlaps) in [(2, false, true), (2, true, false), (1, false, false)] {
+        let test = format!("overlap-{size}-{shadow}");
+        let pools = support::pools_of(&test, size).await;
+        let seeded = support::seed(&pools).await;
+        let overlap = std::sync::Arc::new(Overlap {
+            table: seeded.books.clone(),
+            wait: std::time::Duration::from_secs(2),
+            counted: Default::default(),
+            overlapped: Default::default(),
+        });
+        let redis = support::fake_redis(support::Commands::default());
+        let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+        let shadowed = shadow.then(|| std::sync::Arc::new(appwrite_core::shadow::Shadow::default()));
+        let hooks = std::sync::Arc::new(Watched(overlap.clone()));
+        let platform = support::platform_with(&pools, cache, redis, shadowed, "self-hosted", hooks)
+            .await
+            .module(&appwrite_databases::Databases);
+
+        let answer = support::get(&platform, BOOKS, &keyed).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        assert!(answer.raw.starts_with(r#"{"total":2,"documents":[{"title":"Dune","#), "{}", answer.raw);
+        assert_eq!(*overlap.overlapped.lock().unwrap(), [overlaps], "size {size}, shadow {shadow}");
+
+        if overlaps {
+            overlap.overlapped.lock().unwrap().clear();
+            let answer = support::get(&platform, &format!("{BOOKS}?total=false"), &keyed).await;
+            assert_eq!(answer.body["total"], 0, "{}", answer.raw);
+            assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
+            assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "a list without its total counts nothing");
+        }
+        remove_databases(&test);
+    }
+}
+
+/// `queries` as any PHP array: keys out of order, with gaps or not numbers make a map, not a
+/// list, and every query in it still applies, in the order PHP's `foreach` reads them.
+#[utopia_async::test]
+async fn queries_keyed_as_a_map_shape_the_list() {
+    let stack = stack("mapped").await;
+    let equal = urlencode(&Query::equal("title", ["Emma"]).to_json().unwrap());
+    let limit = urlencode(&Query::limit(1).to_json().unwrap());
+    for keys in [["1", "0"], ["1", "2"], ["filter", "page"], ["0", "x"]] {
+        let target = format!("{BOOKS}?queries[{}]={equal}&queries[{}]={limit}", keys[0], keys[1]);
+        let answer = keyed(&stack, &target).await;
+        assert_eq!(answer.status, 200, "{keys:?}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{keys:?}");
+        assert_eq!(answer.body["total"], 1, "{keys:?}");
+    }
+
+    let order = |direction: &str| urlencode(&format!(r#"{{"method":"{direction}","attribute":"pages"}}"#));
+    let target = format!("{BOOKS}?queries[9]={}&queries[3]={}", order("orderDesc"), order("orderAsc"));
+    assert_eq!(ids(&keyed(&stack, &target).await, "documents"), ["b2", "b1"], "the first key read first");
+
+    let key = key(&["rows.read"]);
+    let nobody = urlencode(&Query::equal("name", ["Nobody"]).to_json().unwrap());
+    let answer = stack.get(&format!("{PEOPLE}?queries[1]={nobody}"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["total"], 0, "{}", answer.raw);
+
+    let answer = keyed(&stack, &format!("{BOOKS}?queries=nope")).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+    remove_databases("mapped");
+}
+
+/// An older response format runs `queries` through its request filters first (`V17` before
+/// 1.5.0, `V20` before 1.8.0): a map keeps every query there too, in its order.
+#[utopia_async::test]
+async fn older_formats_keep_queries_keyed_as_a_map() {
+    let stack = stack("mapformat").await;
+    let key = key(&["documents.read"]);
+    let target =
+        format!("{BOOKS}?queries[1]={}&queries[x]={}", urlencode(r#"equal("title", ["Emma"])"#), urlencode("limit(1)"));
+    for format in ["1.4.0", "1.3.0", "0.15.0"] {
+        let answer = stack.get(&target, &[("x-appwrite-key", &key), ("x-appwrite-response-format", format)]).await;
+        assert_eq!(answer.status, 200, "{format}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{format}");
+        assert_eq!(answer.body["total"], 1, "{format}");
+    }
+    let equal = urlencode(&Query::equal("title", ["Emma"]).to_json().unwrap());
+    let target = format!("{BOOKS}?queries[3]={equal}");
+    for format in ["1.5.0", "1.7.0"] {
+        let answer = stack.get(&target, &[("x-appwrite-key", &key), ("x-appwrite-response-format", format)]).await;
+        assert_eq!(answer.status, 200, "{format}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{format}");
+    }
+    let answer = stack
+        .get(&format!("{BOOKS}?queries=limit(1)"), &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.4.0")])
+        .await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+    remove_databases("mapformat");
 }

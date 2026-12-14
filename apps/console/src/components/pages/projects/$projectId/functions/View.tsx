@@ -9,6 +9,10 @@ import {
 import { useQueryClient, useQuery, useMutation } from '@tanstack/react-query'
 import { Play, FileCode, Clock } from 'lucide-react'
 import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
+import {
+  FrameworkCornerBadge,
+  useFrameworkName,
+} from './_components/FunctionFramework'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
 import {
   RESOURCE_CARD_GRID_CLASSNAME,
@@ -124,6 +128,7 @@ function formatRuntimeLabel(runtime: string) {
 export function View() {
   const t = useT()
   const { projectId } = useParams({ strict: false })
+  const frameworkName = useFrameworkName(projectId)
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -878,6 +883,7 @@ export function View() {
                     const showStatus = resourceHasVisibleStatus(
                       func as Models.Function,
                     )
+                    const framework = frameworkName(func.framework)
 
                     return (
                       <FunctionContextMenu
@@ -901,11 +907,16 @@ export function View() {
                             )}
                           >
                             <div className="flex items-start gap-3">
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                                 <RuntimeIcon
                                   runtime={func.runtime || ''}
                                   size="md"
                                   className="h-5 w-5"
+                                />
+                                <FrameworkCornerBadge
+                                  framework={
+                                    framework ? func.framework : undefined
+                                  }
                                 />
                               </div>
                               <div className="min-w-0 flex-1 overflow-hidden">
@@ -914,6 +925,7 @@ export function View() {
                                 </h3>
                                 <p className="mt-0.5 truncate text-[12px] text-muted-foreground whitespace-nowrap">
                                   {t(formatRuntimeLabel(func.runtime || ''))}
+                                  {framework ? ` · ${framework}` : ''}
                                 </p>
                                 <div className="mt-1.5">
                                   <CopyableId
