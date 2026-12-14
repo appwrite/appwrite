@@ -755,6 +755,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'もう少し詳しく教えていただけますか？何が問題だったかを一文書いていただけると改善に役立ちます。',
   'How likely are you to recommend Appwrite to someone else?': 'Appwrite を他の人に勧める可能性はどのくらいありますか？',
   'Not likely': '可能性は低い',
+  'Very likely': '可能性は非常に高い',
   'Your plan changes immediately.': 'プランはすぐに変更されます。',
   'Your support ticket has been submitted': 'サポートチケットを送信しました',
   'Your transfer code': '移管コード',
