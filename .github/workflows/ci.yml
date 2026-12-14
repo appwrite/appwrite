@@ -1225,11 +1225,25 @@ jobs:
     if: needs.changes.outputs.extension == 'true' && needs.changes.outputs.gcrunner == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
+    env:
+      # As in Build: each pull request keeps a layer cache of its own beside main's.
+      CACHE: ${{ github.event_name == 'pull_request' && format('rust-buildcache-{0}', github.event.pull_request.number) || 'rust-buildcache' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      # As in Build: a pull request that changes the Rust sources compiles without LTO.
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates Dockerfile.rust; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Expose the runner registry to workflow expressions
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
@@ -1244,8 +1258,12 @@ jobs:
           file: Dockerfile.rust
           push: true
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
-          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          # Release branches read main's cache but leave it alone.
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
 
   # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
   # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
