@@ -617,13 +617,13 @@ jobs:
 
       # kache (https://github.com/kunobi-ninja/kache) caches each crate's compiled output, so
       # clippy and the tests rebuild only the crates a change touches instead of all 340. On gcrunner
-      # its store is shared through the runner registry: pushes to main write it, every other job
+      # its store is shared through a GCS bucket: pushes to main write it, every other job
       # reads it. Line tables instead of full debug info keep the entries small.
       - name: Set up kache
         id: kache
         uses: $/.github/actions/kache
         with:
-          registry: ${{ env.GCRUNNER_REGISTRY }}
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-extension
 
       - name: Set up cargo-nextest
