@@ -2,7 +2,7 @@ name: CI
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ !endsWith(github.ref, '.x') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
@@ -35,13 +35,21 @@ permissions:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      server: ${{ steps.changes.outputs.server }}
-      extension: ${{ steps.changes.outputs.extension }}
-      services: ${{ steps.changes.outputs.services }}
-      groups: ${{ steps.changes.outputs.groups }}
-      databases: ${{ steps.changes.outputs.databases }}
+      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
+      extension: >-
+        ${{ github.event_name != 'pull_request'
+        || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
+      database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      services: ${{ steps.matrix.outputs.services }}
+      groups: ${{ steps.matrix.outputs.groups }}
+      databases: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
+        && '["MariaDB","PostgreSQL","MongoDB"]' || '["MariaDB"]' }}
       # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
       # instead. Every runs-on below reads this one value.
       gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -50,17 +58,26 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          sparse-checkout: .github
 
-      - name: Compute changes
-        id: changes
+      - name: Filter the changed files
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+
+      - name: Choose the E2E services
+        id: matrix
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: node .github/scripts/changes.mjs
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared == 'true' }}
+        run: |
+          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
+            [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | "services=\($services | tojson)",
+              "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
+          ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
   dependencies:
     name: Checks / Dependencies
@@ -71,7 +88,20 @@ jobs:
       contents: read
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a345acffa64b0eaede81a3d9aae6141214d9c8fc" # v2.6.0
     with:
-      runs-on: ubuntu-24.04
+      runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-dependencies/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+
+  rust-dependencies:
+    name: Checks / Rust dependencies
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
 
   security:
     name: Checks / Image
@@ -265,15 +295,20 @@ jobs:
 
   workflows:
     name: Checks / Workflows
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-workflows/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install zizmor
-        run: pipx install zizmor==1.30.1
+        run: pip install --quiet zizmor==1.30.1
 
       - name: Audit workflows
         env:
@@ -284,7 +319,7 @@ jobs:
     name: Checks / Rules
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-rules/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       security-events: write
@@ -297,8 +332,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install Semgrep
-        run: pipx install semgrep==1.179.0
+        run: pip install --quiet semgrep==1.179.0
 
       - name: Validate rule fixtures
         run: semgrep test .semgrep
@@ -393,7 +433,11 @@ jobs:
                 | select(.name | IN("laravel/pint", "phpstan/phpstan", "rector/rector", "phpunit/phpunit"))
                 | {name, version}] | sort_by(.name)'
             }
-            if git diff --name-only "$BASE" HEAD | grep -qE '^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$' \
+            TOOLING='^(bin/monorepo|pint\.json)$'
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              TOOLING='^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$'
+            fi
+            if git diff --name-only "$BASE" HEAD | grep -qE "$TOOLING" \
               || [ "$(toolchain "$BASE")" != "$(toolchain HEAD)" ]; then
               CHANGED=$(ls packages)
             fi
@@ -530,6 +574,15 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      # video's e2e tier drives a real encoder. Ubuntu's ffmpeg is the 6.1 line, older than
+      # the 8.1 the worker image builds; the one test that needs a newer option skips on it.
+      - name: Install ffmpeg
+        if: env.PACKAGE == 'video'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+
       - name: Download the utopia extension
         if: matrix.extension
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -616,13 +669,13 @@ jobs:
 
       # kache (https://github.com/kunobi-ninja/kache) caches each crate's compiled output, so
       # clippy and the tests rebuild only the crates a change touches instead of all 340. On gcrunner
-      # its store is shared through the runner registry: pushes to main write it, every other job
+      # its store is shared through a GCS bucket: pushes to main write it, every other job
       # reads it. Line tables instead of full debug info keep the entries small.
       - name: Set up kache
         id: kache
         uses: $/.github/actions/kache
         with:
-          registry: ${{ env.GCRUNNER_REGISTRY }}
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-extension
 
       - name: Set up cargo-nextest
@@ -1058,7 +1111,7 @@ jobs:
   database-compat-build:
     name: Tests / Database / Build the runner
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -1097,7 +1150,7 @@ jobs:
   database-compat:
     name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -1165,7 +1218,7 @@ jobs:
   database-crate:
     name: Tests / Database / Crate
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1224,11 +1277,23 @@ jobs:
     if: needs.changes.outputs.extension == 'true' && needs.changes.outputs.gcrunner == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
+    env:
+      CACHE: ${{ github.event_name == 'pull_request' && format('rust-buildcache-{0}', github.event.pull_request.number) || 'rust-buildcache' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates Dockerfile.rust; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Expose the runner registry to workflow expressions
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
@@ -1243,8 +1308,11 @@ jobs:
           file: Dockerfile.rust
           push: true
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
-          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
 
   # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
   # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
@@ -1729,8 +1797,7 @@ jobs:
       SERVICE: ${{ matrix.service.name }}
       DATABASE: ${{ matrix.database }}
       EMBEDDING: ${{ matrix.service.embedding }}
-      FUNCTIONAL: ${{ matrix.service.functional }}
-      PROCESSES: ${{ matrix.service.processes }}
+      ENTRY: ${{ toJSON(matrix.service) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1839,31 +1906,35 @@ jobs:
           _TESTS_OAUTH2_GITHUB_CLIENT_ID: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_ID }}
           _TESTS_OAUTH2_GITHUB_CLIENT_SECRET: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_SECRET }}
         run: |
-          SERVICE_PATH="/usr/src/code/tests/e2e/Services/$SERVICE"
-
-          FUNCTIONAL_FLAG=""
-          if [ "$FUNCTIONAL" = "true" ]; then
-            FUNCTIONAL_FLAG="--functional"
+          mapfile -t suites < <(jq -r '(.suites // [.])[] | [.name, (.functional | tostring), (.processes // "" | tostring)] | @tsv' <<< "$ENTRY")
+          failed=""
+          for row in "${suites[@]}"; do
+            IFS=$'\t' read -r suite functional processes <<< "$row"
+            FUNCTIONAL_FLAG=""
+            if [ "$functional" = "true" ]; then
+              FUNCTIONAL_FLAG="--functional"
+            fi
+            echo "::group::$suite"
+            docker compose exec -T \
+              -e CI \
+              -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              || failed="$failed $suite"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::E2E suites failed:$failed"
+            exit 1
           fi
-
-          PARATEST_PROCESSES="$PROCESSES"
-          if [ -z "$PARATEST_PROCESSES" ]; then
-            PARATEST_PROCESSES="$(nproc)"
-          fi
-
-          docker compose exec -T \
-            -e CI \
-            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-            appwrite vendor/bin/paratest --processes "$PARATEST_PROCESSES" $FUNCTIONAL_FLAG "$SERVICE_PATH" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$SERVICE/junit.xml"
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-e2e-${{ matrix.database }}-${{ matrix.service.name }}
-          path: tests/e2e/Services/${{ matrix.service.name }}/junit.xml
+          path: tests/e2e/Services/*/junit.xml
           retention-days: 14
           if-no-files-found: ignore
 
@@ -2338,6 +2409,7 @@ jobs:
       - dependencies
       - security
       - checks
+      - rust-dependencies
       - locale
       - workflows
       - static-rules
@@ -2358,7 +2430,7 @@ jobs:
       - e2e_security
       - e2e_service
       - e2e_grouped
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-gate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Check results
         env:

@@ -523,8 +523,14 @@ async fn php_serves_a_read_rust_has_no_route_for() {
     // Test for FAILURE
     let before = platform(None).await;
     let unchanged = support::get(&before, unrouted, &headers).await;
-    assert_eq!((unchanged.status, unchanged.kind()), (404, "general_route_not_found"), "{}", unchanged.raw);
+    assert_eq!(unchanged.status, 404, "{}", unchanged.raw);
+    assert_eq!(unchanged.headers.get("content-type").map(String::as_str), Some("text/html; charset=UTF-8"));
+    assert!(unchanged.raw.contains("<span class='type'>general_route_not_found</span>"), "{}", unchanged.raw);
     assert!(!unchanged.headers.contains_key("x-appwrite-unported-reason"), "{:?}", unchanged.headers);
+    let unknown = support::get(&before, unrouted, &[("x-appwrite-project", "missing")]).await;
+    assert_eq!(unknown.status, 404, "{}", unknown.raw);
+    assert_eq!(unknown.headers.get("content-type").map(String::as_str), Some("text/html; charset=UTF-8"));
+    assert!(unknown.raw.contains("<span class='type'>project_not_found</span>"), "{}", unknown.raw);
 
     for method in ["POST", "PUT", "PATCH", "DELETE"] {
         let answer = support::send_json(&live, method, unrouted, &headers, Some(&json!({}))).await;
