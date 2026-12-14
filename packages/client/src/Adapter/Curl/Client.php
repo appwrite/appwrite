@@ -237,9 +237,14 @@ class Client implements Adapter, ResponseStreamingClientInterface
 
         $current = $request;
 
+        // One curl transfer used to cover the whole chain, so its total timeout still
+        // bounds every hop together rather than restarting at each one.
+        $timeout = $this->options[\CURLOPT_TIMEOUT_MS] ?? 0;
+        $deadline = \is_int($timeout) && $timeout > 0 ? \microtime(true) + $timeout / 1000 : null;
+
         for ($redirects = 0; ; $redirects++) {
             $redirect = null;
-            $parsed = $this->exchange($current, $sink, $onResponse, false, $redirect);
+            $parsed = $this->exchange($current, $sink, $onResponse, false, $redirect, $deadline);
 
             if (!$redirect instanceof ResponseInterface) {
                 return $parsed;
@@ -260,12 +265,13 @@ class Client implements Adapter, ResponseStreamingClientInterface
      *
      * @param callable(string): void $sink
      * @param-out ResponseInterface|null $redirect
+     * @param float|null $deadline Unix time by which the whole redirect chain must finish
      *
      * @return array{protocol: string, status: int, reason: string, headers: array<string, array<int, string>>}
      *
      * @throws ClientExceptionInterface
      */
-    private function exchange(RequestInterface $request, callable $sink, ?callable $onResponse, bool $follow, ?ResponseInterface &$redirect = null): array
+    private function exchange(RequestInterface $request, callable $sink, ?callable $onResponse, bool $follow, ?ResponseInterface &$redirect = null, ?float $deadline = null): array
     {
         $hop = $this->followRedirects && !$follow;
         $redirect = null;
@@ -327,6 +333,16 @@ class Client implements Adapter, ResponseStreamingClientInterface
             $notify();
             $sink($chunk);
         }, $decompress, $exceeded, $follow);
+
+        if ($deadline !== null) {
+            $remaining = (int) \ceil(($deadline - \microtime(true)) * 1000);
+
+            if ($remaining <= 0) {
+                throw new TimeoutException($request, 'Operation timed out while following redirects.', \CURLE_OPERATION_TIMEDOUT);
+            }
+
+            $options[\CURLOPT_TIMEOUT_MS] = $remaining;
+        }
 
         try {
             if (curl_setopt_array($handle, $options) === false) {

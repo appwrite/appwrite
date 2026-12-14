@@ -12,6 +12,7 @@ use Utopia\Client\Destinations\IPRange;
 use Utopia\Client\Destinations\PublicInternet;
 use Utopia\Client\Exception\DestinationException;
 use Utopia\Client\Exception\NetworkException;
+use Utopia\Client\Exception\TimeoutException;
 use Utopia\Client\Tests\Adapter\AdapterContract;
 use Utopia\Client\Tests\Server\Http;
 use Utopia\Psr7\ContentType;
@@ -309,7 +310,10 @@ final class ClientTest extends AdapterContract
             $this->fail('The request reached localhost.');
         } catch (DestinationException $destinationException) {
             $this->assertSame(\CURLE_ABORTED_BY_CALLBACK, $destinationException->getCode());
-            $this->assertMatchesRegularExpression('/^Connection to (127\.0\.0\.1|::1) refused: not an allowed destination\.$/', $destinationException->getMessage());
+            $this->assertContains($destinationException->getMessage(), [
+                'Connection to 127.0.0.1 refused: not an allowed destination.',
+                'Connection to ::1 refused: not an allowed destination.',
+            ]);
         }
 
         $this->assertFalse(@\stream_socket_accept($server, 0.2), 'The refused hostname was connected to.');
@@ -373,6 +377,24 @@ final class ClientTest extends AdapterContract
     protected function requireAdapterAvailable(): void
     {
         $this->assertTrue(\extension_loaded('curl'), 'The curl extension is required.');
+    }
+
+    public function testTheTotalTimeoutCoversEveryRedirectHop(): void
+    {
+        Http::serve(function (int $port): void {
+            // Five responses of 0.4 seconds each: every hop fits in the timeout, the chain does not.
+            $client = $this->createAdapter(destinations: new PublicInternet(new IPRange('127.0.0.1')))->withFollowRedirects()->withTimeout(1.0);
+            $started = \microtime(true);
+
+            try {
+                $client->sendRequest(new Request\Factory()->createRequest(Method::GET, 'http://127.0.0.1:' . $port . '/slow-hops/4'));
+                $this->fail('The redirect chain outlasted the total timeout.');
+            } catch (TimeoutException $timeoutException) {
+                $this->assertSame(\CURLE_OPERATION_TIMEDOUT, $timeoutException->getCode());
+            }
+
+            $this->assertLessThan(1.6, \microtime(true) - $started);
+        });
     }
 
     /**
