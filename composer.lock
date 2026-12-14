@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "03e528fe793e8e0ed5b5b725b6e52e6a",
+    "content-hash": "4f248cf2166e65ace06c6af9081df377",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4637,70 +4637,6 @@
                 "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
             "time": "2026-12-04T20:07:16+00:00"
-        },
-        {
-            "name": "utopia-php/video",
-            "version": "0.0.7",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/utopia-php/video.git",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/video/zipball/ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "shasum": ""
-            },
-            "require": {
-                "ext-dom": "*",
-                "ext-json": "*",
-                "php": ">=8.2",
-                "utopia-php/console": "0.1.* || ^0.2"
-            },
-            "require-dev": {
-                "laravel/pint": "1.*",
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "11.*",
-                "swoole/ide-helper": "6.2.5"
-            },
-            "suggest": {
-                "ext-swoole": "Needed to run the library inside Swoole coroutines."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "Utopia\\Video\\": "src/Video"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Shimon Newman",
-                    "email": "shimon@appwrite.io"
-                }
-            ],
-            "description": "A simple library to probe, encode and package video for adaptive streaming",
-            "keywords": [
-                "cmaf",
-                "dash",
-                "ffmpeg",
-                "framework",
-                "hls",
-                "php",
-                "streaming",
-                "upf",
-                "utopia",
-                "video"
-            ],
-            "support": {
-                "issues": "https://github.com/utopia-php/video/issues",
-                "source": "https://github.com/utopia-php/video/tree/0.0.7"
-            },
-            "time": "2026-11-21T13:26:31+00:00"
         },
         {
             "name": "web-auth/cose-lib",
