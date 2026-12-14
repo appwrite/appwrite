@@ -352,13 +352,16 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "crc32fast",
  "futures-util",
  "hex",
  "http",
  "http-body-util",
  "libc",
+ "md-5 0.10.6",
  "serde_json",
  "sha2 0.10.9",
+ "time",
  "tower",
  "tracing",
  "utopia-async",
@@ -367,6 +370,7 @@ dependencies = [
  "utopia-database",
  "utopia-dsn",
  "utopia-http",
+ "utopia-image",
  "utopia-php-std",
  "utopia-pools",
  "utopia-storage",
@@ -5833,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-queue"
-version = "0.3.0"
+version = "0.1.1"
 dependencies = [
  "async-nats",
  "bytes",

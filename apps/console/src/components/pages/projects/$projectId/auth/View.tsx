@@ -639,10 +639,6 @@ export function View({
       return {
         ...user,
         provider,
-        phone: (user as unknown).phone || '',
-        mfaEnabled: (user as unknown).mfaEnabled || false,
-        emailVerification: (user as unknown).emailVerification || false,
-        phoneVerification: (user as unknown).phoneVerification || false,
       }
     })
   }, [apiUsers])
@@ -665,7 +661,7 @@ export function View({
         }
 
   const getUserVerificationStatus = (user: (typeof paginatedUsers)[number]) => {
-    if (user.status === 'verified') {
+    if (user.emailVerification || user.phoneVerification) {
       return { label: 'Verified', tone: 'success' as const }
     }
 
@@ -1570,7 +1566,7 @@ export function View({
                                 phone: user.phone,
                                 emailVerification: user.emailVerification,
                                 phoneVerification: user.phoneVerification,
-                                status: user.status as boolean | null,
+                                status: user.status,
                               }}
                             >
                               <TableRow
@@ -1908,7 +1904,7 @@ export function View({
                           phone: user.phone,
                           emailVerification: user.emailVerification,
                           phoneVerification: user.phoneVerification,
-                          status: user.status as boolean | null,
+                          status: user.status,
                         }}
                       >
                         <Link

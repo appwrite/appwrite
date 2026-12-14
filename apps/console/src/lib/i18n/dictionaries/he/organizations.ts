@@ -203,6 +203,17 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': 'כתובת החיוב הוסרה מ',
   'Billing address removed': 'כתובת החיוב הוסרה',
   'Billing address updated': 'כתובת החיוב עודכנה',
+  'Add your billing address': 'הוספת כתובת החיוב שלכם',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'כדי לעמוד בתקנות המס של ממשלת הודו, אנו נדרשים לאסוף כתובת חיוב תקינה ומספר זיהוי לצורכי מס סחורות ושירותים (GSTIN) מעסקים הרשומים ל-GST. אנא ספקו מידע מדויק ועדכני כדי להבטיח חישוב מס והפקת חשבוניות נכונים.',
+  'Add a billing address': 'הוספת כתובת חיוב',
+  'Billing address saved': 'כתובת החיוב נשמרה',
+  'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',
+  'Enter a GSTIN to buy for a business.': 'הזינו GSTIN כדי לרכוש כעסק.',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    'החשבוניות משתמשות בכתובת החיוב של הכרטיס הראשי.',
+  'Postal code can be at most 10 characters.': 'המיקוד יכול להכיל עד 10 תווים.',
   'Billing alerts': 'התראות חיוב',
   'Billing and payment management only.': 'ניהול חיוב ותשלומים בלבד.',
   'Billing, team, cross-project. One key for the whole org.':

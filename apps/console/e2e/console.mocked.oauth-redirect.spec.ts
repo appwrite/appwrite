@@ -104,8 +104,8 @@ async function mockAccount(
           $id: 'app',
           name: 'Test OAuth app',
           description: '',
-          url: 'https://client.example',
-          logo: '',
+          clientUri: 'https://client.example',
+          logoUri: '',
           privacyPolicyUrl: '',
           termsUrl: '',
         } satisfies Pick<
@@ -113,8 +113,8 @@ async function mockAccount(
           | '$id'
           | 'name'
           | 'description'
-          | 'url'
-          | 'logo'
+          | 'clientUri'
+          | 'logoUri'
           | 'privacyPolicyUrl'
           | 'termsUrl'
         >
