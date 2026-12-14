@@ -68,7 +68,7 @@ async function setupNativeSuite(
 }
 
 export const mysqlTest = base.extend<
-  Record<string, never>,
+  object,
   { mysqlSuite: NativeSuite }
 >({
   mysqlSuite: [
@@ -80,7 +80,7 @@ export const mysqlTest = base.extend<
 })
 
 export const postgresTest = base.extend<
-  Record<string, never>,
+  object,
   { postgresSuite: NativeSuite }
 >({
   postgresSuite: [
