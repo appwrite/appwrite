@@ -89,6 +89,79 @@ const project = {
   blocks: [],
 }
 
+/**
+ * Block all: an SEO backlink network of one-project free organizations, a
+ * paying organization the same link caught, and a project and an account
+ * that are blocked already.
+ */
+const SEO_ORG = 'seoorg00000000000001'
+const PAID_ORG = 'paidorg0000000000001'
+const SEO_PROJECT = 'seoproject0000000001'
+const FLAKY_PROJECT = 'flakyproject00000001'
+const SEO_OWNER = 'seoowner000000000001'
+const FLAKY_OWNER = 'flakyowner0000000001'
+const BLOCKED_OWNER = 'blockedowner00000001'
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+const DIRECTORY = {
+  organizations: [
+    { ...organization, $id: SEO_ORG, $createdAt: hoursAgo(7), name: 'Menuiserie Lyon', projects: [SEO_PROJECT] },
+    { ...organization, $id: FLAKY_ORG, $createdAt: hoursAgo(8), name: 'Pompe à chaleur Rhône', projects: [FLAKY_PROJECT] },
+    {
+      ...organization,
+      $id: PAID_ORG,
+      $createdAt: hoursAgo(24 * 400),
+      name: 'Atelier Meubles Bois',
+      billingPlan: 'tier-1',
+      total: 3,
+      projects: [],
+    },
+  ],
+  projects: [
+    {
+      ...project,
+      $id: SEO_PROJECT,
+      $createdAt: hoursAgo(7),
+      name: 'menuiserie-lyon-porte-de-garage',
+      teamId: SEO_ORG,
+      pingedAt: hoursAgo(6),
+    },
+    {
+      ...project,
+      $id: FLAKY_PROJECT,
+      $createdAt: hoursAgo(8),
+      name: 'pompe-a-chaleur-guide',
+      teamId: FLAKY_ORG,
+      blocks: [{ $id: 'block9', projectId: FLAKY_PROJECT, resourceType: 'projects', resourceId: '', mode: 'full' }],
+    },
+  ],
+  users: [
+    user({ $id: OWNER, name: 'Mallory Phisher', email: 'mallory@example.com' }),
+    user({
+      $id: SEO_OWNER,
+      name: 'Présence Lyon',
+      email: 'presence@menuiserie-a-lyon.fr',
+      emailVerification: false,
+      registration: hoursAgo(7),
+      accessedAt: hoursAgo(6),
+    }),
+    user({
+      $id: FLAKY_OWNER,
+      name: 'Contact PAC',
+      email: 'contact@pac-rhone.fr',
+      registration: hoursAgo(8),
+      accessedAt: hoursAgo(8),
+    }),
+    user({
+      $id: BLOCKED_OWNER,
+      name: 'Backlinks FR',
+      email: 'seo@backlinks-fr.fr',
+      status: false,
+      registration: hoursAgo(24 * 30),
+      accessedAt: hoursAgo(24 * 29),
+    }),
+  ] as (ReturnType<typeof user> & { $id: string })[],
+}
+
 type Call = {
   method: string
   path: string
@@ -206,7 +279,10 @@ async function mockAppwriteApi(
       const status = THREATS.find((t) => path === `/admin/threats/${t.$id}/status`)
       if (status && method === 'PATCH') return json(200, { ...status, ...JSON.parse(request.postData() || '{}') })
       if (path === '/users' && method === 'GET') {
-        if (decodeURIComponent(url.search).includes('impersonator')) return json(200, { total: 1, users: [account] })
+        const search = decodeURIComponent(url.search)
+        const named = DIRECTORY.users.filter((u) => search.includes(u.$id))
+        if (search.includes('"$id"') && named.length) return json(200, { total: named.length, users: named })
+        if (search.includes('impersonator')) return json(200, { total: 1, users: [account] })
         return json(200, { total: 1, users: [user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' })] })
       }
       if (path === `/users/${STAFF}` && method === 'GET') {
@@ -235,7 +311,18 @@ async function mockAppwriteApi(
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
       }
       if (path === '/admin/organizations' && method === 'GET') {
+        const search = decodeURIComponent(url.search)
+        if (search.includes('"$id"')) {
+          const named = [team, ...DIRECTORY.organizations].filter((t) => search.includes(t.$id))
+          return json(200, { total: named.length, teams: named })
+        }
         return json(200, { total: 1, teams: [team] })
+      }
+      const listed = DIRECTORY.organizations.find((t) => path === `/admin/organizations/${t.$id}/projects`)
+      if (listed) {
+        const search = decodeURIComponent(url.search)
+        const projects = DIRECTORY.projects.filter((p) => p.teamId === listed.$id && search.includes(p.$id))
+        return json(200, { total: projects.length, projects })
       }
       if (path === `/admin/organizations/${ORG}`) return json(200, team)
       if (path === `/admin/organizations/${ORG}/memberships` && method === 'POST') {
@@ -560,9 +647,13 @@ test.describe('admin explorer (mocked API)', () => {
     await expect(dialog.getByRole('checkbox', { name: `Project ${PROJECT}` })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: `Project ${BLOCKED_PROJECT}` })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: `Account ${OWNER}` })).toBeChecked()
+    // What each ID is, before anything is blocked.
+    await expect(dialog.getByRole('region', { name: 'Organizations' }).getByText('Personal projects')).toBeVisible()
+    await expect(dialog.getByText('Secure login portal')).toBeVisible()
+    await expect(dialog.getByText('Mallory Phisher')).toBeVisible()
     // Spare one project.
     await dialog.getByRole('checkbox', { name: 'Project spared0000000000001' }).click()
-    await dialog.getByRole('button', { name: 'Block all' }).click()
+    await dialog.getByRole('button', { name: 'Block 4' }).click()
 
     // A project blocked already counts as blocked.
     await expect(page.getByText('Blocked 1 organization, 2 projects and 1 account')).toBeVisible()
@@ -583,20 +674,33 @@ test.describe('admin explorer (mocked API)', () => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
     const reason = 'Abuse: spam-seo (seo-farm, flagged 2026-12-14)'
-    const SECOND_OWNER = 'seoowner000000000002'
 
     await page.goto(
-      `/admin/blocks?action=block&organizations=${ORG},${FLAKY_ORG}&projects=${PROJECT}&users=${OWNER},${SECOND_OWNER}&reason=${encodeURIComponent(reason)}`,
+      `/admin/blocks?action=block&organizations=${SEO_ORG},${FLAKY_ORG},${PAID_ORG}&projects=${SEO_PROJECT},${FLAKY_PROJECT}&users=${SEO_OWNER},${FLAKY_OWNER},${BLOCKED_OWNER}&reason=${encodeURIComponent(reason)}`,
       { waitUntil: 'domcontentloaded' },
     )
 
     const dialog = page.getByRole('dialog', { name: 'Block all' })
-    await dialog.getByRole('button', { name: 'Block all' }).click()
+    // Each row says what the ID is.
+    const organizations = dialog.getByRole('region', { name: 'Organizations' })
+    await expect(organizations.getByText('Menuiserie Lyon')).toBeVisible()
+    const projects = dialog.getByRole('region', { name: 'Projects' })
+    await expect(projects.getByText('menuiserie-lyon-porte-de-garage')).toBeVisible()
+    await expect(projects.getByText('FRA', { exact: false }).first()).toBeVisible()
+    const accounts = dialog.getByRole('region', { name: 'Accounts' })
+    await expect(accounts.getByText('presence@menuiserie-a-lyon.fr', { exact: false })).toBeVisible()
+    // A paying organization is called out; spare it.
+    await expect(dialog.getByText('Atelier Meubles Bois pays for Pro')).toBeVisible()
+    await dialog.getByRole('checkbox', { name: `Organization ${PAID_ORG}` }).click()
+    // What is blocked already is skipped.
+    await expect(dialog.getByRole('checkbox', { name: `Project ${FLAKY_PROJECT}` })).toBeDisabled()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${BLOCKED_OWNER}` })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Block 5' }).click()
 
     // One organization failed; everything else went through.
     await expect(page.getByText('1 step of 5 failed. The rest are blocked; confirm again to retry.')).toBeVisible()
     await expect(dialog.getByText('The server is busy. Try again.')).toBeVisible()
-    await expect(dialog.getByRole('checkbox', { name: `Account ${SECOND_OWNER}` })).toBeDisabled()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${FLAKY_OWNER}` })).toBeDisabled()
     await dialog.getByRole('button', { name: 'Retry' }).click()
 
     await expect(page.getByText('Blocked 2 organizations, 1 project and 2 accounts')).toBeVisible()
@@ -608,11 +712,11 @@ test.describe('admin explorer (mocked API)', () => {
     )
     // Projects, then organizations, then accounts; the retry runs only the failed step.
     expect(steps.map((c) => [c.path, c.body.projectId ?? c.body.teamId ?? c.body.userId])).toEqual([
-      ['/admin/blocks', PROJECT],
-      ['/manager/organizations/status', ORG],
+      ['/admin/blocks', SEO_PROJECT],
+      ['/manager/organizations/status', SEO_ORG],
       ['/manager/organizations/status', FLAKY_ORG],
-      ['/manager/users/status', OWNER],
-      ['/manager/users/status', SECOND_OWNER],
+      ['/manager/users/status', SEO_OWNER],
+      ['/manager/users/status', FLAKY_OWNER],
       ['/manager/organizations/status', FLAKY_ORG],
     ])
     expect(steps.every((c) => c.body.reason === reason)).toBe(true)
