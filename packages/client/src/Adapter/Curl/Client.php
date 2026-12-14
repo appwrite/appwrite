@@ -241,7 +241,7 @@ class Client implements Adapter, ResponseStreamingClientInterface
             $redirect = null;
             $parsed = $this->exchange($current, $sink, $onResponse, false, $redirect);
 
-            if ($redirect === null) {
+            if (!$redirect instanceof ResponseInterface) {
                 return $parsed;
             }
 
