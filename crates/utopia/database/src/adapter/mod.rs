@@ -1135,7 +1135,10 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Adds `value` to an attribute, within `min` and `max`
     /// (`increaseDocumentAttribute()`); numbers may be numeric strings.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn increase_document_attribute(
         &self,
         collection: &Collection,
