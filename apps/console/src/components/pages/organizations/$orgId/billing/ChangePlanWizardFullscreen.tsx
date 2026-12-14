@@ -2141,32 +2141,11 @@ export function ChangePlanWizardFullscreen() {
             </WarningAlert>
           )}
 
-          {/* Feedback Form for Free Plan (matches old console: "What wasn't working for you?" required) */}
           {shouldCollectDowngradeFeedback && (
-            <div>
-              <Label className="mb-2 block">{t('Feedback')}</Label>
-              <p className="text-[13px] text-muted-foreground mb-4">
-                {t(
-                  "What wasn't working for you? Please share anything that influenced your decision to downgrade. This feedback helps us improve the platform.",
-                )}
-              </p>
-              <Label
-                htmlFor="downgrade-message"
-                className="text-[13px] font-medium"
-              >
-                {t('Your feedback')} <span className="text-destructive">*</span>
-              </Label>
-              <Textarea
-                id="downgrade-message"
-                value={downgradeFeedback.message}
-                onChange={(e) => setDowngradeFeedback({ ...downgradeFeedback, message: e.target.value })}
-                placeholder={t(
-                  'Please share anything that influenced your decision to downgrade...',
-                )}
-                className="mt-2 min-h-[100px]"
-                required
-              />
-            </div>
+            <DowngradeFeedback
+              value={downgradeFeedback}
+              onChange={setDowngradeFeedback}
+            />
           )}
         </>
       )}
