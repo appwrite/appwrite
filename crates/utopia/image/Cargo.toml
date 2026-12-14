@@ -1,7 +1,7 @@
 [package]
 name = "utopia-image"
 description = "Image previews: decode, crop by gravity or focal point, borders, rounded corners, opacity, rotation and background, then encode to JPEG, PNG, GIF, WebP or AVIF."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -42,3 +42,6 @@ serde_json.workspace = true
 [package.metadata.utopia]
 category = "utilities"
 php-sync = "00c1817a3dc2e54e687b958178837cf4ad06a552"
+
+[lints]
+workspace = true

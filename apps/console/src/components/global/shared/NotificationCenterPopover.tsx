@@ -299,12 +299,7 @@ function NotificationMenuItems({
   const projectId = notification.projectId?.trim() ?? ''
   const target = getNotificationNavigateTarget(notification)
   const href = target
-    ? buildConsoleUrl(
-        router.buildLocation({
-          to: target.to as never,
-          params: target.params as never,
-        }).href,
-      )
+    ? buildConsoleUrl(router.buildLocation(target).href)
     : null
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
@@ -411,8 +406,7 @@ function NotificationRow({
   const severity = severityOf(notification.type)
   const resolved = isResolvedAlert(notification)
   const { features } = useConsoleProfile()
-  const alertCtasEnabled = features.alertCtas
-  const links = alertCtasEnabled ? getNotificationLinks(notification) : []
+  const links = getNotificationLinks(notification)
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
   const menuProps = {
@@ -698,12 +692,7 @@ export function NotificationCenterPopover() {
     const target = link ?? getNotificationNavigateTarget(notification)
     if (target) {
       setOpen(false)
-      void navigate({
-        to: target.to as never,
-        params: target.params as never,
-        ...(target.search ? { search: target.search as never } : {}),
-        ...(target.hash ? { hash: target.hash } : {}),
-      })
+      void navigate(target)
     }
   }
 
@@ -715,12 +704,6 @@ export function NotificationCenterPopover() {
       },
       {
         onSuccess: () => {
-          if (!notification.read) {
-            updateReadMutation.mutate({
-              notificationId: notification.$id,
-              read: true,
-            })
-          }
           toast.success(t('Alert acknowledged'), {
             description: t(
               "Your team sees that you're on it. It keeps firing until its monitor recovers.",

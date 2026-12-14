@@ -24,7 +24,7 @@ pub mod codec;
 pub mod convert;
 pub mod core;
 pub mod ctx;
-#[allow(clippy::module_inception)]
+#[expect(clippy::module_inception, reason = "mirrors the PHP library's Database/Database layout")]
 pub mod database;
 pub mod enums;
 pub mod fixtures;

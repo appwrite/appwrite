@@ -849,6 +849,7 @@ export function useProject(projectId: string | undefined) {
       status: projectData.status,
       pingCount: (projectData as { pingCount?: number }).pingCount,
       pingedAt: (projectData as { pingedAt?: string }).pingedAt,
+      firstAccessedAt: projectData.firstAccessedAt,
       billingLimits: projectData.billingLimits,
     } as Project & { status?: string }
   }, [projectData])
@@ -1564,8 +1565,7 @@ export function useProjectVariables(
     projectVariablesQueryOptions(projectId),
   )
 
-  const all = data?.variables ?? []
-
+  const all = useMemo(() => data?.variables ?? [], [data?.variables])
   const { variables, total } = useMemo(() => {
     const totalCount = all.length
     if (limit === undefined) {

@@ -207,7 +207,11 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
+    let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
     let mut context = Context::new(state.clone(), request, route, params);
+    if unmatched {
+        context.error_view = Some(Vec::new());
+    }
     // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
     // scope polls it, and the hooks' and action's futures are large.
     let result = utopia_cache::ReadAhead::scope(Box::pin(
@@ -260,7 +264,15 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
     };
+    let stage = if result.is_err() && state.http.list_timeouts_enabled() {
+        context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
+    } else {
+        None
+    };
     let mut response = finalize(context, result);
+    if let Some(stage) = stage {
+        response.extensions_mut().insert(stage);
+    }
     response.extensions_mut().insert(matched);
     response
 }

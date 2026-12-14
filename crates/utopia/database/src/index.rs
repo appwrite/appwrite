@@ -307,7 +307,6 @@ impl Index {
         Ok(Index { orders: check_orders(orders)?, ..self.clone() })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn hydrate(
         key: Stored<'_>,
         kind: Option<&Value>,

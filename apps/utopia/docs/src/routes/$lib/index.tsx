@@ -1,5 +1,6 @@
 import { Link, createFileRoute, getRouteApi, notFound } from '@tanstack/react-router'
-import { ArrowUpRight, Network } from 'lucide-react'
+import { ArrowUpRight, Gauge, Network } from 'lucide-react'
+import { advantage } from '@/components/Bench'
 import { CodeBlock, ExampleView, Examples } from '@/components/Code'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader, Section, WithToc } from '@/components/Page'
@@ -40,6 +41,12 @@ function Ecosystem({ l }: { l: LibrarySummary }) {
       <Link to="/$lib/dependencies" params={{ lib: l.slug }} className={link}>
         {rust} {rust === 1 ? 'dependency' : 'dependencies'} · {[used_by ? `used by ${used_by} ${used_by === 1 ? 'crate' : 'crates'}` : null, l.counts.appwrite ? 'in Appwrite' : null].filter(Boolean).join(', ') || 'used by nothing yet'}
       </Link>
+      {l.bench ? (
+        <Link to="/$lib/benchmarks" params={{ lib: l.slug }} className={`${link} text-ink-soft`}>
+          <Gauge className="size-3.5 text-rust" />
+          {advantage(l.bench.speedup)} than PHP
+        </Link>
+      ) : null}
       <Link to="/map" hash={l.slug} className={link}>
         <Network className="size-3.5" />
         On the map

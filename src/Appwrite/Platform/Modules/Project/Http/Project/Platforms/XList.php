@@ -43,7 +43,7 @@ class XList extends Action
                 group: 'platforms',
                 name: 'listPlatforms',
                 description: <<<EOT
-                Get a list of all platforms in the project. This endpoint returns an array of all platforms and their configurations.
+                List the platforms and their configurations for the current project. A platform ID missing from this list may still be in use by another project.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [

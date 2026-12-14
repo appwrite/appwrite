@@ -1128,7 +1128,10 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Adds `value` to an attribute, within `min` and `max`
     /// (`increaseDocumentAttribute()`); numbers may be numeric strings.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn increase_document_attribute(
         &self,
         collection: &Collection,
@@ -1308,6 +1311,23 @@ where
     }
 }
 
+/// `adapter.start_transaction()`, its time counted as [`crate::phase::SQL_BEGIN`]: no
+/// delegated call times it.
+async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let begun = adapter.start_transaction().await;
+    crate::phase::record(crate::phase::SQL_BEGIN, started.elapsed());
+    begun
+}
+
+/// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
+async fn commit<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let committed = adapter.commit_transaction().await;
+    crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
+    committed
+}
+
 /// The attempts of [`with_transaction`] on `adapter`.
 async fn attempts<A, T, F, Fut>(adapter: &A, mut callback: F) -> Result<T>
 where
@@ -1343,7 +1363,7 @@ where
     for attempt in 0..=RETRIES {
         let mut started = false;
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            begin(adapter).await?;
             started = true;
             let value = callback().await?;
             if in_transaction() <= depth {
@@ -1351,7 +1371,7 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            adapter.commit_transaction().await?;
+            commit(adapter).await?;
             Ok(value)
         }
         .await;
@@ -1421,9 +1441,9 @@ where
     let mut attempt: u32 = 0;
     loop {
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            begin(adapter).await?;
             let value = callback().await?;
-            adapter.commit_transaction().await?;
+            commit(adapter).await?;
             Ok(value)
         }
         .await;

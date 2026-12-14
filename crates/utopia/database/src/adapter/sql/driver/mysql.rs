@@ -86,7 +86,7 @@ impl Conn {
     pub(crate) async fn query(&mut self, sql: &[u8]) -> Result<Rows> {
         let Some(conn) = self.conn.take() else { return Err(gone()) };
         let mut flight = InFlight(Some(conn));
-        let conn = flight.0.as_mut().expect("the connection is in flight");
+        let Some(conn) = flight.0.as_mut() else { return Err(gone()) };
         let outcome = match conn.query_iter(sql).await {
             Ok(result) => read(result, &mut self.largest_row).await,
             Err(e) => Err(error_of(e)),

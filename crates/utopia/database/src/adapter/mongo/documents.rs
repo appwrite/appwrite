@@ -616,7 +616,10 @@ impl Mongo {
     /// `increaseDocumentAttribute(...)`: `value` added to the attribute
     /// (missing counts as 0) by a pipeline update, only while the current
     /// value is within `min` and `max`, and `_updatedAt` set.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn increase_document_attribute_impl(
         &self,
         collection: &Collection,

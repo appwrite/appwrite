@@ -60,9 +60,11 @@ impl Reason for Unported {
     }
 }
 
-/// A list answered `database_timeout` at once, where it would be left to PHP, while its
-/// project's lists on its database time out here: PHP would time out on it too. Only counted
-/// (`unported.requests`), never named in a response, so PHP is not sent it.
+/// A list answered `database_timeout` at once, where it would be left to PHP under pool
+/// pressure ([`Unported::PoolWait`]), while its project's lists on its database time out here:
+/// PHP would time out on it too. A list over its project's share ([`Unported::ProjectLists`])
+/// is still left to PHP. Only counted (`unported.requests`), never named in a response, so PHP
+/// is not sent it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimingOut;
 
