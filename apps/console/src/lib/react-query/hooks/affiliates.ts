@@ -12,7 +12,10 @@ import {
   fillChartPointsGaps,
   type UsageChartPoint,
 } from '@/lib/usage/usage-events-common'
-import { resolveUsageChartIntervalWithin } from '@/lib/usage/chart-interval'
+import {
+  resolveUsageChartIntervalWithin,
+  toUsageInterval,
+} from '@/lib/usage/chart-interval'
 import {
   getStableUsageChartDateRange,
   resolveUsageDateBounds,
@@ -196,7 +199,7 @@ export async function fetchAffiliateUsage(
       AFFILIATE_METRICS.signups,
       AFFILIATE_METRICS.conversions,
     ],
-    interval: params.interval,
+    interval: toUsageInterval(params.interval),
     startAt: params.startAt,
     endAt: params.endAt,
     queries: params.linkId

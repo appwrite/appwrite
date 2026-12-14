@@ -1203,21 +1203,6 @@ export async function updateOrganizationBillingAddress(params: {
   })
 }
 
-/** Plan methods the generated Console SDK does not declare. */
-type BillingService = {
-  updatePlan?: (...args: unknown[]) => Promise<Models.Organization>
-  updateSelectedProjects?: (
-    organizationId: string,
-    projectIds: string[],
-  ) => Promise<Models.Organization>
-}
-
-/**
- * Mutation function to update organization billing plan
- *
- * @param params - Plan update parameters
- * @returns Updated organization or error response
- */
 export async function updateOrganizationPlan(params: {
   organizationId: string
   billingPlan: BillingPlanTierType
@@ -1228,69 +1213,10 @@ export async function updateOrganizationPlan(params: {
   budget?: number
   taxId?: string | null
 }) {
-  try {
-    // Try billing service first (if it exists)
-    const billing = (sdk.forConsole as { billing?: BillingService }).billing
-    if (billing?.updatePlan) {
-      return await billing.updatePlan(
-        params.organizationId,
-        params.billingPlan,
-        params.paymentMethodId,
-        params.billingAddressId,
-        params.couponId,
-        params.invites,
-        params.budget,
-        params.taxId,
-      )
-    }
-    // Fallback to organizations service
-    return await sdk.forConsole.organizations.updatePlan({
-      organizationId: params.organizationId,
-      billingPlan: params.billingPlan,
-      paymentMethodId: params.paymentMethodId,
-      billingAddressId: params.billingAddressId,
-      couponId: params.couponId,
-      invites: params.invites,
-      budget: params.budget,
-      taxId: params.taxId || undefined,
-    })
-  } catch (error) {
-    throw error
-  }
-}
-
-/**
- * Mutation function to update selected projects for an organization
- *
- * @param organizationId - The organization ID
- * @param projectIds - Array of project IDs to keep
- * @returns Updated organization
- */
-export async function updateSelectedProjects(
-  organizationId: string,
-  projectIds: string[],
-) {
-  if (!organizationId) {
-    throw new Error('Organization ID is required')
-  }
-  try {
-    // Try billing service first (if it exists)
-    const billing = (sdk.forConsole as { billing?: BillingService }).billing
-    if (billing?.updateSelectedProjects) {
-      return await billing.updateSelectedProjects(organizationId, projectIds)
-    }
-    // Fallback to organizations service
-    const organizations = sdk.forConsole.organizations as BillingService
-    if (organizations.updateSelectedProjects) {
-      return await organizations.updateSelectedProjects(
-        organizationId,
-        projectIds,
-      )
-    }
-    throw new Error('updateSelectedProjects method not available')
-  } catch (error) {
-    throw error
-  }
+  return sdk.forConsole.organizations.updatePlan({
+    ...params,
+    taxId: params.taxId || undefined,
+  })
 }
 
 /**
@@ -1307,7 +1233,10 @@ export async function validateOrganization(
   if (!organizationId) {
     throw new Error('Organization ID is required')
   }
-  return sdk.forConsole.organizations.validatePayment(organizationId, invites)
+  return sdk.forConsole.organizations.validatePayment({
+    organizationId,
+    invites,
+  })
 }
 
 /**
@@ -3227,7 +3156,8 @@ export function useUpdateOrganizationPlan() {
       if (
         !data ||
         typeof data !== 'object' ||
-        typeof (data as { $id?: unknown }).$id !== 'string'
+        !('$id' in data) ||
+        typeof data.$id !== 'string'
       ) {
         return
       }
@@ -3239,31 +3169,6 @@ export function useUpdateOrganizationPlan() {
       })
       queryClient.invalidateQueries({
         queryKey: ['organizations', 'console'],
-      })
-    },
-  })
-}
-
-/**
- * Hook to update selected projects for an organization
- *
- * @returns Mutation object with mutate function
- */
-export function useUpdateSelectedProjects() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      organizationId,
-      projectIds,
-    }: {
-      organizationId: string
-      projectIds: string[]
-    }) => updateSelectedProjects(organizationId, projectIds),
-    onSuccess: (_, variables) => {
-      // Invalidate organization query
-      queryClient.invalidateQueries({
-        queryKey: ['organization', variables.organizationId],
       })
     },
   })

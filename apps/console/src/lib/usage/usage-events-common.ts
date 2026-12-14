@@ -25,15 +25,15 @@ import type { DateRange } from 'react-day-picker'
 import { z } from 'zod'
 import {
   type Models,
-  UsageInterval,
-  UsageOrderBy,
-  UsageOrderDirection,
   UsageEventDimension,
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
-import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import {
+  DEFAULT_USAGE_CHART_INTERVAL,
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
 import {
   isFullCalendarDayRange,
   resolveUsageDateBounds,
@@ -1445,13 +1445,6 @@ export function buildScreenshotModeChartPoints(
   })
 }
 
-export function toUsageInterval(interval: UsageChartInterval): UsageInterval {
-  if (interval === '1m') return UsageInterval.OneMinute
-  if (interval === '15m') return UsageInterval.FifteenMinutes
-  if (interval === '1d') return UsageInterval.OneDay
-  return UsageInterval.OneHour
-}
-
 async function listUsageEventGroupsByMetric(
   projectId: string,
   params: ListUsageEventGroupsParams,
@@ -1476,9 +1469,8 @@ async function listUsageEventGroupsByMetric(
     metrics: [...params.metrics],
     startAt: params.startAt,
     endAt: params.endAt,
-    orderBy: orderBy === 'time' ? UsageOrderBy.Time : UsageOrderBy.Value,
-    orderDir:
-      orderDir === 'asc' ? UsageOrderDirection.Asc : UsageOrderDirection.Desc,
+    orderBy,
+    orderDir,
     limit,
     interval: params.interval && toUsageInterval(params.interval),
     dimensions: params.dimensions?.length ? params.dimensions : undefined,

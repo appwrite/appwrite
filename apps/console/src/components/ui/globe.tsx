@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useWebGLAvailable } from '@/hooks/use-webgl-available'
 import {
-  Color,
+  MeshPhongMaterial,
   PerspectiveCamera,
   Vector3,
   type Group,
@@ -254,16 +254,13 @@ export function Globe({
   useEffect(() => {
     if (!globeRef.current || !isInitialized) return
 
-    const globeMaterial = globeRef.current.globeMaterial() as unknown as {
-      color: Color
-      emissive: Color
-      emissiveIntensity: number
-      shininess: number
+    const globeMaterial = globeRef.current.globeMaterial()
+    if (globeMaterial instanceof MeshPhongMaterial) {
+      globeMaterial.color.set(resolved.globeColor)
+      globeMaterial.emissive.set(resolved.emissive)
+      globeMaterial.emissiveIntensity = resolved.emissiveIntensity
+      globeMaterial.shininess = resolved.shininess
     }
-    globeMaterial.color = new Color(resolved.globeColor)
-    globeMaterial.emissive = new Color(resolved.emissive)
-    globeMaterial.emissiveIntensity = resolved.emissiveIntensity
-    globeMaterial.shininess = resolved.shininess
 
     globeRef.current
       .showAtmosphere(resolved.showAtmosphere)

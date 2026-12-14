@@ -3,7 +3,6 @@ import type { Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { formatCompactCount } from '@/lib/usage/format-metric'
 import {
-  toUsageInterval,
   computeChangePercent,
   fillChartPointsGaps,
   getUsageChartFirstHalfPoints,
@@ -15,7 +14,10 @@ import {
   type UsageChartPoint,
   type UsagePeriodComparisonMode,
 } from '@/lib/usage/usage-events-common'
-import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import {
+  DEFAULT_USAGE_CHART_INTERVAL,
+  toUsageInterval,
+} from '@/lib/usage/chart-interval'
 
 /** User message created. */
 export const AGENT_MESSAGES_EVENT_METRIC = 'agent.messages' as const
