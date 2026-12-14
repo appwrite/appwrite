@@ -32,6 +32,7 @@
 //! strings is refused ([`Error::Unsupported`]), a recorded deviation.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::borrow::Cow;
 use std::collections::HashMap;

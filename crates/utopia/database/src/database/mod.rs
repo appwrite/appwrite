@@ -228,7 +228,7 @@ pub(crate) struct Toggles {
     pub(crate) filtering: Scoped<bool>,
     /// `$filterExclusions`: the names of the filters turned off (with
     /// whether each is), `None` for PHP's `null`.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "spells out PHP's nullable, shared filter list where it is declared")]
     pub(crate) filter_exclusions: Scoped<Option<Arc<Vec<(String, bool)>>>>,
     /// `$validation`.
     pub(crate) validation: Scoped<bool>,

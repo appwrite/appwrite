@@ -285,7 +285,8 @@ async fn unported_reads_are_refused_with_their_reason() {
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     for (target, reason) in [
-        (format!("{B1}?transactionId=t1"), "transaction"),
+        // A transaction read of a collection with relationships stays with PHP.
+        ("/v1/databases/legacy/collections/posts/documents/p1?transactionId=t1".to_owned(), "transaction"),
         ("/v1/databases/remote/collections/books/documents/b1".to_owned(), "dedicatedDatabase"),
     ] {
         let answer = stack.get(&target, &keyed).await;

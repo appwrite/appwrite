@@ -451,6 +451,8 @@ final class VCSGiteaConsoleClientTest extends Scope
         ]);
         $this->assertEquals(200, $detection['headers']['status-code'], \json_encode($detection['body']));
 
+        $this->assertSame('', $detection['body']['framework']);
+
         $variables = \array_column($detection['body']['variables'], 'value', 'name');
         \ksort($variables);
         $this->assertSame([
@@ -460,6 +462,42 @@ final class VCSGiteaConsoleClientTest extends Scope
             'SECRET' => 'pa#ss',
             'UNSET' => 'null',
         ], $variables);
+    }
+
+    public function testDetectionFindsFunctionFramework(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $installationId = $this->createInstallationHelper()['$id'];
+
+        $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
+            'name' => 'express-' . \uniqid(),
+            'auto_init' => true,
+            'default_branch' => 'main',
+            'private' => false,
+        ]);
+        $this->assertEquals(201, $repository['headers']['status-code'], \json_encode($repository['body']));
+
+        $workdir = \sys_get_temp_dir() . '/vcs-gitea-' . \uniqid();
+        $endpoint = System::getEnv('_APP_VCS_GITEA_ENDPOINT', 'http://gitea:3000');
+        $remote = \str_replace('://', '://' . self::GITEA_USERNAME . ':' . self::GITEA_PASSWORD . '@', $endpoint)
+            . '/' . self::GITEA_USERNAME . '/' . $repository['body']['name'] . '.git';
+
+        $this->gitHelper("git clone {$remote} {$workdir}", \sys_get_temp_dir());
+        \file_put_contents($workdir . '/package.json', "{\"name\": \"api\", \"main\": \"server.js\", \"dependencies\": {\"express\": \"^5.0.0\"}}\n");
+        \file_put_contents($workdir . '/server.js', "const app = require('express')();\napp.get('/', (req, res) => res.send('ok'));\napp.listen(process.env.PORT);\n");
+        $this->gitHelper('git add . && git commit -m "Add Express app"', $workdir);
+        $this->gitHelper('git push origin main', $workdir);
+
+        $detection = $this->client->call(Client::METHOD_POST, '/vcs/github/installations/' . $installationId . '/detections', $headers, [
+            'providerRepositoryId' => (string) $repository['body']['id'],
+            'type' => 'runtime',
+        ]);
+        $this->assertEquals(200, $detection['headers']['status-code'], \json_encode($detection['body']));
+        $this->assertStringStartsWith('node-', $detection['body']['runtime']);
+        $this->assertSame('express', $detection['body']['framework']);
     }
 
     public function testUpdateSiteKeepsRepositoryOnNull(): void

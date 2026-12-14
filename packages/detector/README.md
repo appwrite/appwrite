@@ -137,6 +137,10 @@ Framework Adapters:
 | Angular | ✅ |
 | Analog | ✅ |
 | Lynx | ✅ |
+| Express | ✅ |
+| NestJs | ✅ |
+| Flask | ✅ |
+| Django | ✅ |
 
 Packager Adapters:
 

@@ -391,6 +391,7 @@ export function ThreatsTable({
                   id: t.projectId,
                   name: names.project(t.projectId),
                   organizationId: t.teamId || undefined,
+                  blocked: names.blocked.project(t.projectId),
                 }}
                 withIcon
               />
@@ -408,7 +409,12 @@ export function ThreatsTable({
               return (
                 <div className="flex min-w-0 items-center gap-2">
                   <EntityLink
-                    entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+                    entity={{
+                  kind: 'organization',
+                  id: t.teamId,
+                  name: names.organization(t.teamId),
+                  blocked: names.blocked.organization(t.teamId),
+                }}
                     withIcon
                   />
                   {plan ? <PlanBadge plan={plan} /> : null}
@@ -747,7 +753,7 @@ function BlockAndResolveDialog({
             onCheckedChange={() => setSpared(all ? new Set(accounts.map((a) => a.id)) : new Set())}
           />
           {accounts.length > 0 ? (
-            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto pb-1.5">
+            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto overscroll-auto pb-1.5">
               {accounts.map((account) => (
                 <li key={account.id}>
                   <label className="flex cursor-pointer items-center gap-3 py-1.5 ps-10 pe-3 hover:bg-muted/40">
@@ -1153,6 +1159,7 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
                   id: t.projectId,
                   name: names.project(t.projectId),
                   organizationId: t.teamId || undefined,
+                  blocked: names.blocked.project(t.projectId),
                 }}
               />
             ),
@@ -1161,7 +1168,12 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
             label: 'Organization',
             value: (
               <EntityLink
-                entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+                entity={{
+                  kind: 'organization',
+                  id: t.teamId,
+                  name: names.organization(t.teamId),
+                  blocked: names.blocked.organization(t.teamId),
+                }}
               />
             ),
           },
@@ -1174,7 +1186,14 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
           {
             label: 'Owner',
             value: t.userId ? (
-              <EntityLink entity={{ kind: 'user', id: t.userId, name: names.user(t.userId) }} />
+              <EntityLink
+                entity={{
+                  kind: 'user',
+                  id: t.userId,
+                  name: names.user(t.userId),
+                  blocked: names.blocked.user(t.userId),
+                }}
+              />
             ) : null,
           },
           { label: 'Region', value: t.region || null },

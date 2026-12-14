@@ -187,6 +187,25 @@ async function mockAppwriteApi(
       if (path === `/users/${STAFF}` && method === 'GET') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' }))
       }
+      // Cloud lists a console user's organizations only through its
+      // organizations API.
+      if (path === '/teams' && method === 'GET') {
+        return json(403, {
+          message: 'For console projects, please use the organizations API.',
+          code: 403,
+          type: 'general_access_forbidden',
+          version: '1.0',
+        })
+      }
+      if (path === '/organizations' && method === 'GET') {
+        return json(200, { total: 1, teams: [team] })
+      }
+      if (path === `/teams/${ORG}/memberships` && method === 'GET') {
+        return json(200, {
+          total: 1,
+          memberships: [{ ...owner, $id: 'membership3', userId: STAFF, userName: 'Dana Okafor' }],
+        })
+      }
       if (path === `/admin/users/${STAFF}/impersonator` && method === 'PATCH') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
       }
@@ -280,7 +299,8 @@ test.describe('admin explorer (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Block site' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Block resources' })
-    await expect(dialog.getByLabel('Resource ID')).toHaveValue('bank-login')
+    // The resource the menu picked, shown in the dialog's resource picker.
+    await expect(dialog.getByRole('combobox', { name: 'Resource', exact: true })).toContainText('bank-login')
     await dialog.getByRole('button', { name: 'Block', exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -366,6 +386,19 @@ test.describe('admin explorer (mocked API)', () => {
     expect(update?.body).toEqual({ roles: ['developer', 'billing'], reason: 'Ticket 4822' })
   })
 
+  test("lists a user's organizations and roles as the user", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${STAFF}?section=organizations`, { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('cell', { name: /Personal projects/ })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'owner', exact: true })).toBeVisible()
+    const list = calls.find((c) => c.method === 'GET' && c.path === '/organizations')
+    expect(list).toMatchObject({ project: 'console', impersonate: STAFF })
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/teams')).toBe(false)
+  })
+
   test('adds a user to an organization from their page', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
@@ -374,8 +407,12 @@ test.describe('admin explorer (mocked API)', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Add to organization' })
     await expect(dialog.getByText('Dana Okafor')).toBeVisible()
-    await dialog.getByLabel('Organization ID').fill(ORG)
-    await expect(dialog.getByText('Personal projects')).toBeVisible()
+    // The organization picker: search it by ID, then pick the match.
+    const organization = dialog.getByRole('combobox', { name: 'Organization', exact: true })
+    await organization.click()
+    await page.getByPlaceholder('Name or organization ID').fill(ORG)
+    await page.getByRole('option', { name: /Personal projects/ }).first().click()
+    await expect(organization).toContainText('Personal projects')
     await dialog.getByLabel('Reason').fill('Ticket 4823')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
@@ -547,6 +584,32 @@ test.describe('admin explorer (mocked API)', () => {
     await row.getByRole('cell').nth(1).click({ button: 'right' })
     await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
     expect(await page.getByRole('menuitem').allTextContents()).toEqual(button)
+  })
+
+  test('opens the user picker from Impersonate in the header', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Impersonate', exact: true }).click()
+
+    await expect(page.getByRole('dialog', { name: 'Impersonate user' })).toBeVisible()
+  })
+
+  test('links to the dashboard from the account menu', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/staff', { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-analytics="user-menu"]').click()
+
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'Dashboard' })).toBeVisible()
+    await expect(
+      menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer|Generator)$/ }),
+    ).toHaveCount(0)
+    await menu.getByRole('menuitem', { name: 'Dashboard' }).click()
+    await expect(page).toHaveURL(/\/admin$/)
   })
 
   test('shows a 404 to an account that is not staff', async ({ page }) => {
