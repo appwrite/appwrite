@@ -3,6 +3,22 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "beyond-mp4-adaptive-video-streaming",
+    "href": "/blog/post/beyond-mp4-adaptive-video-streaming",
+    "title": "Beyond MP4: adaptive video streaming benefits",
+    "description": "Why raw MP4 files stall, how adaptive video streaming works, and how Appwrite Videos turns Storage files into HLS, DASH, and CMAF streams.",
+    "date": "2026-12-14",
+    "lastUpdated": "2026-12-14",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "products",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Beyond MP4: the benefits of adaptive video streaming with Appwrite",
+    "cover": "/images/blog/beyond-mp4-adaptive-video-streaming/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-cursor-origin-support",
     "href": "/blog/post/announcing-cursor-origin-support",
     "title": "Announcing Origin support for Sites and Functions",
