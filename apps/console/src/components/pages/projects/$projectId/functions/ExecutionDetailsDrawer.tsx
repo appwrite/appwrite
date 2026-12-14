@@ -264,8 +264,9 @@ export function ExecutionDetailsDrawer({
     return executions.findIndex((e) => e.$id === execution.$id)
   }, [execution, executions])
 
-  const isFirst = currentIndex === 0
-  const isLast = currentIndex === executions.length - 1
+  // An execution opened from a link can be outside the listed page, with no neighbours to step to.
+  const isFirst = currentIndex <= 0
+  const isLast = currentIndex === -1 || currentIndex === executions.length - 1
 
   // Parse query parameters
   const queryParams = useMemo(() => {
@@ -380,7 +381,7 @@ export function ExecutionDetailsDrawer({
   }
 
   const handleNext = () => {
-    if (currentIndex < executions.length - 1) {
+    if (currentIndex !== -1 && currentIndex < executions.length - 1) {
       onNavigate(executions[currentIndex + 1].$id)
     }
   }
