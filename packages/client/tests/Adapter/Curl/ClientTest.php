@@ -297,6 +297,39 @@ final class ClientTest extends AdapterContract
         $this->assertFalse(@\stream_socket_accept($open, 0.2), 'The refused host was connected to.');
     }
 
+    public function testAHostnameIsResolvedAndCheckedBeforeConnecting(): void
+    {
+        $server = \stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertNotFalse($server);
+        $port = (int) \substr((string) \stream_socket_get_name($server, false), \strlen('127.0.0.1:'));
+        $request = new Request\Factory()->createRequest(Method::GET, 'http://localhost:' . $port . '/');
+
+        try {
+            $this->createAdapter(destinations: new PublicInternet())->sendRequest($request);
+            $this->fail('The request reached localhost.');
+        } catch (DestinationException $destinationException) {
+            $this->assertSame(\CURLE_ABORTED_BY_CALLBACK, $destinationException->getCode());
+            $this->assertMatchesRegularExpression('/^Connection to (127\.0\.0\.1|::1) refused: not an allowed destination\.$/', $destinationException->getMessage());
+        }
+
+        $this->assertFalse(@\stream_socket_accept($server, 0.2), 'The refused hostname was connected to.');
+        \fclose($server);
+    }
+
+    public function testAHostnameIsPinnedToItsAllowedAddresses(): void
+    {
+        Http::serve(function (int $port): void {
+            // localhost may also resolve to ::1, which this destination refuses
+            $client = $this->createAdapter(destinations: new PublicInternet(new IPRange('127.0.0.1')));
+            $request = new Request\Factory()->createRequest(Method::GET, 'http://localhost:' . $port . '/hops/0');
+
+            $response = $client->sendRequest($request);
+
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('hopped', (string) $response->getBody());
+        });
+    }
+
     public function testARefusedRedirectTargetIsNeverConnectedTo(): void
     {
         $target = \stream_socket_server('tcp://127.0.0.2:0');
