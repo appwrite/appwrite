@@ -27,7 +27,7 @@ faqs:
     answer: "Export each PocketBase collection from its SQLite file to CSV and import it into an Appwrite TablesDB table with CSV imports. Move users with the Appwrite Users API, which can create users from existing bcrypt password hashes, the same hashing PocketBase uses, so users keep their passwords. Then move files into Appwrite Storage buckets and recreate your API rules as Appwrite permissions."
 ---
 
-**Appwrite and PocketBase** are both open-source backends that give you a database, authentication, file storage, and realtime updates in one place. The difference is how far each one takes you. PocketBase is a single Go executable with an embedded SQLite database that runs on one server. Appwrite is a complete backend platform with managed PostgreSQL, serverless functions, messaging, and web hosting, available on Appwrite Cloud or self-hosted.
+**Appwrite and PocketBase** are both open-source backends that give you a database, authentication, file storage, and realtime updates in one place. The difference is how far each one takes you. PocketBase is a single Go executable with an embedded SQLite database that runs on one server. Appwrite is a complete backend platform with serverless functions, messaging, and web hosting, available on Appwrite Cloud or self-hosted, with managed PostgreSQL and MySQL also available on Appwrite Cloud.
 
 PocketBase is a lightweight option for single-server applications, while Appwrite offers a broader platform for building and scaling production applications.
 
