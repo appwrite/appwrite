@@ -60,9 +60,9 @@ Here is a trimmed HLS master manifest for a two-rung ladder:
 ```text
 #EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2"
-/v1/videos/<VIDEO_ID>/outputs/cmaf/renditions/<RENDITION_360P>/streams/0/playlist.m3u8
+/v1/videos/<VIDEO_ID>/outputs/cmaf/renditions/<RENDITION_360P>/streams/0/playlist.m3u8?project=<PROJECT_ID>
 #EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"
-/v1/videos/<VIDEO_ID>/outputs/cmaf/renditions/<RENDITION_720P>/streams/0/playlist.m3u8
+/v1/videos/<VIDEO_ID>/outputs/cmaf/renditions/<RENDITION_720P>/streams/0/playlist.m3u8?project=<PROJECT_ID>
 ```
 
 The two main formats for this are [HLS](https://developer.apple.com/streaming/), defined in [RFC 8216](https://datatracker.ietf.org/doc/html/rfc8216), and [MPEG-DASH](https://dashif.org/). On the web, players such as [hls.js](https://github.com/video-dev/hls.js) feed segments to the browser through [Media Source Extensions](https://developer.mozilla.org/en-US/docs/Web/API/Media_Source_Extensions_API).
