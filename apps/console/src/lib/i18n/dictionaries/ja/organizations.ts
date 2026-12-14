@@ -384,7 +384,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'マーケットプレイスでの発見用の任意ラベル。',
   'Only PNG, JPEG, or WebP images are supported':
     'PNG、JPEG、または WebP 画像のみサポートしています',
-  'Upload image': '画像をアップロード',
   Tags: 'タグ',
   'Import Zone File': 'ゾーンファイルをインポート',
   'Import zone file': 'ゾーンファイルをインポート',
@@ -1378,6 +1377,11 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   Name: '名前',
   Nameserver: 'ネームサーバー',
   Nameservers: 'ネームサーバー',
+  'DNS managed by Appwrite': 'DNS は Appwrite が管理',
+  'Renews automatically': '自動更新',
+  'Auto renewal off': '自動更新オフ',
+  'Expires in {count} days': 'あと {count} 日で期限切れ',
+  'Expires tomorrow': '明日期限切れ',
   'Nameservers not pointed to Appwrite':
     'ネームサーバーが Appwrite を指していません',
   'Appwrite nameservers': 'Appwrite のネームサーバー',

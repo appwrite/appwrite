@@ -167,7 +167,10 @@ impl Sql {
 
     /// `getVectorCursorCondition()`: the rows after a vector cursor, by
     /// distance and then by the order attributes.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn vector_cursor_condition(
         &self,
         vector: &Expression,
@@ -235,7 +238,10 @@ impl Sql {
 
     /// `applyFindCursor()`: the rows after the cursor, in the order's
     /// direction.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_find_cursor(
         &self,
         builder: &mut SqlBuilder,
@@ -342,7 +348,10 @@ impl Sql {
 
     /// `applyFindPage()`: the order, limit and offset; after a union, the
     /// union read as one table (ordered by the columns its halves project).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_find_page(
         &self,
         builder: &mut SqlBuilder,
@@ -557,7 +566,10 @@ impl Sql {
     /// `boundedPage()`: the main rows a left-joined read ordered by a
     /// unique main prefix can take its page from, or `None` when its rows
     /// are not bounded so.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn bounded_page(
         &self,
         collection: &Collection,
@@ -630,7 +642,10 @@ impl Sql {
 
     /// `joinFromBoundedPage()`: the read joins from a derived table of the
     /// main rows its page can come from.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn join_from_bounded_page(
         &self,
         builder: &mut SqlBuilder,

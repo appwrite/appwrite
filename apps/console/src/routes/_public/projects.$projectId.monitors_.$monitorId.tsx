@@ -1,6 +1,5 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { MonitorLayout } from '@/components/pages/projects/$projectId/monitors/$monitorId/Layout'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   monitorQueryOptions,
   projectQueryOptions,
@@ -22,15 +21,6 @@ export const Route = createFileRoute(
   }),
   // A sibling of the monitors list, not inside its layout, so the list keeps
   // its header until this page has loaded, as function and user pages do.
-  beforeLoad: ({ params }) => {
-    if (!getActiveProfileFeatures().alerts) {
-      throw redirect({
-        to: '/projects/$projectId/overview',
-        params: { projectId: params.projectId },
-        replace: true,
-      })
-    }
-  },
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
     // Region must be cached before the project-scoped monitor call.

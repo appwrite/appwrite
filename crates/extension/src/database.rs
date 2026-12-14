@@ -1455,6 +1455,7 @@ fn declare(
         zend_declare_typed_property(class, name, &raw mut value, flags, std::ptr::null_mut(), ty)
     };
     std::mem::forget(value);
+    // SAFETY: null, or the property info the engine just declared, which lives as long as the class.
     if let (Some(property), Some(info)) = (property, unsafe { info.as_ref() }) {
         property.set_offset(info.offset);
     }
