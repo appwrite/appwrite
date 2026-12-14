@@ -1,4 +1,4 @@
-Account:
+Identity:
   - 'src/Appwrite/Platform/Modules/Account/**'
   - 'src/Appwrite/Network/Validator/Origin.php'
   - 'src/Appwrite/Network/Validator/Redirect.php'
@@ -13,12 +13,17 @@ Account:
   - 'app/config/locale/**'
   - 'packages/smtp/**'
   - 'tests/e2e/Services/Account/**'
-
-Avatars:
+  - 'src/Appwrite/Platform/Modules/Users/**'
+  - 'tests/e2e/Services/Users/**'
+  - 'src/Appwrite/Platform/Modules/Tokens/**'
+  - 'src/Appwrite/Platform/Modules/Storage/**'
+  - 'tests/e2e/Services/Tokens/**'
   - 'src/Appwrite/Platform/Modules/Avatars/**'
   - 'tests/e2e/Services/Avatars/**'
-
-Console:
+  - 'src/Appwrite/Platform/Modules/Locale/**'
+  - 'tests/e2e/Services/Locale/**'
+  - 'src/Appwrite/Platform/Modules/Health/**'
+  - 'tests/e2e/Services/Health/**'
   - 'src/Appwrite/Platform/Modules/Console/**'
   - 'tests/e2e/Services/Console/**'
 
@@ -50,7 +55,7 @@ Functions:
   - 'packages/detector/**'
   - 'tests/e2e/Services/Functions/**'
 
-FunctionsSchedule:
+Schedules:
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'apps/worker-functions/**'
@@ -58,35 +63,82 @@ FunctionsSchedule:
   - 'src/Appwrite/Platform/Tasks/ScheduleExecutions.php'
   - 'src/Appwrite/Platform/Tasks/Interval.php'
   - 'tests/e2e/Services/FunctionsSchedule/**'
+  - 'src/Appwrite/Platform/Modules/VCS/**'
+  - 'packages/vcs/**'
+  - 'packages/detector/**'
+  - 'tests/e2e/Services/VCSGitHub/**'
+  - 'tests/e2e/Services/VCSEntire/**'
+  - 'tests/e2e/Services/VCSOrigin/**'
 
-GraphQL:
-  - 'src/Appwrite/Platform/Modules/GraphQL/**'
+Events:
+  - 'src/Appwrite/Platform/Modules/Messaging/**'
+  - 'src/Appwrite/Platform/Workers/Messaging.php'
+  - 'src/Appwrite/Platform/Tasks/ScheduleMessages.php'
+  - 'src/Appwrite/Messaging/Adapter/Push/**'
+  - 'packages/messaging/**'
+  - 'packages/smtp/**'
+  - 'tests/e2e/Services/Messaging/**'
+  - 'src/Appwrite/Platform/Modules/Notifications/**'
+  - 'src/Appwrite/Platform/Workers/Notifications.php'
+  - 'src/Appwrite/Utopia/Messaging/**'
+  - 'src/Appwrite/Utopia/Response/Model/Notification.php'
+  - 'tests/e2e/Services/Notifications/**'
+  - 'src/Appwrite/Platform/Modules/Webhooks/**'
   - 'src/Appwrite/Platform/Modules/Account/**'
-  - 'src/Appwrite/Platform/Modules/Avatars/**'
   - 'src/Appwrite/Platform/Modules/Databases/**'
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
-  - 'src/Appwrite/Platform/Modules/Locale/**'
-  - 'src/Appwrite/Platform/Modules/Messaging/**'
-  - 'src/Appwrite/Platform/Modules/Presences/**'
   - 'src/Appwrite/Platform/Modules/Storage/**'
   - 'src/Appwrite/Platform/Modules/Teams/**'
   - 'src/Appwrite/Platform/Modules/Users/**'
-  - 'app/config/locale/**'
-  - 'src/Appwrite/GraphQL/**'
+  - 'src/Appwrite/Platform/Workers/Webhooks.php'
+  - 'apps/worker-webhooks/**'
+  - 'src/Appwrite/Platform/Tasks/QueueRetry.php'
   - 'src/Appwrite/Databases/**'
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
+  - 'tests/e2e/Services/Webhooks/**'
+  - 'tests/e2e/Services/ProjectWebhooks/**'
+  - 'src/Appwrite/Platform/Modules/S3/**'
+  - 'src/Appwrite/Platform/Modules/Tokens/**'
+  - 'tests/e2e/Services/Storage/**'
+  - 'src/Appwrite/Platform/Modules/GraphQL/**'
+  - 'src/Appwrite/Platform/Modules/Avatars/**'
+  - 'src/Appwrite/Platform/Modules/Locale/**'
+  - 'src/Appwrite/Platform/Modules/Presences/**'
+  - 'app/config/locale/**'
+  - 'src/Appwrite/GraphQL/**'
   - 'tests/e2e/Services/GraphQL/**'
 
-Health:
-  - 'src/Appwrite/Platform/Modules/Health/**'
-  - 'tests/e2e/Services/Health/**'
-
-Advisor:
+Platform:
+  - 'src/Appwrite/Platform/Modules/Project/**'
+  - 'src/Appwrite/Platform/Workers/StatsResources.php'
+  - 'src/Appwrite/Platform/Workers/StatsUsage.php'
+  - 'packages/smtp/**'
+  - 'tests/e2e/Services/Project/**'
+  - 'src/Appwrite/Platform/Modules/Organization/**'
+  - 'src/Appwrite/Platform/Modules/Teams/**'
+  - 'tests/e2e/Services/Organization/**'
+  - 'src/Appwrite/Platform/Modules/Presences/**'
+  - 'src/Appwrite/Presences/**'
+  - 'app/realtime.php'
+  - 'src/Appwrite/Realtime/**'
+  - 'src/Appwrite/Messaging/Adapter/Realtime.php'
+  - 'tests/e2e/Services/Presences/**'
+  - 'src/Appwrite/Platform/Modules/Usage/**'
+  - 'src/Appwrite/Platform/Modules/Databases/**'
+  - 'src/Appwrite/Platform/Modules/Functions/**'
+  - 'src/Appwrite/Platform/Modules/Compute/**'
+  - 'src/Appwrite/Platform/Modules/Storage/**'
+  - 'src/Appwrite/Platform/Tasks/StatsResources.php'
+  - 'src/Appwrite/Platform/Tasks/UsageSetup.php'
+  - 'apps/task-stats-resources/**'
+  - 'apps/worker-executions/**'
+  - 'apps/worker-functions/**'
+  - 'src/Appwrite/Databases/**'
+  - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
+  - 'tests/e2e/Services/Usage/**'
   - 'src/Appwrite/Platform/Modules/Advisor/**'
   - 'tests/e2e/Services/Advisor/**'
-
-Reviews:
   - 'src/Appwrite/Platform/Modules/Reviews/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
   - 'src/Appwrite/Event/Message/Review.php'
@@ -94,7 +146,7 @@ Reviews:
   - 'packages/vcs/**'
   - 'tests/e2e/Services/Reviews/**'
 
-Alerts:
+Documents:
   - 'src/Appwrite/Platform/Modules/Alerts/**'
   - 'src/Appwrite/Alert/**'
   - 'src/Appwrite/Schedule/Source/Alerts.php'
@@ -105,11 +157,12 @@ Alerts:
   - 'app/config/alerts.php'
   - 'app/config/locale/templates/email-alert.tpl'
   - 'tests/e2e/Services/Alerts/**'
-
-Locale:
-  - 'src/Appwrite/Platform/Modules/Locale/**'
-  - 'app/config/locale/**'
-  - 'tests/e2e/Services/Locale/**'
+  - 'src/Appwrite/Platform/Modules/Migrations/**'
+  - 'src/Appwrite/Platform/Modules/Databases/**'
+  - 'src/Appwrite/Platform/Workers/Migrations.php'
+  - 'src/Appwrite/Databases/**'
+  - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
+  - 'tests/e2e/Services/Migrations/**'
 
 Projects:
   - 'src/Appwrite/Platform/Modules/Projects/**'
@@ -163,17 +216,6 @@ Proxy:
   - 'src/Appwrite/Certificates/**'
   - 'tests/e2e/Services/Proxy/**'
 
-Storage:
-  - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Modules/S3/**'
-  - 'src/Appwrite/Platform/Modules/Tokens/**'
-  - 'tests/e2e/Services/Storage/**'
-
-Tokens:
-  - 'src/Appwrite/Platform/Modules/Tokens/**'
-  - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'tests/e2e/Services/Tokens/**'
-
 Teams:
   - 'src/Appwrite/Platform/Modules/Teams/**'
   - 'src/Appwrite/Platform/Modules/Organization/**'
@@ -181,31 +223,6 @@ Teams:
   - 'app/config/locale/**'
   - 'packages/smtp/**'
   - 'tests/e2e/Services/Teams/**'
-
-Usage:
-  - 'src/Appwrite/Platform/Modules/Usage/**'
-  - 'src/Appwrite/Platform/Modules/Databases/**'
-  - 'src/Appwrite/Platform/Modules/Functions/**'
-  - 'src/Appwrite/Platform/Modules/Compute/**'
-  - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Workers/StatsResources.php'
-  - 'src/Appwrite/Platform/Workers/StatsUsage.php'
-  - 'src/Appwrite/Platform/Tasks/StatsResources.php'
-  - 'src/Appwrite/Platform/Tasks/UsageSetup.php'
-  - 'apps/task-stats-resources/**'
-  - 'apps/worker-executions/**'
-  - 'apps/worker-functions/**'
-  - 'src/Appwrite/Databases/**'
-  - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
-  - 'tests/e2e/Services/Usage/**'
-
-Users:
-  - 'src/Appwrite/Platform/Modules/Users/**'
-  - 'src/Appwrite/Auth/MFA/**'
-  - 'src/Appwrite/Auth/Passkey/**'
-  - 'apps/worker-mails/**'
-  - 'packages/smtp/**'
-  - 'tests/e2e/Services/Users/**'
 
 Videos:
   - 'src/Appwrite/Platform/Modules/Videos/**'
@@ -224,98 +241,12 @@ Videos:
   - 'app/config/videos-*'
   - 'tests/e2e/Services/Videos/**'
 
-ProjectWebhooks:
-  - 'src/Appwrite/Platform/Modules/Webhooks/**'
-  - 'src/Appwrite/Platform/Workers/Webhooks.php'
-  - 'apps/worker-webhooks/**'
-  - 'tests/e2e/Services/ProjectWebhooks/**'
-
-Webhooks:
-  - 'src/Appwrite/Platform/Modules/Webhooks/**'
-  - 'src/Appwrite/Platform/Modules/Account/**'
-  - 'src/Appwrite/Platform/Modules/Databases/**'
-  - 'src/Appwrite/Platform/Modules/Functions/**'
-  - 'src/Appwrite/Platform/Modules/Compute/**'
-  - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Modules/Teams/**'
-  - 'src/Appwrite/Platform/Modules/Users/**'
-  - 'src/Appwrite/Platform/Workers/Webhooks.php'
-  - 'apps/worker-webhooks/**'
-  - 'src/Appwrite/Platform/Tasks/QueueRetry.php'
-  - 'src/Appwrite/Databases/**'
-  - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
-  - 'tests/e2e/Services/Webhooks/**'
-
-VCSGitHub:
-  - 'src/Appwrite/Platform/Modules/VCS/**'
-  - 'packages/vcs/**'
-  - 'packages/detector/**'
-  - 'tests/e2e/Services/VCSGitHub/**'
-
-VCSEntire:
-  - 'src/Appwrite/Platform/Modules/VCS/**'
-  - 'packages/vcs/**'
-  - 'tests/e2e/Services/VCSEntire/**'
-
-VCSOrigin:
-  - 'src/Appwrite/Platform/Modules/VCS/**'
-  - 'packages/vcs/**'
-  - 'tests/e2e/Services/VCSOrigin/**'
-
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'
   - 'src/Appwrite/Platform/Modules/Functions/Workers/Builds.php'
   - 'packages/vcs/**'
   - 'packages/detector/**'
   - 'tests/e2e/Services/VCSGitea/**'
-
-Messaging:
-  - 'src/Appwrite/Platform/Modules/Messaging/**'
-  - 'src/Appwrite/Platform/Workers/Messaging.php'
-  - 'src/Appwrite/Platform/Tasks/ScheduleMessages.php'
-  - 'src/Appwrite/Messaging/Adapter/Push/**'
-  - 'packages/messaging/**'
-  - 'packages/smtp/**'
-  - 'tests/e2e/Services/Messaging/**'
-
-Notifications:
-  - 'src/Appwrite/Platform/Modules/Notifications/**'
-  - 'src/Appwrite/Platform/Modules/Messaging/**'
-  - 'src/Appwrite/Platform/Workers/Notifications.php'
-  - 'src/Appwrite/Utopia/Messaging/**'
-  - 'src/Appwrite/Utopia/Response/Model/Notification.php'
-  - 'src/Appwrite/Messaging/Adapter/Push/**'
-  - 'packages/messaging/**'
-  - 'packages/smtp/**'
-  - 'tests/e2e/Services/Notifications/**'
-
-Migrations:
-  - 'src/Appwrite/Platform/Modules/Migrations/**'
-  - 'src/Appwrite/Platform/Modules/Databases/**'
-  - 'src/Appwrite/Platform/Workers/Migrations.php'
-  - 'src/Appwrite/Databases/**'
-  - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
-  - 'tests/e2e/Services/Migrations/**'
-
-Project:
-  - 'src/Appwrite/Platform/Modules/Project/**'
-  - 'src/Appwrite/Platform/Workers/StatsResources.php'
-  - 'src/Appwrite/Platform/Workers/StatsUsage.php'
-  - 'packages/smtp/**'
-  - 'tests/e2e/Services/Project/**'
-
-Organization:
-  - 'src/Appwrite/Platform/Modules/Organization/**'
-  - 'src/Appwrite/Platform/Modules/Teams/**'
-  - 'tests/e2e/Services/Organization/**'
-
-Presences:
-  - 'src/Appwrite/Platform/Modules/Presences/**'
-  - 'src/Appwrite/Presences/**'
-  - 'app/realtime.php'
-  - 'src/Appwrite/Realtime/**'
-  - 'src/Appwrite/Messaging/Adapter/Realtime.php'
-  - 'tests/e2e/Services/Presences/**'
 
 Mqtt:
   - 'app/mqtt.php'
