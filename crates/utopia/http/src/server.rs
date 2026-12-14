@@ -350,6 +350,11 @@ impl Drop for Held<'_> {
 /// The body, read within `max_body`, the server-wide body memory and
 /// `body_read_timeout`.
 async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut Held<'_>) -> Collected {
+    // Hyper already knows whether the stream ended, even for methods
+    // that can carry a body. Only arm a timeout if a frame may follow.
+    if hyper::body::Body::is_end_stream(body) {
+        return Collected::Body(Bytes::new());
+    }
     let mut collected = Vec::new();
     let read = async {
         loop {
