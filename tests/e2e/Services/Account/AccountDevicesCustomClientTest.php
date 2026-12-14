@@ -763,6 +763,73 @@ final class AccountDevicesCustomClientTest extends Scope
         $this->assertEquals('user_blocked', $response['body']['type']);
     }
 
+    public function testAnonymousSessionOnDeviceStartsEmpty(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $email = \uniqid() . 'anonymous@localhost.test';
+        $userId = $this->createUserWithPassword($email, 'password');
+
+        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $userId . '/labels', $serverHeaders, [
+            'labels' => ['admin'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/impersonator', $serverHeaders, [
+            'impersonator' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $device = $this->createDevice();
+        $session = $this->signIn($device['cookie'], $email, 'password');
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the device lets a signed-in caller add an anonymous account,
+         * which must not inherit the caller's labels, phone or impersonator flag
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/anonymous', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $session['cookies'][$deviceKey] . '; ' . $sessionKey . '=' . $session['cookies'][$sessionKey],
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $anonymousId = $response['body']['userId'];
+        $this->assertNotEquals($userId, $anonymousId);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $anonymousId, $serverHeaders);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals([], $response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+        $this->assertFalse($response['body']['impersonator']);
+        $this->assertEmpty($response['body']['email']);
+
+        /**
+         * Test for SUCCESS - the caller keeps their own attributes
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $serverHeaders);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(['admin'], $response['body']['labels']);
+        $this->assertNotEmpty($response['body']['phone']);
+        $this->assertTrue($response['body']['impersonator']);
+    }
+
     public function testFallbackCookiesCarryTheDeviceAndTheSession(): void
     {
         $projectId = $this->getProject()['$id'];

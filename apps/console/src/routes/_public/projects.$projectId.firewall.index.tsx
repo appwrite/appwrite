@@ -4,7 +4,7 @@ import { prefetchFirewallTabData } from '@/lib/react-query/hooks'
 import {
   firewallTabPath,
   parseFirewallListSearch,
-} from '@/lib/firewall/conditions'
+} from '@/lib/firewall/resource-selection'
 
 export const Route = createFileRoute('/_public/projects/$projectId/firewall/')({
   beforeLoad: ({ params, search }) => {

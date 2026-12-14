@@ -20,3 +20,6 @@ utopia-async.workspace = true
 [package.metadata.utopia]
 category = "platform"
 php-sync = "77472c1b8a93038318b37b73474f3a876a9a6abd"
+
+[lints]
+workspace = true

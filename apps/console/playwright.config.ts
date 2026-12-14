@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import os from 'node:os'
 import { devices, type PlaywrightTestConfig } from '@playwright/test'
 import { env } from './e2e/config/env'
 import { SERVER_ENV } from './e2e/config/server'
@@ -38,7 +39,10 @@ const config: PlaywrightTestConfig = {
     : [['html', { open: 'never', outputFolder: 'playwright-report' }]],
   retries: isCI ? 2 : 0,
   forbidOnly: isCI,
-  workers: isCI ? 2 : undefined,
+  // Scale CI workers with available vCPUs (respects cgroup/affinity limits: 4 on 4-vCPU, 6 on 8-vCPU, 2 on 2-vCPU).
+  workers: isCI
+    ? Math.min(6, Math.max(2, os.availableParallelism()))
+    : undefined,
   testDir: 'e2e',
   outputDir: 'test-results',
   globalTeardown: './e2e/global-teardown.ts',

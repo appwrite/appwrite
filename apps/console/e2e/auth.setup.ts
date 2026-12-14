@@ -76,18 +76,39 @@ async function reuseSession(page: Page, fallbackCookies: string) {
     window.localStorage.setItem('cookieFallback', value)
   }, fallbackCookies)
 
-  const accountPromise = page.waitForResponse(
-    (response) =>
-      response.request().resourceType() === 'fetch' &&
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname.endsWith('/account'),
-    { timeout: 30_000 },
-  )
-
-  await page.goto('/account', { waitUntil: 'domcontentloaded' })
-  await acceptCookieBannerIfPresent(page)
-
-  const response = await accountPromise
+  // Distinguish an API rejection from a browser that never receives an account response.
+  const network = await page.context().newCDPSession(page)
+  const accountRequests = new Set<string>()
+  let failure = ''
+  network.on('Network.requestWillBeSent', ({ requestId, request }) => {
+    if (new URL(request.url).pathname.endsWith('/account')) accountRequests.add(requestId)
+  })
+  network.on('Network.loadingFailed', (event) => {
+    if (accountRequests.has(event.requestId)) {
+      failure = [
+        event.errorText,
+        event.blockedReason,
+        event.corsErrorStatus?.corsError,
+        event.corsErrorStatus?.failedParameter.match(/^[a-zA-Z0-9-]+$/)?.[0],
+      ].filter(Boolean).join(' ')
+    }
+  })
+  await network.send('Network.enable')
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.request().resourceType() === 'fetch' &&
+        res.request().method() === 'GET' &&
+        new URL(res.url()).pathname.endsWith('/account'),
+      { timeout: 30_000 },
+    ).catch((error) => {
+      throw new Error(
+        `Account setup timed out on ${new URL(page.url()).pathname}. Account request started: ${accountRequests.size > 0}. Network error: ${failure || 'none'}.`,
+        { cause: error },
+      )
+    }),
+    page.goto('/account', { waitUntil: 'domcontentloaded' }).then(() => acceptCookieBannerIfPresent(page)),
+  ])
   if (!response.ok()) {
     throw new Error(
       `Shared session rejected: ${response.status()} ${await response.text()}`,

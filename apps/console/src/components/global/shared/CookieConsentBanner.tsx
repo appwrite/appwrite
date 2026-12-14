@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useReducedMotion } from 'motion/react'
 import { ChevronUp, Cookie } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,7 +55,21 @@ export function CookieConsentBanner({
   const cookiesPolicyHref = getMarketingPageUrl('/cookies', features.marketing)
   const showPreferences = customizeOpen || reopening
   const showStrip = open && !showPreferences
-  const reduceMotion = useReducedMotion()
+  const [reduceMotion, setReduceMotion] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  )
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return
+    }
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = () => setReduceMotion(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
   const panelRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(open)
   const [translateY, setTranslateY] = useState(0)

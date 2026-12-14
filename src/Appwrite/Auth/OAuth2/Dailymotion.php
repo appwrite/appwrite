@@ -175,7 +175,7 @@ class Dailymotion extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        return $user['verified'] ?? false;
+        return $this->isTrue($user['verified'] ?? null);
     }
 
     /**

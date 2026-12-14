@@ -1,5 +1,5 @@
 import { Check, Radio } from 'lucide-react'
-import { InitialsAvatar } from '@/components/global/shared/Avatar'
+import { InitialsAvatar } from '@/components/global/shared/InitialsAvatar'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { productBentoContainer, productBentoIdle } from './MockSyntax'

@@ -898,7 +898,7 @@ macro_rules! schema_methods {
                 unique = "Bool(false)", r#type = "\"\"", method = "\"\"", operatorClass = "\"\"",
                 lengths = "Arr::Empty", orders = "Arr::Empty", collations = "Arr::Empty", rawColumns = "Arr::Empty"
             ))]
-            #[allow(clippy::too_many_arguments)]
+            #[expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
             pub fn create_index(
                 &self,
                 table: PhpString<'_>,
@@ -928,7 +928,7 @@ macro_rules! schema_methods {
             $($methods)*
 
             #[php(name = "addForeignKey")]
-            #[allow(clippy::too_many_arguments)]
+            #[expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
             pub fn add_foreign_key(
                 &self,
                 table: PhpString<'_>,
@@ -1350,7 +1350,7 @@ schema_methods!(
                 concurrently = "Bool(false)"
             )
         )]
-        #[allow(clippy::too_many_arguments)]
+        #[expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
         pub fn create_index(
             &self,
             table: PhpString<'_>,
