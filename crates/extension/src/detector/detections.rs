@@ -6,9 +6,9 @@
 use ext_php_rs::types::Zval;
 use ext_php_rs::zend::{ClassEntry, ExecuteData};
 use utopia_detector::{
-    Adapter, Analog, Angular, Astro, Bun, Cpp, Dart, Deno, Dotnet, Flutter, Framework, Jaspr, Java, Lynx, NextJs, Node,
-    Npm, Nuxt, Packager, Php, Pnpm, Python, React, ReactNative, Remix, Ruby, Runtime, Ssr, Svelte, SvelteKit, Swift,
-    TanStackStart, Vue, Yarn,
+    Adapter, Analog, Angular, Astro, Bun, Cpp, Dart, Deno, Django, Dotnet, Express, Flask, Flutter, Framework, Jaspr,
+    Java, Lynx, NestJs, NextJs, Node, Npm, Nuxt, Packager, Php, Pnpm, Python, React, ReactNative, Remix, Ruby, Runtime,
+    Ssr, Svelte, SvelteKit, Swift, TanStackStart, Vue, Yarn,
 };
 
 use std::sync::OnceLock;
@@ -56,11 +56,14 @@ const JS_LEAF: &[M] = &[M::Name, M::Packages, M::Files, M::Install, M::Build, M:
 /// The frameworks with an adapter.
 const ADAPTED: &[M] = &[M::Name, M::Packages, M::Files, M::Install, M::Build, M::Output, M::Config, M::Adapter];
 
+/// The Python frameworks, declared like Flutter.
+const PYTHON_LEAF: &[M] = &[M::Name, M::Files, M::Packages, M::Install, M::Build, M::Output];
+
 /// A framework: its class, parent, the crate's framework and the methods its class declares.
 pub type FrameworkLeaf = (&'static str, usize, &'static dyn Framework, &'static [M]);
 
 /// The frameworks, parents first.
-pub static FRAMEWORKS_TABLE: [FrameworkLeaf; 15] = [
+pub static FRAMEWORKS_TABLE: [FrameworkLeaf; 19] = [
     ("Utopia\\Detector\\Detection\\Framework\\Angular", JS, &Angular, JS_LEAF),
     ("Utopia\\Detector\\Detection\\Framework\\React", JS, &React, JS_LEAF),
     ("Utopia\\Detector\\Detection\\Framework\\Vue", JS, &Vue, JS_LEAF),
@@ -91,6 +94,10 @@ pub static FRAMEWORKS_TABLE: [FrameworkLeaf; 15] = [
         &TanStackStart,
         &[M::Name, M::Files, M::Packages, M::Install, M::Build, M::Output, M::Config, M::Adapter],
     ),
+    ("Utopia\\Detector\\Detection\\Framework\\Express", JS, &Express, JS_LEAF),
+    ("Utopia\\Detector\\Detection\\Framework\\NestJs", JS, &NestJs, JS_LEAF),
+    ("Utopia\\Detector\\Detection\\Framework\\Flask", FRAMEWORK_DETECTION, &Flask, PYTHON_LEAF),
+    ("Utopia\\Detector\\Detection\\Framework\\Django", FRAMEWORK_DETECTION, &Django, PYTHON_LEAF),
 ];
 
 /// The packagers: class and the crate's packager.
@@ -410,14 +417,22 @@ macro_rules! per_leaf {
     };
 }
 
-const FRAMEWORK_NAME: [FunctionHandler; 15] = per_leaf!(framework_name; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_PACKAGES: [FunctionHandler; 15] = per_leaf!(framework_packages; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_FILES: [FunctionHandler; 15] = per_leaf!(framework_files; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_INSTALL: [FunctionHandler; 15] = per_leaf!(framework_install; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_BUILD: [FunctionHandler; 15] = per_leaf!(framework_build; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_OUTPUT: [FunctionHandler; 15] = per_leaf!(framework_output; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_CONFIG: [FunctionHandler; 15] = per_leaf!(framework_config; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_ADAPTER: [FunctionHandler; 15] = per_leaf!(framework_adapter; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
+const FRAMEWORK_NAME: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_name; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_PACKAGES: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_packages; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_FILES: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_files; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_INSTALL: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_install; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_BUILD: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_build; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_OUTPUT: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_output; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_CONFIG: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_config; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_ADAPTER: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_adapter; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
 const PACKAGER_NAME: [FunctionHandler; 3] = per_leaf!(packager_name; 0 1 2);
 const PACKAGER_FILES: [FunctionHandler; 3] = per_leaf!(packager_files; 0 1 2);
 const RUNTIME_NAME: [FunctionHandler; 11] = per_leaf!(runtime_name; 0 1 2 3 4 5 6 7 8 9 10);

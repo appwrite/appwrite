@@ -108,11 +108,20 @@ fn format_datetime(value: Php) -> Php {
 
 /// `output($document, $model)` over `rules`.
 fn output(document: &Document, rules: &[Rule]) -> Array {
+    output_with(document, rules, |_| None)
+}
+
+/// [`output`], reading the rules `filtered` answers from it instead of the
+/// document.
+fn output_with(document: &Document, rules: &[Rule], filtered: impl Fn(&str) -> Option<Php>) -> Array {
     let mut out = Array::new();
     for rule in rules {
-        let value = match document.get(rule.key) {
-            None | Some(Value::Null) => rule.default.value(),
-            Some(value) => to_plain(value),
+        let value = match filtered(rule.key) {
+            Some(value) => value,
+            None => match document.get(rule.key) {
+                None | Some(Value::Null) => rule.default.value(),
+                Some(value) => to_plain(value),
+            },
         };
         let value = if rule.datetime { format_datetime(value) } else { value };
         out.set(ArrayKey::from(rule.key), value);
@@ -131,22 +140,25 @@ pub(crate) fn bucket(document: &Document) -> Array {
 /// `File::filter()`: `compression` is the stored `algorithm` or `none`,
 /// `encryption` whether an `openSSLCipher` is stored, and `key` the folder
 /// followed by the name.
-fn filter(document: &Document) -> Document {
-    let mut document = document.clone();
-    let algorithm = document.get("algorithm").cloned().unwrap_or(Value::Null);
-    let compression = if algorithm.truthy() { algorithm } else { Value::from("none") };
-    document.put("compression", compression);
-    let cipher = document.get("openSSLCipher").is_some_and(Value::truthy);
-    document.put("encryption", Value::Bool(cipher));
-    let folder = document.get("folder").map(to_text).unwrap_or_default();
-    let name = document.get("name").map(to_text).unwrap_or_default();
-    document.put("key", Value::from(format!("{folder}{name}").as_str()));
-    document
+fn filter(document: &Document, key: &str) -> Option<Php> {
+    match key {
+        "compression" => Some(match document.get("algorithm") {
+            Some(algorithm) if algorithm.truthy() => to_plain(algorithm),
+            _ => Php::Str(Str::from_static("none")),
+        }),
+        "encryption" => Some(Php::Bool(document.get("openSSLCipher").is_some_and(Value::truthy))),
+        "key" => {
+            let folder = document.get("folder").map(to_text).unwrap_or_default();
+            let name = document.get("name").map(to_text).unwrap_or_default();
+            Some(Php::Str(Str::from(format!("{folder}{name}").as_str())))
+        }
+        _ => None,
+    }
 }
 
 /// `output($file, MODEL_FILE)`.
 pub(crate) fn file(document: &Document) -> Array {
-    output(&filter(document), &FILE)
+    output_with(document, &FILE, |key| filter(document, key))
 }
 
 /// The answer to `$response->dynamic(...)`: `content` as

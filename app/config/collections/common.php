@@ -153,6 +153,9 @@ return [
             Attribute::datetime(key: 'expire'),
             // JSON is fine here: only read by ID once, then deleted, never queried
             Attribute::string(key: 'passkey', size: 16384, filters: [Filter::Json, 'encrypt']),
+            // The QR code sign-in a challenge of type `qr` waits on: the status, phrase and URL, the device asking, and
+            // whether MFA carries over. Only read by ID, never queried
+            Attribute::string(key: 'qr', size: 16384, filters: [Filter::Json, 'encrypt']),
         ],
         'indexes' => [
             Index::key(key: '_key_user', attributes: ['userInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),

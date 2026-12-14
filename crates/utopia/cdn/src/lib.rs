@@ -74,6 +74,7 @@
 //! [`default_client()`] for PHP's). Certificate statuses are a
 //! [`certificates::Status`] enum rather than strings.
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod api;
 pub mod aws;

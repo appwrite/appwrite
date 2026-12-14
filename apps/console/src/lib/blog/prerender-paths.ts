@@ -75,12 +75,19 @@ function readBlogPathsFromClientDirectory(clientDirectory: string, segment: stri
   const directory = path.join(clientDirectory, 'blog', segment)
   if (!fs.existsSync(directory)) return []
 
-  return fs
-    .readdirSync(directory)
-    .filter((filename) => filename.endsWith('.html'))
-    .map((filename) => filename.replace(/\.html$/, ''))
-    .sort()
-    .map((slug) => `/blog/${segment}/${slug}`)
+  const slugs = new Set<string>()
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.html')) {
+      slugs.add(entry.name.replace(/\.html$/, ''))
+    } else if (
+      entry.isDirectory() &&
+      fs.existsSync(path.join(directory, entry.name, 'index.html'))
+    ) {
+      slugs.add(entry.name)
+    }
+  }
+
+  return [...slugs].sort().map((slug) => `/blog/${segment}/${slug}`)
 }
 
 function getBlogPaginationPaths(publicPostCount: number): string[] {
@@ -133,13 +140,24 @@ export function getBlogPrerenderPathsFromClient(clientDirectory: string): string
   const categorySlugs = readBlogPathsFromClientDirectory(clientDirectory, 'categories')
   const authorSlugs = readBlogPathsFromClientDirectory(clientDirectory, 'author')
 
-  const paginationPaths = fs.existsSync(path.join(clientDirectory, 'blog'))
-    ? fs
-        .readdirSync(path.join(clientDirectory, 'blog'))
-        .filter((filename) => /^\d+\.html$/.test(filename))
-        .map((filename) => `/blog/${filename.replace(/\.html$/, '')}`)
-        .sort((a, b) => Number(a.split('/').pop()) - Number(b.split('/').pop()))
-    : []
+  const blogDirectory = path.join(clientDirectory, 'blog')
+  const paginationNumbers = new Set<string>()
+  if (fs.existsSync(blogDirectory)) {
+    for (const entry of fs.readdirSync(blogDirectory, { withFileTypes: true })) {
+      if (entry.isFile() && /^\d+\.html$/.test(entry.name)) {
+        paginationNumbers.add(entry.name.replace(/\.html$/, ''))
+      } else if (
+        entry.isDirectory() &&
+        /^\d+$/.test(entry.name) &&
+        fs.existsSync(path.join(blogDirectory, entry.name, 'index.html'))
+      ) {
+        paginationNumbers.add(entry.name)
+      }
+    }
+  }
+  const paginationPaths = [...paginationNumbers]
+    .sort((a, b) => Number(a) - Number(b))
+    .map((page) => `/blog/${page}`)
 
   return [
     '/blog',

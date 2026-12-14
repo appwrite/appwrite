@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Functions\Workers;
 
 use Appwrite\Bus\Events\RuleUpdated;
+use Appwrite\Deployment\BuildRedactor;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
 use Appwrite\Deployment\GitAction;
@@ -73,6 +74,12 @@ use Utopia\System\System;
 class Jobs extends Action
 {
     private const DEDUPE_TTL = 3600;
+
+    /** How often a deployment's secret values are reread for log redaction, so a new one is picked up. */
+    private const SECRETS_REFRESH = 30;
+
+    /** How long secret values outlive the longest a deployment's build may run. */
+    private const SECRETS_TTL = 3600;
     private const LOCK_TTL = 30;
     private const LOCK_TIMEOUT = 10.0;
 
@@ -112,6 +119,13 @@ class Jobs extends Action
      * @var array<string, Channel>
      */
     private array $gates = [];
+
+    /**
+     * The log redaction of each deployment's build, keyed by deployment lock.
+     *
+     * @var array<string, array{refreshed: float, expires: float, redactor: BuildRedactor}>
+     */
+    private array $secrets = [];
 
     protected static function userMessage(Document $deployment, JobArtifact $artifact): ?string
     {
@@ -187,6 +201,14 @@ class Jobs extends Action
             return;
         }
 
+        // The project was deleted after the callback was queued, and its deployments with it.
+        if ($project->isEmpty()) {
+            Span::add('project.id', $event->project->getId());
+            Span::add('deployment.id', $deploymentId);
+            Span::add('skipped', 'deleted');
+            return;
+        }
+
         $callback = CallbackEvent::tryFrom($event->event);
         if ($callback === CallbackEvent::Log) {
             try {
@@ -238,6 +260,13 @@ class Jobs extends Action
                 CallbackEvent::Complete => $this->onComplete($dbForProject, $dbForPlatform, $project, $deployment, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $bus),
                 default => $this->onCallback($event->event, $dbForProject, $dbForPlatform, $project, $deployment, $event->data, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $vcsFactory, $cache, $platform, $plan, $bus),
             };
+
+            // Deleted while the callback ran: there is nothing left to finalize or announce.
+            if ($deployment->isEmpty()) {
+                Span::add('deployment.id', $deploymentId);
+                Span::add('skipped', 'deleted');
+                return;
+            }
 
             if ($outputAvailable === false) {
                 // onComplete may already have finalized via an output callback
@@ -335,6 +364,8 @@ class Jobs extends Action
         string $deploymentId,
     ): void {
         $key = Deployments::lock($project->getSequence(), $deploymentId);
+        $fingerprint = $event->data['meta']['secrets'] ?? '';
+        $fingerprint = \is_string($fingerprint) ? $fingerprint : '';
         $entry = ++$this->entries;
         $this->logs[$key][$entry] = [
             'id' => $event->id,
@@ -355,7 +386,7 @@ class Jobs extends Action
                     return; // appended along with another callback's lines
                 }
 
-                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId): void {
+                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
                     $pending = $this->logs[$key] ?? [];
 
                     $chunks = [];
@@ -375,7 +406,9 @@ class Jobs extends Action
                     if ($chunks !== [] || $events !== []) {
                         $deployment = $dbForProject->getDocument('deployments', $deploymentId);
                         if (!$deployment->isEmpty() && $deployment->getAttribute('status') !== 'canceled') {
-                            $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, \implode("\n", $chunks), \array_keys($events), $vcsFactory, $platform, $cache);
+                            // Mask secrets before anything is stored or broadcast
+                            $chunk = $chunks === [] ? '' : $this->redact($key, \implode("\n", $chunks), $dbForProject, $dbForPlatform, $project, $deployment, $fingerprint);
+                            $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, $chunk, \array_keys($events), $vcsFactory, $platform, $cache);
                             $this->broadcast($queueForRealtime, $project, $deployment, $deploymentId);
                         }
                     }
@@ -396,6 +429,32 @@ class Jobs extends Action
                 unset($this->gates[$key]);
             }
         }
+    }
+
+    /**
+     * The chunk with every secret of the build masked (see BuildRedactor). A
+     * build streams many log batches, so its function or site is reread once
+     * per SECRETS_REFRESH rather than per batch. The redactor is kept for the
+     * build timeout plus SECRETS_TTL from first use, so it outlives any build,
+     * however quiet.
+     */
+    private function redact(string $key, string $chunk, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment, string $fingerprint): string
+    {
+        $now = \microtime(true);
+        foreach ($this->secrets as $cached => $entry) {
+            if ($entry['expires'] <= $now) {
+                unset($this->secrets[$cached]);
+            }
+        }
+
+        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'redactor' => new BuildRedactor($fingerprint)];
+        if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
+            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')));
+            $entry['refreshed'] = $now;
+        }
+        $this->secrets[$key] = $entry;
+
+        return $entry['redactor']->redact($chunk);
     }
 
     /**
@@ -1084,12 +1143,21 @@ class Jobs extends Action
             $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
         }
 
-        $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document([
+        $update = [
             'live' => true,
             'deploymentId' => $deployment->getId(),
             'deploymentInternalId' => $deployment->getSequence(),
             'deploymentCreatedAt' => $deployment->getCreatedAt(),
-        ]));
+        ];
+
+        // The previous deployment's screenshots are deleted with it, so the site must not keep
+        // them when this one's capture fails. The screenshots worker fills these in.
+        if ($resource->getCollection() === 'sites') {
+            $update['deploymentScreenshotDark'] = $deployment->getAttribute('screenshotDark', '');
+            $update['deploymentScreenshotLight'] = $deployment->getAttribute('screenshotLight', '');
+        }
+
+        $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document($update));
     }
 
     /**

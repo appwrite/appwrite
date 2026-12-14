@@ -14,16 +14,21 @@ export const Route = createFileRoute('/_marketing/affiliates')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  head: () => {
+  head: ({ loaderData }) => {
     const seo = getMarketingRouteHead({
       canonicalPath: '/affiliates',
       pageName: 'Affiliates',
       description:
         'Earn Appwrite Cloud credits by referring developers. Join the Affiliates program, share invite links, and get rewarded when referrals upgrade to Pro.',
-    });
-    return { ...seo, scripts: [getMarketingFaqScript(affiliatesFaqItems)] };
+    })
+    return {
+      ...seo,
+      scripts: loaderData?.faqItems
+        ? [getMarketingFaqScript(loaderData.faqItems)]
+        : [],
+    }
   },
-  loader: async () => {},
+  loader: async () => ({ faqItems: affiliatesFaqItems }),
   component: AffiliatesPage,
 })
 

@@ -11,7 +11,7 @@ pub mod totp;
 use serde_json::Value;
 use utopia_database::datetime::Timestamp;
 
-use crate::database::documents::{Session, User};
+use crate::database::documents::{Session, Sessions, User};
 use crate::database::project::{Key, Project};
 
 /// The claim every minted ephemeral key carries (`Key::PURPOSE_CLAIM`).
@@ -206,9 +206,9 @@ impl ApiKey {
 /// Whether a session was created at or before `invalidated_at`
 /// (`auths.sessionsInvalidatedAt`, in the API's date format): PHP compares
 /// `DateTime::formatTz($session->getCreatedAt()) <= $invalidatedAt`.
-fn invalidated(session: &Session, invalidated_at: Option<&str>) -> bool {
+fn invalidated(created_at: Option<Timestamp>, invalidated_at: Option<&str>) -> bool {
     let Some(invalidated_at) = invalidated_at else { return false };
-    session.created_at.as_ref().map(Timestamp::format_tz).unwrap_or_default().as_str() <= invalidated_at
+    created_at.as_ref().map(Timestamp::format_tz).unwrap_or_default().as_str() <= invalidated_at
 }
 
 /// `hash_equals($known, $user)`: a constant-time comparison.
@@ -231,37 +231,41 @@ pub fn backup_codes() -> crate::Result<Vec<String>> {
 
 /// `User::sessionVerify($secret, $proofForToken, $invalidatedAt)`:
 /// `sha256(secret)` equals the stored hash, the session has not expired and
-/// was created after the project's sessions were last invalidated.
-pub fn session_verify<'a>(sessions: &'a [Session], secret: &str, invalidated_at: Option<&str>) -> Option<&'a Session> {
+/// was created after the project's sessions were last invalidated. The first
+/// such session, as PHP returns it.
+///
+/// PHP hashes the secret again for every stored session; it is hashed once
+/// here, and only the session found is typed, so a user holding many
+/// sessions costs one hash and a comparison per session.
+pub fn session_verify(sessions: &Sessions, secret: &str, invalidated_at: Option<&str>) -> Option<Session> {
     if secret.is_empty() {
         return None;
     }
+    let hashed = utopia_auth::Hash::hash(&utopia_auth::hashes::Sha::new(), secret.as_bytes()).ok()?;
     let now = Timestamp::now();
-    sessions.iter().find(|s| {
-        !invalidated(s, invalidated_at)
-            && s.provider.is_some()
-            && s.secret.as_deref().is_some_and(|stored| token_verify(secret, stored))
-            && s.expire.map(|e| e >= now).unwrap_or(false)
-    })
+    sessions
+        .matching(|s| s.has_provider() && s.secret().is_some_and(|stored| utopia_auth::hash_equals(stored, &hashed)))
+        .find(|s| s.expire.is_some_and(|e| e >= now) && !invalidated(s.created_at, invalidated_at))
 }
 
 /// `User::sessionActive($sessionId, $invalidatedAt)`.
 pub fn session_active(user: &User, session_id: &str, invalidated_at: Option<&str>) -> bool {
     let now: Timestamp = Timestamp::now();
     user.sessions
-        .iter()
-        .find(|s| s.id == session_id)
-        .is_some_and(|s| !invalidated(s, invalidated_at) && s.expire.map(|e| e >= now).unwrap_or(false))
+        .matching(|s| s.id() == session_id)
+        .next()
+        .is_some_and(|s| !invalidated(s.created_at, invalidated_at) && s.expire.is_some_and(|e| e >= now))
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::{Map, Value, json};
     use utopia_database::Document;
+    use utopia_database::datetime::Timestamp;
 
     use super::{ApiKey, KeyType, Owners, PURPOSE, PURPOSE_CLAIM, jwt, session_active, session_verify};
     use crate::database::Project;
-    use crate::database::documents::{Session, User};
+    use crate::database::documents::{Session, Sessions, User};
 
     const SECRET: &str = "test-openssl-key";
 
@@ -359,17 +363,106 @@ mod tests {
 
     #[test]
     fn sessions_created_before_the_project_invalidated_them_do_not_verify() {
-        let sessions = [session("s1", "2026-01-01T00:00:00.000+00:00")];
-        assert_eq!(session_verify(&sessions, "secret", None).map(|s| s.id.as_str()), Some("s1"));
+        let sessions = Sessions::from(vec![session("s1", "2026-01-01T00:00:00.000+00:00")]);
+        assert_eq!(session_verify(&sessions, "secret", None).map(|s| s.id), Some("s1".to_owned()));
         assert!(session_verify(&sessions, "other", None).is_none());
         assert!(session_verify(&sessions, "secret", Some("2026-01-01T00:00:00.000+00:00")).is_none());
         assert!(session_verify(&sessions, "secret", Some("2026-06-01T00:00:00.000+00:00")).is_none());
         assert!(session_verify(&sessions, "secret", Some("2025-12-31T23:59:59.999+00:00")).is_some());
 
-        let user = User { sessions: sessions.to_vec(), ..User::default() };
+        let user = User { sessions, ..User::default() };
         assert!(session_active(&user, "s1", None));
         assert!(!session_active(&user, "s2", None));
         assert!(!session_active(&user, "s1", Some("2026-06-01T00:00:00.000+00:00")));
         assert!(session_active(&user, "s1", Some("2025-12-31T23:59:59.999+00:00")));
+    }
+
+    /// A stored session document; `secret` is the plain secret it was issued for.
+    fn stored(id: &str, provider: bool, secret: &str, created: &str, expire: &str) -> Document {
+        let mut document = Document::default();
+        document.put("$id", utopia_database::Value::from(id));
+        document.put("$createdAt", utopia_database::Value::from(created));
+        if provider {
+            document.put("provider", utopia_database::Value::from("email"));
+        }
+        let hash = php_std::string::hash(b"sha256", secret.as_bytes()).expect("sha256");
+        document.put("secret", utopia_database::Value::from(hash.as_str()));
+        document.put("expire", utopia_database::Value::from(expire));
+        document
+    }
+
+    /// `session_verify` as it was: the secret hashed again for every typed
+    /// session, the conditions in PHP's order.
+    fn verify_per_session<'a>(
+        sessions: &'a [Session],
+        secret: &str,
+        invalidated_at: Option<&str>,
+    ) -> Option<&'a Session> {
+        if secret.is_empty() {
+            return None;
+        }
+        let now = Timestamp::now();
+        sessions.iter().find(|s| {
+            !super::invalidated(s.created_at, invalidated_at)
+                && s.provider.is_some()
+                && s.secret.as_deref().is_some_and(|stored| super::token_verify(secret, stored))
+                && s.expire.map(|e| e >= now).unwrap_or(false)
+        })
+    }
+
+    #[test]
+    fn hashing_the_secret_once_verifies_the_same_session() {
+        let valid = "2099-01-01T00:00:00.000+00:00";
+        let documents = [
+            stored("no-provider", false, "secret", "2026-06-01T00:00:00.000+00:00", valid),
+            stored("expired", true, "secret", "2026-06-01T00:00:00.000+00:00", "2020-01-01T00:00:00.000+00:00"),
+            stored("old", true, "secret", "2026-01-01T00:00:00.000+00:00", valid),
+            stored("other", true, "other", "2026-01-01T00:00:00.000+00:00", valid),
+            stored("new", true, "secret", "2026-06-01T00:00:00.000+00:00", valid),
+            stored("new-again", true, "secret", "2026-06-01T00:00:00.000+00:00", valid),
+        ];
+        let mut user = Document::default();
+        user.put("$id", utopia_database::Value::from("u1"));
+        user.put("sessions", utopia_database::value::list(documents.iter().cloned().map(utopia_database::Value::from)));
+        let user = User::from(&user);
+        let typed: Vec<Session> = documents.iter().map(Session::from).collect();
+        let typed_sessions = Sessions::from(typed.clone());
+
+        let expected = [
+            ("secret", None, Some("old")),
+            ("secret", Some("2026-03-01T00:00:00.000+00:00"), Some("new")),
+            ("secret", Some("2027-01-01T00:00:00.000+00:00"), None),
+            ("other", None, Some("other")),
+            ("other", Some("2026-03-01T00:00:00.000+00:00"), None),
+            ("unknown", None, None),
+            ("", None, None),
+        ];
+        for (secret, invalidated_at, id) in expected {
+            let before = verify_per_session(&typed, secret, invalidated_at).map(|s| s.id.as_str());
+            assert_eq!(before, id, "{secret} {invalidated_at:?}");
+            // The user as loaded: its sessions not typed yet.
+            assert_eq!(session_verify(&user.sessions, secret, invalidated_at).map(|s| s.id).as_deref(), id);
+            // Sessions already typed.
+            assert_eq!(session_verify(&typed_sessions, secret, invalidated_at).map(|s| s.id).as_deref(), id);
+        }
+
+        // The session found is the stored one, typed whole.
+        let found = session_verify(&user.sessions, "secret", None).expect("old");
+        assert_eq!(found.document, documents[2]);
+        assert_eq!(found.provider.as_deref(), Some("email"));
+
+        for (id, invalidated_at, active) in [
+            ("old", None, true),
+            ("old", Some("2026-03-01T00:00:00.000+00:00"), false),
+            ("expired", None, false),
+            ("no-provider", None, true),
+            ("missing", None, false),
+        ] {
+            assert_eq!(session_active(&user, id, invalidated_at), active, "{id}");
+        }
+        // Reading the sessions types them all, in order.
+        let ids: Vec<&str> = user.sessions.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["no-provider", "expired", "old", "other", "new", "new-again"]);
+        assert_eq!(session_verify(&user.sessions, "secret", None).map(|s| s.id).as_deref(), Some("old"));
     }
 }

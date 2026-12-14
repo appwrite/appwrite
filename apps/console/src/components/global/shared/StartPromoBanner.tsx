@@ -17,9 +17,11 @@ import { resolveStartPromoBannerContent } from '@/lib/console-banners/start-prom
 import { useStartPromoBannerAudience } from '@/lib/console-banners/use-start-promo-banner-audience'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
+import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
 import { useVisitorCountryCode } from '@/hooks/use-visitor-country'
-import { useDismissConsoleBanner } from '@/lib/react-query/hooks'
-import { isConsoleBannerDismissed, type UserPrefs } from '@/lib/user-prefs-keys'
+import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
+import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 
 const START_PROMO_IMAGE_MASK_STYLE = {
   WebkitMaskImage:
@@ -45,9 +47,11 @@ export function StartPromoBanner() {
   const { account, isAuthenticated } = useAuth()
   const { isScreenshotModeActive } = useScreenshotMode()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
-  const dismissBanner = useDismissConsoleBanner()
-  const audience = useStartPromoBannerAudience()
-  const countryCode = useVisitorCountryCode()
+  const dismissBanner = useLazyDismissConsoleBanner()
+  const isMarketing = useIsMarketingPage()
+  const localeReady = useMarketingIdleReady(!isMarketing)
+  const audience = useStartPromoBannerAudience({ enabled: localeReady })
+  const countryCode = useVisitorCountryCode({ enabled: localeReady })
   const promoContent = resolveStartPromoBannerContent(countryCode)
   // Launch and expansion countries run on separate schedules and dismissals.
   const bannerId = promoContent?.bannerId ?? START_PROMO_BANNER_ID
@@ -70,7 +74,8 @@ export function StartPromoBanner() {
   const dismissedFromPrefs = useMemo(
     () =>
       isConsoleBannerDismissed(
-        account?.prefs as UserPrefs | undefined,
+        (account as { prefs?: Record<string, unknown> } | null | undefined)
+          ?.prefs,
         bannerId,
       ),
     [account?.prefs, bannerId],
