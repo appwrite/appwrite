@@ -48,9 +48,20 @@ function openDatabase(): Promise<IDBDatabase> {
   }
 
   dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION)
+    // A database that cannot be opened holds nothing to read, so the queue runs in memory
+    let request: IDBOpenDBRequest
+    try {
+      request = indexedDB.open(DB_NAME, DB_VERSION)
+    } catch (error) {
+      disablePersistence()
+      reject(error)
+      return
+    }
 
-    request.onerror = () => reject(request.error)
+    request.onerror = () => {
+      disablePersistence()
+      reject(request.error)
+    }
     request.onsuccess = () => resolve(request.result)
 
     request.onupgradeneeded = (event) => {
@@ -106,7 +117,7 @@ export async function getUploadItem(id: string): Promise<UploadItem | null> {
       request.onerror = () => reject(request.error)
     })
   } catch (error) {
-    if (isIndexedDBMutationError(error)) {
+    if (persistenceDisabled || isIndexedDBMutationError(error)) {
       disablePersistence()
       return null
     }
@@ -155,7 +166,7 @@ export async function getUploadItems(
     request.onerror = () => reject(request.error)
     })
   } catch (error) {
-    if (isIndexedDBMutationError(error)) {
+    if (persistenceDisabled || isIndexedDBMutationError(error)) {
       disablePersistence()
       return []
     }
