@@ -1470,6 +1470,7 @@ export function ChangePlanWizardFullscreen() {
             organizationId: orgId,
             reason: 'other',
             message: downgradeFeedback.message,
+            score: downgradeFeedback.score,
             fromPlanId: currentPlanEnum,
             toPlanId: selectedPlan,
           })
@@ -1521,6 +1522,7 @@ export function ChangePlanWizardFullscreen() {
           organizationId: orgId,
           reason: 'other',
           message: downgradeFeedback.message,
+          score: downgradeFeedback.score,
           fromPlanId: currentPlanEnum,
           toPlanId: selectedPlan,
         })
