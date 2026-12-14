@@ -20,6 +20,7 @@
 //! both kinds can stand by for one another during a migration. The API is Rust's own.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod clock;
 mod error;

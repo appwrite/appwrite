@@ -1,0 +1,86 @@
+//! Cache loads started while the request's project is resolved: the session's user, and what
+//! the route's action reads ([`super::Labels::read_ahead`]). Their keys come from the copy of
+//! the project kept in process, which the project's lookup confirms or replaces; a load whose
+//! key the request does not use again is not served (`utopia_cache::ReadAhead`).
+
+use std::num::NonZeroUsize;
+use std::sync::Mutex;
+
+use lru::LruCache;
+use utopia_cache::ReadAhead as Scope;
+use utopia_database::Document;
+
+use super::context::{Context, Mode};
+use super::hooks::resources::{query_or_header, user};
+use super::{BoxFuture, ReadAhead};
+use crate::database::Project;
+
+/// Starts the loads, in the request's read-ahead scope: nothing outside one, in admin mode (its
+/// users are the console's), for the console or an unknown project, and in a dry run (whose
+/// project database is a buffer of its own).
+pub(super) fn start(context: &Context) -> Option<BoxFuture<'static, ()>> {
+    if !Scope::active() || crate::shadow::dry_run().is_some() {
+        return None;
+    }
+    let request = &context.request;
+    let mode = query_or_header(request, "mode", "x-appwrite-mode");
+    if mode == Mode::Admin.name() {
+        return None;
+    }
+    let project_id = query_or_header(request, "project", "x-appwrite-project");
+    if project_id.is_empty() || project_id == Project::CONSOLE {
+        return None;
+    }
+    let state = context.state.clone();
+    let project = state.projects.peek(&project_id)?;
+    let authorization = context.authorization.clone();
+    let db = state.databases.project(&project, authorization.clone()).ok()?;
+    let cookie = state.hooks.project_names(&project).session;
+    let ((session_user, _), _) = user::session_in(request, &cookie, state.hooks.session_cookie(context));
+    let route = context.route.labels.read_ahead;
+    let params = context.path_params.clone();
+    Some(Box::pin(async move {
+        if !session_user.is_empty() {
+            db.read_ahead_document("users", &session_user).await;
+        }
+        if let Some(route) = route {
+            let ahead =
+                ReadAhead { state: &state, project: &project, db: &db, authorization: &authorization, params: &params };
+            route(&ahead).await;
+        }
+    }))
+}
+
+/// How many documents the process remembers the sequences of.
+const REMEMBERED: usize = 8192;
+
+/// Sequences by project, collection and document ID ([`remember`]).
+type Sequences = Option<LruCache<(String, String, String), String>>;
+
+static SEQUENCES: Mutex<Sequences> = Mutex::new(None);
+
+fn sequences() -> std::sync::MutexGuard<'static, Sequences> {
+    SEQUENCES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remembers the sequence of `document` of `collection` in `project`, a parent whose sequence
+/// names the collection of its children (a database's, a bucket's), for a later request's
+/// [`ReadAhead::sequence`].
+pub fn remember(project: &str, collection: &str, document: &Document) {
+    let sequence = crate::database::documents::sequence_text(document);
+    if sequence.is_empty() || document.id().is_empty() {
+        return;
+    }
+    let capacity = NonZeroUsize::new(REMEMBERED).unwrap_or(NonZeroUsize::MIN);
+    sequences()
+        .get_or_insert_with(|| LruCache::new(capacity))
+        .put((project.to_owned(), collection.to_owned(), document.id().to_owned()), sequence);
+}
+
+impl ReadAhead<'_> {
+    /// The sequence [`remember`] last saw for document `id` of `collection` in the project.
+    pub fn sequence(&self, collection: &str, id: &str) -> Option<String> {
+        let key = (self.project.id.clone(), collection.to_owned(), id.to_owned());
+        sequences().as_mut().and_then(|sequences| sequences.get(&key).cloned())
+    }
+}

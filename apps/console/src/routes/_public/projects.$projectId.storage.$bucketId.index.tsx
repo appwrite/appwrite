@@ -11,7 +11,8 @@ import {
   FILES_DEFAULT_SORT_BY,
   FILES_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { pageTitle } from '@/lib/utils/page-title'
 import { ROWS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 

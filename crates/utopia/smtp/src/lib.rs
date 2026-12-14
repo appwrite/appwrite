@@ -16,6 +16,7 @@
 //! | `Exception\*` | [`Error`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod address;
 mod client;

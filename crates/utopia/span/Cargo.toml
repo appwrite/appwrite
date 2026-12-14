@@ -32,3 +32,6 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 [package.metadata.utopia]
 category = "observability"
 php-sync = "8686f2ae0a15e777f34e4203bdcea85e2f07f7be"
+
+[lints]
+workspace = true

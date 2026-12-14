@@ -6,8 +6,7 @@ import {
   isConsoleAccountQuerySettled,
   refreshConsoleAccountAfterAuth,
   shouldRevalidateConsoleAccount,
-} from '@/lib/react-query/hooks/auth'
-import { organizationPlanQueryOptions } from '@/lib/react-query/hooks/organizations'
+} from '@/lib/react-query/hooks/console-account'
 
 async function prefetchOptionalAuthOrganizationPlan(
   queryClient: QueryClient,
@@ -15,6 +14,9 @@ async function prefetchOptionalAuthOrganizationPlan(
 ) {
   const orgId = account.prefs?.organization as string | undefined
   if (!orgId) return
+  const { organizationPlanQueryOptions } = await import(
+    '@/lib/react-query/hooks/organizations'
+  )
   await queryClient.ensureQueryData(organizationPlanQueryOptions(orgId))
 }
 
