@@ -45,6 +45,8 @@ export interface Project {
   pingCount?: number
   /** Last ping datetime in ISO 8601 format. */
   pingedAt?: string
+  /** First non-Console API request (cloud); empty until the project is activated. */
+  firstAccessedAt?: string
   /** Billing limits reached (cloud). */
   billingLimits?: Models.BillingLimits | null
 }

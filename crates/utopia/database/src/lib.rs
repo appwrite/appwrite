@@ -65,6 +65,7 @@
 //! | PHP values (`mixed`) | [`Value`] (`php_std::Value` with [`value::Ext`]); query values are [`utopia_query::Value`] (see [`value`]) |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 #[cfg(feature = "engine")]
 mod macros;
@@ -88,6 +89,8 @@ pub mod collection;
 #[cfg(feature = "engine")]
 pub mod connection;
 #[cfg(feature = "engine")]
+pub mod cooperative;
+#[cfg(feature = "engine")]
 pub mod database;
 pub mod datetime;
 #[cfg(feature = "engine")]
@@ -109,6 +112,8 @@ pub mod mirror;
 #[cfg(feature = "engine")]
 pub mod operator;
 pub mod permission;
+#[cfg(feature = "engine")]
+pub mod phase;
 #[cfg(feature = "engine")]
 pub mod profiler;
 #[cfg(feature = "engine")]

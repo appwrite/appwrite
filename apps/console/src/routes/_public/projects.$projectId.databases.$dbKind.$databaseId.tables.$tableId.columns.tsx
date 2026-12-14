@@ -2,10 +2,8 @@ import { type DatabaseRouteKind } from '@/lib/database-routes'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { DatabaseType } from '@/lib/databases/database-type'
 import { Workspace } from '@/components/pages/projects/$projectId/databases/View'
-import {
-  listSearchSchema,
-  parseListSearch,
-} from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import {
   COLUMNS_INDEXES_DEFAULT_PAGE_SIZE,
   projectQueryOptions,

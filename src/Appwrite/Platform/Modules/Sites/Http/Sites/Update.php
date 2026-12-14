@@ -238,9 +238,17 @@ class Update extends Base
         $buildCommand ??= $site->getAttribute('buildCommand', '');
         $startCommand ??= $site->getAttribute('startCommand', '');
         $outputDirectory ??= $site->getAttribute('outputDirectory', '');
-        $adapter ??= $site->getAttribute('adapter', '');
         $fallbackFile ??= $site->getAttribute('fallbackFile', '');
         $deploymentRetention ??= $site->getAttribute('deploymentRetention', 0);
+
+        if ($adapter === null) {
+            $adapter = $site->getAttribute('adapter', '');
+            // A kept adapter the new framework does not support is cleared, so the next build detects it again
+            $adapters = \array_keys(Config::getParam('frameworks')[$framework]['adapters'] ?? []);
+            if (!empty($adapter) && !\in_array($adapter, $adapters, true)) {
+                $adapter = '';
+            }
+        }
 
         $repositoryId = $site->getAttribute('repositoryId', '');
         $repositoryInternalId = $site->getAttribute('repositoryInternalId', '');

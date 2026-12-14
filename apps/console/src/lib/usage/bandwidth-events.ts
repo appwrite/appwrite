@@ -15,6 +15,7 @@ import {
   type ProjectUsageTopEndpointsOverview,
   type UsageChartInterval,
   type UsageChartPoint,
+  type UsageMetricSeriesResult,
   type UsageTopEndpoint,
 } from '@/lib/usage/usage-events-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
@@ -136,6 +137,7 @@ export async function fetchProjectBandwidthOverview(
   options?: FetchUsageOverviewOptions,
 ): Promise<ProjectBandwidthOverview> {
   const includeBreakdown = options?.includeBreakdown !== false
+  const includeChart = options?.includeChart !== false
   const queries = options?.queries
   const resourceId = options?.resourceId
   const resourceType = options?.resourceType
@@ -143,16 +145,23 @@ export async function fetchProjectBandwidthOverview(
     options?.logRetentionHours ?? DEFAULT_USAGE_LOG_RETENTION_HOURS
 
   const [chartSeriesByMetric, breakdownByMetric] = await Promise.all([
-    fetchUsageMetricsChartSeriesByMetric(
-      projectId,
-      BANDWIDTH_EVENT_METRICS,
-      dateRange,
-      interval,
-      queries,
-      logRetentionHours,
-      resourceId,
-      resourceType,
-    ),
+    includeChart
+      ? fetchUsageMetricsChartSeriesByMetric(
+          projectId,
+          BANDWIDTH_EVENT_METRICS,
+          dateRange,
+          interval,
+          queries,
+          logRetentionHours,
+          resourceId,
+          resourceType,
+        )
+      : Promise.resolve(
+          new Map<
+            string,
+            Pick<UsageMetricSeriesResult, 'chartPoints' | 'previousChartPoints'>
+          >(),
+        ),
     includeBreakdown
       ? fetchUsageMetricsBreakdownByMetric(
           projectId,

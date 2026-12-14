@@ -5,7 +5,7 @@ import {
   projectFunctionQueryOptions,
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId',

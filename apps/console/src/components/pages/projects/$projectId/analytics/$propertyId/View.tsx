@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import type { DateRange } from 'react-day-picker'
 import { differenceInHours } from 'date-fns'
 import { AlertTriangle, Download } from 'lucide-react'
@@ -72,7 +73,7 @@ import {
   useShowUsersPanel,
 } from '../_components/DimensionPanels'
 import { EventsPanel } from '../_components/EventsPanel'
-import { ReleasesPanel } from '../_components/ReleasesPanel'
+import { Releases } from '../_components/Releases'
 import { VersionFilter } from '../_components/VersionFilter'
 import { TrafficSplit } from '../_components/TrafficSplit'
 import { CompareControl, compareModeLabel } from '../_components/CompareControl'
@@ -108,6 +109,8 @@ export type PropertyDetailInitialData = {
 interface ViewProps {
   projectId: string
   propertyId: string
+  /** Overview (the dashboard) or, for apps, Releases. */
+  tab?: 'overview' | 'releases'
   onBack?: () => void
   initialData?: PropertyDetailInitialData
   /** Encoded `FilterMap` from the URL `?query=` param. */
@@ -185,15 +188,15 @@ function defaultIntervalForRange(dateRange: DateRange): AnalyticsChartInterval {
 export function View({
   projectId,
   propertyId,
+  tab = 'overview',
   onBack,
   initialData,
   filterQuery,
   onFilterQueryChange,
 }: ViewProps) {
   const t = useT()
+  const navigate = useNavigate()
   const [installOpen, setInstallOpen] = useState(false)
-  // Settings is its own route (settings/View.tsx); this page is the Analytics tab.
-  const tabs = usePropertyTabs(projectId, propertyId)
 
   // Install nudge: unfiltered events in the last 24 hours, independent of
   // the selected range and filters. Shown only once that's known to be zero
@@ -211,6 +214,12 @@ export function View({
   const property = propertyFromHook ?? initialData?.property
   const resolvedType = propertyType(property)
   const isMobile = resolvedType === AnalyticsPropertyType.Mobile
+  // Overview and Releases are this page; Settings is its own (settings/View.tsx).
+  const tabs = usePropertyTabs(projectId, propertyId, {
+    type: property ? resolvedType : undefined,
+    query: filterQuery,
+  })
+  const onReleases = tab === 'releases'
 
   // ── Filters ──
   // Same model as Usage: a FilterMap encoded in the URL. Clicking a row in
@@ -404,7 +413,7 @@ export function View({
     propertyId,
     range,
     releaseFilters,
-    panels.has('releases'),
+    panels.has('releases') && onReleases,
   )
   // Read back to the property's creation, so a version shipped before the
   // range keeps its first-seen date and its place in the release order. Only the
@@ -435,9 +444,27 @@ export function View({
   )
   const { stats: releaseStats } = useAnalyticsStats(
     projectId,
-    panels.has('releases') ? propertyId : null,
+    panels.has('releases') && onReleases ? propertyId : null,
     range,
     releaseFilters,
+  )
+
+  // A release row opens the Overview on that version, with the other filters.
+  const openVersion = useCallback(
+    (version: string) => {
+      const next = new Map(filterMap)
+      for (const key of next.keys()) {
+        if (key.c === VERSION_ATTRIBUTE && key.o === 'equal') next.delete(key)
+      }
+      const entry = equalFilterEntry(VERSION_ATTRIBUTE, version)
+      next.set(entry.key, entry.query)
+      navigate({
+        to: '/projects/$projectId/analytics/$propertyId',
+        params: { projectId, propertyId },
+        search: { query: mapToQueryParam(sanitizeAnalyticsFilterMap(next)) },
+      })
+    },
+    [filterMap, navigate, projectId, propertyId],
   )
 
   // Hourly buckets are capped at 31 days and daily buckets need more than a
@@ -579,7 +606,13 @@ export function View({
 
   // ── Events ──
   const { events: eventsFromHook, isLoading: eventsLoading } =
-    useAnalyticsEvents(projectId, propertyId, range, undefined, filters)
+    useAnalyticsEvents(
+      projectId,
+      onReleases ? null : propertyId,
+      range,
+      undefined,
+      filters,
+    )
   const events = useMemo(() => {
     if (eventsFromHook.length > 0) return eventsFromHook
     if (isDefaultRange) return initialData?.events?.events ?? []
@@ -657,9 +690,10 @@ export function View({
               />
             }
             tabs={tabs}
-            activeTab="analytics"
-            // Analytics tab toolbar, laid out like the other detail views:
-            // Filters on the start side; time controls before Refresh.
+            activeTab={tab}
+            // Toolbar laid out like the other detail views: Filters on the
+            // start side; time controls before Refresh. Releases compares
+            // versions, not periods, and has nothing to export.
             showFilters
             filterTrigger={
               <FiltersPopover
@@ -677,7 +711,7 @@ export function View({
               />
             }
             rightContent={
-              panels.has('releases') ? (
+              panels.has('releases') && !onReleases ? (
                 <VersionFilter releases={releaseHistory} />
               ) : undefined
             }
@@ -700,29 +734,33 @@ export function View({
                   presetContext={presetContext}
                   className="h-9 shrink-0"
                 />
-                <CompareControl
-                  mode={compareMode}
-                  onModeChange={handleCompareModeChange}
-                  customDateRange={customCompareDateRange}
-                  onCustomDateRangeChange={handleCustomCompareDateRangeChange}
-                  comparisonRange={comparisonRange}
-                />
+                {onReleases ? null : (
+                  <CompareControl
+                    mode={compareMode}
+                    onModeChange={handleCompareModeChange}
+                    customDateRange={customCompareDateRange}
+                    onCustomDateRangeChange={handleCustomCompareDateRangeChange}
+                    comparisonRange={comparisonRange}
+                  />
+                )}
               </>
             }
             showRefresh
             onRefresh={handleRefresh}
             isRefreshing={isRefreshing}
             afterRefreshButtons={
-              <ExportMenu
-                projectId={projectId}
-                property={property}
-                range={range}
-                interval={resolvedInterval}
-                comparisonRange={comparisonRange}
-                compareLabel={
-                  comparisonRange ? t(compareModeLabel(compareMode)) : null
-                }
-              />
+              onReleases ? undefined : (
+                <ExportMenu
+                  projectId={projectId}
+                  property={property}
+                  range={range}
+                  interval={resolvedInterval}
+                  comparisonRange={comparisonRange}
+                  compareLabel={
+                    comparisonRange ? t(compareModeLabel(compareMode)) : null
+                  }
+                />
+              )
             }
             showToolbarBottomBorder
             fullWidthBorder
@@ -759,156 +797,169 @@ export function View({
                 </Button>
               </div>
             ) : null}
-            {/* Full-width traffic overview, same layout as Firewall. */}
-            <AnalyticsOverview
-              projectId={projectId}
-              propertyId={propertyId}
-              dateRange={dateRange}
-              onDateRangeChange={handleDateRangeChange}
-              range={range}
-              interval={resolvedInterval}
-              activeSeries={activeSeries}
-              onActiveSeriesChange={setActiveSeries}
-              fallbackStats={isDefaultRange ? initialData?.stats : undefined}
-              fallbackSeries={isDefaultRange ? initialData?.series : undefined}
-              compareMode={compareMode}
-              comparisonRange={comparisonRange}
-              onRefresh={handleRefresh}
-              showUsers={showUsersPanel}
-              type={resolvedType}
-              canAnnotate={canCreateAnalyticsProperty(access, features)}
-              releases={panels.has('releases') ? releaseHistory : undefined}
-            />
+            {onReleases && isMobile ? (
+              <Releases
+                projectId={projectId}
+                propertyId={propertyId}
+                range={range}
+                interval={resolvedInterval}
+                filters={releaseFilters}
+                releases={releases}
+                history={releaseHistory}
+                activeUsers={releaseStats?.visitors}
+                isLoading={releasesLoading}
+                filteredVersion={filteredVersion}
+                onOpenVersion={openVersion}
+              />
+            ) : (
+              <>
+                {/* Full-width traffic overview, same layout as Firewall. */}
+                <AnalyticsOverview
+                  projectId={projectId}
+                  propertyId={propertyId}
+                  dateRange={dateRange}
+                  onDateRangeChange={handleDateRangeChange}
+                  range={range}
+                  interval={resolvedInterval}
+                  activeSeries={activeSeries}
+                  onActiveSeriesChange={setActiveSeries}
+                  fallbackStats={
+                    isDefaultRange ? initialData?.stats : undefined
+                  }
+                  fallbackSeries={
+                    isDefaultRange ? initialData?.series : undefined
+                  }
+                  compareMode={compareMode}
+                  comparisonRange={comparisonRange}
+                  onRefresh={handleRefresh}
+                  showUsers={showUsersPanel}
+                  type={resolvedType}
+                  canAnnotate={canCreateAnalyticsProperty(access, features)}
+                  releases={panels.has('releases') ? releaseHistory : undefined}
+                />
 
-            <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-              {/* Dimension breakdowns. Each panel requests only the dimension
+                <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6">
+                  {/* Dimension breakdowns. Each panel requests only the dimension
                 of its visible tab, and every card has a fixed body height
                 so switching tabs never shifts the grid. */}
-              <div className="grid gap-4 lg:grid-cols-2">
-                {/* App lifecycle and push engagement, side by side: two
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {/* App lifecycle and push engagement, side by side: two
                   different stories from the mobile SDK's automatic events. */}
-                {panels.has('installs') ? (
-                  <InstallsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    interval={resolvedInterval}
-                    comparisonRange={comparisonRange ?? null}
-                    onOpenSetup={() => setInstallOpen(true)}
-                  />
-                ) : null}
-                {panels.has('push') ? (
-                  <PushPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    interval={resolvedInterval}
-                    comparisonRange={comparisonRange ?? null}
-                  />
-                ) : null}
-                {panels.has('releases') ? (
-                  <div className="lg:col-span-2">
-                    <ReleasesPanel
-                      releases={releases}
-                      history={releaseHistory}
-                      activeUsers={releaseStats?.visitors}
-                      isLoading={releasesLoading}
-                      filteredVersion={filteredVersion}
-                    />
+                    {panels.has('installs') ? (
+                      <InstallsPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        interval={resolvedInterval}
+                        comparisonRange={comparisonRange ?? null}
+                        onOpenSetup={() => setInstallOpen(true)}
+                      />
+                    ) : null}
+                    {panels.has('push') ? (
+                      <PushPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        interval={resolvedInterval}
+                        comparisonRange={comparisonRange ?? null}
+                      />
+                    ) : null}
+                    {/* Channels, referrers and UTM campaigns in one card. */}
+                    {panels.has('sources') ? (
+                      <TrafficSourcesPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                      />
+                    ) : null}
+                    {/* Humans vs bots, stretched to the sources card's height. */}
+                    {panels.has('split') ? (
+                      <TrafficSplit
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        comparisonRange={comparisonRange}
+                        compareLabel={t(compareModeLabel(compareMode))}
+                      />
+                    ) : null}
+                    {panels.has('pages') ? (
+                      <PagesPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        screens={resolvedType === AnalyticsPropertyType.Mobile}
+                      />
+                    ) : null}
+                    {panels.has('locations') ? (
+                      <LocationsPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        type={resolvedType}
+                      />
+                    ) : null}
+                    {panels.has('technology') ? (
+                      // With an odd panel count (mobile) it would sit alone on its row.
+                      <div
+                        className={
+                          breakdownCount % 2 === 1
+                            ? 'lg:col-span-2'
+                            : 'contents'
+                        }
+                      >
+                        <TechnologyPanel
+                          projectId={projectId}
+                          propertyId={propertyId}
+                          range={range}
+                          type={resolvedType}
+                        />
+                      </div>
+                    ) : null}
+                    {panels.has('bots') ? (
+                      <BotsPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                      />
+                    ) : null}
+                    {panels.has('models') && modelTabs.length > 0 ? (
+                      <div className="lg:col-span-2">
+                        <ModelsPanel
+                          projectId={projectId}
+                          propertyId={propertyId}
+                          range={range}
+                          tabs={modelTabs}
+                        />
+                      </div>
+                    ) : null}
+                    {panels.has('users') && showUsersPanel ? (
+                      <UsersPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                      />
+                    ) : null}
+                    {panels.has('eventProps') ? (
+                      // Full width when it has no Users card beside it.
+                      <div
+                        className={
+                          panels.has('users') && showUsersPanel
+                            ? undefined
+                            : 'lg:col-span-2'
+                        }
+                      >
+                        <EventPropertiesPanel
+                          projectId={projectId}
+                          propertyId={propertyId}
+                          range={range}
+                        />
+                      </div>
+                    ) : null}
+                    {eventsPanel}
                   </div>
-                ) : null}
-                {/* Channels, referrers and UTM campaigns in one card. */}
-                {panels.has('sources') ? (
-                  <TrafficSourcesPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {/* Humans vs bots, stretched to the sources card's height. */}
-                {panels.has('split') ? (
-                  <TrafficSplit
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    comparisonRange={comparisonRange}
-                    compareLabel={t(compareModeLabel(compareMode))}
-                  />
-                ) : null}
-                {panels.has('pages') ? (
-                  <PagesPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    screens={resolvedType === AnalyticsPropertyType.Mobile}
-                  />
-                ) : null}
-                {panels.has('locations') ? (
-                  <LocationsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    type={resolvedType}
-                  />
-                ) : null}
-                {panels.has('technology') ? (
-                  // With an odd panel count (mobile) it would sit alone on its row.
-                  <div
-                    className={
-                      breakdownCount % 2 === 1 ? 'lg:col-span-2' : 'contents'
-                    }
-                  >
-                    <TechnologyPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                      type={resolvedType}
-                    />
-                  </div>
-                ) : null}
-                {panels.has('bots') ? (
-                  <BotsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {panels.has('models') && modelTabs.length > 0 ? (
-                  <div className="lg:col-span-2">
-                    <ModelsPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                      tabs={modelTabs}
-                    />
-                  </div>
-                ) : null}
-                {panels.has('users') && showUsersPanel ? (
-                  <UsersPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {panels.has('eventProps') ? (
-                  // Full width when it has no Users card beside it.
-                  <div
-                    className={
-                      panels.has('users') && showUsersPanel
-                        ? undefined
-                        : 'lg:col-span-2'
-                    }
-                  >
-                    <EventPropertiesPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                    />
-                  </div>
-                ) : null}
-                {eventsPanel}
-              </div>
-            </div>
+                </div>
+              </>
+            )}
           </div>
 
           {property ? (

@@ -1,0 +1,23 @@
+<clickhouse>
+    <macros>
+        <cluster>pair</cluster>
+    </macros>
+    <remote_servers>
+        <pair>
+            <shard>
+                <replica>
+                    <host>clickhouse-a</host>
+                    <port>9000</port>
+                    <user>default</user>
+                    <password>clickhouse</password>
+                </replica>
+                <replica>
+                    <host>clickhouse-b</host>
+                    <port>9000</port>
+                    <user>default</user>
+                    <password>clickhouse</password>
+                </replica>
+            </shard>
+        </pair>
+    </remote_servers>
+</clickhouse>
