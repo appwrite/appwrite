@@ -477,12 +477,15 @@ Http::init()
                     );
 
                     // A team is active when one of its members is. Only stale teams are written, so each team costs at most one write a day.
+                    // At most 3 random teams per request, so a user in many teams can't make one request slow.
                     $teamIds = [];
                     foreach ($user->getAttribute('memberships', []) as $membership) {
                         if (($membership['confirm'] ?? false) === true) {
                             $teamIds[] = $membership['teamId'];
                         }
                     }
+                    shuffle($teamIds);
+                    $teamIds = \array_slice($teamIds, 0, 3);
                     if (! empty($teamIds)) {
                         $authorization->skip(fn () => $dbForProject->updateDocuments('teams', new Document([
                             'accessedAt' => $user->getAttribute('accessedAt'),
