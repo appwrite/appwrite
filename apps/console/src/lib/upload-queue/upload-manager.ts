@@ -20,7 +20,7 @@ class UploadManager {
   private progressCallbacks = new Map<string, Set<UploadProgressCallback>>()
   private processingQueue = false
   private readonly maxConcurrentUploads = 3
-  /** In-memory queue when IndexedDB writes are unavailable (e.g. Firefox private browsing). */
+  /** In-memory queue for items IndexedDB refused to store (e.g. Firefox or Safari private browsing). */
   private ephemeralItems = new Map<string, UploadItem>()
   /** Files queued in this session, uploaded as picked: Safari fails to upload a File read back from IndexedDB. */
   private files = new Map<string, File>()
@@ -87,8 +87,9 @@ class UploadManager {
     if (updated.status !== 'pending' && updated.status !== 'uploading') {
       this.files.delete(item.id)
     }
-    await db.saveUploadItem(updated)
-    if (!db.isUploadPersistenceAvailable()) {
+    if (await db.saveUploadItem(updated)) {
+      this.ephemeralItems.delete(item.id)
+    } else {
       this.ephemeralItems.set(item.id, updated)
     }
   }
@@ -136,8 +137,7 @@ class UploadManager {
       updatedAt: Date.now(),
     }
 
-    await db.saveUploadItem(uploadItem)
-    if (!db.isUploadPersistenceAvailable()) {
+    if (!(await db.saveUploadItem(uploadItem))) {
       this.ephemeralItems.set(uploadId, uploadItem)
     }
 

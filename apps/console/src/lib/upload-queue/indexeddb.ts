@@ -24,22 +24,20 @@ export function isIndexedDBMutationError(error: unknown): boolean {
   return false
 }
 
-export function isUploadPersistenceAvailable(): boolean {
-  return !persistenceDisabled
-}
-
 function disablePersistence(): void {
   persistenceDisabled = true
   dbPromise = null
 }
 
-/** Any refused write (e.g. Safari private browsing rejects Blob/File values) falls back to memory. */
+/** A read-only database turns persistence off; any other refused write (e.g. Safari private browsing rejects Blob/File values) only skips that write. */
 async function runWrite<T>(operation: () => Promise<T>): Promise<T | undefined> {
   if (persistenceDisabled) return undefined
   try {
     return await operation()
-  } catch {
-    disablePersistence()
+  } catch (error) {
+    if (isIndexedDBMutationError(error)) {
+      disablePersistence()
+    }
     return undefined
   }
 }
@@ -80,17 +78,19 @@ async function getStore(
 }
 
 /**
- * Add or update an upload item in the queue
+ * Add or update an upload item in the queue, returning whether it was stored
  */
-export async function saveUploadItem(item: UploadItem): Promise<void> {
-  await runWrite(async () => {
+export async function saveUploadItem(item: UploadItem): Promise<boolean> {
+  const stored = await runWrite(async () => {
     const store = await getStore('readwrite')
     await new Promise<void>((resolve, reject) => {
       const request = store.put(item)
       request.onsuccess = () => resolve()
       request.onerror = () => reject(request.error)
     })
+    return true
   })
+  return stored ?? false
 }
 
 /**
