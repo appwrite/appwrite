@@ -45,9 +45,7 @@ fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'s
 }
 
 /// The Traefik matcher of the [`Routing::Live`] routes: a `Method` group per method, each route
-/// a `Path`, or a `PathRegexp` with `[^/]+` for each param, one per line so a new route is a
-/// one-line diff. Compose files hold it in a folded block (`>-`), which joins the lines with
-/// spaces, and escape its `$` as `$$`.
+/// a `Path`, or a `PathRegexp` with `[^/]+` for each param, one per line. Compose files escape its `$` as `$$`.
 fn traefik() -> String {
     let live = MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module);
     let routes = routes(live);
@@ -162,8 +160,7 @@ mod tests {
             })
     }
 
-    /// `rule` with every run of whitespace one space and none just inside a parenthesis: what
-    /// Traefik's parser makes of it, which ignores the whitespace between tokens.
+    /// `rule` as Traefik reads it: whitespace collapsed, none inside parentheses.
     fn normalised(rule: &str) -> String {
         let mut rule = rule.split_whitespace().collect::<Vec<_>>().join(" ");
         loop {
@@ -175,9 +172,7 @@ mod tests {
         }
     }
 
-    /// The `rule` label of `router` in the appwrite-rust service's labels map, as Compose reads
-    /// it: a plain value, a folded block (`>-`, its lines joined with spaces) that may be
-    /// anchored (`&name >-`), or an alias (`*name`) of one. `$` stays escaped as `$$`.
+    /// The `rule` label of `router` as Compose reads it, through a `*alias` and a `>-` block.
     fn compose_rule(compose: &str, router: &str) -> String {
         let lines: Vec<&str> = compose.lines().collect();
         let key = format!("traefik.http.routers.{router}.rule:");
@@ -187,7 +182,6 @@ mod tests {
             .unwrap_or_else(|| panic!("the {router} router (labels as a map, `{key} ...`)"));
         let value = lines[at].trim_start()[key.len()..].trim();
         let at = match value.strip_prefix('*') {
-            // An alias: the block its anchor names.
             Some(anchor) => {
                 let anchored = format!("&{anchor} ");
                 lines
@@ -292,7 +286,6 @@ mod tests {
     fn the_traefik_rule_is_generated_from_the_live_modules() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let printed = super::traefik().replace('$', "$$");
-        // Line for line, so the file keeps one matcher per line.
         let lines: Vec<&str> = compose.lines().map(str::trim).collect();
         let printed_lines: Vec<&str> = printed.lines().collect();
         assert!(

@@ -779,10 +779,6 @@ services:
       # Marks what Rust served, so CI can tell the routing works (the API itself matches PHP header for header).
       traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend: rust
       traefik.http.routers.appwrite_rust_http.entrypoints: appwrite_web
-      # The routes of the server's live modules (`MODULES` in crates/appwrite/server/src/main.rs), as
-      # `appwrite-rust traefik` prints them, one matcher per line, with each `$` doubled: a test
-      # fails when they differ. The folded block (`>-`) joins the lines with spaces, which Traefik
-      # ignores; the HTTPS router reuses it (`*rust_rule`).
       traefik.http.routers.appwrite_rust_http.rule: &rust_rule >-
         (Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))
         && (
