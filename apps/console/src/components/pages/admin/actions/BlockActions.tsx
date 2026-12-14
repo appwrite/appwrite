@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
+import { AppwriteException, BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
 import { TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
@@ -15,7 +15,8 @@ import type { AdminSearch } from '@/lib/admin/search'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import {
-  useUpdateOrganizationStatus,
+  updateConsoleUserStatus,
+  updateOrganizationStatus,
   useUpdateUserStatus,
 } from '@/lib/react-query/hooks/manager'
 import { EntitySelector, ResourceSelector } from '../_components/Selectors'
@@ -413,7 +414,21 @@ export function UserStatusAction({
   )
 }
 
-/** Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`. */
+/** IDs from a comma-separated URL field, such as `?projects=<id>,<id>`. */
+function idList(value: string | undefined) {
+  return [...new Set((value ?? '').split(',').map((id) => id.trim()).filter(Boolean))]
+}
+
+function count(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/**
+ * Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`.
+ * A block link can name the organization's projects and Console accounts too
+ * (`?projects=<id>,<id>&users=<id>`): all are picked, and one confirm blocks
+ * the projects, then the organization, then the accounts.
+ */
 export function OrganizationStatusAction({
   search,
   target,
@@ -423,14 +438,63 @@ export function OrganizationStatusAction({
   const refresh = useAdminRefresh()
   const [reason, setReason] = useState(search.reason ?? '')
   const teamId = target.organizationId ?? ''
-  const mutation = useUpdateOrganizationStatus({
+  const projects = status ? [] : idList(search.projects)
+  const users = status ? [] : idList(search.users)
+  const [spared, setSpared] = useState<Set<string>>(new Set())
+  const pickedProjects = projects.filter((id) => !spared.has(`project:${id}`))
+  const pickedUsers = users.filter((id) => !spared.has(`user:${id}`))
+  const extras = projects.length + users.length > 0
+  const mutation = useMutation({
+    mutationFn: async () => {
+      // Projects stop serving first, then the organization, then its accounts.
+      for (const projectId of pickedProjects) {
+        await sdk
+          .forAdmin()
+          .createBlock({ projectId, resourceType: BlockResourceType.Projects, reason: reason.trim() || undefined })
+          .catch((error: unknown) => {
+            // A project blocked already counts as blocked.
+            if (!(error instanceof AppwriteException && error.code === 409)) throw error
+          })
+      }
+      await updateOrganizationStatus({ teamId, status, reason })
+      for (const userId of pickedUsers) {
+        await updateConsoleUserStatus({ userId, status: false, reason })
+      }
+    },
     onSuccess: async () => {
-      toast.success(status ? 'Organization unblocked' : 'Organization blocked')
+      const parts = [
+        'the organization',
+        ...(pickedProjects.length ? [count(pickedProjects.length, 'project')] : []),
+        ...(pickedUsers.length ? [count(pickedUsers.length, 'account')] : []),
+      ]
+      const last = parts.pop()
+      toast.success(
+        status
+          ? 'Organization unblocked'
+          : parts.length
+            ? `Blocked ${parts.join(', ')} and ${last}`
+            : 'Organization blocked',
+      )
       await refresh()
       onClose()
     },
-    onError: toastActionError,
+    onError: async (error) => {
+      toastActionError(error)
+      // What was blocked before the failure stays blocked.
+      await refresh()
+    },
   })
+  const spare = (key: string, picked: boolean) =>
+    setSpared((prev) => {
+      const next = new Set(prev)
+      if (picked) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const rows = [
+    ...projects.map((id) => ({ key: `project:${id}`, label: 'Project', id })),
+    ...users.map((id) => ({ key: `user:${id}`, label: 'Account', id })),
+  ]
 
   return (
     <ActionDialog
@@ -438,17 +502,39 @@ export function OrganizationStatusAction({
       description={
         status
           ? 'The organization is reinstated and its projects accept writes again.'
-          : 'The organization becomes read-only until it is unblocked. Draft organizations cannot be blocked.'
+          : extras
+            ? 'The organization becomes read-only, and the projects and accounts you pick are blocked with it. Draft organizations cannot be blocked.'
+            : 'The organization becomes read-only until it is unblocked. Draft organizations cannot be blocked.'
       }
-      confirmLabel={status ? 'Unblock' : 'Block'}
+      confirmLabel={status ? 'Unblock' : pickedProjects.length + pickedUsers.length > 0 ? 'Block all' : 'Block'}
       destructive={!status}
       pending={mutation.isPending}
       disabled={!teamId}
-      onConfirm={() => mutation.mutate({ teamId, status, reason })}
+      onConfirm={() => mutation.mutate()}
       onClose={onClose}
       share={{ ...search, action: status ? 'unblock' : 'block', reason }}
     >
       <Subject label="Organization">{teamId}</Subject>
+      {rows.length > 0 ? (
+        <div className="max-h-64 space-y-1 overflow-y-auto overscroll-auto">
+          {rows.map((row) => (
+            <label
+              key={row.key}
+              className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent/50"
+            >
+              <Checkbox
+                aria-label={`${row.label} ${row.id}`}
+                checked={!spared.has(row.key)}
+                onCheckedChange={(checked) => spare(row.key, checked === true)}
+              />
+              <span className="min-w-0 text-[13px]">
+                <span className="font-medium text-foreground">{row.label}</span>
+                <span className="ms-1.5 font-mono text-[12px] text-muted-foreground">{row.id}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      ) : null}
       <Field label="Reason" htmlFor="org-status-reason">
         <Textarea
           id="org-status-reason"

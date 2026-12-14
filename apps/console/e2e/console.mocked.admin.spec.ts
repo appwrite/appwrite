@@ -13,6 +13,8 @@ const ORG = 'phishorg000000000001'
 const PROJECT = 'phishproject00000001'
 const OWNER = 'phishowner0000000001'
 const STAFF = 'newstaff000000000001'
+/** A project Cloud has a block on already: creating another answers 409. */
+const BLOCKED_PROJECT = 'blockedproject000001'
 
 const now = new Date().toISOString()
 
@@ -252,6 +254,14 @@ async function mockAppwriteApi(
         return json(201, { $id: 'credit1', teamId: ORG, credits: 50, total: 50, status: 'active' })
       }
       if (path === '/admin/blocks' && method === 'POST') {
+        if (JSON.parse(request.postData() || '{}').projectId === BLOCKED_PROJECT) {
+          return json(409, {
+            message: `Project '${BLOCKED_PROJECT}' already has a block on projects. Delete it to place another.`,
+            code: 409,
+            type: 'block_resource_already_exists',
+            version: '1.0',
+          })
+        }
         return json(201, { $id: 'block1', projectId: PROJECT, resourceType: 'sites' })
       }
       if (path === '/sites' && method === 'GET') {
@@ -520,6 +530,39 @@ test.describe('admin explorer (mocked API)', () => {
     ])
     const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
     expect(resolve?.body).toMatchObject({ status: 'resolved' })
+  })
+
+  test('blocks an organization with its projects and accounts from one link', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Abuse: phishing (phishing, flagged 2026-12-14)'
+
+    await page.goto(
+      `/admin/organizations/${ORG}?action=block&projects=${PROJECT},${BLOCKED_PROJECT},spared0000000000001&users=${OWNER}&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Block organization' })
+    await expect(dialog.getByRole('checkbox', { name: `Project ${PROJECT}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Project ${BLOCKED_PROJECT}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${OWNER}` })).toBeChecked()
+    // Spare one project.
+    await dialog.getByRole('checkbox', { name: 'Project spared0000000000001' }).click()
+    await dialog.getByRole('button', { name: 'Block all' }).click()
+
+    // A project blocked already counts as blocked.
+    await expect(page.getByText('Blocked the organization, 2 projects and 1 account')).toBeVisible()
+    const steps = calls.filter(
+      (c) =>
+        (c.method === 'POST' && c.path === '/admin/blocks') ||
+        (c.method === 'PATCH' && c.path.startsWith('/manager/')),
+    )
+    expect(steps.map((c) => [c.path, c.body])).toEqual([
+      ['/admin/blocks', expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason })],
+      ['/admin/blocks', expect.objectContaining({ projectId: BLOCKED_PROJECT, resourceType: 'projects', reason })],
+      ['/manager/organizations/status', expect.objectContaining({ teamId: ORG, status: false, reason })],
+      ['/manager/users/status', expect.objectContaining({ userId: OWNER, status: false, reason })],
+    ])
   })
 
   test('searches what detections found', async ({ page }) => {
