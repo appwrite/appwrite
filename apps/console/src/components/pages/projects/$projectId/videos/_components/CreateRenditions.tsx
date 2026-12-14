@@ -13,8 +13,8 @@ import {
   useCreateVideoRenditions,
   useVideoCodecs,
   useVideoProfiles,
-  useVideoRenditions,
   videoProfileSupportsOutput,
+  videoRenditions,
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -44,8 +44,8 @@ export function CreateRenditions({
   const { data: profilesData, isLoading: profilesLoading } =
     useVideoProfiles(projectId)
   const { data: codecs } = useVideoCodecs(projectId)
-  const { data: renditionsData } = useVideoRenditions(projectId, video.$id)
   const createMutation = useCreateVideoRenditions(projectId, video.$id)
+  const existingRenditions = videoRenditions(video)
 
   // A codec can only be packaged as some outputs (VP9 is DASH only).
   const profiles = useMemo(
@@ -61,11 +61,11 @@ export function CreateRenditions({
   const existingProfileIds = useMemo(
     () =>
       new Set(
-        (renditionsData?.renditions ?? [])
+        existingRenditions
           .filter((rendition) => rendition.output === output)
           .map((rendition) => rendition.profileId),
       ),
-    [renditionsData?.renditions, output],
+    [existingRenditions, output],
   )
 
   const source = { width: video.width, height: video.height }

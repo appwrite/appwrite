@@ -36,6 +36,8 @@ export interface RuntimeConfig {
   databasePitrRestore: string
   /** Override for backend-powered usage statistics ('' = Console variables). */
   usageStats: string
+  /** Override for the profile's videos feature ('' = profile default). */
+  videos: string
   /**
    * Pre-launch lock: only `/init` (and sign-in) is public; `/` redirects to `/init`.
    * '' = enabled; `false` / `0` / `disabled` turns it off.
@@ -132,6 +134,7 @@ export function readRuntimeConfigFromEnv(env: EnvRecord): RuntimeConfig {
     screenshotMode: read('VITE_CONSOLE_SCREENSHOT_MODE'),
     databasePitrRestore: read('VITE_CONSOLE_DATABASE_PITR_RESTORE'),
     usageStats: read('VITE_CONSOLE_USAGE_STATS'),
+    videos: read('VITE_CONSOLE_VIDEOS'),
     preLaunch: read('VITE_CONSOLE_PRE_LAUNCH'),
   }
 }

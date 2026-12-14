@@ -537,10 +537,7 @@ function VideoCard({
     video.audioCodec,
   ].filter(Boolean)
   return (
-    <VideoContextMenu
-      projectId={projectId}
-      video={{ $id: video.$id, name: video.name }}
-    >
+    <VideoContextMenu projectId={projectId} video={video}>
       <Link
         to="/projects/$projectId/videos/$videoId"
         params={{ projectId, videoId: video.$id }}
