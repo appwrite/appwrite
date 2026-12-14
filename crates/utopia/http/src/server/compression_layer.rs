@@ -47,8 +47,9 @@ fn flush_off_thread(response: &mut Response) -> Pin<Box<dyn Future<Output = Resp
                 let mut failed = Response::new();
                 failed.set_status(http::StatusCode::INTERNAL_SERVER_ERROR);
                 failed.add_header("connection", "close");
-                failed.force_status();
-                failed.flush();
+                // Sent with an empty body: `flush()` commits headers only for a staged body, and
+                // this response has none, so the close header would not reach the client.
+                failed.send(b"");
                 failed
             }
         }
