@@ -417,18 +417,24 @@ final class S3CustomServerTest extends Scope
         $part = \str_repeat('a', self::PART_SIZE);
         $parts = \intdiv((int) System::getEnv('_APP_STORAGE_LIMIT', '0'), self::PART_SIZE);
 
-        /**
-         * Test for SUCCESS
-         */
-        for ($partNumber = 1; $partNumber <= $parts; $partNumber++) {
-            $this->uploadPart($bucketId, $key, $uploadId, $partNumber, $part);
-        }
+        try {
+            /**
+             * Test for SUCCESS
+             */
+            for ($partNumber = 1; $partNumber <= $parts; $partNumber++) {
+                $this->uploadPart($bucketId, $key, $uploadId, $partNumber, $part);
+            }
 
-        /**
-         * Test for FAILURE
-         */
-        $tooLarge = $this->call(Client::METHOD_PUT, '/' . $bucketId . '/' . $key, ['partNumber' => (string) ($parts + 1), 'uploadId' => $uploadId], $part);
-        $this->assertSame(400, $tooLarge['headers']['status-code'], $tooLarge['body']);
+            /**
+             * Test for FAILURE
+             */
+            $tooLarge = $this->call(Client::METHOD_PUT, '/' . $bucketId . '/' . $key, ['partNumber' => (string) ($parts + 1), 'uploadId' => $uploadId], $part);
+            $this->assertSame(400, $tooLarge['headers']['status-code'], $tooLarge['body']);
+        } finally {
+            // The parts fill the server limit, so drop them instead of leaving them to expire
+            $abort = $this->call(Client::METHOD_DELETE, '/' . $bucketId . '/' . $key, ['uploadId' => $uploadId]);
+            $this->assertSame(204, $abort['headers']['status-code'], $abort['body']);
+        }
     }
 
     public function testPutObjectRejectsDisallowedContent(): void
