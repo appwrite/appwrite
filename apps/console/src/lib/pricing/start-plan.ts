@@ -30,6 +30,23 @@ export const START_PLAN_ELIGIBLE_COUNTRIES = [
   'KH',
   'ET',
   'TZ',
+  'ID',
+  'CM',
+  'CI',
+  'SN',
+  'BJ',
+  'TG',
+  'BF',
+  'RW',
+  'ZM',
+  'ZW',
+  'MW',
+  'CD',
+  'AO',
+  'MG',
+  'PE',
+  'BO',
+  'JO',
 ] as const
 
 export type StartPlanEligibleCountry =

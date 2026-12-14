@@ -45,4 +45,34 @@ final class GeoTest extends TestCase
         $this->assertSame('Hesse', $cached->getAttribute('subdivisions')[0]['names']['en']);
         $this->assertSame('Example ISP', $cached->getAttribute('isp'));
     }
+
+    public function testEmbeddedDatabaseAnswersWithoutClient(): void
+    {
+        Config::setParam('locale-eu', ['DE']);
+        Config::setParam('locale-currencies', [['code' => 'USD', 'locations' => ['US']]]);
+        Locale::setLanguageFromArray('en', []);
+
+        $geo = new Geo(null, new Locale('en'));
+
+        $record = $geo->get('8.8.8.8');
+        $this->assertSame('US', $record->getCountryCode());
+        $this->assertSame('NA', $record->getContinentCode());
+        $this->assertSame('USD', $record->getCurrency());
+        $this->assertFalse($record->isEu());
+        $this->assertNull($record->getAttribute('city'));
+    }
+
+    public function testEmbeddedDatabaseHasNoCountryForPrivateOrInvalidAddress(): void
+    {
+        Config::setParam('locale-eu', []);
+        Config::setParam('locale-currencies', []);
+        Locale::setLanguageFromArray('en', []);
+
+        $geo = new Geo(null, new Locale('en'));
+
+        $this->assertTrue($geo->get('10.0.0.1')->isEmpty());
+        $this->assertSame('10.0.0.1', $geo->get('10.0.0.1')->getIp());
+        $this->assertTrue($geo->get('not an ip')->isEmpty());
+        $this->assertSame('0.0.0.0', $geo->get('not an ip')->getIp());
+    }
 }

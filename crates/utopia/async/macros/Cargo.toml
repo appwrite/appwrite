@@ -15,3 +15,6 @@ proc-macro = true
 proc-macro2 = { workspace = true, features = ["proc-macro"] }
 quote = { workspace = true, features = ["proc-macro"] }
 syn = { workspace = true, features = ["proc-macro"] }
+
+[lints]
+workspace = true

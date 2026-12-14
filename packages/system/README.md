@@ -37,7 +37,7 @@ echo System::isX86(); // bool
 
 ## System requirements
 
-Utopia System requires PHP 8.4 or later and the `utopia` extension (`ext-utopia`, built from
+Utopia System requires PHP 8.5 or later and the `utopia` extension (`ext-utopia`, built from
 [`crates/extension`](https://github.com/appwrite/appwrite/tree/main/crates/extension) in
 appwrite/appwrite). `Utopia\System\System` comes from the extension; this package holds its
 signatures for static analysis and editors (`stubs/`) and the tests. 0.11.x is the last release with
