@@ -672,9 +672,9 @@ impl Rig {
         points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
-    /// The dry runs that ran counted (`shadow.dry_run.results`) under `result`.
-    fn dry_run_results(&self, result: &str) -> f64 {
-        let points = self.metrics.points(Kind::Counter, "shadow.dry_run.results").unwrap_or_default();
+    /// The writes `counter` (`shadow.dry_run.results` or `rust.writes.results`) counted under `result`.
+    fn results(&self, counter: &str, result: &str) -> f64 {
+        let points = self.metrics.points(Kind::Counter, counter).unwrap_or_default();
         let counted = |point: &&utopia_telemetry::Point| {
             point.attributes.iter().any(|(name, value)| name == "result" && *value == result.into())
         };
@@ -1059,7 +1059,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     let outcomes = ["ran", "forbidden", "refused", "skewed", "invalid", "live"];
     assert_eq!(outcomes.map(|outcome| rig.dry_runs(outcome)), [2.0, 4.0, 2.0, 2.0, 4.0, 0.0]);
     let results = ["success", "refused", "conflict", "validation", "error"];
-    assert_eq!(results.map(|result| rig.dry_run_results(result)), [2.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(results.map(|result| rig.results("shadow.dry_run.results", result)), [2.0, 0.0, 0.0, 0.0, 0.0]);
     // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
     // it carries, and nothing is written, cached, queued or counted against a rate limit.
     settle().await;
@@ -1094,6 +1094,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert_ne!(rig.rows().await, untouched.0, "the live write wrote nothing");
+    assert_eq!(results.map(|result| rig.results("rust.writes.results", result)), [1.0, 0.0, 0.0, 0.0, 0.0]);
     // The live requests' background work is over once the stores stop changing.
     let mut untouched = rig.stores().await;
     for _ in 0..20 {

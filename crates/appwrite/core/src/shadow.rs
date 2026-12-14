@@ -122,8 +122,10 @@
 //! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
 //! * `shadow.reads.shed` {`method`: `find`, `count` or `sum`, `pool`}: the long reads shed
 //!   ([`lane`]);
-//! * `shadow.dry_run.results` {`result` ([`DryRunResult`]), `http.route`}: how the dry runs that
+//! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
 //!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
+//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
+//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -313,13 +315,13 @@ impl Outcome {
     }
 }
 
-/// How a dry run that ran ended (`shadow.dry_run.results`'s `result`), from its answer before
-/// the effects envelope wraps it.
+/// How a write ended: a dry run's (`shadow.dry_run.results`), from its answer before the effects
+/// envelope wraps it, or a live one's (`rust.writes.results`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DryRunResult {
+pub enum WriteResult {
     /// A 2xx or 3xx.
     Success,
-    /// Refused as not ported ([`crate::unported::HEADER`]): live, PHP serves it.
+    /// Refused as not ported ([`crate::unported::HEADER`]): live, the fallback has PHP serve it.
     Refused,
     /// A 409.
     Conflict,
@@ -329,26 +331,26 @@ pub enum DryRunResult {
     Error,
 }
 
-impl DryRunResult {
+impl WriteResult {
     /// The class of an answer with `status`, refused as not ported when `unported`.
     pub fn of(status: u16, unported: bool) -> Self {
         match status {
-            _ if unported => DryRunResult::Refused,
-            200..=399 => DryRunResult::Success,
-            409 => DryRunResult::Conflict,
-            400..=499 => DryRunResult::Validation,
-            _ => DryRunResult::Error,
+            _ if unported => WriteResult::Refused,
+            200..=399 => WriteResult::Success,
+            409 => WriteResult::Conflict,
+            400..=499 => WriteResult::Validation,
+            _ => WriteResult::Error,
         }
     }
 
     /// The `result` attribute.
     pub fn name(self) -> &'static str {
         match self {
-            DryRunResult::Success => "success",
-            DryRunResult::Refused => "refused",
-            DryRunResult::Conflict => "conflict",
-            DryRunResult::Validation => "validation",
-            DryRunResult::Error => "error",
+            WriteResult::Success => "success",
+            WriteResult::Refused => "refused",
+            WriteResult::Conflict => "conflict",
+            WriteResult::Validation => "validation",
+            WriteResult::Error => "error",
         }
     }
 }
@@ -1208,7 +1210,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 mod tests {
     #[test]
     fn a_dry_runs_answer_is_classed_by_its_status() {
-        use super::DryRunResult::{Conflict, Error, Refused, Success, Validation};
+        use super::WriteResult::{Conflict, Error, Refused, Success, Validation};
         let classed = [
             (200, false),
             (204, false),
@@ -1221,7 +1223,7 @@ mod tests {
             (501, true),
             (200, true),
         ]
-        .map(|(status, unported)| super::DryRunResult::of(status, unported));
+        .map(|(status, unported)| super::WriteResult::of(status, unported));
         assert_eq!(
             classed,
             [Success, Success, Success, Conflict, Validation, Validation, Error, Error, Refused, Refused]

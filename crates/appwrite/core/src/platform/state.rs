@@ -54,8 +54,10 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
-    /// `shadow.dry_run.results`, by [`crate::shadow::DryRunResult`].
+    /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
     pub dry_run_results: Counter,
+    /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
+    pub write_results: Counter,
     /// Optional per-stage results for the Sydney shadow execution list.
     pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
@@ -157,6 +159,7 @@ impl State {
         }
         self.dry_runs = dry_runs(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
+        self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
@@ -267,6 +270,7 @@ impl State {
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
+            write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
@@ -322,6 +326,10 @@ fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
 
 fn dry_run_results(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("shadow.dry_run.results", Some("{request}"), None)
+}
+
+fn write_results(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("rust.writes.results", Some("{request}"), None)
 }
 
 fn unported(telemetry: &dyn Telemetry) -> Counter {

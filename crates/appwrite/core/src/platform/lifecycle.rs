@@ -25,7 +25,7 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
-use crate::shadow::{DryRun, DryRunResult, Outcome};
+use crate::shadow::{DryRun, Outcome, WriteResult};
 use crate::telemetry::{Matched, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
@@ -87,7 +87,14 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    serve(platform, request, route, params).await
+    let write = !crate::shadow::serves(request.method());
+    let path = route.path;
+    let response = serve(platform, request, route, params).await;
+    if write {
+        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
+        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+    }
+    response
 }
 
 /// A preflight on another host than the platform's (PHP: `Http::options()`, which runs `router()`
@@ -183,7 +190,7 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
         return response;
     };
     let status = response.status().as_u16();
-    let result = DryRunResult::of(status, response.has_header(unported::HEADER));
+    let result = WriteResult::of(status, response.has_header(unported::HEADER));
     results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(route))]);
     let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
     tracing::info!(
