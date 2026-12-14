@@ -1703,6 +1703,230 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(200, $complete['headers']['status-code']);
     }
 
+    public function testUpdateEmailWithChangeVerification(): void
+    {
+        [$headers, $userId, $email, $password] = $this->createEmailChangeVerificationUser();
+        $newEmail = uniqid() . 'change-new@localhost.test';
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $newEmail,
+            'password' => $password,
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $newEmail,
+            'password' => $password,
+            'url' => 'http://localhost/verification',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($email, $response['body']['email']);
+        $this->assertEquals($newEmail, $response['body']['emailPending']);
+
+        $mail = $this->getLastEmailByAddress($newEmail, function ($mail) {
+            $this->assertStringContainsString('Confirm your new email', (string) $mail['subject']);
+        });
+        $tokens = $this->extractQueryParamsFromEmailLink($mail['html']);
+        $this->assertEquals($userId, $tokens['userId'] ?? '');
+        $this->assertNotEmpty($tokens['secret'] ?? '');
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/verifications/email', $headers, [
+            'userId' => $userId,
+            'secret' => $tokens['secret'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The session that confirmed the change is kept
+        $account = $this->client->call(Client::METHOD_GET, '/account', $headers);
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertEquals($newEmail, $account['body']['email']);
+        $this->assertEquals('', $account['body']['emailPending']);
+        $this->assertTrue($account['body']['emailVerification']);
+
+        $notice = $this->getLastEmailByAddress($email, function ($mail) {
+            $this->assertStringContainsString('email was changed', (string) $mail['subject']);
+        });
+        $this->assertStringNotContainsString($newEmail, (string) $notice['html']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/verifications/email', $headers, [
+            'userId' => $userId,
+            'secret' => $tokens['secret'],
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+    }
+
+    public function testUpdateEmailWithChangeVerificationCancel(): void
+    {
+        [$headers, $userId, $email, $password] = $this->createEmailChangeVerificationUser();
+        $newEmail = uniqid() . 'change-cancel@localhost.test';
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $newEmail,
+            'password' => $password,
+            'url' => 'http://localhost/verification',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $mail = $this->getLastEmailByAddress($newEmail, function ($mail) {
+            $this->assertStringContainsString('Confirm your new email', (string) $mail['subject']);
+        });
+        $tokens = $this->extractQueryParamsFromEmailLink($mail['html']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($email, $response['body']['email']);
+        $this->assertEquals('', $response['body']['emailPending']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/verifications/email', $headers, [
+            'userId' => $userId,
+            'secret' => $tokens['secret'],
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+    }
+
+    public function testUpdateEmailWithChangeVerificationTakenAddress(): void
+    {
+        [$headers, , $email, $password] = $this->createEmailChangeVerificationUser();
+        $takenEmail = uniqid() . 'change-taken@localhost.test';
+        $freeEmail = uniqid() . 'change-free@localhost.test';
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $headers['x-appwrite-project'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $takenEmail,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Another account's address answers like a free one, so the caller can't tell them apart
+        $taken = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $takenEmail,
+            'password' => $password,
+            'url' => 'http://localhost/verification',
+        ]);
+        $this->assertEquals(200, $taken['headers']['status-code']);
+        $this->assertEquals($email, $taken['body']['email']);
+        $this->assertEquals($takenEmail, $taken['body']['emailPending']);
+
+        $free = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $freeEmail,
+            'password' => $password,
+            'url' => 'http://localhost/verification',
+        ]);
+        $this->assertEquals(200, $free['headers']['status-code']);
+        $this->assertEquals(\array_keys($taken['body']), \array_keys($free['body']));
+
+        // The later link arrived, and the taken address got none
+        $this->getLastEmailByAddress($freeEmail, function ($mail) {
+            $this->assertStringContainsString('Confirm your new email', (string) $mail['subject']);
+        });
+        $emails = json_decode(file_get_contents('http://maildev:1080/email'), true);
+        foreach ($emails as $mail) {
+            foreach ($mail['to'] ?? [] as $recipient) {
+                $this->assertNotEquals($takenEmail, $recipient['address'] ?? '');
+            }
+        }
+    }
+
+    public function testUpdateEmailWithChangeVerificationClearedByRecovery(): void
+    {
+        [$headers, $userId, $email, $password] = $this->createEmailChangeVerificationUser();
+        $newEmail = uniqid() . 'change-recovery@localhost.test';
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/email', $headers, [
+            'email' => $newEmail,
+            'password' => $password,
+            'url' => 'http://localhost/verification',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $mail = $this->getLastEmailByAddress($newEmail, function ($mail) {
+            $this->assertStringContainsString('Confirm your new email', (string) $mail['subject']);
+        });
+        $change = $this->extractQueryParamsFromEmailLink($mail['html']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/recovery', $headers, [
+            'email' => $email,
+            'url' => 'http://localhost/recovery',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $mail = $this->getLastEmailByAddress($email, function ($mail) {
+            $this->assertStringContainsString('Password Reset', (string) $mail['subject']);
+        });
+        $recovery = $this->extractQueryParamsFromEmailLink($mail['html']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery', $headers, [
+            'userId' => $userId,
+            'secret' => $recovery['secret'],
+            'password' => 'new-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/verifications/email', $headers, [
+            'userId' => $userId,
+            'secret' => $change['secret'],
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+    }
+
+    /**
+     * A user with a session in a fresh project whose email change verification policy is on,
+     * so the policy does not reach tests running in parallel.
+     *
+     * @return array{0: array<string, string>, 1: string, 2: string, 3: string}
+     */
+    private function createEmailChangeVerificationUser(): array
+    {
+        $project = $this->getProject(true);
+        $email = uniqid() . 'change@localhost.test';
+        $password = 'password';
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/email-change-verification', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ], [
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $userId = $response['body']['$id'];
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        $headers['cookie'] = 'a_session_' . $project['$id'] . '=' . $session['cookies']['a_session_' . $project['$id']];
+
+        return [$headers, $userId, $email, $password];
+    }
+
     #[Retry(count: 1)]
     public function testUpdateAccountEmailClearsEmailTokens(): void
     {
