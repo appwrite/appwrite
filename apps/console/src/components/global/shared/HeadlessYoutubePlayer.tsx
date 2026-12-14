@@ -222,7 +222,6 @@ export function HeadlessYoutubePlayer({
           tabIndex={-1}
           onLoad={handleLoad}
           allow="autoplay; encrypted-media"
-          disablePictureInPicture
           referrerPolicy="strict-origin-when-cross-origin"
           className={cn(
             'pointer-events-none absolute left-1/2 top-1/2 max-w-none origin-center border-0 transition-opacity duration-700 ease-out',

@@ -325,7 +325,10 @@ class UploadManager {
         5 * 60 * 1000,
       )
     } catch (error: unknown) {
-      if (error.name === 'AbortError' || error.message?.includes('aborted')) {
+      if (
+        error instanceof Error &&
+        (error.name === 'AbortError' || error.message.includes('aborted'))
+      ) {
         // Upload was cancelled
         await this.updateUploadState(item, {
           status: 'cancelled',
@@ -375,7 +378,7 @@ class UploadManager {
             errorMessage =
               error.message ||
               `Upload failed with status ${error.code || 'unknown'}`
-          } else if (error.message) {
+          } else if (error instanceof Error && error.message) {
             errorMessage = error.message
           }
 
@@ -402,8 +405,15 @@ class UploadManager {
    * Check if an error is retryable (network errors, connection reset, etc.)
    */
   private isRetryableError(error: unknown): boolean {
-    const errorMessage = error.message?.toLowerCase() || ''
-    const errorName = error.name?.toLowerCase() || ''
+    if (!error || typeof error !== 'object') return false
+    const errorMessage =
+      'message' in error && typeof error.message === 'string'
+        ? error.message.toLowerCase()
+        : ''
+    const errorName =
+      'name' in error && typeof error.name === 'string'
+        ? error.name.toLowerCase()
+        : ''
 
     // Network errors that should be retried
     const retryablePatterns = [
@@ -434,7 +444,11 @@ class UploadManager {
     }
 
     // Check HTTP status code (if available in error)
-    if (error.status && retryableStatusCodes.includes(error.status)) {
+    if (
+      'status' in error &&
+      typeof error.status === 'number' &&
+      retryableStatusCodes.includes(error.status)
+    ) {
       return true
     }
 

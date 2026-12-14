@@ -7,7 +7,12 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import sharp from 'sharp'
+import sharp, {
+  type AvifOptions,
+  type Metadata,
+  type ResizeOptions,
+  type SharpOptions,
+} from 'sharp'
 import {
   CONTENT_IMAGE_SECTIONS,
   PUBLIC_IMAGES_ROOT,
@@ -66,7 +71,7 @@ const MAX_IMAGE_EDGE = 1280
  */
 const HIGH_DPI_SCREENSHOT = { width: 2920, height: 1644 }
 
-function resizeConfigFor(meta: sharp.Metadata): sharp.ResizeOptions {
+function resizeConfigFor(meta: Metadata): ResizeOptions {
   const isHighDpiScreenshot =
     meta.width === HIGH_DPI_SCREENSHOT.width &&
     meta.height === HIGH_DPI_SCREENSHOT.height
@@ -79,7 +84,7 @@ function resizeConfigFor(meta: sharp.Metadata): sharp.ResizeOptions {
   }
 }
 
-const avifOptions: sharp.AvifOptions = {
+const avifOptions: AvifOptions = {
   quality: 82,
   effort: 4,
   chromaSubsampling: '4:4:4',
@@ -193,7 +198,7 @@ function updateContentReferences(replacements: Map<string, string>): number {
 }
 
 async function convertOne(oldAbs: string, newAbs: string): Promise<void> {
-  const inputOptions: sharp.SharpOptions = {
+  const inputOptions: SharpOptions = {
     animated: true,
     limitInputPixels: false,
   }
@@ -219,7 +224,7 @@ async function convertOne(oldAbs: string, newAbs: string): Promise<void> {
 async function convertAnimatedToAvif(
   oldAbs: string,
   newAbs: string,
-  meta: sharp.Metadata,
+  meta: Metadata,
 ): Promise<void> {
   const pageWidth = meta.width ?? 1280
   const pageHeight = meta.pageHeight ?? meta.height ?? 720

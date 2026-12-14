@@ -727,16 +727,10 @@ export function ConsoleHeader({
   // Format member since date using consistent formatting
   // Account registration can be in various formats (Unix timestamp, ISO string, etc.)
   const memberSince = formatDateMonthYear(
-    headerAccount?.registration ||
-      headerAccount?.createdAt ||
-      headerAccount?.$createdAt,
+    headerAccount?.registration || headerAccount?.$createdAt,
   )
 
-  // Check if 2FA is enabled
-  // Appwrite account object may have mfa or twoFactorAuthenticatorEnabled property
-  const is2FAEnabled =
-    headerAccount?.mfa === true ||
-    headerAccount?.twoFactorAuthenticatorEnabled === true
+  const is2FAEnabled = headerAccount?.mfa === true
 
   const isPasswordPwned = headerAccount?.passwordPwned === true
   const twoFactorLabel = is2FAEnabled
@@ -1263,10 +1257,7 @@ export function ConsoleHeader({
                               navigate({
                                 to: '/organizations/$orgId',
                                 params: { orgId },
-                                search: { create: 'project' } as Record<
-                                  string,
-                                  unknown
-                                >,
+                                search: { create: 'project' },
                               })
                             }
                           }}
@@ -1364,10 +1355,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/databases',
                                   params: { projectId },
-                                  search: { create: 'database' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'database' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1400,10 +1388,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/auth/users',
                                   params: { projectId },
-                                  search: { create: 'user' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'user' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1436,12 +1421,9 @@ export function ConsoleHeader({
                               {...analyticsAttrs('create-bucket')}
                               onClick={() => {
                                 navigate({
-                                  to: '/projects/$projectId/storage/',
+                                  to: '/projects/$projectId/storage',
                                   params: { projectId },
-                                  search: { create: 'bucket' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'bucket' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1510,10 +1492,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/messaging',
                                   params: { projectId },
-                                  search: { create: 'topic' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'topic' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"

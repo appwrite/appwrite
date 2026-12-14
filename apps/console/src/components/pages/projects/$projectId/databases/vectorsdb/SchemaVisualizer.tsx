@@ -1,3 +1,5 @@
+import type { Models } from '@appwrite.io/console'
+import { toast } from 'sonner'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { useAllProjectTablesForVisualizer } from '@/lib/react-query/hooks'
@@ -68,8 +70,8 @@ interface TableNode {
   y: number
   width: number
   height: number
-  columns: unknown[]
-  indexes: unknown[]
+  columns: (Pick<Models.ColumnString, 'key' | 'type'> & { required?: boolean })[]
+  indexes: Models.ColumnIndex[]
   enabled: boolean
 }
 
@@ -198,7 +200,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     }> = []
 
     // Calculate all node dimensions first
-    const nodeDimensions = tables.map((table: unknown) => {
+    const nodeDimensions = tables.map((table) => {
       const columnCount = table.columns?.length || 0
 
       // Calculate maximum possible height (when fully expanded) for layout stability
@@ -249,7 +251,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     const startY = 100
 
     // Place nodes in a compact grid
-    tables.forEach((table: unknown, index: number) => {
+    tables.forEach((table, index: number) => {
       const row = Math.floor(index / cols)
       const col = index % cols
       const { width, layoutHeight, renderHeight } = nodeDimensions[index]
@@ -355,18 +357,10 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     if (!tables || tables.length === 0) return []
 
     const rels: Relationship[] = []
-    const tableNameMap = new Map(tables.map((t: unknown) => [t.name, t]))
+    const tableNameMap = new Map(tables.map((t) => [t.name, t]))
 
-    tables.forEach((table: unknown) => {
-      const t = table as {
-        $id: string
-        name?: string
-        columns?: unknown[]
-      }
-      if (!t.columns) return
-
-      t.columns.forEach((column: unknown) => {
-        const col = column as { key?: string; type?: string }
+    tables.forEach((table) => {
+      table.columns?.forEach((col) => {
         // Check if column name suggests a foreign key (e.g., "postId", "userId", etc.)
         const columnKey = (col.key ?? '').toLowerCase()
 
@@ -379,8 +373,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
           const referencedTable =
             tableNameMap.get(referencedTableName) ||
             Array.from(tableNameMap.values()).find(
-              (tbl: unknown) =>
-                (tbl as { name?: string }).name?.toLowerCase() ===
+              (tbl) => tbl.name.toLowerCase() ===
                 referencedTableName,
             )
 
@@ -390,14 +383,14 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
             '$id' in referencedTable
           ) {
             // Check if referenced table has an $id column (primary key)
-            const hasIdColumn = (referencedTable as unknown).columns?.some(
-              (c: unknown) => c.key === '$id' || c.key === 'id',
+            const hasIdColumn = referencedTable.columns?.some(
+              (c) => c.key === '$id' || c.key === 'id',
             )
 
             if (hasIdColumn) {
               rels.push({
-                from: t.$id,
-                to: (referencedTable as unknown as { $id: string }).$id,
+                from: table.$id,
+                to: referencedTable.$id,
                 fromColumn: col.key ?? '',
                 toColumn: '$id',
               })
@@ -797,7 +790,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
         let yOffset = NODE_HEADER_HEIGHT + NODE_PADDING
         const columnsToShow = node.columns.slice(0, visibleColumns)
 
-        columnsToShow.forEach((column: unknown, index: number) => {
+        columnsToShow.forEach((column, index: number) => {
           const columnGroup = document.createElementNS(
             'http://www.w3.org/2000/svg',
             'g',
@@ -1582,11 +1575,11 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                             {(expandedColumns.has(node.id)
                               ? node.columns
                               : node.columns.slice(0, MAX_VISIBLE_COLUMNS)
-                            ).map((column: unknown) => {
+                            ).map((column) => {
                               const Icon = getColumnIcon(column.type)
                               // Find indexes that include this column
                               const columnIndexes = node.indexes.filter(
-                                (idx: unknown) =>
+                                (idx) =>
                                   idx.columns?.includes(column.key),
                               )
                               const hasIndex = columnIndexes.length > 0
@@ -1612,7 +1605,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                                         >
                                           <div className="space-y-1">
                                             {columnIndexes.map(
-                                              (idx: unknown) => (
+                                              (idx) => (
                                                 <div
                                                   key={idx.$id || idx.key}
                                                   className="text-[12px]"
