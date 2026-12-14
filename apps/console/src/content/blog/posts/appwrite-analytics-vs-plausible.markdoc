@@ -18,7 +18,7 @@ faqs:
   - question: "Is Appwrite Analytics as private as Plausible?"
     answer: "Both follow the same cookieless model. Neither sets cookies or stores IP addresses, and both create visitor IDs from a hash with a salt that changes every day, so visitors can't be followed from one day to the next. Plausible keeps all data in the EU on European-owned infrastructure, while Appwrite stores data in your project's region."
   - question: "How does Appwrite Analytics handle bots and AI crawlers?"
-    answer: "Appwrite labels bot traffic instead of hiding it. Your visitor count stays human, and a separate view shows AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot, AI assistants such as ChatGPT User and Claude User, and other bots. You can turn an abusive bot into an Appwrite Firewall rule from the dashboard. Plausible removes bot traffic from your stats."
+    answer: "Appwrite labels bot traffic instead of hiding it. Dashboard metrics include bots by default, and one click on Humans filters them out. A separate view shows AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot, AI assistants such as ChatGPT User and Claude User, and other bots. You can turn an abusive bot into an Appwrite Firewall rule from the dashboard. Plausible removes bot traffic from your stats."
   - question: "Can Appwrite Analytics track mobile apps?"
     answer: "Yes. The Android, Apple, Flutter, and React Native SDKs include a Tracking class that records installs, updates, screen views, push notification opens, and time in the app. Servers can send events with an API key, and AI agents can be tracked with an Agent property."
   - question: "When is Plausible the better choice?"
@@ -102,7 +102,7 @@ This is the biggest difference between the two tools.
 
 **Plausible** removes bot traffic from your stats, so you never see what the bots did.
 
-**Appwrite Analytics** keeps your visitor count human too, but labels the rest instead of hiding it:
+**Appwrite Analytics** labels bot traffic instead of hiding it. By default, dashboard metrics such as unique visitors and pageviews include bots; click **Humans** on the **Humans vs bots** card to filter the whole dashboard to people only. Bots are labeled by type:
 
 | Traffic type | Examples Appwrite labels |
 | --- | --- |
