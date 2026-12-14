@@ -28,9 +28,10 @@ final class ManifestListsTest extends TestCase
             '$id' => 'video1',
             '$sequence' => '7',
             'renditions' => [
-                $this->row('hls-low', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'height' => 360, 'width' => 640, 'videoBitRate' => 800]),
-                $this->row('dash-low', ['output' => Base::OUTPUT_DASH, 'codec' => Base::CODEC_H264, 'height' => 360, 'width' => 640, 'videoBitRate' => 800]),
-                $this->row('hls-high', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'height' => 720, 'width' => 1280, 'videoBitRate' => 2500]),
+                $this->row('hls-low', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'status' => Base::STATUS_READY, 'height' => 360, 'width' => 640, 'videoBitRate' => 800]),
+                $this->row('dash-low', ['output' => Base::OUTPUT_DASH, 'codec' => Base::CODEC_H264, 'status' => Base::STATUS_READY, 'height' => 360, 'width' => 640, 'videoBitRate' => 800]),
+                $this->row('hls-high', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'status' => Base::STATUS_READY, 'height' => 720, 'width' => 1280, 'videoBitRate' => 2500]),
+                $this->row('hls-pending', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'status' => Base::STATUS_PENDING, 'height' => 480, 'width' => 854, 'videoBitRate' => 1200]),
             ],
             'captions' => [
                 $this->row('ready', ['status' => Base::STATUS_READY]),
@@ -63,6 +64,7 @@ final class ManifestListsTest extends TestCase
                 $this->row('hls-720', [
                     'output' => Base::OUTPUT_HLS,
                     'codec' => Base::CODEC_H264,
+                    'status' => Base::STATUS_READY,
                     'height' => 720,
                     'width' => 1280,
                     'videoBitRate' => 2500,
@@ -70,6 +72,7 @@ final class ManifestListsTest extends TestCase
                 $this->row('hls-360', [
                     'output' => Base::OUTPUT_HLS,
                     'codec' => Base::CODEC_H264,
+                    'status' => Base::STATUS_READY,
                     'height' => 360,
                     'width' => 640,
                     'videoBitRate' => 800,
@@ -77,6 +80,7 @@ final class ManifestListsTest extends TestCase
                 $this->row('hls-1080', [
                     'output' => Base::OUTPUT_HLS,
                     'codec' => Base::CODEC_H264,
+                    'status' => Base::STATUS_READY,
                     'height' => 1080,
                     'width' => 1920,
                     'videoBitRate' => 5000,

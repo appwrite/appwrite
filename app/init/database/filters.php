@@ -526,14 +526,13 @@ Database::addFilter(
         return;
     },
     function (mixed $value, Document $document, Database $database) {
-        // Same find as the master manifest, for every output a manifest can request. The column is
-        // per video, so the caller keeps the renditions for its own output. Skip the video
-        // subqueries so decoding a rendition does not load its segments.
+        // Every status, for every output a manifest can request. The column is per video, so the
+        // caller keeps the renditions for its own output (and ready ones for playback). Skip the
+        // video subqueries so decoding a rendition does not load its segments.
         return $database->getAuthorization()->skip(fn () => $database->skipFilters(
             fn () => $database->find('videosRenditions', [
                 Query::equal('videoInternalId', [$document->getSequence()]),
                 Query::equal('output', Videos::OUTPUTS),
-                Query::equal('status', [Videos::STATUS_READY]),
                 // Lowest resolution first so a player can open on the cheapest rung.
                 Query::orderAsc('height'),
                 Query::orderAsc('width'),

@@ -201,7 +201,7 @@ class Video extends Model
             ])
             ->addRule('renditions', [
                 'type' => Response::MODEL_VIDEO_RENDITION,
-                'description' => 'Ready renditions of the video, lowest resolution first.',
+                'description' => 'Renditions of the video in every status, lowest resolution first.',
                 'default' => [],
                 'example' => [],
                 'array' => true,

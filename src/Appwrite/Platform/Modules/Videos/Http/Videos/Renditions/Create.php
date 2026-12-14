@@ -171,8 +171,8 @@ class Create extends Base
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
 
-        // A pending create is not part of the ready list, so it does not purge
-        // the video's cached playback data.
+        // The video carries its renditions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
 
         $publisherForVideos->enqueue(new VideoMessage(
             project: $project,

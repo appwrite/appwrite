@@ -637,17 +637,25 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
-     * Ready renditions are nested on the video for get, list, and update.
+     * Renditions of every status are nested on the video for get, list, and update.
      */
     public function testVideoIncludesReadyRenditions(): void
     {
         $videoId = $this->createVideo();
-        $renditionId = $this->createReadyRendition($videoId, 'hls');
+        $pendingId = $this->createRendition($videoId, 'dash');
+        $readyId = $this->createReadyRendition($videoId, 'hls');
 
         $get = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
         $this->assertEquals(200, $get['headers']['status-code']);
-        $this->assertContains($renditionId, \array_column($get['body']['renditions'] ?? [], '$id'));
-        $this->assertSame('ready', $get['body']['renditions'][0]['status'] ?? null);
+        $getIds = \array_column($get['body']['renditions'] ?? [], '$id');
+        $this->assertContains($readyId, $getIds);
+        $this->assertContains($pendingId, $getIds);
+        $byId = \array_column($get['body']['renditions'] ?? [], null, '$id');
+        $this->assertSame('ready', $byId[$readyId]['status'] ?? null);
+        $this->assertContains(
+            $byId[$pendingId]['status'] ?? null,
+            ['pending', 'started', 'ended', 'ready', 'error', 'aborted'],
+        );
 
         $list = $this->client->call(Client::METHOD_GET, '/videos', $this->headers(), [
             'queries' => [Query::equal('$id', [$videoId])->toString()],
@@ -655,13 +663,17 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals(200, $list['headers']['status-code']);
         $listed = $list['body']['videos'][0] ?? [];
         $this->assertSame($videoId, $listed['$id'] ?? null);
-        $this->assertContains($renditionId, \array_column($listed['renditions'] ?? [], '$id'));
+        $listedIds = \array_column($listed['renditions'] ?? [], '$id');
+        $this->assertContains($readyId, $listedIds);
+        $this->assertContains($pendingId, $listedIds);
 
         $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), [
             'name' => 'with-renditions-' . Id::unique(),
         ]);
         $this->assertEquals(200, $update['headers']['status-code']);
-        $this->assertContains($renditionId, \array_column($update['body']['renditions'] ?? [], '$id'));
+        $updateIds = \array_column($update['body']['renditions'] ?? [], '$id');
+        $this->assertContains($readyId, $updateIds);
+        $this->assertContains($pendingId, $updateIds);
     }
 
     public function testGetVideoNotFound(): void
@@ -1932,6 +1944,45 @@ final class VideosCustomServerTest extends Scope
             $this->assertEquals(200, $rendition['headers']['status-code']);
             $this->assertEquals('aborted', $rendition['body']['status'], 'the halted run settled the rendition');
         }, 60000);
+    }
+
+    /**
+     * Get video shows a started rendition's progress as it advances, not the
+     * value cached by the first read after the claim.
+     */
+    public function testVideoShowsStartedRenditionProgress(): void
+    {
+        $videoId = $this->createReadyVideo($this->getLargeVideoFile())['$id'];
+        // A 1080p encode of the 4K fixture runs long enough to read it twice while started.
+        $create = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('1080p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $create['headers']['status-code']);
+        $renditionId = $create['body']['$id'];
+
+        $nested = function () use ($videoId, $renditionId): array {
+            $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+            $this->assertEquals(200, $video['headers']['status-code']);
+            $renditions = \array_column($video['body']['renditions'] ?? [], null, '$id');
+            $this->assertArrayHasKey($renditionId, $renditions);
+
+            return $renditions[$renditionId];
+        };
+
+        // The first read after the claim is the one the video cache keeps.
+        $first = 0;
+        $this->assertEventually(function () use ($nested, &$first) {
+            $rendition = $nested();
+            $this->assertSame('started', $rendition['status']);
+            $first = (int) $rendition['progress'];
+        }, 120000, 250);
+
+        $this->assertEventually(function () use ($nested, $first) {
+            $rendition = $nested();
+            $this->assertSame('started', $rendition['status'], 'the encode ended before get video showed its progress move');
+            $this->assertGreaterThan($first, (int) $rendition['progress']);
+        }, 120000, 500);
     }
 
     /**
