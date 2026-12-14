@@ -43,6 +43,9 @@ jobs:
       groups: ${{ steps.changes.outputs.groups }}
       databases: ${{ steps.changes.outputs.databases }}
       modes: ${{ steps.changes.outputs.modes }}
+      # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
+      # instead. Every runs-on below reads this one value.
+      gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,11 +78,7 @@ jobs:
     name: Checks / Image
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.server == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-security-{1}/runner=standard', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-security-{1}/runner=standard', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       security-events: write
@@ -162,11 +161,7 @@ jobs:
     timeout-minutes: 20
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-checks-{1}/runner=standard', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-checks-{1}/runner=standard', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -254,11 +249,7 @@ jobs:
     name: Checks / Locale
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-locale-{1}/runner=small', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-locale-{1}/runner=small', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -358,11 +349,8 @@ jobs:
   packages:
     name: Packages / Changed
     timeout-minutes: 10
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-packages-{1}/runner=small', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    needs: changes
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-packages-{1}/runner=small', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     outputs:
       matrix: ${{ steps.changed.outputs.matrix }}
       extension: ${{ steps.changed.outputs.extension }}
@@ -457,11 +445,7 @@ jobs:
     if: needs.packages.outputs.extension == 'true' || needs.changes.outputs.server == 'true'
     # The same runner as the package jobs, so the extension links against the libc and the PHP
     # they load it into.
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-package-extension/runner=standard', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-package-extension/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -514,15 +498,11 @@ jobs:
   package:
     name: Packages / ${{ matrix.package }}
     timeout-minutes: 30
-    needs: [packages, package-extension]
+    needs: [packages, package-extension, changes]
     if: >-
       !cancelled() && needs.packages.result == 'success' && needs.packages.outputs.matrix != '[]'
       && needs.package-extension.result != 'failure'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-package-{1}/runner=small', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-package-{1}/runner=small', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -599,11 +579,7 @@ jobs:
     name: Extension / ${{ matrix.task }}
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-extension-{1}/runner=build', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-extension-{1}/runner=build', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -726,11 +702,7 @@ jobs:
     name: Extension / PHP
     needs: [changes, build]
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -760,11 +732,7 @@ jobs:
     if: needs.changes.outputs.server == 'true'
     # gcrunner refuses jobs from forks, so fork pull requests build on a
     # GitHub-hosted runner and hand the image on as an artifact instead.
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=build', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=build', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
@@ -1027,13 +995,9 @@ jobs:
 
   unit:
     name: Tests / Unit
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    needs: build
+    needs: [build, changes]
     permissions:
       contents: read
       packages: read
@@ -1096,11 +1060,7 @@ jobs:
     name: Tests / Database / Build the runner
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -1139,11 +1099,7 @@ jobs:
     name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1211,11 +1167,7 @@ jobs:
     name: Tests / Database / Crate
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -1270,10 +1222,7 @@ jobs:
     name: Build / Rust
     needs: changes
     # gcrunner refuses jobs from forks, and the registry this pushes to is the runners'.
-    if: >-
-      needs.changes.outputs.extension == 'true'
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.changes.outputs.extension == 'true' && needs.changes.outputs.gcrunner == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
     steps:
@@ -1641,13 +1590,9 @@ jobs:
 
   e2e_general:
     name: Tests / E2E / General
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    needs: build
+    needs: [build, changes]
     permissions:
       contents: read
       packages: read
@@ -1706,13 +1651,9 @@ jobs:
 
   e2e_security:
     name: Tests / E2E / Security
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 25
-    needs: build
+    needs: [build, changes]
     permissions:
       contents: read
       packages: read
@@ -1763,11 +1704,7 @@ jobs:
 
   e2e_service:
     name: Tests / E2E / ${{ matrix.database }} (${{ matrix.mode }}) / ${{ matrix.service.name }}
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner={1}', github.run_id, matrix.service.runner)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner={1}', github.run_id, matrix.service.runner) || 'ubuntu-24.04' }}
     timeout-minutes: 35
     needs: [build, changes]
     if: needs.changes.outputs.services != '[]'
@@ -1944,11 +1881,7 @@ jobs:
   # as an operator would, so it runs where no other test's jobs are in flight.
   e2e_grouped:
     name: Tests / E2E / ${{ matrix.config.label }} (${{ matrix.mode }})
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 35
     needs: [build, changes]
     if: needs.changes.outputs.groups != '[]'
