@@ -29,3 +29,6 @@ path = "data/export.rs"
 
 [package.metadata.utopia]
 category = "transport"
+
+[lints]
+workspace = true

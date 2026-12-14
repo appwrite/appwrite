@@ -451,7 +451,7 @@ async function setup(
   await page.addInitScript((uptime) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { alerts: true, uptime } }),
+      JSON.stringify({ id: 'cloud', features: { uptime } }),
     )
     window.localStorage.setItem('debug:showConstruction', 'false')
   }, options.uptime ?? true)
@@ -562,8 +562,15 @@ test.describe('monitors uptime (mocked API)', () => {
     await setup(page)
     await openUptime(page)
 
-    await page.getByRole('combobox', { name: 'Uptime target' }).click()
-    await page.getByRole('option', { name: '99.99%' }).click()
+    // While the page settles, the terminal panel's layout dispatches window
+    // resize events, and a resize closes an open select: reopen it until the
+    // option is picked.
+    await expect(async () => {
+      await page.getByRole('combobox', { name: 'Uptime target' }).click()
+      await page
+        .getByRole('option', { name: '99.99%' })
+        .click({ timeout: 2_000 })
+    }).toPass({ timeout: 30_000 })
     await expect(page).toHaveURL(/target=99\.99/)
     await expect(page.getByText('Below 99.99% target')).toBeVisible()
     await expect(page.getByText(/^\d[\d dhms]* over$/)).toBeVisible()

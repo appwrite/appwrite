@@ -15,13 +15,14 @@ export type DedicatedDatabaseMonthlyCost = {
   totalUsd: number
 }
 
-type PlanUsageEntry = {
-  price?: number
-  name?: string
-  invoiceDesc?: string
-}
-
-type PlanUsageMap = Record<string, PlanUsageEntry | undefined>
+// Some Cloud plans include add-on overrides that predate specification pricing.
+type DedicatedUsage = Models.UsageBillingPlan &
+  Partial<
+    Record<
+      'dedicatedDbHaReplica' | 'dedicatedDbPitr',
+      Pick<Models.AdditionalResource, 'price' | 'name'>
+    >
+  >
 
 export const DEFAULT_HA_REPLICA_RATE = 1
 export const DEFAULT_PITR_RATE = 0.2
@@ -29,9 +30,12 @@ export const DEFAULT_PITR_RATE = 0.2
 /** Resolve HA replica and PITR pricing multipliers from org plan (preferred) or API spec pricing. */
 export function getDedicatedDatabaseCreatePricing(
   plan: Models.BillingPlan | null | undefined,
-  apiPricing: Models.DedicatedDatabaseSpecificationPricing | null | undefined,
+  apiPricing:
+    | Pick<Models.DedicatedDatabaseSpecification, 'replicaRate' | 'pitrRate'>
+    | null
+    | undefined,
 ): DedicatedDatabaseCreatePricing {
-  const usage = plan?.usage as PlanUsageMap | undefined
+  const usage: DedicatedUsage | null | undefined = plan?.usage
 
   const haReplicaRate =
     usage?.dedicatedDbHaReplica?.price ??

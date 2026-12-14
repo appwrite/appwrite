@@ -129,6 +129,16 @@ type ThreatBlockPlan = {
   users: (threat: Models.Threat) => string[]
 }
 
+/** Cloud keeps at most this many characters of an organization block's reason. */
+const ORGANIZATION_REASON_LENGTH = 255
+
+/** A threat's description, cut to what an organization block keeps. */
+function organizationReason(reason: string | undefined) {
+  const chars = Array.from(reason ?? '')
+  if (chars.length <= ORGANIZATION_REASON_LENGTH) return reason
+  return `${chars.slice(0, ORGANIZATION_REASON_LENGTH - 1).join('')}…`
+}
+
 /** A threat's resource when it can be blocked on its own, inside its project. */
 function ownResource(threat: Models.Threat) {
   return BLOCKABLE.has(threat.resourceType) && threat.resourceType !== 'projects'
@@ -151,7 +161,12 @@ function threatBlocks(threat: Models.Threat, plan: ThreatBlockPlan | undefined) 
     if (target === 'organization') {
       blocks.push({
         key: `organization:${threat.teamId}`,
-        place: () => updateOrganizationStatus({ teamId: threat.teamId, status: false, reason }),
+        place: () =>
+          updateOrganizationStatus({
+            teamId: threat.teamId,
+            status: false,
+            reason: organizationReason(reason),
+          }),
       })
     }
     if (target === 'project') {
@@ -391,6 +406,7 @@ export function ThreatsTable({
                   id: t.projectId,
                   name: names.project(t.projectId),
                   organizationId: t.teamId || undefined,
+                  blocked: names.blocked.project(t.projectId),
                 }}
                 withIcon
               />
@@ -408,7 +424,12 @@ export function ThreatsTable({
               return (
                 <div className="flex min-w-0 items-center gap-2">
                   <EntityLink
-                    entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+                    entity={{
+                  kind: 'organization',
+                  id: t.teamId,
+                  name: names.organization(t.teamId),
+                  blocked: names.blocked.organization(t.teamId),
+                }}
                     withIcon
                   />
                   {plan ? <PlanBadge plan={plan} /> : null}
@@ -747,7 +768,7 @@ function BlockAndResolveDialog({
             onCheckedChange={() => setSpared(all ? new Set(accounts.map((a) => a.id)) : new Set())}
           />
           {accounts.length > 0 ? (
-            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto pb-1.5">
+            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto overscroll-auto pb-1.5">
               {accounts.map((account) => (
                 <li key={account.id}>
                   <label className="flex cursor-pointer items-center gap-3 py-1.5 ps-10 pe-3 hover:bg-muted/40">
@@ -1153,6 +1174,7 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
                   id: t.projectId,
                   name: names.project(t.projectId),
                   organizationId: t.teamId || undefined,
+                  blocked: names.blocked.project(t.projectId),
                 }}
               />
             ),
@@ -1161,7 +1183,12 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
             label: 'Organization',
             value: (
               <EntityLink
-                entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+                entity={{
+                  kind: 'organization',
+                  id: t.teamId,
+                  name: names.organization(t.teamId),
+                  blocked: names.blocked.organization(t.teamId),
+                }}
               />
             ),
           },
@@ -1174,7 +1201,14 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
           {
             label: 'Owner',
             value: t.userId ? (
-              <EntityLink entity={{ kind: 'user', id: t.userId, name: names.user(t.userId) }} />
+              <EntityLink
+                entity={{
+                  kind: 'user',
+                  id: t.userId,
+                  name: names.user(t.userId),
+                  blocked: names.blocked.user(t.userId),
+                }}
+              />
             ) : null,
           },
           { label: 'Region', value: t.region || null },

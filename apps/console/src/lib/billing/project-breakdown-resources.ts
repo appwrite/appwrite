@@ -781,21 +781,12 @@ export type AggregationResourceLike = {
   name?: string
 }
 
-const BILLING_PLAN_RESOURCE_PROPERTY_MAP: Record<string, string> = {
-  bandwidth: 'bandwidth',
-  storage: 'storage',
-  users: 'users',
-  executions: 'executions',
+const BILLING_PLAN_RESOURCE_PROPERTY_MAP: Partial<
+  Record<string, keyof Models.BillingPlan>
+> = {
   gbHours: 'GBHours',
   databaseReads: 'databasesReads',
   databaseWrites: 'databasesWrites',
-  imageTransformations: 'imageTransformations',
-  screenshotsGenerated: 'screenshotsGenerated',
-  authPhone: 'authPhone',
-  realtime: 'realtime',
-  realtimeMessages: 'realtimeMessages',
-  realtimeBandwidth: 'realtimeBandwidth',
-  reviewCredits: 'reviewCredits',
 }
 
 function getBillingPlanRawResourceLimit(
@@ -804,9 +795,13 @@ function getBillingPlanRawResourceLimit(
 ): number | null {
   if (!plan) return null
 
-  const planProperty = BILLING_PLAN_RESOURCE_PROPERTY_MAP[planKey] || planKey
-  const limitValue = (plan as unknown as Record<string, unknown>)[planProperty]
-  if (limitValue === null || limitValue === undefined) return null
+  const planProperty = BILLING_PLAN_RESOURCE_PROPERTY_MAP[planKey]
+  // Plans can include new metrics before they appear in the generated SDK.
+  const limitValue: unknown = planProperty
+    ? plan[planProperty]
+    : Reflect.get(plan, planKey)
+  if (typeof limitValue !== 'number' && typeof limitValue !== 'string')
+    return null
 
   const numValue = Number(limitValue)
   if (!Number.isFinite(numValue)) return null

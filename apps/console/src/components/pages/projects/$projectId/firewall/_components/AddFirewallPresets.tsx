@@ -128,7 +128,11 @@ function OtpScopeFields({
   onSendChange,
   onVerifyChange,
   disabled,
-}: OtpFlowSelection & {
+}: {
+  includePhone: boolean
+  includeEmail: boolean
+  includeSend: boolean
+  includeVerify: boolean
   onPhoneChange: (checked: boolean) => void
   onEmailChange: (checked: boolean) => void
   onSendChange: (checked: boolean) => void

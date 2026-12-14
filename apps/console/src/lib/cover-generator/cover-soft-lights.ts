@@ -1,10 +1,6 @@
-import {
-  buildCoverBackgroundGridSvgPattern,
-  getCoverBackgroundGridCssStyle,
-} from '@/lib/cover-generator/cover-background-grid'
+import { buildCoverBackgroundGridSvgPattern } from '@/lib/cover-generator/cover-background-grid'
 import {
   getCoverBrandLightRgb,
-  type CoverSoftLightOpacity,
   type CoverSoftLightTone,
 } from '@/lib/cover-generator/cover-brand-lights'
 import type { CoverSoftLightVariant } from '@/lib/cover-generator/themes'
@@ -242,16 +238,6 @@ function rgba([r, g, b]: [number, number, number], alpha: number): string {
   return `rgba(${r},${g},${b},${alpha})`
 }
 
-export function getCoverSoftLightGradient(
-  softLights: CoverSoftLightOpacity,
-  layout: CoverSoftLightLayout,
-): string {
-  const rgb = getCoverBrandLightRgb(layout.tone)
-  const { strong, mid } = softLights[layout.tone]
-
-  return `radial-gradient(ellipse at center, ${rgba(rgb, strong)} 0%, ${rgba(rgb, mid)} ${layout.midStop}%, transparent ${layout.fadeStop}%)`
-}
-
 function getCoverSoftLightReferenceHeight(layout: CoverSoftLightLayout): number {
   return layout.heightRatio * COVER_SOFT_LIGHT_REFERENCE.height
 }
@@ -456,24 +442,6 @@ export function buildCoverBrandBackgroundSvgLayers(
       </g>
     `.trim(),
   }
-}
-
-export function getCoverBackgroundGridStyleForTheme(
-  themeId: CoverThemeId,
-): {
-  backgroundImage: string
-  backgroundSize: string
-  backgroundPosition?: string
-} | null {
-  const { backgroundGrid } = getCoverTheme(themeId)
-  return getCoverBackgroundGridCssStyle(themeId, backgroundGrid)
-}
-
-export function getCoverSoftLightCssGradient(
-  themeId: CoverThemeId,
-  layout: CoverSoftLightLayout,
-): string {
-  return getCoverSoftLightGradient(getCoverTheme(themeId).softLights, layout)
 }
 
 export {

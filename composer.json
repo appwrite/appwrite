@@ -145,6 +145,7 @@
         "ext-dom": "*",
         "ext-redis": "*",
         "ext-igbinary": "*",
+        "ext-msgpack": "*",
         "ext-swoole": "6.*",
         "ext-pdo": "*",
         "ext-openssl": "*",

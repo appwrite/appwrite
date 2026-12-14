@@ -358,10 +358,12 @@ function filterMenuSections(
     .filter((section) => section.items.length > 0)
 }
 
-function groupFeatureFlagMenuItems(items: MenuItem[]): Array<{
+type MenuItemGroup = {
   category: string | null
   items: MenuItem[]
-}> {
+}
+
+function groupFeatureFlagMenuItems(items: MenuItem[]): MenuItemGroup[] {
   const categoryOrder: string[] = []
   const categoryGroups = new Map<string, MenuItem[]>()
   const uncategorized: MenuItem[] = []
@@ -379,7 +381,7 @@ function groupFeatureFlagMenuItems(items: MenuItem[]): Array<{
     categoryGroups.get(item.category)?.push(item)
   }
 
-  const groups = categoryOrder.map((category) => ({
+  const groups: MenuItemGroup[] = categoryOrder.map((category) => ({
     category,
     items: categoryGroups.get(category) ?? [],
   }))
@@ -1794,46 +1796,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <FlaskConical className="h-3 w-3" />,
             submenu: [
               createProfileFeatureFlagItem(
-                'Videos',
-                'Show the Videos product (transcoding, renditions, subtitles, stream player) in projects.',
-                'videos',
-                profileId,
-                features.videos,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Analytics',
-                'Show the Analytics product (properties, visitor stats, breakdowns and exports) in projects.',
-                'analytics',
-                profileId,
-                features.analytics,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Zero',
-                'Show the Appwrite Zero page (/zero, /zero.md) and its Products menu and footer links. Off until launch.',
-                'zero',
-                profileId,
-                features.zero,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Beep',
-                'Show the Appwrite Beep page (/products/beep) and its Products menu and footer links. Off until launch.',
-                'beep',
-                profileId,
-                features.beep,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Usage alerts',
-                'Show usage monitors and alerts (Usage sidebar pages, quick actions, budget monitors in billing, alert webhook events).',
-                'alerts',
-                profileId,
-                features.alerts,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
                 'Sandboxes',
                 'Show the Sandboxes product (live workspaces with a terminal and file browser) in projects. Cloud only.',
                 'sandboxes',
@@ -1858,14 +1820,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Appwrite push',
-                'Show the Appwrite push provider in messaging (create wizard and QoS/expiry settings).',
-                'appwritePush',
-                profileId,
-                features.appwritePush,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
                 'Logs',
                 'Show what functions, sites and databases write to stdout and stderr (Logs tabs, the project Logs page and the deployment page Build / Runtime switch).',
                 'runtimeLogs',
@@ -1887,14 +1841,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 'agent',
                 profileId,
                 features.agent,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Single sign-on',
-                'Org settings Single sign-on tab (/settings/sso): owners verify domains and connect identity providers so people sign in with single sign-on.',
-                'sso',
-                profileId,
-                features.sso,
                 { category: 'Products' },
               ),
               createCombinedProfileFeatureFlagItem(
@@ -1922,60 +1868,12 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Databases' },
               ),
               createProfileFeatureFlagItem(
-                'Database specifications',
-                'Specification settings tab, route, and sidebar compute card for product databases.',
-                'databaseSpecifications',
-                profileId,
-                features.databaseSpecifications,
-                { category: 'Databases' },
-              ),
-              createProfileFeatureFlagItem(
-                'Account applications',
-                'Account Applications page listing OAuth2 apps authorized on the console account.',
-                'accountApplications',
-                profileId,
-                features.accountApplications,
-                { category: 'Auth & security' },
-              ),
-              createProfileFeatureFlagItem(
-                'Console user verification',
-                'Require email verification after signup; redirect to verify-email page on cloud.',
-                'userVerification',
-                profileId,
-                features.userVerification,
-                { category: 'Auth & security' },
-              ),
-              createProfileFeatureFlagItem(
-                'Cookie banner',
-                'Show the locale-gated cookie consent banner and footer cookie settings.',
-                'cookieBanner',
-                profileId,
-                features.cookieBanner,
-                { category: 'Auth & security' },
-              ),
-              createProfileFeatureFlagItem(
                 'Blog drafts',
                 'List draft blog posts above "Explore by topic" and open draft post pages (noindex).',
                 'blogDrafts',
                 profileId,
                 features.blogDrafts,
                 { category: 'Docs' },
-              ),
-              createProfileFeatureFlagItem(
-                'Notifications',
-                'Console notifications center (header bell and inbox popover).',
-                'notifications',
-                profileId,
-                features.notifications,
-                { category: 'UI & tools' },
-              ),
-              createProfileFeatureFlagItem(
-                'Alert CTAs',
-                'Link buttons on notification rows that open the Console page an alert acts on.',
-                'alertCtas',
-                profileId,
-                features.alertCtas,
-                { category: 'UI & tools' },
               ),
               createDebugFeatureFlagItem(
                 'Activity chart',
@@ -2208,29 +2106,16 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     theme,
     faviconStatus,
     profileId,
-    features.videos,
-    features.analytics,
-    features.zero,
-    features.beep,
-    features.alerts,
     features.sandboxes,
     features.functionFrameworks,
     features.uptime,
-    features.appwritePush,
     features.runtimeLogs,
     features.nativeDbsMongo,
     features.databasePitrRestore,
-    features.databaseSpecifications,
-    features.accountApplications,
-    features.userVerification,
-    features.cookieBanner,
     features.blogDrafts,
     features.orgApiKeys,
     features.partnersDocs,
-    features.sso,
     features.agent,
-    features.notifications,
-    features.alertCtas,
     features.gitInstallationReuse,
     features.init,
     endpointPreset,

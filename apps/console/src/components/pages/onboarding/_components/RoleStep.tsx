@@ -33,6 +33,7 @@ export function RoleStep({ frame, prefs, goNext, track }: OnboardingStepProps) {
       )}
       onBack={frame.onBack}
       notice={frame.notice}
+      credits={frame.credits}
       primary={{
         label: t('Continue'),
         onClick: handleContinue,

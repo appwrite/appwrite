@@ -1,22 +1,29 @@
 import { useEffect } from 'react'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { shouldRedirectDedicatedDatabaseProvisioning } from '@/lib/databases/dedicated-database-provisioning-access'
+
+type DatabaseHome =
+  | {
+      to: '/projects/$projectId/databases/$dbKind/$databaseId'
+      params: { projectId: string; databaseId: string; dbKind: string }
+    }
+  | {
+      to:
+        | '/projects/$projectId/databases/mysql/$databaseId/sql'
+        | '/projects/$projectId/databases/postgres/$databaseId/sql'
+      params: { projectId: string; databaseId: string }
+    }
 
 export function useRedirectIfDedicatedDatabaseProvisioning(
   status: string | null | undefined,
-  fallbackTo: string,
-  fallbackParams: Record<string, string>,
+  home: DatabaseHome,
 ) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const paramsKey = JSON.stringify(fallbackParams)
+  const fallback = useRouter().buildLocation(home).pathname
 
   useEffect(() => {
     if (!shouldRedirectDedicatedDatabaseProvisioning(status, pathname)) return
-    void navigate({
-      to: fallbackTo as never,
-      params: JSON.parse(paramsKey) as never,
-      replace: true,
-    })
-  }, [fallbackTo, navigate, paramsKey, pathname, status])
+    void navigate({ to: fallback, replace: true })
+  }, [fallback, navigate, pathname, status])
 }

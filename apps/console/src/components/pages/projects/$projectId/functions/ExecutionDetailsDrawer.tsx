@@ -207,15 +207,6 @@ function getExecutionClientIp(execution: Models.Execution): string | undefined {
   return getRequestHeaderValue(execution.requestHeaders, 'x-real-ip')
 }
 
-function formatExecutionLogContent(
-  logs: Models.Execution['logs'],
-): string {
-  if (!logs) return ''
-  if (typeof logs === 'string') return logs
-  if (Array.isArray(logs)) return (logs as string[]).join('\n')
-  return JSON.stringify(logs, null, 2)
-}
-
 function filterLogLines(text: string, search: string): string {
   if (!search.trim()) return text
   const searchLower = search.toLowerCase()
@@ -339,20 +330,14 @@ export function ExecutionDetailsDrawer({
     return () => clearInterval(interval)
   }, [execution?.$id, execution?.$createdAt, execution?.status])
 
-  const executionLogsText = useMemo(
-    () => formatExecutionLogContent(execution?.logs),
-    [execution?.logs],
-  )
+  const executionLogsText = execution?.logs ?? ''
 
   const displayedLogsText = useMemo(
     () => filterLogLines(executionLogsText, logsSearch),
     [executionLogsText, logsSearch],
   )
 
-  const executionErrorsText = useMemo(
-    () => formatExecutionLogContent(execution?.errors),
-    [execution?.errors],
-  )
+  const executionErrorsText = execution?.errors ?? ''
 
   const displayedErrorsText = useMemo(
     () => filterLogLines(executionErrorsText, errorsSearch),

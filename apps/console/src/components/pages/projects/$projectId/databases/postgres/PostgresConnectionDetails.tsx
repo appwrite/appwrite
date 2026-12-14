@@ -473,7 +473,7 @@ export function PostgresConnectionDetails({
                       <span className="inline-flex">{bulkTerminateButton}</span>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="max-w-xs">
-                      <p className="text-[12px]">{t(manageDisabledTooltip)}</p>
+                      <p className="text-[12px]">{manageDisabledTooltip}</p>
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>

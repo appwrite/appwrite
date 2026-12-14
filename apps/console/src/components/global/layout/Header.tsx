@@ -10,17 +10,17 @@ import {
   MessageSquare,
   ChevronDown,
   LogOut,
-  User,
   Menu,
   Copy,
   Check,
   BotMessageSquare,
   Shield,
+  ShieldCheck,
+  ShieldOff,
   Plus,
   Database,
   Users,
   Folder,
-  FolderOpen,
   Zap,
   Globe,
   Building2,
@@ -28,11 +28,8 @@ import {
   Plug2,
   ArrowUpCircle,
   ArrowLeft,
-  DatabaseZap,
   PanelsTopLeft,
-  ShieldAlert,
   TriangleAlert,
-  Sparkles,
   Eye,
   EyeOff,
   Home,
@@ -84,7 +81,6 @@ import {
   canCreateSite,
   canWriteTopics,
   canWriteRules,
-  canShowOrgDomainsTab,
   canShowOrgBillingNav,
 } from '@/lib/console-access-checks'
 import { useAnalytics } from '@/hooks/use-analytics'
@@ -149,6 +145,8 @@ import { resolveInitHref } from '@/lib/init/links'
 import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { formatDisplayKeys } from '@/lib/keyboard-shortcuts/display'
 import { ShortcutGlyphs } from '@/components/global/shared/ShortcutGlyphs'
+import { BeepHeaderPromo } from '@/components/global/shared/beep-header/BeepHeaderPromo'
+import { TerraformPromoPopover } from '@/components/global/shared/TerraformPromoPopover'
 import { AGENT_TOGGLE_SHORTCUT_RAW } from '@/lib/assistant/agent-shortcuts'
 import { useChangelogNavBadge } from '@/hooks/use-changelog-nav-badge'
 import {
@@ -605,8 +603,13 @@ export function ConsoleHeader({
   const { theme, resolvedTheme } = useTheme()
 
   useEffect(() => {
-    setThemeMounted(true)
-  }, [])
+    if (
+      getConsoleHeaderLogoClass(theme, resolvedTheme, true) !==
+      getConsoleHeaderLogoClass(theme, resolvedTheme, false)
+    ) {
+      setThemeMounted(true)
+    }
+  }, [theme, resolvedTheme])
 
   const headerLogoClassName = getConsoleHeaderLogoClass(
     theme,
@@ -694,8 +697,7 @@ export function ConsoleHeader({
   )
   const showMarketingNav = marketingNavItems.length > 0 && !preLaunch
   const showAgent = features.agent && !showMarketingNav && !preLaunch
-  const showNotifications =
-    features.notifications && !showMarketingNav && !preLaunch
+  const showNotifications = !showMarketingNav && !preLaunch
   const showConnectAndCreate = canShowConnectSection(access, features)
   const t = useT()
   const canCreateProjectFlag =
@@ -725,23 +727,69 @@ export function ConsoleHeader({
   // Format member since date using consistent formatting
   // Account registration can be in various formats (Unix timestamp, ISO string, etc.)
   const memberSince = formatDateMonthYear(
-    headerAccount?.registration ||
-      headerAccount?.createdAt ||
-      headerAccount?.$createdAt,
+    headerAccount?.registration || headerAccount?.$createdAt,
   )
 
-  // Account status (active if account exists)
-  const accountStatus = headerAccount
-    ? headerCopy.accountMenu.active
-    : headerCopy.accountMenu.inactive
-
-  // Check if 2FA is enabled
-  // Appwrite account object may have mfa or twoFactorAuthenticatorEnabled property
-  const is2FAEnabled =
-    headerAccount?.mfa === true ||
-    headerAccount?.twoFactorAuthenticatorEnabled === true
+  const is2FAEnabled = headerAccount?.mfa === true
 
   const isPasswordPwned = headerAccount?.passwordPwned === true
+  const twoFactorLabel = is2FAEnabled
+    ? headerCopy.accountMenu.twoFactorEnabled
+    : headerCopy.accountMenu.twoFactorDisabled
+  // Icons sit in spans: menu items turn off pointer events on SVGs, which
+  // would keep their tooltips from opening.
+  const accountIdentity = (
+    <div className="flex w-full items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+          <span className="truncate">{displayName}</span>
+          {isPasswordPwned && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  role="img"
+                  aria-label={headerCopy.accountMenu.passwordBreached}
+                  className="inline-flex shrink-0"
+                >
+                  <TriangleAlert className="h-3.5 w-3.5 text-red-500" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p className="text-xs">
+                  {headerCopy.accountMenu.passwordBreached}
+                </p>
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </p>
+        {userEmail && (
+          <p className="truncate text-[12px] text-muted-foreground">
+            {userEmail}
+          </p>
+        )}
+      </div>
+      {features.accountMfa && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span
+              role="img"
+              aria-label={twoFactorLabel}
+              className="inline-flex shrink-0"
+            >
+              {is2FAEnabled ? (
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <ShieldOff className="h-4 w-4 text-muted-foreground" />
+              )}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p className="text-xs">{twoFactorLabel}</p>
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  )
 
   const hasSidebar = !isOrgOverview
   const showBackToOrganization =
@@ -825,10 +873,7 @@ export function ConsoleHeader({
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
-  const showChangelogBadge = useChangelogNavBadge()
-  const showOrgDomainsLink = Boolean(
-    orgId && canShowOrgDomainsTab(access, features),
-  )
+  const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
   // Cloud: in-app `/home` (signed-in `/` is the console). Self-hosted: appwrite.io.
   const accountMenuMarketingLocal = features.marketing && !preLaunch
   const docsHref = getMarketingPageUrl('/docs', accountMenuMarketingLocal)
@@ -841,10 +886,7 @@ export function ConsoleHeader({
     accountMenuMarketingLocal,
   )
   // The account menu links elsewhere: drop the entry for the page you are on.
-  const accountMenuLinks = getAccountMenuLinks({
-    pathname: location.pathname,
-    showMarketingNav,
-  })
+  const accountMenuLinks = getAccountMenuLinks(location.pathname)
   const { isScreenshotModeActive } = useScreenshotMode()
   const showExperiments =
     !isScreenshotModeActive &&
@@ -1140,15 +1182,23 @@ export function ConsoleHeader({
 
               {/* Connect button - only owners/developers; always visible regardless of project state */}
               {showConnectAndCreate && projectId && (
-                <button
-                  type="button"
-                  {...analyticsAttrs('connect-project')}
-                  className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
-                  onClick={() => projectConnectDialog?.openConnect()}
+                <TerraformPromoPopover
+                  projectId={projectId}
+                  // Same test as `isProjectActivated`, without its imports.
+                  activated={Boolean(project?.firstAccessedAt)}
+                  connectOpen={projectConnectDialog?.isOpen ?? false}
+                  onSetUp={() => projectConnectDialog?.openConnect('terraform')}
                 >
-                  <Plug2 className="h-4 w-4" />
-                  {headerCopy.actions.connect}
-                </button>
+                  <button
+                    type="button"
+                    {...analyticsAttrs('connect-project')}
+                    className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
+                    onClick={() => projectConnectDialog?.openConnect()}
+                  >
+                    <Plug2 className="h-4 w-4" />
+                    {headerCopy.actions.connect}
+                  </button>
+                </TerraformPromoPopover>
               )}
 
               {/* Create Button - only owners and developers */}
@@ -1207,10 +1257,7 @@ export function ConsoleHeader({
                               navigate({
                                 to: '/organizations/$orgId',
                                 params: { orgId },
-                                search: { create: 'project' } as Record<
-                                  string,
-                                  unknown
-                                >,
+                                search: { create: 'project' },
                               })
                             }
                           }}
@@ -1308,10 +1355,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/databases',
                                   params: { projectId },
-                                  search: { create: 'database' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'database' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1344,10 +1388,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/auth/users',
                                   params: { projectId },
-                                  search: { create: 'user' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'user' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1380,12 +1421,9 @@ export function ConsoleHeader({
                               {...analyticsAttrs('create-bucket')}
                               onClick={() => {
                                 navigate({
-                                  to: '/projects/$projectId/storage/',
+                                  to: '/projects/$projectId/storage',
                                   params: { projectId },
-                                  search: { create: 'bucket' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'bucket' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1454,10 +1492,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/messaging',
                                   params: { projectId },
-                                  search: { create: 'topic' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'topic' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1853,6 +1888,9 @@ export function ConsoleHeader({
                 </div>
               ) : null}
 
+              {/* Appwrite Beep: a phone that buzzes beside Notifications, for three weeks */}
+              {showNotifications ? <BeepHeaderPromo /> : null}
+
               {/* Notifications - gated by the notifications profile feature */}
               {showNotifications && (
                 <div className="flex shrink-0">
@@ -1988,45 +2026,29 @@ export function ConsoleHeader({
                   align="end"
                   className="w-64 border-border bg-popover p-1"
                 >
-                  <div className="px-3 py-3 text-start">
-                    <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                      <span className="truncate">{displayName}</span>
-                      {isPasswordPwned && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <TriangleAlert
-                              aria-label={
-                                headerCopy.accountMenu.passwordBreached
-                              }
-                              className="h-3.5 w-3.5 shrink-0 text-red-500"
-                            />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="text-xs">
-                              {headerCopy.accountMenu.passwordBreached}
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </p>
-                    {userEmail && (
-                      <p className="text-[12px] text-muted-foreground">
-                        {userEmail}
-                      </p>
-                    )}
-                  </div>
+                  {/* Name and email open the account page. */}
+                  {preLaunch ? (
+                    <div className="px-3 py-3 text-start">
+                      {accountIdentity}
+                    </div>
+                  ) : (
+                    <DropdownMenuItem
+                      asChild
+                      className="flex-col items-stretch gap-0 px-3 py-2.5 text-start hover:bg-accent"
+                    >
+                      <Link
+                        to="/account"
+                        {...analyticsAttrs('account-menu-account')}
+                      >
+                        {accountIdentity}
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
 
                   <DropdownMenuSeparator className="my-1 bg-border" />
 
                   {preLaunch ? null : (
                     <>
-                      <DropdownMenuItem asChild>
-                        <Link to="/account" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <User className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.account}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
                       <DropdownMenuItem asChild>
                         <Link
                           {...(orgId
@@ -2036,24 +2058,12 @@ export function ConsoleHeader({
                               }
                             : { to: '/' })}
                           className={ACCOUNT_MENU_ITEM_CLASS}
+                          {...analyticsAttrs('header-console')}
                         >
-                          <FolderOpen className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.projects}</span>
+                          <LayoutDashboard className="h-4 w-4" />
+                          <span>{headerCopy.accountMenu.goToConsole}</span>
                         </Link>
                       </DropdownMenuItem>
-
-                      {showOrgDomainsLink && orgId ? (
-                        <DropdownMenuItem asChild>
-                          <Link
-                            to="/organizations/$orgId/domains"
-                            params={{ orgId }}
-                            className={ACCOUNT_MENU_ITEM_CLASS}
-                          >
-                            <Globe className="h-4 w-4" />
-                            <span>{headerCopy.accountMenu.domains}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      ) : null}
 
                       <DropdownMenuSeparator className="my-1 bg-border" />
                     </>
@@ -2072,54 +2082,6 @@ export function ConsoleHeader({
                         </p>
                       </div>
                     )}
-
-                    {/* Account status: activity and 2FA in one list */}
-                    <div>
-                      <p className="text-[11px] text-muted-foreground mb-1.5">
-                        {headerCopy.accountMenu.accountStatus}
-                      </p>
-                      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                        <li className="flex items-center gap-2">
-                          <span className="flex h-3.5 w-3.5 items-center justify-center">
-                            <span
-                              className={cn(
-                                'h-2 w-2 rounded-full',
-                                headerAccount
-                                  ? 'bg-emerald-500'
-                                  : 'bg-muted-foreground',
-                              )}
-                            />
-                          </span>
-                          <p className="text-[14px] text-foreground">
-                            {accountStatus}
-                          </p>
-                        </li>
-                        {features.accountMfa && (
-                          <li className="flex items-center gap-2">
-                            <Shield
-                              className={cn(
-                                'h-3.5 w-3.5',
-                                is2FAEnabled
-                                  ? 'text-emerald-500'
-                                  : 'text-muted-foreground',
-                              )}
-                            />
-                            <p
-                              className={cn(
-                                'text-[14px]',
-                                is2FAEnabled
-                                  ? 'text-foreground'
-                                  : 'text-muted-foreground',
-                              )}
-                            >
-                              {is2FAEnabled
-                                ? headerCopy.accountMenu.twoFactorEnabled
-                                : headerCopy.accountMenu.twoFactorDisabled}
-                            </p>
-                          </li>
-                        )}
-                      </ul>
-                    </div>
 
                     {/* Account ID */}
                     {accountId && (
@@ -2212,24 +2174,6 @@ export function ConsoleHeader({
                         </DropdownMenuItem>
                       )}
 
-                      {accountMenuLinks.includes('console') && (
-                        <DropdownMenuItem asChild>
-                          <Link
-                            {...(orgId
-                              ? {
-                                  to: '/organizations/$orgId',
-                                  params: { orgId },
-                                }
-                              : { to: '/' })}
-                            className={ACCOUNT_MENU_ITEM_CLASS}
-                            {...analyticsAttrs('header-console')}
-                          >
-                            <LayoutDashboard className="h-4 w-4" />
-                            <span>{headerCopy.accountMenu.console}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      )}
-
                       {accountMenuLinks.includes('docs') && (
                         <DropdownMenuItem asChild>
                           {marketingNavLinksExternal ? (
@@ -2307,31 +2251,7 @@ export function ConsoleHeader({
                       <DropdownMenuItem asChild>
                         <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
                           <PanelsTopLeft className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.explorer}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/cache" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <DatabaseZap className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.cache}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/blocks" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <ShieldAlert className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.blocks}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link
-                          to="/generator"
-                          className={ACCOUNT_MENU_ITEM_CLASS}
-                        >
-                          <Sparkles className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.generator}</span>
+                          <span>{headerCopy.accountMenu.dashboard}</span>
                         </Link>
                       </DropdownMenuItem>
 

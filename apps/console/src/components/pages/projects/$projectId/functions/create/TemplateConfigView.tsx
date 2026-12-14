@@ -27,7 +27,13 @@ import { Loader2, Key, Tag, GitBranch } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ID, TemplateReferenceType, type Runtime } from '@appwrite.io/console'
+import { z } from 'zod'
+import {
+  ID,
+  ProjectKeyScopes,
+  Runtime,
+  TemplateReferenceType,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   useFunctionTemplate,
@@ -250,7 +256,8 @@ export function TemplateConfigView({
       toast.error(t('Template not loaded'))
       return
     }
-    if (!functionName || !runtime) {
+    const selectedRuntime = Object.values(Runtime).find((id) => id === runtime)
+    if (!functionName || !selectedRuntime) {
       toast.error(t('Please fill in function name and runtime'))
       return
     }
@@ -283,22 +290,22 @@ export function TemplateConfigView({
       return
     }
 
+    const scopes = z
+      .array(z.enum(ProjectKeyScopes))
+      .safeParse(template.scopes ?? [])
+    if (!scopes.success) {
+      toast.error(t('This template requires unsupported scopes.'))
+      return
+    }
+
     setIsDeploying(true)
     const projectSdk = sdk.forProject(projectId)
     const finalFunctionId = (functionId?.trim() || ID.unique()) as string
     const domainTrimmed = domain.toLowerCase().trim()
 
-    const selectedRuntimeObj = (template.runtimes ?? []).find(
-      (r) =>
-        (r as { name?: string }).name === runtime ||
-        (r as { key?: string }).key === runtime,
-    ) as
-      | {
-          entrypoint?: string
-          commands?: string
-          providerRootDirectory?: string
-        }
-      | undefined
+    const selectedRuntimeObj = template.runtimes.find(
+      (item) => item.name === selectedRuntime,
+    )
 
     const connectNow =
       gitConnection === 'now' &&
@@ -310,7 +317,7 @@ export function TemplateConfigView({
       await projectSdk.functions.create({
         functionId: finalFunctionId,
         name: functionName.trim(),
-        runtime: runtime as Runtime,
+        runtime: selectedRuntime,
         execute: isPublic ? ['any'] : [],
         events: template.events?.length ? template.events : undefined,
         schedule: template.cron || undefined,
@@ -318,7 +325,7 @@ export function TemplateConfigView({
         enabled: true,
         entrypoint: selectedRuntimeObj?.entrypoint,
         commands: selectedRuntimeObj?.commands,
-        scopes: template.scopes?.length ? template.scopes : undefined,
+        scopes: scopes.data.length ? scopes.data : undefined,
         ...(connectNow
           ? {
               installationId: formData.installationId,
