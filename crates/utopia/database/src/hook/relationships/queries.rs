@@ -1,11 +1,14 @@
 //! `processQueries()` and `convertQueries()`: selects of relationship paths,
 //! and filters on related attributes turned into filters on ids.
 
+use std::collections::HashSet;
+
 use utopia_query::{Array as QArray, Method, Value as QValue};
 
 use super::{Relationships, attributes, empty, intersect, junction, unique};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
+use crate::cooperative::Pace;
 use crate::database::{BoxFuture, Database, Selects};
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
@@ -36,23 +39,32 @@ fn reversed(kind: RelationshipType, side: RelationshipSide) -> bool {
         || kind == RelationshipType::ManyToMany
 }
 
-/// Adds the truthy ids a stored reference holds (a document, an id, or a
-/// list of them) to `ids`, each once.
-fn add_references(ids: &mut Vec<String>, value: Option<&Value>, lists: bool) {
-    let mut add = |v: &Value| {
-        let id = match v {
-            Value::Ext(Ext::Document(d)) => d.id().to_owned(),
-            Value::Str(_) => value::to_text(v),
-            _ => return,
+/// Ids, each kept once, in the order first added.
+#[derive(Default)]
+struct References {
+    ids: Vec<String>,
+    seen: HashSet<String>,
+}
+
+impl References {
+    /// Adds the truthy ids a stored reference holds (a document, an id, or a
+    /// list of them), each once.
+    fn add(&mut self, value: Option<&Value>, lists: bool) {
+        let mut add = |v: &Value| {
+            let id = match v {
+                Value::Ext(Ext::Document(d)) => d.id().to_owned(),
+                Value::Str(_) => value::to_text(v),
+                _ => return,
+            };
+            if !empty(&id) && self.seen.insert(id.clone()) {
+                self.ids.push(id);
+            }
         };
-        if !empty(&id) && !ids.contains(&id) {
-            ids.push(id);
+        match value {
+            Some(Value::Array(items)) if lists => items.values().for_each(&mut add),
+            Some(v) => add(v),
+            None => {}
         }
-    };
-    match value {
-        Some(Value::Array(items)) if lists => items.values().for_each(&mut add),
-        Some(v) => add(v),
-        None => {}
     }
 }
 
@@ -96,9 +108,28 @@ fn constrain_related(relationships: &[Attribute], query: &Query, constraints: &m
     push_select(constraints, key, Query::new(method, rest, query.values().clone(), ""));
 }
 
-/// The ids of documents.
-fn ids_of(documents: &[Document]) -> Vec<String> {
-    documents.iter().map(|d| d.id().to_owned()).collect()
+/// The ids of documents, each document dropped once read: a pass over tens of thousands of
+/// them, its drops included, is paced ([`Pace`]).
+async fn ids_of(documents: Vec<Document>) -> Vec<String> {
+    let mut ids = Vec::with_capacity(documents.len());
+    let mut pace = Pace::new();
+    for document in documents {
+        ids.push(document.id().to_owned());
+        drop(document);
+        pace.step().await;
+    }
+    ids
+}
+
+/// [`References::add`] of the reference each of `documents` holds under `key`, each document
+/// dropped once read, paced as [`ids_of`].
+async fn add_references(references: &mut References, documents: Vec<Document>, key: &str, lists: bool) {
+    let mut pace = Pace::new();
+    for document in documents {
+        references.add(document.get(key), lists);
+        drop(document);
+        pace.step().await;
+    }
 }
 
 impl Relationships {
@@ -350,7 +381,7 @@ impl Relationships {
             leaf.push(Query::select([document::ID]));
             leaf.push(Query::limit(i64::MAX));
             let matching_docs = db.silent(db.skip_relationships(db.find(&current, leaf, PermissionType::Read))).await?;
-            let mut matching_ids = ids_of(&matching_docs);
+            let mut matching_ids = ids_of(matching_docs).await;
             if matching_ids.is_empty() {
                 return Ok(None);
             }
@@ -360,7 +391,7 @@ impl Relationships {
                 let link_two_way_key = link_relationship.two_way_key.clone().unwrap_or_default();
 
                 if reversed(link_relationship.kind, *side) {
-                    let mut parent_ids = Vec::new();
+                    let mut parent_ids = References::default();
                     if link_relationship.kind == RelationshipType::ManyToMany {
                         let from = db.silent(db.get_collection(link_from)).await?;
                         let to = db.silent(db.get_collection(link_to)).await?;
@@ -375,9 +406,7 @@ impl Relationships {
                                 })
                             })
                             .await?;
-                        for junction_doc in &junction_docs {
-                            add_references(&mut parent_ids, junction_doc.get(&link_two_way_key), false);
-                        }
+                        add_references(&mut parent_ids, junction_docs, &link_two_way_key, false).await;
                     } else {
                         let child_docs = self
                             .read_by_ids(db, &matching_ids, |chunk| -> BoxFuture<'_, Result<Vec<Document>>> {
@@ -389,11 +418,9 @@ impl Relationships {
                                 ))))
                             })
                             .await?;
-                        for doc in &child_docs {
-                            add_references(&mut parent_ids, doc.get(&link_two_way_key), true);
-                        }
+                        add_references(&mut parent_ids, child_docs, &link_two_way_key, true).await;
                     }
-                    matching_ids = parent_ids;
+                    matching_ids = parent_ids.ids;
                 } else {
                     let parent_docs = self
                         .read_by_ids(db, &matching_ids, |chunk| -> BoxFuture<'_, Result<Vec<Document>>> {
@@ -409,7 +436,7 @@ impl Relationships {
                             ))))
                         })
                         .await?;
-                    matching_ids = ids_of(&parent_docs);
+                    matching_ids = ids_of(parent_docs).await;
                 }
 
                 if matching_ids.is_empty() {
@@ -466,7 +493,7 @@ impl Relationships {
                     vec![Query::select([document::ID]), Query::limit(i64::MAX)],
                 )
                 .await?;
-            let matching_ids = ids_of(&matching_docs);
+            let matching_ids = ids_of(matching_docs).await;
             if matching_ids.is_empty() {
                 return Ok(None);
             }
@@ -484,28 +511,18 @@ impl Relationships {
                 })
                 .await?;
 
-            let mut parent_ids = Vec::new();
-            for junction_doc in &junction_docs {
-                add_references(&mut parent_ids, junction_doc.get(&two_way_key), false);
-            }
-            return Ok((!parent_ids.is_empty()).then(|| (document::ID.to_owned(), parent_ids)));
+            let mut parent_ids = References::default();
+            add_references(&mut parent_ids, junction_docs, &two_way_key, false).await;
+            return Ok((!parent_ids.ids.is_empty()).then(|| (document::ID.to_owned(), parent_ids.ids)));
         }
 
         if needs_parent_resolution {
-            let matching_docs = self
-                .find_related(
-                    &db,
-                    related_collection,
-                    &related_queries,
-                    path_ids.as_deref(),
-                    vec![Query::limit(i64::MAX)],
-                )
-                .await?;
-            let mut parent_ids = Vec::new();
-            for doc in &matching_docs {
-                add_references(&mut parent_ids, doc.get(&two_way_key), true);
-            }
-            return Ok((!parent_ids.is_empty()).then(|| (document::ID.to_owned(), parent_ids)));
+            let queries = vec![Query::select([document::ID, two_way_key.as_str()]), Query::limit(i64::MAX)];
+            let read = self.find_related(&db, related_collection, &related_queries, path_ids.as_deref(), queries);
+            let matching_docs = db.selecting_relationship_columns(read).await?;
+            let mut parent_ids = References::default();
+            add_references(&mut parent_ids, matching_docs, &two_way_key, true).await;
+            return Ok((!parent_ids.ids.is_empty()).then(|| (document::ID.to_owned(), parent_ids.ids)));
         }
 
         let matching_docs = self
@@ -517,7 +534,7 @@ impl Relationships {
                 vec![Query::select([document::ID]), Query::limit(i64::MAX)],
             )
             .await?;
-        let matching_ids = ids_of(&matching_docs);
+        let matching_ids = ids_of(matching_docs).await;
         Ok((!matching_ids.is_empty()).then(|| (relationship_key.to_owned(), matching_ids)))
     }
 

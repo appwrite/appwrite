@@ -16,3 +16,6 @@ thiserror.workspace = true
 [package.metadata.utopia]
 category = "data"
 php-sync = "ec474f794b02055fc53040441c8063e0be767c86"
+
+[lints]
+workspace = true

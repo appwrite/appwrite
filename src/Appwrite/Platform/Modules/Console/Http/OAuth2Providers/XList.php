@@ -85,8 +85,8 @@ class XList extends Action
     }
 
     /**
-     * Adds each field's type and allowed values, read from the validator the
-     * update endpoint applies, so the form always sends what the server accepts.
+     * Adds each field's type, allowed values and item limit, matching what the
+     * update endpoint accepts, so the form always sends what the server accepts.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -117,6 +117,7 @@ class XList extends Action
             $parameters[] = \array_merge($parameter, [
                 'type' => $type,
                 'values' => $validator instanceof WhiteList ? \array_values($validator->getList()) : [],
+                'max' => $parameter['max'] ?? 0,
             ]);
         }
 

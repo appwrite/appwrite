@@ -214,7 +214,10 @@ impl Relationships {
 
     /// `authorizeRelatedDocument()`; `writes` is whether the link writes the
     /// related document or a junction row.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn authorize_related_document(
         &self,
         db: &Database,

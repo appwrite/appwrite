@@ -32,7 +32,7 @@ To keep the project, claim it before the deadline.
 {% video src="/images/docs/zero/ai-demo.mp4" title="A coding agent creates a Zero project, builds a guestbook, and returns the site link and the claim link" autoplay=true /%}
 {% /only_light %}
 
-Prompt a coding agent with terminal access, such as Claude Code, Codex, or Cursor, to build the app on Appwrite Zero.
+Prompt a coding agent with terminal access, such as Claude Code, Codex, or Grok Build, to build the app on Appwrite Zero.
 
 The agent creates the project, builds and deploys the tables, functions, and sites the app needs, and returns a site link alongside a claim link. Because the CLI saves the project's API key in its session, later CLI commands run by the agent use it.
 

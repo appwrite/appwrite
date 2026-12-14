@@ -39,6 +39,8 @@ class Cache
         $this->telemetry = $telemetry;
         $this->operationDuration = null;
         $this->loadResults = null;
+        // Temporary, while the cache moves off igbinary: see Compat::observe().
+        Codec\Compat::observe($telemetry);
 
         if ($this->adapter instanceof Feature\Telemetry) {
             $this->adapter->setTelemetry($telemetry);
@@ -239,6 +241,9 @@ class Cache
     /** @param array<int|string, mixed>|string $data */
     public function compareAndSwap(string $key, array|string $data, string $version): string|false
     {
+        if ($data === '' || $data === '0') {
+            return false;
+        }
         $key = $this->key($key);
 
         return $this->versionedAdapter()->compareAndSwap($key, $data, '', $version);

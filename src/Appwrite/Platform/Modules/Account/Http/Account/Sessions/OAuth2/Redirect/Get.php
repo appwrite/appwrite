@@ -157,6 +157,19 @@ class Get extends Base
         $appSecret = $project->getAttribute('oAuthProviders', [])[$provider . 'Secret'] ?? '{}';
         $providerEnabled = $project->getAttribute('oAuthProviders', [])[$provider . 'Enabled'] ?? false;
 
+        // Secrets stored before 1.9 are encrypted on their own; a failure to decrypt is reported once the failure redirect is available
+        $legacySecretFailed = false;
+        if (\is_array($appSecret) && isset($appSecret['version'])) {
+            $key = System::getEnv('_APP_OPENSSL_KEY_V' . $appSecret['version']);
+            $iv = \hex2bin($appSecret['iv']);
+            $tag = \hex2bin($appSecret['tag']);
+            $appSecret = empty($key) || $iv === false || $tag === false ? false : OpenSSL::decrypt($appSecret['data'], $appSecret['method'], $key, 0, $iv, $tag);
+            if ($appSecret === false) {
+                $legacySecretFailed = true;
+                $appSecret = '';
+            }
+        }
+
         $definition = $this->getOAuth2Provider($provider);
         $className = $definition['class'] ?? null;
         if ($className === null || !\class_exists($className)) {
@@ -282,9 +295,8 @@ class Get extends Base
             $failureRedirect(Exception::USER_OAUTH2_PROVIDER_ERROR, 'Missing OAuth2 code. Please contact the Appwrite team for additional support.');
         }
 
-        if (!empty($appSecret) && isset($appSecret['version'])) {
-            $key = System::getEnv('_APP_OPENSSL_KEY_V' . $appSecret['version']);
-            $appSecret = OpenSSL::decrypt($appSecret['data'], $appSecret['method'], $key, 0, \hex2bin($appSecret['iv']), \hex2bin($appSecret['tag']));
+        if ($legacySecretFailed) {
+            $failureRedirect(Exception::GENERAL_SERVER_ERROR, 'Failed to decrypt the OAuth2 provider secret.');
         }
 
         $accessToken = '';
