@@ -35,7 +35,7 @@ permissions:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     outputs:
       server: ${{ steps.changes.outputs.server }}
       extension: ${{ steps.changes.outputs.extension }}
@@ -72,7 +72,7 @@ jobs:
       contents: read
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a345acffa64b0eaede81a3d9aae6141214d9c8fc" # v2.6.0
     with:
-      runs-on: ubuntu-24.04
+      runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-dependencies/runner=standard', github.run_id) || 'ubuntu-24.04' }}
 
   security:
     name: Checks / Image
@@ -266,7 +266,7 @@ jobs:
 
   workflows:
     name: Checks / Workflows
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-workflows/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -285,7 +285,7 @@ jobs:
     name: Checks / Rules
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-rules/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       security-events: write
@@ -2370,7 +2370,7 @@ jobs:
       - e2e_security
       - e2e_service
       - e2e_grouped
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-gate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Check results
         env:
