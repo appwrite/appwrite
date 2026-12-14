@@ -1,4 +1,4 @@
-/** Below this, the comment is too vague to act on. */
+/** Below this, or a single word, the comment is too vague to act on. */
 const MIN_DETAIL_LENGTH = 10
 
 export interface DowngradeFeedbackDraft {
@@ -10,5 +10,14 @@ export interface DowngradeFeedbackDraft {
 /** Whether a comment is too short to act on. A nudge, never a block. */
 export function isVagueFeedback(message: string): boolean {
   const text = message.trim()
-  return text.length > 0 && text.length < MIN_DETAIL_LENGTH
+  if (text.length === 0) return false
+  if (text.length < MIN_DETAIL_LENGTH) return true
+  // Segmenter, not spaces: Japanese and Chinese have none between words.
+  let words = 0
+  for (const { isWordLike } of new Intl.Segmenter(undefined, {
+    granularity: 'word',
+  }).segment(text)) {
+    if (isWordLike && ++words > 1) return false
+  }
+  return true
 }
