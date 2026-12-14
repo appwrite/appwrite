@@ -89,11 +89,7 @@ final class Probe
     {
         $body = $response['body'] ?? null;
 
-        if (\is_array($body)) {
-            return (string) ($body['type'] ?? '');
-        }
-
-        return \is_string($body) && \preg_match("/<span class='type'>([a-z_]+)<\\/span>/", $body, $match) === 1 ? $match[1] : '';
+        return \is_array($body) ? (string) ($body['type'] ?? '') : '';
     }
 
     public function isSuccess(array $response): bool
@@ -110,7 +106,10 @@ final class Probe
 
     public function isMissingRoute(array $response): bool
     {
-        return $this->status($response) === 404 && $this->type($response) === 'general_route_not_found';
+        $body = $response['body'] ?? null;
+        $html = \is_string($body) && \str_contains($body, 'general_route_not_found');
+
+        return $this->status($response) === 404 && ($html || $this->type($response) === 'general_route_not_found');
     }
 
     /**
