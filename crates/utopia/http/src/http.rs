@@ -545,8 +545,7 @@ impl Http {
             let accept = request.header_line_or("accept-encoding", "");
             response.set_compression(&accept, compression);
         }
-        context.set("request", Arc::new(()));
-        context.set("response", Arc::new(()));
+        context.bind_request();
 
         let empty = PathParams::new();
         let none = Params::new();
