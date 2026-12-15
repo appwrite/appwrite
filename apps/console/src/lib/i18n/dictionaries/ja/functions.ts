@@ -132,6 +132,8 @@ export const jaFunctionsDictionary: Record<string, string> = {
   'Failed to delete deployments': 'デプロイの削除に失敗しました',
   'Failed to delete execution': '実行の削除に失敗しました',
   'Failed to delete executions': '実行の削除に失敗しました',
+  'Failed to load execution': '実行の読み込みに失敗しました',
+  'Failed to load log': 'ログの読み込みに失敗しました',
   'Failed to delete function': '関数の削除に失敗しました',
   'Failed to delete functions': '関数の削除に失敗しました',
   'Failed to disconnect repository': 'リポジトリの切断に失敗しました',

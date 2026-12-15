@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -45,13 +45,17 @@ export function RenameEnvironmentDialog({
   // Opening is what seeds the field, so a rename that failed does not reset
   // what the user typed while the dialog stays open. Keyed on the id, not the
   // object: the parent rebuilds the option on every list refetch.
+  const editingId = useRef<string | null>(null)
   useEffect(() => {
-    if (open) {
-      setName(environment?.name ?? '')
-      setError(null)
+    if (!open || !environment) {
+      editingId.current = null
+      return
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seeded by id, not name
-  }, [open, environment?.id])
+    if (editingId.current === environment.id) return
+    editingId.current = environment.id
+    setName(environment.name)
+    setError(null)
+  }, [open, environment])
 
   const handleOpenChange = (newOpen: boolean) => {
     if (!updateEnvironmentMutation.isPending) {

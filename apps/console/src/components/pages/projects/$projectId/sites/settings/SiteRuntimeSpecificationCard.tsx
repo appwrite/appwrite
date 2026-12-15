@@ -34,7 +34,7 @@ export function SiteRuntimeSpecificationCard({
 }: SiteRuntimeSpecificationCardProps) {
   const t = useT()
   const queryClient = useQueryClient()
-  const { project } = useProject(projectId)
+  const { project } = useProject(projectId ?? undefined)
   const { data: specificationsData } = useSiteSpecifications(
     projectId,
     SpecificationType.Runtimes,

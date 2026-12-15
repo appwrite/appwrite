@@ -35,6 +35,7 @@
 //! decorator), both on by default.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod body;
 mod cipher;

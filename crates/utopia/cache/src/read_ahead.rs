@@ -136,6 +136,7 @@ impl<F: Future> Future for Driven<F> {
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
         // SAFETY: `run` is pinned with `self` and never moved out; `scope` is not pinned.
         let this = unsafe { self.get_unchecked_mut() };
+        // SAFETY: `run` is structurally pinned: `this` comes from a pinned `self` and `run` is never moved out.
         let output = unsafe { Pin::new_unchecked(&mut this.run) }.poll(cx);
         if output.is_pending() {
             // The loads the work started in this poll are sent now, before the task waits.

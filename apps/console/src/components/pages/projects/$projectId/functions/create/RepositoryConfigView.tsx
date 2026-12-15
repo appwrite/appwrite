@@ -5,6 +5,7 @@
  * Runtime detection, branch/root, domain, variables, then create + VCS deployment.
  */
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
@@ -49,8 +50,12 @@ import {
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ID, VCSDetectionType, VCSReferenceType } from '@appwrite.io/console'
-import type { Models } from '@appwrite.io/console'
+import {
+  ID,
+  Runtime,
+  VCSDetectionType,
+  VCSReferenceType,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   useRepository,
@@ -64,7 +69,10 @@ import {
   nextFrameworkDefault,
 } from './_components/FrameworkSelect'
 import { VcsInstallationErrorAlert } from '@/components/global/shared/VcsInstallationError'
-import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
+import {
+  getErrorMessage,
+  getVcsInstallationErrorKind,
+} from '@/lib/utils/error-formatting'
 import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnect'
 import { cn } from '@/lib/utils'
 
@@ -73,7 +81,7 @@ import { useFunctionWizard } from './WizardContext'
 import { useT } from '@/lib/i18n/translate'
 import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
-import { getVcsProvider } from '@/lib/vcs/providers'
+import { getRepositoryUrl, getVcsProvider } from '@/lib/vcs/providers'
 import { validateVariables } from '@/lib/variables'
 import {
   CreateReviewSwitch,
@@ -218,45 +226,36 @@ export function RepositoryConfigView({
         throw new Error('Missing required parameters')
       }
       const projectSdk = sdk.forProject(projectId)
-      const result = await projectSdk.vcs.createRepositoryDetection({
+      return await projectSdk.vcs.createRepositoryDetection({
         installationId,
         providerRepositoryId,
         type: VCSDetectionType.Runtime,
         providerRootDirectory: rootDirectory,
       })
-      return result as Models.DetectionFramework & {
-        runtime?: string
-        entrypoint?: string
-        commands?: string
-      }
     },
     onSuccess: (data) => {
-      const r = data as {
-        runtime?: string
-        entrypoint?: string
-        commands?: string
-      }
+      if (!('runtime' in data)) return
       // A picked framework wins over detection.
       const chosen = selectedFrameworkRef.current
-      if (r.runtime && (!chosen || chosen.runtimes.includes(r.runtime))) {
-        setRuntime(r.runtime)
+      if (data.runtime && (!chosen || chosen.runtimes.includes(data.runtime))) {
+        setRuntime(data.runtime)
       }
       if (chosen) return
       detectedRef.current = {
-        entrypoint: r.entrypoint ?? '',
-        commands: r.commands ?? '',
+        entrypoint: data.entrypoint ?? '',
+        commands: data.commands ?? '',
       }
-      if (r.entrypoint != null) setEntrypoint(r.entrypoint)
-      if (r.commands != null) setCommands(r.commands)
+      if (data.entrypoint != null) setEntrypoint(data.entrypoint)
+      if (data.commands != null) setCommands(data.commands)
     },
   })
 
+  const detectRuntime = useEventCallback(() => {
+    if (!runtime) detectRuntimeMutation.mutate()
+  })
   useEffect(() => {
-    if (installationId && providerRepositoryId && !runtime) {
-      detectRuntimeMutation.mutate()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [installationId, providerRepositoryId])
+    if (installationId && providerRepositoryId) detectRuntime()
+  }, [installationId, providerRepositoryId, detectRuntime])
 
   // Both calls refresh the installation token, so either one can be the first
   // to report that the installation itself is what broke. Left unread, runtime
@@ -274,10 +273,12 @@ export function RepositoryConfigView({
   // The search params carry the repository, so the current URL is where the
   // user should land after re-authorizing.
   const {
+    installation,
     provider: installationProvider,
     organization: installationOrganization,
     reconnectUrl,
   } = useVcsInstallationReconnect(projectId, installationId)
+  const repositoryUrl = getRepositoryUrl(repository, installation)
 
   const handleInstallationRetry = () => {
     refetchRepository()
@@ -293,7 +294,8 @@ export function RepositoryConfigView({
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {
-    if (!projectId || !functionName || !runtime) {
+    const selectedRuntime = Object.values(Runtime).find((id) => id === runtime)
+    if (!projectId || !functionName || !selectedRuntime) {
       toast.error(t('Please fill in function name and runtime'))
       return
     }
@@ -327,7 +329,7 @@ export function RepositoryConfigView({
       await projectSdk.functions.create({
         functionId: finalFunctionId,
         name: functionName.trim(),
-        runtime: runtime as unknown,
+        runtime: selectedRuntime,
         execute: isPublic ? ['any'] : [],
         enabled: true,
         entrypoint: entrypoint.trim() || undefined,
@@ -383,7 +385,7 @@ export function RepositoryConfigView({
         search: { functionId: finalFunctionId, deploymentId: deployment.$id },
       })
     } catch (err: unknown) {
-      toast.error(err?.message || t('Failed to create function'))
+      toast.error(getErrorMessage(err, t('Failed to create function')))
       // The function exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the function instead.
       if (created) {
@@ -441,9 +443,9 @@ export function RepositoryConfigView({
               )}
             </p>
           </div>
-          {repository?.url && (
+          {repositoryUrl && (
             <a
-              href={repository.url}
+              href={repositoryUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
