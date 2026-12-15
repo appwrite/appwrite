@@ -38,6 +38,12 @@ class PlatformWeb extends PlatformBase
                 'default' => '',
                 'example' => 'app.example.com',
             ])
+            ->addRule('integrity', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Captcha provider that verifies requests from this web app: turnstile or recaptcha. Empty when none is set up.',
+                'default' => '',
+                'example' => 'turnstile',
+            ])
             // Backwards compatibility
             ->addRule('key', [
                 'hidden' => true,
