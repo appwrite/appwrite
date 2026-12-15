@@ -246,9 +246,6 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Every init hook is bound to a group (`api`, `web`, ...): a route
             // outside them (the OAuth2 callbacks) runs its action alone.
             if context.route.has_group(Group::Api) {
-                if let Some(check) = context.route.labels.before_auth {
-                    check(&mut context)?;
-                }
                 authenticate(&mut context, !unmatched).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
@@ -356,6 +353,9 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
             crate::ErrorType::GeneralBadRequest,
             unported::InvalidFormEncoding.message(),
         ));
+    }
+    if let Some(check) = context.route.labels.before_auth {
+        check(context)?;
     }
     let supplied_project = supplied_project?;
     let rule = rule?;

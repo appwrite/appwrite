@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use appwrite_core::shadow::Shadow;
 use support::{
-    ADA, Commands, CountingCache, effects, fake_redis, get, key, platform, pools, remove_databases, rows, seed, settle,
+    ADA, Commands, CountingCache, collection_of, column, document, effects, fake_redis, get, key, platform, pools,
+    remove_databases, rows, seed, settle,
 };
 
 const READS: [&str; 9] = [
@@ -265,4 +266,66 @@ async fn a_replayed_create_takes_the_id_php_generated() {
     assert_eq!(cache.writes(), 0, "a replayed create wrote to the cache");
     assert_eq!(shadow.blocked_total(), 0, "a replayed create attempted a write the guards had to refuse");
     remove_databases("shadow-create-ids");
+}
+
+/// A replay's values that JSON cannot hold, such as a geometry's bytes, arrive as base64 and are
+/// read as what they stand for. A text column here, as SQLite has no geometries.
+#[utopia_async::test]
+async fn a_replay_reads_the_values_sent_as_base64() {
+    let pools = pools("shadow-base64").await;
+    let seeded = seed(&pools).await;
+    let columns = vec![
+        column(utopia_database::Attribute::string("text", 128), "string"),
+        column(utopia_database::Attribute::string("spot", 128), "string"),
+    ];
+    let places = collection_of(&seeded.db, &seeded.legacy, "legacy", "places", &[], false, true, columns).await;
+    seeded.db.create_document(&places, document("p1", &[], &[("text", "live".into())])).await.unwrap();
+    let before = rows(&seeded).await;
+    let key = key(&["documents.write"]);
+    let shadow = Arc::new(Shadow::new("shadow-key"));
+    let shadowed =
+        platform(&pools, Arc::new(CountingCache::default()), fake_redis(Commands::default()), Some(shadow.clone()))
+            .await;
+    let row = serde_json::json!({
+        "$id": "p1",
+        "$sequence": "1",
+        "$createdAt": "2026-12-01 00:00:00.000",
+        "$updatedAt": "2026-12-01 00:00:00.000",
+        "$permissions": [],
+        "text": "old",
+        "spot": "aGVyZQ==",
+    });
+    for (method, body, status) in [("PATCH", r#"{"data":{"text":"new"}}"#, 200), ("DELETE", "", 204)] {
+        let copy = serde_json::json!({
+            "state": {places.as_str(): {"p1": row}},
+            "base64": {places.as_str(): {"p1": ["spot"]}},
+            "ids": [],
+            "contentType": "application/json",
+            "body": body,
+        });
+        let headers = [
+            ("x-appwrite-key", key.as_str()),
+            ("x-appwrite-shadow", "1"),
+            ("x-appwrite-shadow-key", "shadow-key"),
+            ("x-appwrite-shadow-effects", "1"),
+        ];
+        let answer = support::send_raw(
+            &shadowed,
+            method,
+            "/v1/databases/legacy/collections/places/documents/p1",
+            &headers,
+            "application/vnd.appwrite.shadow+json",
+            copy.to_string().as_bytes(),
+        )
+        .await;
+        assert_eq!(answer.body["status"], status, "{method}: {}", answer.raw);
+        if method == "PATCH" {
+            assert_eq!(answer.body["body"]["text"], "new", "{}", answer.raw);
+            assert_eq!(answer.body["body"]["spot"], "here", "{}", answer.raw);
+        }
+    }
+    settle().await;
+    assert_eq!(rows(&seeded).await, before, "a replay changed the databases");
+    assert_eq!(shadow.blocked_total(), 0, "a replay attempted a write the guards had to refuse");
+    remove_databases("shadow-base64");
 }

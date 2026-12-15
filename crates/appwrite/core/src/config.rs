@@ -297,6 +297,8 @@ pub struct Config {
     /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
     /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
     pub profiling: Option<crate::profiling::Settings>,
+    pub queue_executions: String,
+    pub executions_limit_on_route: bool,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -507,6 +509,8 @@ impl Config {
             fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
             profiling: crate::profiling::Settings::from_env(),
+            queue_executions: env_or("_APP_EXECUTIONS_QUEUE_NAME", "v1-executions").into_owned(),
+            executions_limit_on_route: env_or("_APP_EXECUTIONS_LIMIT_ON_ROUTE", "disabled") == "enabled",
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),

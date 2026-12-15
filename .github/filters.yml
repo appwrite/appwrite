@@ -91,7 +91,6 @@ Events:
   - 'src/Appwrite/Platform/Modules/Storage/**'
   - 'src/Appwrite/Platform/Modules/Teams/**'
   - 'src/Appwrite/Platform/Modules/Users/**'
-  - 'src/Appwrite/Platform/Workers/Webhooks.php'
   - 'apps/worker-webhooks/**'
   - 'src/Appwrite/Platform/Tasks/QueueRetry.php'
   - 'src/Appwrite/Databases/**'

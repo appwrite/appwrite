@@ -11,6 +11,7 @@ use Utopia\Domains\Registrar\Price;
 use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 
 class Registrar
 {
@@ -118,6 +119,24 @@ class Registrar
     public function updateNameservers(string $domain, array $nameservers): array
     {
         return $this->adapter->updateNameservers($domain, $nameservers);
+    }
+
+    /**
+     * Contacts whose email verification is still pending
+     *
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        return $this->adapter->getUnverifiedContacts();
+    }
+
+    /**
+     * Send the verification email of a pending contact again
+     */
+    public function resendVerification(string $verificationId): bool
+    {
+        return $this->adapter->resendVerification($verificationId);
     }
 
     /**

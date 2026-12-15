@@ -611,17 +611,16 @@ async fn fail_before_execution(
     dispatch_execution_completed(state, span, project, function, &execution, spec).await;
 }
 
-/// Executes a function via the OpenRuntimes Executor and dispatches all post-execution events.
-///
-/// Only returns `Err` **before** the Executor is called. Once the Executor call begins, any error
-/// is recorded onto the execution document and acknowledged so user code is never run twice.
+/// Build the worker inputs without opening a connection to any service.
 #[expect(clippy::too_many_arguments)]
-async fn execute(
-    state: &AppState,
-    span: &Span,
+fn prepare_execution(
+    key: &str,
+    domain: &str,
+    protocol: &str,
+    runtime: &appwrite_runtimes::RuntimeInfo,
+    deployment: &DeploymentPayload,
     project: &ProjectContext,
     function: &FunctionRecord,
-    embedded_deployment: Option<DeploymentPayload>,
     trigger: &str,
     path: &str,
     method: &str,
@@ -632,48 +631,15 @@ async fn execute(
     jwt: Option<&str>,
     event: Option<&str>,
     event_data: Option<&str>,
-    execution_id: Option<&str>,
+    execution_id: &str,
     created_at: Option<&str>,
-) -> Result<(), (QueueFailure, String)> {
+) -> Result<(Map<String, Value>, ExecutionRequest), (QueueFailure, String)> {
     let mut headers = strip_reserved_headers(raw_headers, &["x-appwrite-client-ip"]);
     let spec = specification(&function.runtime_specification);
-
-    span.set("function.id", function.id.as_str());
-    span.set("deployment.id", function.deployment_id.as_str());
-    span.set("execution.trigger", trigger);
-
-    // Resolve deployment: prefer embedded payload (zero DB reads on `http`), else query Project DB.
-    let deployment = match embedded_deployment {
-        Some(dep) => Some(dep),
-        None => {
-            state.db.get_deployment(project, &function.deployment_id).await.map_err(|e| (QueueFailure::Retry, e))?
-        }
-    };
-
-    let Some(deployment) = deployment else {
-        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    };
-    if deployment.resource_id != function.id {
-        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    }
-    if deployment.status != "ready" {
-        let msg = "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    }
-
-    let Some(runtime) = state.runtimes.get(&function.version, &function.runtime) else {
-        return Err((QueueFailure::Retry, format!("Runtime \"{}\" is not supported", function.runtime)));
-    };
-
     // Mint ephemeral API key JWT (`API_KEY_EPHEMERAL . "_" . jwt`).
     let jwt_expiry = function.timeout.saturating_add(60);
     let api_key_jwt = sign_hs256(
-        &state.keys.current,
+        key,
         json!({
             KEY_PURPOSE_CLAIM: KEY_PURPOSE,
             "projectId": project.id,
@@ -684,10 +650,7 @@ async fn execute(
     )
     .map_err(|e| (QueueFailure::Retry, format!("sign ephemeral api key: {e}")))?;
 
-    let execution_id = execution_id.map(str::to_owned).unwrap_or_else(|| id::unique().unwrap_or_default());
-    span.set("execution.id", execution_id.as_str());
-
-    headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
+    headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.to_owned()));
     headers.insert("x-appwrite-key".into(), Value::String(format!("{API_KEY_EPHEMERAL}_{api_key_jwt}")));
     headers.insert("x-appwrite-trigger".into(), Value::String(trigger.to_owned()));
     headers.insert("x-appwrite-event".into(), Value::String(event.unwrap_or("").to_owned()));
@@ -702,7 +665,7 @@ async fn execute(
     let permissions = if user.id.is_empty() { json!([]) } else { json!([format!("read(\"user:{}\")", user.id)]) };
 
     let mut execution = Map::new();
-    execution.insert("$id".into(), Value::String(execution_id.clone()));
+    execution.insert("$id".into(), Value::String(execution_id.to_owned()));
     execution.insert("$permissions".into(), permissions);
     execution.insert("$createdAt".into(), Value::String(created_at.unwrap_or(&now).to_owned()));
     execution.insert("$updatedAt".into(), Value::String(now));
@@ -743,9 +706,8 @@ async fn execute(
     for (k, v) in &function.vars {
         vars.insert(k.clone(), Value::String(v.clone()));
     }
-    let api_hostname =
-        platform.get("apiHostname").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&state.config.domain);
-    let endpoint = format!("{}://{api_hostname}/v1", state.config.protocol());
+    let api_hostname = platform.get("apiHostname").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(domain);
+    let endpoint = format!("{}://{api_hostname}/v1", protocol);
 
     vars.insert("APPWRITE_FUNCTION_API_ENDPOINT".into(), Value::String(endpoint));
     vars.insert("APPWRITE_FUNCTION_ID".into(), Value::String(function.id.clone()));
@@ -776,32 +738,114 @@ async fn execute(
     let runtime_entrypoint =
         if function.version == "v2" { String::new() } else { format!("nohup helpers/start.sh \"{cmd}\"") };
 
+    let request = ExecutionRequest {
+        project_id: project.id.clone(),
+        deployment_id: deployment.id.clone(),
+        body: (!body.is_empty()).then(|| body.to_owned()),
+        variables: vars,
+        timeout: function.timeout,
+        image: runtime.image.clone(),
+        source: deployment.build_path.clone(),
+        entrypoint: deployment.entrypoint.clone(),
+        version: function.version.clone(),
+        path: path.to_owned(),
+        method: method.to_owned(),
+        headers,
+        cpus: spec.cpus,
+        memory: spec.memory,
+        logging: function.logging,
+        runtime_entrypoint,
+    };
+    Ok((execution, request))
+}
+
+/// Executes a function via the OpenRuntimes Executor and dispatches all post-execution events.
+///
+/// Only returns `Err` **before** the Executor is called. Once the Executor call begins, any error
+/// is recorded onto the execution document and acknowledged so user code is never run twice.
+#[expect(clippy::too_many_arguments)]
+async fn execute(
+    state: &AppState,
+    span: &Span,
+    project: &ProjectContext,
+    function: &FunctionRecord,
+    embedded_deployment: Option<DeploymentPayload>,
+    trigger: &str,
+    path: &str,
+    method: &str,
+    raw_headers: &Map<String, Value>,
+    platform: &Map<String, Value>,
+    data: Option<&str>,
+    user: &UserContext,
+    jwt: Option<&str>,
+    event: Option<&str>,
+    event_data: Option<&str>,
+    execution_id: Option<&str>,
+    created_at: Option<&str>,
+) -> Result<(), (QueueFailure, String)> {
+    let spec = specification(&function.runtime_specification);
+
+    span.set("function.id", function.id.as_str());
+    span.set("deployment.id", function.deployment_id.as_str());
+    span.set("execution.trigger", trigger);
+
+    // Resolve deployment: prefer embedded payload (zero DB reads on `http`), else query Project DB.
+    let deployment = match embedded_deployment {
+        Some(dep) => Some(dep),
+        None => {
+            state.db.get_deployment(project, &function.deployment_id).await.map_err(|e| (QueueFailure::Retry, e))?
+        }
+    };
+
+    let Some(deployment) = deployment else {
+        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
+        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        return Ok(());
+    };
+    if deployment.resource_id != function.id {
+        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
+        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        return Ok(());
+    }
+    if deployment.status != "ready" {
+        let msg = "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again.";
+        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        return Ok(());
+    }
+
+    let Some(runtime) = state.runtimes.get(&function.version, &function.runtime) else {
+        return Err((QueueFailure::Retry, format!("Runtime \"{}\" is not supported", function.runtime)));
+    };
+
+    let execution_id = execution_id.map(str::to_owned).unwrap_or_else(|| id::unique().unwrap_or_default());
+    span.set("execution.id", execution_id.as_str());
+    let (mut execution, request) = prepare_execution(
+        &state.keys.current,
+        &state.config.domain,
+        state.config.protocol(),
+        runtime,
+        &deployment,
+        project,
+        function,
+        trigger,
+        path,
+        method,
+        raw_headers,
+        platform,
+        data,
+        user,
+        jwt,
+        event,
+        event_data,
+        &execution_id,
+        created_at,
+    )?;
+
     // --- Point of no return: Executor call begins ---
     let duration_start = microtime_now();
     let mut exec_error: Option<(String, i64)> = None;
 
-    match state
-        .executor
-        .create_execution(ExecutionRequest {
-            project_id: project.id.clone(),
-            deployment_id: deployment.id.clone(),
-            body: (!body.is_empty()).then(|| body.to_owned()),
-            variables: vars,
-            timeout: function.timeout,
-            image: runtime.image.clone(),
-            source: deployment.build_path.clone(),
-            entrypoint: deployment.entrypoint.clone(),
-            version: function.version.clone(),
-            path: path.to_owned(),
-            method: method.to_owned(),
-            headers,
-            cpus: spec.cpus,
-            memory: spec.memory,
-            logging: function.logging,
-            runtime_entrypoint,
-        })
-        .await
-    {
+    match state.executor.create_execution(request).await {
         Ok(mut resp) => {
             let status = if resp.status_code >= 500 { "failed" } else { "completed" };
             resp.headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));

@@ -199,6 +199,8 @@ error_types! {
     StorageInvalidAppwriteId => ("storage_invalid_appwrite_id", 400, "The value for x-appwrite-id header is invalid. Please check the value of the x-appwrite-id header is a valid id and not unique()."),
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
+    FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
+    BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),

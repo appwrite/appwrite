@@ -1,5 +1,5 @@
 //! Platform and project database access backed by `utopia-database` (`Database`,
-//! `hook::Permissions`, `hook::Tenancy`, pooled MySQL/MariaDB/PostgreSQL adapters via
+//! `hook::Permissions`, `hook::Tenancy`, pooled MySQL/MariaDB/PostgreSQL/MongoDB adapters via
 //! `utopia-pools`, and `utopia-cache` document + query invalidation).
 
 use std::collections::HashMap;
@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use php_std::json::Flags as JsonFlags;
 use serde_json::{Map, Value};
 use utopia_cache::Cache;
+use utopia_database::adapter::mongo::{Mongo, from_client as mongo_err};
 use utopia_database::adapter::pool::{Pool as DbPool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
@@ -195,13 +196,59 @@ struct ShardPool {
 impl ShardPool {
     async fn connect(name: &str, raw_dsn: &str, default_schema: &str, size: usize) -> Result<Self, String> {
         let dsn = Dsn::parse(raw_dsn).map_err(|e| format!("invalid database DSN: {e}"))?;
+        let schema = dsn_schema(raw_dsn, default_schema);
+
+        if dsn.scheme() == "mongodb" {
+            let user = dsn.user().map(|u| String::from_utf8_lossy(u).into_owned()).unwrap_or_default();
+            let pass = dsn.password().map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default();
+            let mut cfg =
+                utopia_mongo::Config::new(&schema, dsn.host(), i64::from(dsn.port().unwrap_or(27017)), user, pass);
+            if let Ok(Some(auth_source)) = dsn.param("authSource") {
+                let auth_source = String::from_utf8_lossy(auth_source);
+                if !auth_source.is_empty() {
+                    cfg.auth_source = Some(auth_source.into_owned());
+                }
+            }
+            let tls_param = dsn.param("tls").ok().flatten().or_else(|| dsn.param("ssl").ok().flatten());
+            if let Some(raw_tls) = tls_param {
+                let v = String::from_utf8_lossy(raw_tls);
+                if v.eq_ignore_ascii_case("true") || v == "1" {
+                    cfg.tls = true;
+                }
+            }
+
+            let client = Arc::new(
+                utopia_mongo::Client::new(cfg)
+                    .map_err(mongo_err)
+                    .map_err(|e| format!("mongodb client init ({name}): {e}"))?,
+            );
+            let schema_clone = schema.clone();
+            let pool = ResourcePool::new(
+                Channel::new(),
+                name,
+                size.max(1),
+                move || {
+                    let (client, db_name) = (client.clone(), schema_clone.clone());
+                    async move {
+                        let adapter = Mongo::new(client).await?;
+                        adapter.set_database(&db_name);
+                        Ok::<_, utopia_database::Error>(Pooled::new(adapter))
+                    }
+                },
+                10.0,
+            )
+            .map_err(|e| format!("database pool init ({name}): {e}"))?;
+
+            DbPool::new(pool.clone()).warm().await.map_err(|e| format!("database warm ({name}): {e}"))?;
+            return Ok(Self { pool, schema });
+        }
+
         let engine = match dsn.scheme() {
             "mariadb" => Engine::MariaDb,
             "mysql" => Engine::MySql,
             "postgresql" | "postgres" | "pgsql" => Engine::Postgres,
             scheme => return Err(format!("unsupported database scheme '{scheme}'")),
         };
-        let schema = dsn_schema(raw_dsn, default_schema);
         let mut cfg = match engine {
             Engine::MariaDb | Engine::MySql => DriverConfig::mysql(dsn.host(), dsn.port().unwrap_or(3306)),
             _ => DriverConfig::postgres(dsn.host(), dsn.port().unwrap_or(5432)),
@@ -300,8 +347,9 @@ impl Databases {
     }
 
     fn project_db(&self, project: &ProjectContext) -> Result<Database, String> {
-        let tenant =
-            project.sequence.parse::<i64>().map_err(|_| format!("invalid project sequence '{}'", project.sequence))?;
+        if project.sequence.is_empty() {
+            return Err("empty project sequence".to_owned());
+        }
         let (pool_name, namespace) = resolve_shard_target(&project.database, &self.migration_mapping)?;
         let (resolved_name, shard) = match self.shards.get(&pool_name) {
             Some(s) => (pool_name, s),
@@ -312,10 +360,14 @@ impl Databases {
         };
         let hostname = (!self.is_cloud).then_some(resolved_name.as_str());
         let db = build_database(shard.adapter(hostname), self.cache.clone(), &shard.schema, &namespace)?;
-        let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
-        db.set_shared_tables(true).set_global_collections(&globals).set_tenant(DbValue::Int(tenant));
-        db.add_hook(Hook::write(Arc::new(Tenancy::default()))).map_err(|e| format!("add tenancy hook: {e}"))?;
-        Ok(db)
+        share(db, sequence_value(&project.sequence))
+    }
+}
+
+fn sequence_value(sequence: &str) -> DbValue {
+    match sequence.parse::<i64>() {
+        Ok(id) => DbValue::Int(id),
+        Err(_) => DbValue::Str(DbStr::from(sequence)),
     }
 }
 
@@ -331,6 +383,13 @@ fn build_database(
     db.set_drop_unknown_attributes(true);
     db.set_namespace(namespace);
     db.add_hook(Hook::write(Arc::new(Permissions::new()))).map_err(|e| format!("add permissions hook: {e}"))?;
+    Ok(db)
+}
+
+fn share(db: Database, tenant: DbValue) -> Result<Database, String> {
+    let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
+    db.set_shared_tables(true).set_global_collections(&globals).set_tenant(tenant);
+    db.add_hook(Hook::write(Arc::new(Tenancy::default()))).map_err(|e| format!("add tenancy hook: {e}"))?;
     Ok(db)
 }
 
@@ -513,14 +572,14 @@ async fn find_zero_transfer_secret_on(
     if project_sequence.is_empty() || team_internal_id.is_empty() {
         return Ok(None);
     }
-    let team_seq = match team_internal_id.parse::<i64>() {
-        Ok(id) => id,
-        Err(_) => return Ok(None),
+    let team_seq_query = match team_internal_id.parse::<i64>() {
+        Ok(id) => Query::equal("$sequence", [id]),
+        Err(_) => Query::equal("$sequence", [team_internal_id]),
     };
     let team = db
         .skip_filters(
             None::<&[&str]>,
-            db.find_one("teams", vec![Query::equal("$sequence", [team_seq]), Query::equal("billingPlan", ["zero"])]),
+            db.find_one("teams", vec![team_seq_query, Query::equal("billingPlan", ["zero"])]),
         )
         .await
         .map_err(|e| format!("find zero team: {e}"))?;
@@ -1000,5 +1059,72 @@ mod tests {
         let fresh = api_db.get_document("deployments", "dep1", Vec::new(), false).await.unwrap();
         assert_eq!(doc_str(&fresh, "screenshotLight"), "light1");
         assert_eq!(doc_str(&fresh, "screenshotDark"), "dark1");
+    }
+
+    #[tokio::test]
+    async fn shared_tables_supports_non_numeric_tenant_ids() {
+        assert_eq!(sequence_value("42"), DbValue::Int(42));
+        assert_eq!(sequence_value("65a1b2c3d4e5f60708090a0b"), DbValue::Str(DbStr::from("65a1b2c3d4e5f60708090a0b")));
+
+        let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
+        let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
+        let tenant_a = "65a1b2c3d4e5f60708090a0b";
+        let tenant_b = "65a1b2c3d4e5f60708090a0c";
+
+        // Initialize shared-table global collection schema once with no tenant, matching Appwrite shard setup.
+        let setup_db = build_database(adapter.clone(), cache.clone(), "appwrite", "_1").unwrap();
+        setup_db.set_shared_tables(true);
+        setup_db.create(None).await.unwrap();
+        setup_db
+            .create_collection(
+                Collection::create(
+                    "deployments",
+                    "deployments",
+                    vec![
+                        Attribute::string("resourceId", 64),
+                        Attribute::string("buildLogs", 100_000),
+                        Attribute::string("screenshotLight", 32),
+                        Attribute::string("screenshotDark", 32),
+                    ],
+                    Vec::new(),
+                    None,
+                    true,
+                    DbArray::new(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let db_a =
+            share(build_database(adapter.clone(), cache.clone(), "appwrite", "_1").unwrap(), sequence_value(tenant_a))
+                .unwrap();
+        db_a.create_document(
+            "deployments",
+            Document::from_pairs([("$id", DbValue::from("dep1")), ("resourceId", DbValue::from("site1"))]).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        // Tenant A reads and updates its own shared-table deployment.
+        let found = get_deployment_on(&db_a, "dep1").await.unwrap().unwrap();
+        assert_eq!(found.resource_id, "site1");
+
+        let updated = update_deployment_screenshots_on(&db_a, "dep1", "light1", "dark1").await.unwrap().unwrap();
+        assert_eq!(updated.payload["screenshotLight"], "light1");
+        assert_eq!(updated.payload["screenshotDark"], "dark1");
+
+        // Another ObjectId tenant on the same shared table cannot see tenant A's deployment.
+        let db_b =
+            share(build_database(adapter.clone(), cache.clone(), "appwrite", "_1").unwrap(), sequence_value(tenant_b))
+                .unwrap();
+        assert!(get_deployment_on(&db_b, "dep1").await.unwrap().is_none());
+
+        // Switching back to tenant A still reads the updated deployment.
+        let db_a_reopened =
+            share(build_database(adapter, cache, "appwrite", "_1").unwrap(), sequence_value(tenant_a)).unwrap();
+        let reopened = get_deployment_on(&db_a_reopened, "dep1").await.unwrap().unwrap();
+        assert_eq!(reopened.payload["screenshotLight"], "light1");
+        assert_eq!(reopened.payload["screenshotDark"], "dark1");
     }
 }

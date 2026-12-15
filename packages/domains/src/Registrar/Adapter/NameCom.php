@@ -26,6 +26,7 @@ use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 use Utopia\Psr7\Request\Factory;
 
 class NameCom extends Adapter
@@ -35,6 +36,8 @@ class NameCom extends Adapter
     private const int AVAILABILITY_CACHE_TTL = 60;
 
     private const int TLD_PAGE_SIZE = 1000;
+
+    private const int VERIFICATION_PAGE_SIZE = 1000;
 
     /**
      * TLDs with a minimum term above one year; availability quotes them at that term.
@@ -222,6 +225,81 @@ class NameCom extends Adapter
                 'successful' => false,
                 'error' => $e->getMessage(),
             ];
+        }
+    }
+
+    /**
+     * Contacts whose email verification is still pending, across the account
+     *
+     * Name.com adds a record about every 10 minutes after a registration or a
+     * contact change, and suspends the listed domains once verifyBy passes.
+     *
+     * @see https://docs.name.com/api/v1/reference/contact-verification/list-unverified-contacts
+     *
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        $verifications = [];
+        $page = 1;
+
+        try {
+            do {
+                $result = $this->send('GET', '/core/v1/contacts/unverified?perPage=' . self::VERIFICATION_PAGE_SIZE . "&page={$page}");
+
+                $contacts = $result['unverifiedContacts'] ?? [];
+                foreach (\is_array($contacts) ? $contacts : [] as $contact) {
+                    $id = \is_array($contact) ? $contact['verificationId'] ?? null : null;
+                    if (!\is_array($contact) || (!\is_int($id) && !\is_string($id))) {
+                        continue;
+                    }
+
+                    $email = $contact['email'] ?? '';
+                    $domains = $contact['domains'] ?? [];
+                    $verifyBy = $contact['verifyBy'] ?? null;
+                    $createDate = $contact['createDate'] ?? null;
+
+                    $verifications[] = new Verification(
+                        id: (string) $id,
+                        email: \is_string($email) ? $email : '',
+                        domains: \is_array($domains) ? array_values(array_filter($domains, \is_string(...))) : [],
+                        verifyBy: \is_string($verifyBy) ? new DateTime($verifyBy) : null,
+                        createdAt: \is_string($createDate) ? new DateTime($createDate) : null,
+                    );
+                }
+
+                $nextPage = $result['nextPage'] ?? null;
+                $page = \is_int($nextPage) ? $nextPage : null;
+            } while ($page !== null);
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to list unverified contacts: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+
+        return $verifications;
+    }
+
+    /**
+     * Send the verification email of a pending contact again
+     *
+     * Name.com allows one resend per verification every 15 minutes and
+     * answers a faster one with 429.
+     *
+     * @see https://docs.name.com/api/v1/reference/contact-verification/resend-verification-email
+     *
+     * @return bool Whether an email was sent; false when the contact is already verified
+     */
+    public function resendVerification(string $verificationId): bool
+    {
+        try {
+            $result = $this->send('POST', '/core/v1/contacts/verify/' . rawurlencode($verificationId) . ':resend', []);
+
+            return ($result['sent'] ?? false) === true;
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to resend contact verification: ' . $e->getMessage(), $e->getCode(), $e);
         }
     }
 
@@ -771,7 +849,8 @@ class NameCom extends Adapter
         $body = '';
 
         if ($data !== null && \in_array($method, ['POST', 'PUT', 'PATCH'])) {
-            $jsonData = json_encode($data);
+            // An empty body is an empty JSON object, as the action endpoints expect.
+            $jsonData = $data === [] ? '{}' : json_encode($data);
             if ($jsonData === false) {
                 $jsonError = json_last_error_msg();
                 throw new Exception("Failed to encode request data to JSON: {$jsonError}");

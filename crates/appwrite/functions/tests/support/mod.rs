@@ -150,19 +150,7 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
         if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
             return;
         }
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if line == "\r\n" || line.is_empty() {
-                break;
-            }
-            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse().unwrap();
-            }
-        }
-        let mut body = vec![0; length];
-        reader.read_exact(&mut body).unwrap();
+        let body = read_body(&mut reader);
         let target = request_line.split(' ').nth(1).unwrap_or_default();
         let params = target
             .split_once('?')
@@ -183,6 +171,37 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             return;
         }
     }
+}
+
+fn read_body(reader: &mut BufReader<TcpStream>) -> Vec<u8> {
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    body
+}
+
+/// A single fallback request, echoing the original body as a JSON byte array.
+pub fn fake_php() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        reader.read_line(&mut String::new()).unwrap();
+        let body = serde_json::to_string(&read_body(&mut reader)).unwrap();
+        write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    });
+    endpoint
 }
 
 /// A percent-decoded query string value.
@@ -376,6 +395,7 @@ async fn project_collections(db: &Database) {
         Attribute::string("installationId", 64),
         Attribute::string("search", 16384),
         filtered("vars", "subQueryVariables"),
+        filtered("varsProject", "subQueryProjectVariables"),
     ];
     let deployments = vec![
         Attribute::string("resourceId", 64),
@@ -408,7 +428,15 @@ async fn project_collections(db: &Database) {
         ("deployments", deployments),
         ("variables", variables),
         ("authenticators", vec![Attribute::string("userInternalId", 64)]),
-        ("memberships", vec![Attribute::string("userInternalId", 64)]),
+        (
+            "memberships",
+            vec![
+                Attribute::string("userInternalId", 64),
+                Attribute::string("teamId", 64),
+                Attribute::boolean("confirm"),
+                Attribute::string("roles", 64).array(true),
+            ],
+        ),
         ("targets", vec![Attribute::string("userInternalId", 64)]),
         ("tokens", vec![Attribute::string("userInternalId", 64)]),
         ("challenges", vec![Attribute::string("userInternalId", 64)]),
@@ -431,6 +459,10 @@ fn sequence(document: &Document) -> String {
 
 /// Seeds the databases, outside shadow mode.
 pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
+    seed_with_admin(pools, false).await
+}
+
+pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) -> Seeded {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
@@ -440,25 +472,64 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         Attribute::string("database", 256),
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
+        Attribute::string("parentInternalId", 64),
+        Attribute::string("parentId", 64),
+        Attribute::string("environmentId", 64),
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("keys", "subQueryKeys"),
+        filtered("webhooks", "subQueryWebhooks"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
+    platform
+        .create_collection(collection(
+            "webhooks",
+            vec![
+                Attribute::string("projectInternalId", 64),
+                Attribute::boolean("enabled"),
+                Attribute::string("events", 256).array(true),
+            ],
+        ))
+        .await
+        .unwrap();
     let rules = vec![
         Attribute::string("domain", 256),
+        Attribute::string("type", 64),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
     ];
     platform.create_collection(collection("rules", rules)).await.unwrap();
-    let fields = [
+    let mut fields = vec![
         ("name", Value::from("Functions")),
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
     ];
+    if admin {
+        project_collections(&platform).await;
+        platform.create_collection(collection("teams", vec![Attribute::string("name", 64)])).await.unwrap();
+        let team = platform.create_document("teams", document("org", &[], &[("name", "Test".into())])).await.unwrap();
+        fields.push(("teamInternalId", sequence(&team).as_str().into()));
+        let seq = user(&platform, "admin", "sa", &[("name", "Root".into())]).await;
+        platform
+            .create_document(
+                "memberships",
+                document(
+                    "m1",
+                    &[],
+                    &[
+                        ("teamId", "org".into()),
+                        ("userInternalId", seq.as_str().into()),
+                        ("confirm", true.into()),
+                        ("roles", strings(&["owner"])),
+                    ],
+                ),
+            )
+            .await
+            .unwrap();
+    }
     let project = platform.create_document("projects", document("p1", &readers(&["any"]), &fields)).await.unwrap();
 
     let mut p1 = appwrite_core::database::Project::empty();
@@ -569,14 +640,29 @@ pub async fn platform_with(
     hooks: Arc<dyn Hooks>,
     telemetry: Arc<dyn Telemetry>,
 ) -> Platform {
+    configured_platform(pools, clickhouse, redis_port, shadow, hooks, telemetry, |_| {}).await
+}
+
+pub async fn configured_platform(
+    pools: &HashMap<String, Connections>,
+    clickhouse: Option<&ClickHouse>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    telemetry: Arc<dyn Telemetry>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
+    config.usage_stats = true;
+    config.platform = serde_json::json!({"apiHostname":"localhost"});
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_key = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     config.executions_dsn = clickhouse.map(ClickHouse::dsn).unwrap_or_default();
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let cache: Arc<dyn DynAdapter> = Arc::new(Memory::new());
@@ -627,6 +713,16 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_body(platform, method, target, headers, Bytes::new()).await
+}
+
+pub async fn send_body(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -637,7 +733,7 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();

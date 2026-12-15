@@ -109,16 +109,8 @@ services:
   appwrite-worker-webhooks:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-webhooks/Dockerfile
+    image: appwrite-worker-webhooks-dev
     depends_on:
       - request-catcher-sms
       - request-catcher-webhook
@@ -177,16 +169,8 @@ services:
   appwrite-worker-screenshots:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-screenshots/Dockerfile
+    image: appwrite-worker-screenshots-dev
   appwrite-worker-videos:
     build:
       context: .
