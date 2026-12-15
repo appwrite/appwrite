@@ -383,12 +383,10 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
     let s = |k: &str| a.string(k);
     let this = || object(AdapterObj(adapter.clone()));
     Ok(match method {
-        // ----- Profile -----
         "supports" => adapter.supports(capability(a, "capability")?).into_obj(),
         "capabilities" => Obj::List(adapter.capabilities().iter().map(enums::obj).collect()),
         "limits" => object(LimitsObj(adapter.limits())),
         "hasFeature" => adapter.has_feature(feature(&s("feature")?)?).into_obj(),
-        // ----- Settings -----
         "setAuthorization" => {
             adapter.set_authorization(super::database::authorization(a, "authorization")?);
             this()
@@ -477,7 +475,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             adapter.reset_transforms();
             Obj::null()
         }
-        // ----- Transactions -----
         "startTransaction" => ok(adapter.start_transaction().await)?,
         "commitTransaction" => ok(adapter.commit_transaction().await)?,
         "rollbackTransaction" => ok(adapter.rollback_transaction().await)?,
@@ -490,7 +487,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
                 Err(e) => return Err(Fail::Error(e)),
             }
         }
-        // ----- Databases -----
         "create" => ok(adapter.create(&s("name")?).await)?,
         "update" => ok(adapter.update(&s("name")?, &s("new")?).await)?,
         "exists" => match a.opt_string("collection")? {
@@ -500,7 +496,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
         "collectionExists" => ok(adapter.collection_exists(&s("database")?, &s("collection")?).await)?,
         "list" => ok(adapter.list().await)?,
         "delete" => ok(adapter.delete(&s("name")?).await)?,
-        // ----- Collections -----
         "createCollection" => ok(adapter
             .create_collection(&s("collection")?, &a.list::<Attribute>("attributes")?, &a.list::<Index>("indexes")?)
             .await)?,
@@ -512,7 +507,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
         "getAttributeWidth" => ok(adapter.attribute_width(&collection(a, "collection")?))?,
         "getCountOfAttributes" => ok(adapter.count_of_attributes(&collection(a, "collection")?))?,
         "getCountOfIndexes" => ok(adapter.count_of_indexes(&collection(a, "collection")?))?,
-        // ----- Attributes -----
         "createAttribute" => ok(adapter.create_attribute(&s("collection")?, &a.req::<Attribute>("attribute")?).await)?,
         "createAttributes" => {
             ok(adapter.create_attributes(&s("collection")?, &a.list::<Attribute>("attributes")?).await)?
@@ -525,7 +519,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
         "getSchemaAttributes" => objects(adapter.schema_attributes(&s("collection")?).await?),
         "getSchemaIndexes" => objects(adapter.schema_indexes(&s("collection")?).await?),
         "getColumnType" => ok(adapter.column_type(&a.req::<Attribute>("attribute")?))?,
-        // ----- Indexes -----
         "createIndex" => {
             let types = match a.raw("indexAttributeTypes").or(a.raw("attributeTypes")) {
                 Some(Json::Object(map)) => map
@@ -544,7 +537,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
         }
         "deleteIndex" => ok(adapter.delete_index(&s("collection")?, &s("key")?).await)?,
         "renameIndex" => ok(adapter.rename_index(&s("collection")?, &s("old")?, &s("new")?).await)?,
-        // ----- Documents -----
         // The adapter writes the document object it is given and returns it
         // (`Adapter::createDocument()`, `getSequences()`): the caller's
         // object is the written one.
@@ -627,7 +619,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             }
             ok(documents)?
         }
-        // ----- Features -----
         "ping" => match adapter.connection() {
             Some(c) => ok(c.ping().await)?,
             None => return fault("the adapter has no connection"),
@@ -680,7 +671,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             None => return fault("the adapter has no timeouts"),
         },
         "filter" => utopia_database::adapter::filter(&s("value")?).into_obj(),
-        // ----- Scopes and hooks -----
         "withTenant" => {
             let cb = calls.required("callback", a.raw("callback"))?;
             returned(adapter.state().tenant().with(a.value("tenant")?, cb.invoke(Vec::new())).await)?
@@ -709,7 +699,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
         "getSchemaIndexType" => {
             enums::obj(adapter.schema_index_type(a.req_enum::<utopia_query::schema::IndexType>("type")?))
         }
-        // ----- Relationships -----
         "createRelationship" => ok(relationships(adapter)?
             .create_relationship(&s("collection")?, &a.req::<Relationship>("relationship")?)
             .await)?,
@@ -728,7 +717,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
                 a.req_enum::<RelationshipSide>("side")?,
             )
             .await)?,
-        // ----- Upserts -----
         "upsertDocument" => {
             ok(upserts(adapter)?.upsert_document(&collection(a, "collection")?, a.req::<Change>("change")?).await)?
         }
@@ -739,7 +727,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
                 a.opt_string("increase")?.as_deref(),
             )
             .await)?,
-        // ----- Spatial -----
         "encode" => ok(spatial(adapter)?.encode(&a.value("value")?, a.req_enum::<ColumnType>("type")?))?,
         "decode" => {
             let bytes = match a.value("value")? {
@@ -748,11 +735,9 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             };
             ok(spatial(adapter)?.decode(&bytes, a.req_enum::<ColumnType>("type")?))?
         }
-        // ----- Casting -----
         "castBefore" => ok(casting(adapter)?.cast_before(&collection(a, "collection")?, a.document("document")?))?,
         "castAfter" => ok(casting(adapter)?.cast_after(&collection(a, "collection")?, a.documents("documents")?))?,
         "castDatetime" => ok(casting(adapter)?.cast_datetime(&s("value")?))?,
-        // ----- Schemaless -----
         "setSchemaless" => match adapter.schemaless() {
             Some(sl) => {
                 sl.set_schemaless(a.bool("schemaless")?);
@@ -764,7 +749,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             Some(sl) => sl.is_schemaless().into_obj(),
             None => return fault(format!("{} has no method `isSchemaless`", open::adapter_class(&**adapter))),
         },
-        // ----- Builders -----
         "builder" => match adapter.query_builder() {
             Some(q) => object(BuilderObj(Arc::new(std::sync::Mutex::new(q.builder()?)), None)),
             None => return fault(format!("{} has no method `builder`", open::adapter_class(&**adapter))),
@@ -773,7 +757,6 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             Some(q) => object(SchemaObj(Arc::new(std::sync::Mutex::new(q.schema()?)))),
             None => return fault(format!("{} has no method `schema`", open::adapter_class(&**adapter))),
         },
-        // ----- Pool -----
         "delegate" => return Box::pin(delegate(adapter, &s("method")?, a)).await,
         "getPool" => return fault("Pool::getPool(): the pool is not an object of the harness"),
         _ => return fault(format!("{} has no method `{method}`", open::adapter_class(&**adapter))),
