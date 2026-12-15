@@ -21,6 +21,7 @@ enum Code: string
     case StoreAgreementRequired = 'store_agreement_required';
     case ConnectionRoleInsufficient = 'connection_role_insufficient';
     case StoreReviewInProgress = 'store_review_in_progress';
+    case StoreBusy = 'store_busy';
 
     /**
      * @return list<string>
