@@ -101,12 +101,7 @@ class Create extends Action
 
         $collection = $dbForProject->getDocument('database_' . $db->getSequence(), $collectionId);
 
-<<<<<<< HEAD
         if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
-            // table or collection.
-=======
-        if ($collection->isEmpty()) {
->>>>>>> upstream/main
             throw new Exception($this->getGrandParentNotFoundException(), params: [$collectionId]);
         }
 
