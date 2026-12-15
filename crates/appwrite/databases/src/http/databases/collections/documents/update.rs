@@ -196,7 +196,8 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
             }
         }
     };
-    let updated = crate::receipt::record(context, &parents, &databases_db, mutation, |doc| Some(doc)).await;
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let updated = crate::receipt::record(context, &parents, &databases_db, Box::pin(mutation), |doc| Some(doc)).await;
     if let Some(lists) = &lists {
         write::purge_after(lists).await;
     }

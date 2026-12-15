@@ -179,7 +179,9 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
         Ok(created)
     });
-    let created = crate::receipt::record(context, &parents, &databases_db, insert, |batch| batch.first()).await;
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let created =
+        crate::receipt::record(context, &parents, &databases_db, Box::pin(insert), |batch| batch.first()).await;
     let mut created = match created {
         Ok(created) => created,
         Err(error) => {
