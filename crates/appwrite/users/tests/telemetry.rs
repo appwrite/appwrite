@@ -12,13 +12,15 @@ use std::time::Duration;
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::platform::{Backends, Context, DefaultHooks, Group, Labels, Module, Platform, Route, State};
+use appwrite_core::unported;
 use bytes::Bytes;
 use tower::Service;
 use utopia_cache::Memory;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Document, Value};
+use utopia_http::Response;
 use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
 const KEY: &str = "standard_0123456789abcdef";
@@ -368,23 +370,110 @@ async fn a_request_no_route_matches_has_no_route_and_a_fast_one_is_not_logged() 
     remove_databases("unmatched");
 }
 
-/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint.
-fn fake_php() -> String {
+/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint and received bodies.
+fn fake_php() -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
+    let (sent, received) = std::sync::mpsc::channel();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
+            let mut length = 0;
             while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
                 line.clear();
             }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let _ = sent.send(body);
             let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\
                 connection: close\r\n\r\n{\"php\":true}";
             let _ = stream.write_all(answer.as_bytes());
         }
     });
-    endpoint
+    (endpoint, received)
+}
+
+#[utopia_async::test]
+async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("form-password", &*telemetry).await;
+    let (php, received) = fake_php();
+    let body = b"userId=alice&email=alice%40example.org&password=abcdefgh%FF";
+    for retired in [false, true] {
+        let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+            config.fallback = Some(php.clone());
+            if retired {
+                config.fallback_retired = vec!["POST /v1/users".to_owned()];
+            }
+        })
+        .await;
+        let mut service = api.into_service();
+        std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+        // No project or key. Authentication must not run ahead of the decline.
+        let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
+        let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
+        let answer = service.call(request).await.unwrap();
+        if retired {
+            assert_eq!(answer.status().as_u16(), 400);
+            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some("invalidFormEncoding"));
+            assert!(received.try_recv().is_err());
+        } else {
+            assert_eq!(answer.status().as_u16(), 200);
+            assert_eq!(received.try_recv().unwrap().as_slice(), body);
+            let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+            assert!(points.iter().any(|point| {
+                point
+                    .attributes
+                    .iter()
+                    .any(|(name, value)| name == "reason" && value.as_str() == Some("invalidFormEncoding"))
+            }));
+        }
+    }
+    remove_databases("form-password");
+}
+
+/// A deployment owns the request even when its path matches a retired API route.
+#[utopia_async::test]
+async fn a_custom_domain_receives_invalid_form_text_despite_api_retirement() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("form-domain", &*telemetry).await;
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let db = databases.platform(Databases::unchecked()).unwrap();
+    let attributes = vec![Attribute::string("domain", 256), Attribute::string("type", 64)];
+    let rules = Collection::create("rules", "rules", attributes, vec![], None, false, Default::default()).unwrap();
+    db.create_collection(rules).await.unwrap();
+    let mut rule = Document::default();
+    rule.put("domain", Value::from("site.example"));
+    rule.put("type", Value::from("deployment"));
+    db.create_document("rules", rule).await.unwrap();
+
+    let (php, received) = fake_php();
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.rules_md5 = false;
+        config.fallback = Some(php);
+        config.fallback_retired = vec!["POST /v1/users".to_owned()];
+    })
+    .await;
+    let mut service = api.into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [("host", "site.example"), ("content-type", "application/x-www-form-urlencoded")];
+    let body = b"field=%FF";
+    let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
+    let answer = service.call(request).await.unwrap();
+    assert_eq!(answer.status().as_u16(), 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), body);
+    let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+    assert!(points.iter().any(|point| {
+        point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some("domainDeployment"))
+    }));
+    remove_databases("form-domain");
 }
 
 /// A request PHP serves in Rust's place (`_APP_RUST_FALLBACK_ENDPOINT`) is recorded with PHP's
@@ -393,7 +482,7 @@ fn fake_php() -> String {
 async fn a_fallback_is_recorded_as_php_answered_it() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("fallback", &*telemetry).await;
-    let php = fake_php();
+    let (php, _) = fake_php();
     let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
         config.fallback = Some(php);
         config.routes_disabled = vec!["users".to_owned()];
@@ -423,4 +512,59 @@ async fn a_fallback_is_recorded_as_php_answered_it() {
     assert_eq!(counted("fallback.requests", "http.route"), ["/v1/users"]);
 
     remove_databases("fallback");
+}
+
+/// `POST /v1/commits`: declines, after it committed when `?commit=` says when it does.
+struct Commits;
+
+impl Module for Commits {
+    fn name(&self) -> &'static str {
+        "commits"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::POST, "/v1/commits",
+            namespace: "commits",
+            name: "createCommit",
+            sdk: "create",
+            scopes: &[],
+            groups: &[Group::Mock],
+            labels: Labels::NONE,
+            action: commits,
+        }]
+    }
+}
+
+async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
+    let commit = context.request.query_value("commit").map(str::to_owned);
+    if commit.as_deref() == Some("before") {
+        context.commit();
+    }
+    let error = unported::refuse(context, unported::Disabled);
+    if commit.as_deref() == Some("after") {
+        context.commit();
+    }
+    Err(error)
+}
+
+/// PHP serves what a route declines, but never once the route has committed: it would run the same
+/// job again.
+#[utopia_async::test]
+async fn a_committed_request_is_never_sent_to_php() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("commits", &*telemetry).await;
+    let php = fake_php();
+    let platform =
+        platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| config.fallback = Some(php)).await;
+    let platform = platform.module(&Commits);
+    let forwarded = || telemetry.points(Kind::Counter, "fallback.requests").map_or(0, |points| points.len());
+
+    assert_eq!(send(&platform, "POST", "/v1/commits", "{}").await, 200);
+    assert_eq!(forwarded(), 1);
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=before", "{}").await, 500);
+    assert_ne!(send(&platform, "POST", "/v1/commits?commit=after", "{}").await, 200);
+    assert_eq!(forwarded(), 1);
+
+    remove_databases("commits");
 }

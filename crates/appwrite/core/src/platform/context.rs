@@ -140,6 +140,8 @@ pub struct Context {
     /// The action answered and then failed (PHP sends a redirect, then
     /// throws): the error hook runs instead of the shutdown hooks.
     pub failed: bool,
+    /// Whether the action started something that cannot be undone ([`Context::commit`]).
+    committed: bool,
     /// The session store the request carries (`$store`): its key
     /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
@@ -209,6 +211,7 @@ impl Context {
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
+            committed: false,
             store: Store::default(),
             sent: None,
             resource_token: None,
@@ -236,6 +239,20 @@ impl Context {
             platform_db: OnceLock::new(),
             auth_device: None,
         }
+    }
+
+    /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
+    /// is an error. An action calls it just before work PHP would do a second time if it served the
+    /// request too, such as publishing a job that runs a function. The publish itself may fail
+    /// without saying whether the job was taken, so it counts as started.
+    pub fn commit(&mut self) {
+        self.committed = true;
+        self.response_headers.retain(|(name, _)| *name != crate::unported::HEADER);
+    }
+
+    /// Whether [`Context::commit`] was called.
+    pub(crate) fn committed(&self) -> bool {
+        self.committed
     }
 
     /// The value a trusted proxy forwarded in `header` (`x-forwarded-host`,

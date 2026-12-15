@@ -949,7 +949,8 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
 const FIXTURE_KEY: &str = "preimage-fixture-key";
 
 fn decrypted(stored: &Json) -> Option<String> {
-    appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))
+    let plain = appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))?;
+    String::from_utf8(plain).ok()
 }
 
 /// The state PHP sends is the row as its MariaDB adapter returns it, which the library's
@@ -1607,4 +1608,41 @@ fn every_write_route_is_dry_run_and_checked() {
         );
     }
     assert_eq!(CASES.len(), writes.len());
+}
+
+/// A user's encrypted password is written back byte for byte by an update of another attribute:
+/// a name change, and the `accessedAt` stamp of a signed-in request.
+#[utopia_async::test]
+async fn an_update_writes_the_encrypted_password_back_exactly() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before this test reads the environment; no other test encrypts.
+    ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
+    let rig = Rig::new("encrypted-password").await;
+    let db = &rig.project_db;
+    let encrypted = utopia_database::attribute::Update {
+        filters: Some(vec!["encrypt".into()]),
+        size: Some(16384),
+        ..Default::default()
+    };
+    db.update_attribute("users", "password", encrypted).await.unwrap();
+    let password = Value::Str(b"hash\xff\xfe\x00"[..].into());
+    let mut updates = Document::default();
+    updates.put("password", password.clone());
+    let skipped = filters::names(filters::USERS_SUBQUERIES);
+    db.skip_filters(Some(skipped.as_slice()), db.update_document("users", "u1", updates)).await.unwrap();
+
+    let (status, answer) = send(&rig.live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#, &[]).await;
+    let stored =
+        db.skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.get("name"), Some(&Value::from("Bob")), "{status} {answer}");
+    assert_eq!(stored.get("password"), Some(&password));
+
+    let mut updates = Document::default();
+    updates.put("accessedAt", Value::from("2026-12-02T00:00:00.000+00:00"));
+    db.skip_filters(Some(skipped.as_slice()), db.update_document("users", "u1", updates)).await.unwrap();
+    let stored =
+        db.skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.get("accessedAt"), Some(&Value::from("2026-12-02T00:00:00.000+00:00")));
+    assert_eq!(stored.get("password"), Some(&password));
+    rig.done();
 }

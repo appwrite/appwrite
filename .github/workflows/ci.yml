@@ -1338,6 +1338,7 @@ jobs:
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -1475,6 +1476,14 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/schema-paths"
+
+      - name: Run GraphQL Users reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2016,8 +2025,8 @@ jobs:
     name: Tests / E2E / ${{ matrix.config.label }}
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 35
-    needs: [build, changes]
-    if: needs.changes.outputs.groups != '[]'
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.changes.outputs.groups != '[]' }}
     permissions:
       contents: read
       packages: read
@@ -2048,10 +2057,22 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Pull the Rust API for the shared JWT limit
+        if: matrix.config.group == 'abuseEnabled' && needs.build-rust.result == 'success'
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+          echo '_APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1' >> "$GITHUB_ENV"
+
       - name: Load and Start Appwrite
         timeout-minutes: ${{ matrix.config.wait == 'clamav' && 15 || 5 }}
         env:
           _APP_OPTIONS_ABUSE: ${{ matrix.config.options_abuse }}
+          _APP_RUST_FALLBACK_RETIRED: account
           _APP_STORAGE_ANTIVIRUS: ${{ matrix.config.storage_antivirus }}
           # The s3 config points every storage device and the executor at the MinIO profile service.
           _APP_STORAGE_DEVICE: ${{ matrix.config.storage_device || 'local' }}
@@ -2072,6 +2093,9 @@ jobs:
             docker compose up -d --quiet-pull --wait --wait-timeout 780
           else
             docker compose up -d --quiet-pull --wait
+          fi
+          if [ -n "${_APP_E2E_RUST_ENDPOINT:-}" ]; then
+            docker compose up -d --no-deps --no-build --wait appwrite-rust
           fi
 
       - name: Wait for Open Runtimes
@@ -2124,6 +2148,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
+          -e _APP_E2E_RUST_ENDPOINT
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
 
       - name: Run tests with the cache device down

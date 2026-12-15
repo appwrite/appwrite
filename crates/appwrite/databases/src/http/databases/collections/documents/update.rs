@@ -191,10 +191,11 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         updated
     };
     let updated_id = updated.id().to_owned();
-    context.events.payload = Some(model::payload(api, updated.clone()));
+    let response = model::document(context, api, updated.clone())?;
+    context.events.payload = Some(model::payload(api, updated));
     context.events.sensitive = relationship_keys;
     write::event(context, &parents, &database_id, &updated_id);
-    Ok(model::document(context, api, updated))
+    Ok(response)
 }
 
 fn key(name: &str) -> php_std::types::ArrayKey {
