@@ -307,13 +307,15 @@ export function ProjectSettingsOverview({
     if (alert === 'installation-created') {
       toast.success(t('Git installation has imported to your project'))
       navigate({
-        search: removeAlertSearchParam as never,
+        from: '/projects/$projectId/settings',
+        search: removeAlertSearchParam,
         replace: true,
       })
     } else if (alert === 'installation-updated') {
       toast.success(t('Git installation has been successfully updated'))
       navigate({
-        search: removeAlertSearchParam as never,
+        from: '/projects/$projectId/settings',
+        search: removeAlertSearchParam,
         replace: true,
       })
     }

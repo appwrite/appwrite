@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react'
 import { useNavigate, useLocation } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Zap, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { EmptyState } from '@/components/global/shared/EmptyState'
@@ -38,6 +38,8 @@ import {
 import {
   deleteFunctionExecution,
   deleteSiteLog,
+  fetchFunctionExecution,
+  fetchSiteLog,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { toast } from 'sonner'
@@ -344,8 +346,35 @@ export function LogsListView({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
 
   const canDelete = Boolean(projectId && resourceVariant && resourceId)
-  const selectedExecution =
+  const listedExecution =
     executions.find((e) => e.$id === selectedExecutionId) || null
+  // A copied link can point at an execution outside the loaded page.
+  const fetchSelected = Boolean(
+    selectedExecutionId &&
+      !listedExecution &&
+      !isLoading &&
+      projectId &&
+      resourceVariant &&
+      resourceId,
+  )
+  const selectedExecutionQuery = useQuery({
+    queryKey: [
+      'execution',
+      resourceVariant,
+      projectId,
+      resourceId,
+      selectedExecutionId,
+    ],
+    queryFn: () =>
+      resourceVariant === 'site'
+        ? fetchSiteLog(projectId!, resourceId!, selectedExecutionId!)
+        : fetchFunctionExecution(projectId!, resourceId!, selectedExecutionId!),
+    enabled: fetchSelected,
+    retry: false,
+  })
+  const selectedExecution =
+    listedExecution ??
+    (fetchSelected ? (selectedExecutionQuery.data ?? null) : null)
   const drawerOpen = selectedExecutionId !== null
   const allSelected =
     executions.length > 0 && executions.every((e) => selectedIds.has(e.$id))
@@ -406,6 +435,38 @@ export function LogsListView({
       onExecutionDeselect()
     }
   }
+
+  useEffect(() => {
+    if (!fetchSelected || !selectedExecutionQuery.isError) return
+    toast.error(
+      getErrorMessage(
+        selectedExecutionQuery.error,
+        t(
+          resourceVariant === 'site'
+            ? 'Failed to load log'
+            : 'Failed to load execution',
+        ),
+      ),
+    )
+    // Clear only the URL: the page drops the selection once it changes, and
+    // deselecting first would let the stale URL select (and refetch) it again.
+    navigate({
+      to: location.pathname,
+      search: (prev) => ({
+        ...prev,
+        executionId: undefined,
+      }),
+      replace: true,
+    })
+  }, [
+    fetchSelected,
+    selectedExecutionQuery.isError,
+    selectedExecutionQuery.error,
+    resourceVariant,
+    location.pathname,
+    navigate,
+    t,
+  ])
 
   const handleDeleted = (executionId: string) => {
     setSelectedIds((prev) => {

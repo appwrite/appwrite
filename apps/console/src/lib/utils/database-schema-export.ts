@@ -103,18 +103,13 @@ export async function fetchDatabaseSchema(
     if (batch.length < SCHEMA_TABLES_PAGE_SIZE) break
   }
 
-  const isCollection =
-    kind === DatabaseType.Documentsdb || kind === DatabaseType.Vectorsdb
-
   // Each listed table carries its columns and indexes: no per-table requests.
-  const tables: TableSchema[] = listedTables.map(
-    (table: Record<string, unknown>) => {
-      const tableId = String(table.$id ?? '')
-      const listedColumns = isCollection
-        ? mapCollectionAttributesToColumnLike(
-            table.attributes as unknown[] | undefined,
-          )
-        : ((table.columns as unknown[] | undefined) ?? [])
+  const tables: TableSchema[] = listedTables.map((table) => {
+    const tableId = String(table.$id ?? '')
+    const listedColumns =
+      'attributes' in table
+        ? mapCollectionAttributesToColumnLike(table.attributes)
+        : table.columns ?? []
       const listedIndexes =
         (table.indexes as Record<string, unknown>[] | undefined) ?? []
 

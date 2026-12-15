@@ -49,6 +49,8 @@ const BANDWIDTH_BREAKDOWN_DESCRIPTIONS: Record<
   deviceName: 'Bandwidth grouped by device classification.',
   sdk: 'Bandwidth grouped by SDK and version.',
   resource: 'Bandwidth grouped by resource.',
+  resourceId: 'Bandwidth grouped by resource ID.',
+  teamId: 'Bandwidth grouped by team ID.',
   resourceType: 'Bandwidth grouped by resource type.',
 }
 
