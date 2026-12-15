@@ -68,7 +68,7 @@ Appwrite Analytics includes:
 
 # Why Appwrite Analytics is a strong Plausible alternative
 
-Plausible set the bar for cookieless analytics, and Appwrite Analytics follows the same privacy model. Here is what Appwrite adds:
+Appwrite Analytics combines privacy-first, cookieless tracking with insights across websites, mobile apps, backend events, and AI agents. Here's what sets it apart:```
 
 - **A free plan.** Start with 50,000 events a month and no trial clock. Plausible has no free cloud plan.
 - **Custom properties on every plan.** Attach details such as plan type or button name to any event without upgrading.
