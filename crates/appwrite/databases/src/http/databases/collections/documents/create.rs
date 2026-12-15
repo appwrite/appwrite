@@ -149,41 +149,37 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
 
     let table = parents.table.clone();
     let relationships = parents.has_relationships();
-    let created = databases_db
-        .with_preserve_dates(true, async {
-            let mut created: Vec<Document> = Vec::new();
-            let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                created.push(document);
-                Ok(())
-            };
-            if relationships {
-                // Each attempt writes a fresh copy: the database changes what it writes.
-                let created = std::sync::Mutex::new(Vec::new());
-                databases_db
-                    .with_transaction(|| {
-                        let document = document.clone();
-                        let (databases_db, table, created) = (&databases_db, &table, &created);
-                        async move {
-                            let mut written: Vec<Document> = Vec::new();
-                            let mut collect =
-                                |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                                    written.push(document);
-                                    Ok(())
-                                };
-                            databases_db
-                                .create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect))
-                                .await?;
-                            *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
+    let insert = databases_db.with_preserve_dates(true, async {
+        let mut created: Vec<Document> = Vec::new();
+        let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+            created.push(document);
+            Ok(())
+        };
+        if relationships {
+            // Each attempt writes a fresh copy: the database changes what it writes.
+            let created = std::sync::Mutex::new(Vec::new());
+            databases_db
+                .with_transaction(|| {
+                    let document = document.clone();
+                    let (databases_db, table, created) = (&databases_db, &table, &created);
+                    async move {
+                        let mut written: Vec<Document> = Vec::new();
+                        let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+                            written.push(document);
                             Ok(())
-                        }
-                    })
-                    .await?;
-                return Ok(created.into_inner().unwrap_or_else(|e| e.into_inner()));
-            }
-            databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
-            Ok(created)
-        })
-        .await;
+                        };
+                        databases_db.create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect)).await?;
+                        *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
+                        Ok(())
+                    }
+                })
+                .await?;
+            return Ok(created.into_inner().unwrap_or_else(|e| e.into_inner()));
+        }
+        databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
+        Ok(created)
+    });
+    let created = crate::receipt::record(context, &parents, &databases_db, insert, |batch| batch.first()).await;
     let mut created = match created {
         Ok(created) => created,
         Err(error) => {

@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use super::none_cache;
 use crate::database::cache_fixtures::{collection, doc, run, unique};
 use crate::database::observed::{Observed, Op};
-use crate::database::{Database, Hook};
+use crate::database::{CommitOutcome, Database, Hook};
 use crate::document::Document;
 use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event};
@@ -255,6 +255,49 @@ fn lose_next_commit(adapter: &Observed) {
             Box::pin(async { Err(Error::transaction("Failed to commit transaction: commit lost")) })
                 as BoxFuture<'static, Result<()>>
         })
+    });
+}
+
+#[test]
+fn commit_observation_survives_a_lost_ack_and_ignores_outer_rollback() {
+    run(|| async {
+        let adapter = Observed::memory();
+        let (db, _) = seeded(adapter.clone(), &["first"]).await;
+        let receipts = Arc::new(Mutex::new(Vec::new()));
+        let log = receipts.clone();
+        let observer = move |outcome, sequence: &Value| log.lock().unwrap().push((outcome, sequence.clone()));
+        let aborted: Result<()> = db
+            .observe_document_commit(
+                COLLECTION,
+                observer.clone(),
+                db.with_transaction(|| async {
+                    db.update_document(COLLECTION, "first", titled("abandoned")).await?;
+                    assert!(receipts.lock().unwrap().is_empty());
+                    Err(Error::new(Kind::Runtime, "abandoned"))
+                }),
+            )
+            .await;
+        assert!(aborted.is_err());
+        assert!(receipts.lock().unwrap().is_empty());
+
+        let mut armed = true;
+        adapter.once(move |op| {
+            (*op == Op::Commit && std::mem::take(&mut armed)).then(|| {
+                Box::pin(async {
+                    Err(Error::transaction("commit lost")
+                        .with_previous(Error::new(Kind::Driver, "disconnect").with_driver_code(2013)))
+                }) as BoxFuture<'static, Result<()>>
+            })
+        });
+        let saved = db
+            .observe_document_commit(COLLECTION, observer, db.update_document(COLLECTION, "first", titled("retried")))
+            .await
+            .unwrap();
+        let sequence = saved.sequence().unwrap().clone();
+        assert_eq!(
+            *receipts.lock().unwrap(),
+            [(CommitOutcome::Uncertain, sequence.clone()), (CommitOutcome::Committed, sequence),]
+        );
     });
 }
 

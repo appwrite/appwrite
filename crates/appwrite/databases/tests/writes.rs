@@ -94,10 +94,28 @@ async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
     remove_databases("form-text");
 }
 
+#[derive(Clone, Default)]
+struct ReceiptLog(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for ReceiptLog {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// `ID::unique()`: the document gets a generated ID; a second create of a taken ID is a 409 that
 /// names it.
 #[utopia_async::test]
 async fn unique_ids_and_duplicates() {
+    let log = ReceiptLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
     let stack = stack("create-unique").await;
     let created = keyed(&stack, "POST", BOOKS, json!({"documentId": "unique()", "data": {"title": "Emma"}})).await;
     assert_eq!(created.status, 201, "{}", created.raw);
@@ -115,6 +133,30 @@ async fn unique_ids_and_duplicates() {
     );
     let row = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r1", "data": {"name": "Ada"}})).await;
     assert_eq!(row.kind(), "row_already_exists", "{}", row.raw);
+    let captured = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<_> = captured.lines().filter(|line| line.contains("database write receipt")).collect();
+    // Two duplicate attempts rolled back. Only the generated document committed.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line = lines[0];
+    assert!(line.contains("createDocument") && line.contains("committed"), "{line}");
+    assert!(!line.contains(id) && !line.contains("Emma") && !line.contains("legacy"));
+    let sequence = |field: &str| line.split_whitespace().find_map(|part| part.strip_prefix(field)).unwrap().to_owned();
+    assert_eq!(sequence("project_sequence="), stack.seeded.project);
+    assert_eq!(sequence("database_sequence="), stack.seeded.legacy);
+    let table = format!("database_{}_collection_{}", sequence("database_sequence="), sequence("table_sequence="));
+    assert_eq!(table, stack.seeded.books);
+    let rows = stack
+        .seeded
+        .db
+        .authorization()
+        .skip(stack.seeded.db.find(&table, vec![], utopia_database::PermissionType::Read))
+        .await
+        .unwrap();
+    let stored = rows
+        .iter()
+        .find(|row| row.sequence().map(utopia_database::value::to_text) == Some(sequence("row_sequence=")))
+        .unwrap();
+    assert_eq!(stored.id(), id);
     remove_databases("create-unique");
 }
 

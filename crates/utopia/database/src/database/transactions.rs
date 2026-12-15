@@ -38,6 +38,8 @@ impl std::fmt::Debug for Context {
 /// The fields of a [`Context`].
 #[derive(Default)]
 pub(crate) struct ContextState {
+    /// Set only after the observed write ran. A batch insert may not yet have a sequence.
+    observed: Option<Value>,
     /// Query cache tombstones by collection key (`$queryCacheMutations`).
     pub(crate) query_cache_mutations: Tokens,
     /// Document cache tombstones by collection key (`$documentCacheMutations`).
@@ -112,7 +114,53 @@ impl Context {
     }
 }
 
+/// Result of the outer transaction for a write that reached commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitOutcome {
+    /// The adapter confirmed commit.
+    Committed,
+    /// The connection failed while committing.
+    Uncertain,
+}
+
+type Notify = dyn Fn(CommitOutcome, &Value) + Send + Sync;
+
+pub(super) struct WriteObserver {
+    collection: String,
+    notify: Box<Notify>,
+}
+
 impl Database {
+    /// Observe the target of a single write, once the outer transaction ends and
+    /// before cache cleanup. Rollback and no-op writes send no notification.
+    /// The sequence is null if the adapter returns it only on readback.
+    pub async fn observe_document_commit<F: Future>(
+        &self,
+        collection: &str,
+        notify: impl Fn(CommitOutcome, &Value) + Send + Sync + 'static,
+        future: F,
+    ) -> F::Output {
+        let observer = WriteObserver { collection: collection.to_owned(), notify: Box::new(notify) };
+        self.inner.write_observer.with(Some(Arc::new(observer)), future).await
+    }
+
+    pub(crate) fn observe_written(&self, collection: &str, document: &Document) {
+        if let Some(observer) = self.inner.write_observer.get()
+            && observer.collection == collection
+            && let Some(context) = self.context()
+        {
+            context.state().observed = Some(document.sequence().cloned().unwrap_or(Value::Null));
+        }
+    }
+
+    fn notify_commit(&self, sequence: Option<Value>, outcome: CommitOutcome) {
+        if let Some(sequence) = sequence
+            && let Some(observer) = self.inner.write_observer.get()
+        {
+            (observer.notify)(outcome, &sequence);
+        }
+    }
+
     /// The invalidation scope the current future runs in, if any.
     pub(crate) fn context(&self) -> Option<Arc<Context>> {
         self.inner.context.get()
@@ -172,6 +220,7 @@ impl Database {
     {
         let context = self.context();
         let queued = context.as_ref().map_or(0, |c| c.state().document_purge_events.len());
+        let observed = context.as_ref().and_then(|c| c.state().observed.clone());
         let adapter = &self.inner.adapter;
         adapter.start_transaction().await?;
         match callback().await {
@@ -188,7 +237,9 @@ impl Database {
                     return Err(error);
                 }
                 if let Some(context) = &context {
-                    context.state().document_purge_events.truncate(queued);
+                    let mut state = context.state();
+                    state.document_purge_events.truncate(queued);
+                    state.observed = observed;
                 }
                 fallback(error).await
             }
@@ -231,14 +282,21 @@ impl Database {
     {
         let context = self.context();
         let queued = context.as_ref().map_or(0, |c| c.state().document_purge_events.len());
+        let observed = context.as_ref().and_then(|c| c.state().observed.clone());
         let discard = || {
             if let Some(c) = &context {
-                c.state().document_purge_events.truncate(queued);
+                let mut state = c.state();
+                state.document_purge_events.truncate(queued);
+                state.observed.clone_from(&observed);
             }
         };
         let returned = std::sync::atomic::AtomicBool::new(false);
         let adapter = self.inner.adapter.clone();
-        let result = crate::adapter::with_transaction(adapter.as_ref(), || {
+        let notify = |confirmed| {
+            let sequence = context.as_ref().and_then(|c| c.state().observed.take());
+            self.notify_commit(sequence, if confirmed { CommitOutcome::Committed } else { CommitOutcome::Uncertain });
+        };
+        let result = crate::adapter::with_commit_observer(adapter.as_ref(), &notify, || {
             returned.store(false, std::sync::atomic::Ordering::SeqCst);
             discard();
             // Boxed: the callback's future can be large (a transaction's
@@ -310,10 +368,13 @@ impl Database {
             context.state().transaction_writes = Some(HashSet::new());
         }
         let result = self.inner.context.with(Some(context.clone()), future).await;
-        let state = std::mem::take(&mut *context.state());
+        let mut state = std::mem::take(&mut *context.state());
         match result {
             Err(mut error) => {
                 let events = if error.take_mark(Mark::UnconfirmedCommit) {
+                    if state.transaction_writes.is_some() {
+                        self.notify_commit(state.observed, CommitOutcome::Uncertain);
+                    }
                     // Answers once: a later transaction rethrowing it counts as rolled back.
                     state.document_purge_events
                 } else {
@@ -329,6 +390,10 @@ impl Database {
                 Err(error)
             }
             Ok(value) => {
+                // Session and direct adapters do not use SQL's commit loop.
+                if state.transaction_writes.is_some() {
+                    self.notify_commit(state.observed.take(), CommitOutcome::Committed);
+                }
                 self.invalidate_committed(&state).await;
                 if let Some(mut failure) = self.announce_document_purges(state.document_purge_events).await {
                     failure.mark(Mark::Committed);

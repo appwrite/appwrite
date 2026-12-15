@@ -21,12 +21,14 @@ utopia-async.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
 utopia-query.workspace = true
+utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
 http-body-util.workspace = true
 indexmap.workspace = true
 tower.workspace = true
+tracing-subscriber.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true

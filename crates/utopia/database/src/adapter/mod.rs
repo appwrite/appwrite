@@ -1287,6 +1287,22 @@ where
     Fut: Future<Output = Result<T>> + Send,
     T: Send,
 {
+    with_commit_observer(adapter, &|_| {}, callback).await
+}
+
+/// Report an outer SQL commit or a lost acknowledgement before a retry
+/// can replace its result. The observer never controls the retry decision.
+pub(crate) async fn with_commit_observer<A, T, F, Fut>(
+    adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
+    callback: F,
+) -> Result<T>
+where
+    A: Adapter + ?Sized,
+    F: FnMut() -> Fut + Send,
+    Fut: Future<Output = Result<T>> + Send,
+    T: Send,
+{
     let mut slot: Option<Result<T>> = None;
     let mut callback = Some(callback);
     let scope = {
@@ -1294,7 +1310,7 @@ where
         let body: TransactionBody<'_> = Box::new(move |inner: Arc<dyn Adapter>| {
             Box::pin(async move {
                 let Some(callback) = callback.take() else { return false };
-                let result = attempts(&*inner, callback).await;
+                let result = attempts(&*inner, observer, callback).await;
                 let succeeded = result.is_ok();
                 *slot = Some(result);
                 succeeded
@@ -1311,7 +1327,7 @@ where
             slot.unwrap_or_else(|| Err(Error::transaction("Failed to execute transaction")))
         }
         None => match callback.take() {
-            Some(callback) => attempts(adapter, callback).await,
+            Some(callback) => attempts(adapter, observer, callback).await,
             None => Err(Error::transaction("Failed to execute transaction")),
         },
     }
@@ -1335,7 +1351,7 @@ async fn commit<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
 }
 
 /// The attempts of [`with_transaction`] on `adapter`.
-async fn attempts<A, T, F, Fut>(adapter: &A, mut callback: F) -> Result<T>
+async fn attempts<A, T, F, Fut>(adapter: &A, observer: &(dyn Fn(bool) + Sync), mut callback: F) -> Result<T>
 where
     A: Adapter + ?Sized,
     F: FnMut() -> Fut,
@@ -1377,7 +1393,19 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            commit(adapter).await?;
+            let result = commit(adapter).await;
+            if outermost {
+                match &result {
+                    Ok(true) => observer(true),
+                    Err(error)
+                        if std::iter::successors(Some(error), |e| e.previous()).any(crate::connection::is_lost) =>
+                    {
+                        observer(false)
+                    }
+                    _ => {}
+                }
+            }
+            result?;
             Ok(value)
         }
         .await;

@@ -416,6 +416,9 @@ impl Database {
                         };
                         let created: Vec<bool> = chunk.iter().map(|change| change.old.is_empty()).collect();
                         let batch = authorization.skip(upserts.upsert_documents(collection, chunk, increase)).await?;
+                        if let [one] = batch.as_slice() {
+                            self.observe_written(collection.id(), one);
+                        }
                         if !batch.is_empty() {
                             self.join(kind, || upserted(collection.id(), &batch, &created, kind)).await?;
                         }
