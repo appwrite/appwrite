@@ -129,7 +129,7 @@ $a->updateDocument($notes, 'doc2', new Document([
 $a->increaseDocumentAttribute($notes, 'Doc1', 'count', 2, '2026-01-02 00:00:00.000');
 $a->upsertDocuments($notes, [
     new Change(new Document(), new Document(['$id' => 'doc3', '$permissions' => [Permission::read(Role::any())], 'title' => 'three', 'count' => 1])),
-    new Change(new Document(), new Document(['$id' => 'doc2', '$permissions' => [Permission::read(Role::any())], 'title' => 'two!!', 'count' => 1])),
+    new Change($a->getDocument($notes, 'doc2'), new Document(['$id' => 'doc2', '$permissions' => [Permission::read(Role::any())], 'title' => 'two!!', 'count' => 1])),
 ], 'count');
 $a->createRelationship('notes', Relationship::oneToOne(relatedCollection: 'other', twoWay: true, key: 'partner', twoWayKey: 'partnerOf'));
 $a->deleteAttribute('notes', 'ratio');

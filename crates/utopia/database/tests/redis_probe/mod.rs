@@ -1,7 +1,8 @@
 //! A real Redis connection the Redis adapter tests run over, instrumented
 //! as the PHP tests' fake clients are: it counts `SMEMBERS` reads, records
-//! `HSET` writes, can refuse `MEMORY USAGE`, and can fail or nil a command
-//! on a key (a lost connection, or phpredis's `false`).
+//! `HSET` writes, can refuse `MEMORY USAGE`, can fail or nil a command on a
+//! key (a lost connection, or phpredis's `false`), and can store a string
+//! just before the next `SET` (another writer racing it).
 //!
 //! The server is `UTOPIA_DATABASE_REDIS_URL`, by default the compat stack's
 //! `redis://127.0.0.1:16479/7`; when it is unreachable a test prints why and
@@ -40,6 +41,11 @@ pub struct Recorder {
     pub no_memory: AtomicBool,
     /// `(command, key, fault)` triples.
     pub faults: Mutex<Vec<(String, String, Fault)>>,
+    /// What another writer stores under the key of the next `SET`, just
+    /// before it.
+    pub before_set: Mutex<Option<Vec<u8>>>,
+    /// The key the other writer stored under.
+    pub planted: Mutex<Option<String>>,
 }
 
 /// A connection with a [`Recorder`].
@@ -60,9 +66,35 @@ impl Probe {
         std::mem::take(&mut *self.recorder.hash_writes.lock().unwrap())
     }
 
+    /// Stores `content` under the key of the next `SET`, just before it.
+    pub fn before_next_set(&self, content: &str) {
+        *self.recorder.before_set.lock().unwrap() = Some(content.as_bytes().to_vec());
+    }
+
+    /// The key [`Probe::before_next_set`] stored under, once it has.
+    pub fn planted(&self) -> Option<String> {
+        self.recorder.planted.lock().unwrap().clone()
+    }
+
     /// The `SMEMBERS` reads so far.
     pub fn member_reads(&self) -> usize {
         self.recorder.members.load(Ordering::SeqCst)
+    }
+
+    /// The key and content another writer stores before `cmd`, when `cmd`
+    /// is the `SET` [`Probe::before_next_set`] waits for.
+    fn plant(&self, cmd: &Cmd) -> Option<(String, Vec<u8>)> {
+        let mut args = cmd.args_iter().map(|a| match a {
+            redis::Arg::Simple(b) => b,
+            _ => &[][..],
+        });
+        if !args.next()?.eq_ignore_ascii_case(b"SET") {
+            return None;
+        }
+        let key = String::from_utf8_lossy(args.next()?).into_owned();
+        let content = self.recorder.before_set.lock().unwrap().take()?;
+        *self.recorder.planted.lock().unwrap() = Some(key.clone());
+        Some((key, content))
     }
 
     /// Records a command and answers its fault, if any.
@@ -105,6 +137,13 @@ fn lost(message: &'static str) -> RedisError {
 
 impl ConnectionLike for Probe {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Reply> {
+        if let Some((key, content)) = self.plant(cmd) {
+            let mut writer = self.inner.clone();
+            return Box::pin(async move {
+                redis::cmd("SET").arg(key).arg(content).query_async::<Reply>(&mut writer).await?;
+                self.req_packed_command(cmd).await
+            });
+        }
         match self.observe(cmd) {
             Some(Fault::Lost(message)) => Box::pin(async move { Err(lost(message)) }),
             Some(Fault::Nil) => Box::pin(async { Ok(Reply::Nil) }),
