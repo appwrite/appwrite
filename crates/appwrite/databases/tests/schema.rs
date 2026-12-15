@@ -125,9 +125,6 @@ async fn schema_models_match_php_on_get_list_and_nested_reads() {
     let stack = stack("schema-models").await;
     let db = &stack.seeded.db;
     let database = stack.seeded.legacy.as_str();
-    let mut format_options = utopia_database::Attribute::string("formatOptions", 16384);
-    format_options.filters.push("json".into());
-    db.create_attribute("attributes", format_options).await.unwrap();
     let collection = db
         .create_document(
             &format!("database_{database}"),
