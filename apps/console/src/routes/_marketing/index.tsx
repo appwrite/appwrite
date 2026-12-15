@@ -3,11 +3,14 @@ import {
   redirect,
   isRedirect,
 } from '@tanstack/react-router'
+import { HOME_HERO_TEST } from '@/lib/ab-tests'
+import { resolveVisitorVariant } from '@/lib/ab-test-visitor'
 import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { AccountAccessBlockedScreen } from '@/components/global/auth/AccountAccessBlockedScreen'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
 import { getHomePageHead } from '@/components/pages/home/head'
+import { preloadInitOrgPromoBanner } from '@/lib/marketing/MarketingSiteLayout'
 import { View as HomeView } from '@/components/pages/home/View'
 import {
   isOAuthLoginMethod,
@@ -22,7 +25,6 @@ import {
 import { shouldServerRenderRootHome } from '@/lib/root-home-ssr'
 import { MARKETING_PAGE_ROUTE_STATIC_DATA } from '@/lib/marketing/route-static-data'
 import { requiresConsoleEmailVerification } from '@/lib/post-auth-navigation'
-import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 import { isHttpForbiddenError } from '@/lib/utils/error-formatting'
 import {
@@ -30,7 +32,6 @@ import {
   ensureConsoleAccountQueryData,
 } from '@/lib/react-query/hooks/console-account'
 
-const HOME_VIEW: RootHomeLoaderData = { view: 'home' }
 const CONSOLE_VIEW: RootHomeLoaderData = { view: 'console' }
 
 /**
@@ -49,7 +50,7 @@ export const Route = createFileRoute('/_marketing/')({
   loader: async ({ context, location }): Promise<RootHomeLoaderData> => {
     const { queryClient } = context
 
-    const showHome = async () => {
+    const showHome = async (): Promise<RootHomeLoaderData> => {
       if (typeof window !== 'undefined') {
         const guestRedirect = resolveRootGuestRedirectPathname()
         if (guestRedirect) {
@@ -60,8 +61,10 @@ export const Route = createFileRoute('/_marketing/')({
           })
         }
       }
-      await prefetchVisitorCountry(queryClient)
-      return HOME_VIEW
+      // The Init banner above the header must be ready before the page paints.
+      await preloadInitOrgPromoBanner().catch(() => undefined)
+      // Only guests see the homepage, so only they join its hero test.
+      return { view: 'home', hero: resolveVisitorVariant(HOME_HERO_TEST) }
     }
 
     // Server only renders `/` for guests (see `shouldServerRenderRootHome`).
@@ -94,11 +97,12 @@ export const Route = createFileRoute('/_marketing/')({
       urlParams.has('key') ||
       location.pathname.includes('callback')
     if (isOAuthCallback) {
-      const oauthIdentity = account.identities?.find((identity) =>
-        isOAuthLoginMethod(identity.provider),
-      )
-      if (oauthIdentity) {
-        setLastLoginMethod(oauthIdentity.provider)
+      const { sdk } = await import('@/lib/appwrite/sdk')
+      const session = await sdk.forConsole.account
+        .getSession({ sessionId: 'current' })
+        .catch(() => null)
+      if (session && isOAuthLoginMethod(session.provider)) {
+        setLastLoginMethod(session.provider)
       }
     }
 
@@ -128,10 +132,10 @@ export const Route = createFileRoute('/_marketing/')({
 })
 
 function RootPage() {
-  const { view } = Route.useLoaderData()
+  const { view, hero } = Route.useLoaderData()
   const { accountAccessBlocked, isLoading } = useAuth()
 
-  if (view === 'home') return <HomeView />
+  if (view === 'home') return <HomeView hero={hero} />
 
   if (!isLoading && accountAccessBlocked) {
     return (

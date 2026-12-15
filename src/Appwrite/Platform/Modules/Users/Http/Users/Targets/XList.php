@@ -33,6 +33,7 @@ class XList extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/targets')
+            ->label('graphql.rust', true)
             ->desc('List user targets')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

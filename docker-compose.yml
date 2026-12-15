@@ -250,6 +250,7 @@ services:
       - _APP_GRAPHQL_MAX_BATCH_SIZE
       - _APP_GRAPHQL_MAX_COMPLEXITY
       - _APP_GRAPHQL_MAX_DEPTH
+      - _APP_RUST_GRAPHQL_ENDPOINT
       - _APP_VCS_GITHUB_APP_NAME
       - _APP_VCS_GITHUB_PRIVATE_KEY
       - _APP_VCS_GITHUB_APP_ID
@@ -662,6 +663,7 @@ services:
       - _APP_MAINTENANCE_RETENTION_RENDITION
       - _APP_VIDEOS_ENCODE_TIMEOUT
       - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_PRESET
       - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_DOCUMENTSDB
@@ -762,12 +764,49 @@ services:
     container_name: appwrite-task-scheduler-alerts
 
   appwrite-task-stats-resources:
-    profiles:
-      - separate
-    extends:
-      service: appwrite-task-scheduler
-    entrypoint: stats-resources
+    restart: on-failure
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
     container_name: appwrite-task-stats-resources
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-task-stats-resources
+    networks:
+      - appwrite
+    depends_on:
+      - ${_APP_DB_HOST:-postgresql}
+      - redis
+      - clickhouse
+    environment:
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
+      - _APP_TELEMETRY_ENDPOINT_METRICS
+      - _APP_USAGE_STATS
+      - _APP_USAGE_READINESS_CHECK
+      - _APP_CONNECTIONS_DB_USAGE
+      - _APP_STATS_RESOURCES_INTERVAL
+      - _APP_STATS_RESOURCES_EXTRA_PROJECTS
+      - _APP_STATS_RESOURCES_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_STATS_RESOURCES
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE
 
   appwrite-task-scheduler-maintenance:
     profiles:
@@ -1368,6 +1407,7 @@ services:
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_VIDEOS_ENCODE_TIMEOUT
       - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_PRESET
       - _APP_VIDEOS_SPECIFICATION
       - _APP_MIGRATION_HOST
   appwrite-worker-certificates:

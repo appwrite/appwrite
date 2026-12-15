@@ -84,10 +84,14 @@ export function Terminals({ projectId, sandboxId }: TerminalsProps) {
       </div>
       <div className="relative min-h-0 flex-1">
         {sessions.map((session) => (
+          // Hidden terminals keep their size, so switching back shows them
+          // as they were instead of refitting and reflowing the shell.
           <div
             key={session}
             role="tabpanel"
-            className={active === session ? 'absolute inset-0' : 'hidden'}
+            aria-hidden={active !== session}
+            inert={active !== session}
+            className={`absolute inset-0 ${active === session ? '' : 'invisible'}`}
           >
             <Terminal
               projectId={projectId}

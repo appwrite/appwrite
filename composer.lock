@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0c060c19aa3be33fa82eda65e2201af7",
+    "content-hash": "d117aa103f60cfe17e0acec7e4f60d38",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -114,8 +114,7 @@
                 "source": "https://github.com/appwrite/sdk-for-php/tree/34.0.0",
                 "url": "https://appwrite.io/support"
             },
-            "time": "2026-12-08T16:33:29+00:00",
-            "published-time": "2026-12-08T16:33:52+00:00"
+            "time": "2026-12-08T16:33:29+00:00"
         },
         {
             "name": "appwrite/php-clamav",
@@ -170,16 +169,16 @@
         },
         {
             "name": "appwrite/php-runtimes",
-            "version": "0.20.8",
+            "version": "0.20.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/runtimes.git",
-                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2"
+                "reference": "b202e3445fd3b6537446b7f1be27a5cb39538bbd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/ac2bbde3432a098899ecab50c246b4bff7a330b2",
-                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2",
+                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/b202e3445fd3b6537446b7f1be27a5cb39538bbd",
+                "reference": "b202e3445fd3b6537446b7f1be27a5cb39538bbd",
                 "shasum": ""
             },
             "require": {
@@ -219,10 +218,10 @@
             ],
             "support": {
                 "issues": "https://github.com/appwrite/runtimes/issues",
-                "source": "https://github.com/appwrite/runtimes/tree/0.20.8"
+                "source": "https://github.com/appwrite/runtimes/tree/0.20.9"
             },
-            "time": "2026-12-09T15:27:07+00:00",
-            "published-time": "2026-12-09T15:30:00+00:00"
+            "time": "2026-12-14T10:16:47+00:00",
+            "published-time": "2026-12-14T10:28:14+00:00"
         },
         {
             "name": "brick/math",
@@ -2594,8 +2593,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-06T06:58:11+00:00",
-            "published-time": "2026-12-06T07:00:25+00:00"
+            "time": "2026-12-06T06:58:11+00:00"
         },
         {
             "name": "spomky-labs/cbor-php",
@@ -2667,8 +2665,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:33:32+00:00",
-            "published-time": "2026-12-05T22:54:43+00:00"
+            "time": "2026-12-05T22:33:32+00:00"
         },
         {
             "name": "spomky-labs/otphp",
@@ -2738,8 +2735,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T16:49:13+00:00",
-            "published-time": "2026-12-05T22:54:41+00:00"
+            "time": "2026-12-05T16:49:13+00:00"
         },
         {
             "name": "spomky-labs/pki-framework",
@@ -2838,8 +2834,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:21:51+00:00",
-            "published-time": "2026-12-05T22:27:39+00:00"
+            "time": "2026-12-05T22:21:51+00:00"
         },
         {
             "name": "symfony/clock",
@@ -3089,8 +3084,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-27T13:02:26+00:00",
-            "published-time": "2026-11-27T14:42:41+00:00"
+            "time": "2026-11-27T13:02:26+00:00"
         },
         {
             "name": "symfony/http-client-contracts",
@@ -4016,8 +4010,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-27T14:07:58+00:00",
-            "published-time": "2026-11-27T14:50:29+00:00"
+            "time": "2026-11-27T14:07:58+00:00"
         },
         {
             "name": "symfony/service-contracts",
@@ -4473,16 +4466,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.4.1",
+            "version": "10.5.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "d128211956cda8d75b6d91cce562b023730937d4"
+                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/d128211956cda8d75b6d91cce562b023730937d4",
-                "reference": "d128211956cda8d75b6d91cce562b023730937d4",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/61440b183656dfa91bf708e0d6796db25738fe8f",
+                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f",
                 "shasum": ""
             },
             "require": {
@@ -4540,10 +4533,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.4.1"
+                "source": "https://github.com/utopia-php/database/tree/10.5.1"
             },
-            "time": "2026-12-07T12:51:54+00:00",
-            "published-time": "2026-12-07T12:54:45+00:00"
+            "time": "2026-12-11T07:24:12+00:00",
+            "published-time": "2026-12-11T07:32:47+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -4584,8 +4577,7 @@
                 "source": "https://github.com/utopia-php/fetch/tree/1.1.2"
             },
             "abandoned": true,
-            "time": "2026-04-29T11:19:19+00:00",
-            "published-time": "2026-04-29T11:20:30+00:00"
+            "time": "2026-04-29T11:19:19+00:00"
         },
         {
             "name": "utopia-php/mongo",
@@ -4645,72 +4637,7 @@
                 "issues": "https://github.com/utopia-php/mongo/issues",
                 "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
-            "time": "2026-12-04T20:07:16+00:00",
-            "published-time": "2026-12-04T20:07:23+00:00"
-        },
-        {
-            "name": "utopia-php/video",
-            "version": "0.0.7",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/utopia-php/video.git",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/video/zipball/ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "shasum": ""
-            },
-            "require": {
-                "ext-dom": "*",
-                "ext-json": "*",
-                "php": ">=8.2",
-                "utopia-php/console": "0.1.* || ^0.2"
-            },
-            "require-dev": {
-                "laravel/pint": "1.*",
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "11.*",
-                "swoole/ide-helper": "6.2.5"
-            },
-            "suggest": {
-                "ext-swoole": "Needed to run the library inside Swoole coroutines."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "Utopia\\Video\\": "src/Video"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Shimon Newman",
-                    "email": "shimon@appwrite.io"
-                }
-            ],
-            "description": "A simple library to probe, encode and package video for adaptive streaming",
-            "keywords": [
-                "cmaf",
-                "dash",
-                "ffmpeg",
-                "framework",
-                "hls",
-                "php",
-                "streaming",
-                "upf",
-                "utopia",
-                "video"
-            ],
-            "support": {
-                "issues": "https://github.com/utopia-php/video/issues",
-                "source": "https://github.com/utopia-php/video/tree/0.0.7"
-            },
-            "time": "2026-11-21T13:26:31+00:00"
+            "time": "2026-12-04T20:07:16+00:00"
         },
         {
             "name": "web-auth/cose-lib",
@@ -4802,8 +4729,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:50:59+00:00",
-            "published-time": "2026-12-05T22:58:11+00:00"
+            "time": "2026-12-05T22:50:59+00:00"
         },
         {
             "name": "web-auth/webauthn-lib",
@@ -4889,8 +4815,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-04T09:04:46+00:00",
-            "published-time": "2026-12-04T10:22:48+00:00"
+            "time": "2026-12-04T09:04:46+00:00"
         },
         {
             "name": "webmozart/assert",
@@ -5034,16 +4959,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.22.1",
+            "version": "5.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895"
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/80b1a4ea819d99d547328dbe888d7838b69f8895",
-                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
                 "shasum": ""
             },
             "require": {
@@ -5081,10 +5006,9 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.22.1"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.25.0"
             },
-            "time": "2026-12-03T00:40:12+00:00",
-            "published-time": "2026-12-03T00:40:34+00:00"
+            "time": "2026-12-11T08:04:11+00:00"
         },
         {
             "name": "brianium/paratest",
@@ -7894,6 +7818,7 @@
         "ext-dom": "*",
         "ext-redis": "*",
         "ext-igbinary": "*",
+        "ext-msgpack": "*",
         "ext-swoole": "6.*",
         "ext-pdo": "*",
         "ext-openssl": "*",

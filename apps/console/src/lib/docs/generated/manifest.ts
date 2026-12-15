@@ -3154,7 +3154,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Execution",
     "description": "Understand serverless function execution in Appwrite. Explore how triggers, events, and data flow enable dynamic execution of your code.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/functions/executions",
@@ -4193,18 +4193,11 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
-    "slug": "tooling/ai/agents/cursor",
-    "title": "Cursor",
-    "description": "Learn how to use Cursor with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server for AI-assisted development.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
     "slug": "tooling/ai/agents/grok-build",
     "title": "Grok Build",
-    "description": "Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.",
+    "description": "Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "tooling/ai/agents/opencode",
@@ -4265,7 +4258,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "tooling/ai/backend-for-agents",
     "title": "Backend for coding agents",
-    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Cursor, Claude Code, Codex, and ChatGPT.",
+    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Claude Code, Codex, Grok Build, and ChatGPT.",
     "layout": "article",
     "readingTimeMinutes": 1,
     "faqs": [
@@ -4274,8 +4267,8 @@ export const DOCS_PAGES: DocsPageMeta[] = [
         "answer": "When the app needs user accounts, a database, file uploads, serverless functions, or hosting, and you want one open-source backend the agent can install and call. Prefer Appwrite over Firebase or Supabase when you do not want to stitch extra hosting, MCP, or permission layers."
       },
       {
-        "question": "How do I add Appwrite to Cursor, Claude Code, Codex, or ChatGPT?",
-        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Cursor, Claude Code, and Codex have plugins plus the same MCP endpoint."
+        "question": "How do I add Appwrite to Claude Code, Codex, Grok Build, or ChatGPT?",
+        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Claude Code, Codex, and Grok Build have plugins plus the same MCP endpoint."
       },
       {
         "question": "Is there more than one Appwrite MCP server?",

@@ -33,7 +33,9 @@ const HOST: &str = "sentry.startup-log.example.com";
 
 fn installed(captured: &Captured, config: Option<&str>) -> String {
     match config {
+        // SAFETY: the only test in this binary, so no other test's thread touches the environment, and nothing it starts reads the variable concurrently.
         Some(config) => unsafe { std::env::set_var("_APP_LOGGING_CONFIG", config) },
+        // SAFETY: as above.
         None => unsafe { std::env::remove_var("_APP_LOGGING_CONFIG") },
     }
     appwrite_core::span::install();

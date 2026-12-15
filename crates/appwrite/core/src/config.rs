@@ -239,6 +239,11 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
+    /// `_APP_CACHE_CODEC`: the format shared cache entries are written in
+    /// (`igbinary` when empty, `json` or `msgpack`); every format is read.
+    /// Cloud sets it with Cloud PHP's `Cloud\Cache::codec()`, which reads the
+    /// same variable. CE PHP always writes igbinary, so leave it unset on CE.
+    pub cache_codec: String,
     /// Whether a database's cache keys carry the host of its connections
     /// instead of its pool's name. CE's factory names each pooled adapter
     /// after its pool; Cloud's does not, so its keys carry the DSN's host.
@@ -280,6 +285,12 @@ pub struct Config {
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
     pub fallback: Option<String>,
+    /// `_APP_RUST_FALLBACK_RETIRED`: modules (`users`) and routes (`GET /v1/users/:userId`)
+    /// whose declined requests this process answers itself rather than sending to the
+    /// fallback, comma-separated as `_APP_RUST_ROUTES_DISABLED`: a route family past its
+    /// fallback's expiry ([`crate::fallback`]). A request declined for its host is still sent on.
+    /// Empty, the default, retires nothing.
+    pub fallback_retired: Vec<String>,
     /// `_APP_RUST_ROUTES_DISABLED`: modules (`databases`) and routes
     /// (`GET /v1/functions/:functionId`) declined as not implemented
     /// ([`crate::unported::Disabled`]), comma-separated.
@@ -476,6 +487,7 @@ impl Config {
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
+            cache_codec: env_or("_APP_CACHE_CODEC", "").into_owned(),
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
@@ -494,6 +506,7 @@ impl Config {
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
+            fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
             profiling: crate::profiling::Settings::from_env(),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),

@@ -1,4 +1,4 @@
-import { Query } from '@appwrite.io/console'
+import { Query, UsageGaugeDimension } from '@appwrite.io/console'
 import type { DateRange } from 'react-day-picker'
 import {
   formatCompactBytes,
@@ -23,6 +23,11 @@ import {
   resolveOverviewUsagePeriod,
 } from '@/lib/usage/usage-events-common'
 import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
+
+const STORAGE_DIMENSIONS = [
+  UsageGaugeDimension.ResourceId,
+  UsageGaugeDimension.ResourceType,
+] as const
 
 /**
  * Unified storage gauge. One row per resource instance, tagged with the owning
@@ -76,7 +81,7 @@ export type OverviewStorageBreakdownType =
   | 'functions'
   | 'sites'
 
-/** Usage page panels: the overview families plus Videos (shown behind its flag). */
+/** Usage page panels: the overview families plus Videos. */
 export type StorageBreakdownType = OverviewStorageBreakdownType | 'videos'
 
 export interface OverviewStorageBreakdownOption<
@@ -330,7 +335,7 @@ export async function fetchProjectOverviewStorageOverview(
             STORAGE_GAUGE_METRIC,
             from,
             to,
-            ['resourceId', 'resourceType'],
+            STORAGE_DIMENSIONS,
             OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
             storageResourceTypeQueries(option.value, queries),
           )
@@ -395,7 +400,7 @@ export async function fetchProjectStorageResourceTypeUsageOverview(
           option.metric ?? STORAGE_GAUGE_METRIC,
           from,
           to,
-          ['resourceId', 'resourceType'],
+          STORAGE_DIMENSIONS,
           OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
           storageResourceTypeQueries(breakdownType, options?.queries),
         )
@@ -466,7 +471,7 @@ export async function fetchProjectImageTransformationsUsageOverview(
           dateRange,
           IMAGE_TRANSFORMATIONS_GAUGE_METRIC,
           interval,
-          { dimensions: ['resourceId', 'resourceType'] },
+          { dimensions: STORAGE_DIMENSIONS },
           options,
         )
       : Promise.resolve({

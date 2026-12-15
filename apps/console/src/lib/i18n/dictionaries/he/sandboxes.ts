@@ -99,8 +99,6 @@ export const heSandboxesDictionary: Record<string, string> = {
   'Close a terminal to open another.': 'סגרו טרמינל כדי לפתוח טרמינל נוסף.',
   'New preview available': 'תצוגה מקדימה חדשה זמינה',
   'Stops when idle for': 'נעצר אחרי חוסר פעילות של',
-  'Search images': 'חיפוש images',
-  'No images found': 'לא נמצאו images',
   'Search sizes': 'חיפוש גדלים',
   'No sizes found': 'לא נמצאו גדלים',
   'Environment variables and ID': 'משתני סביבה ומזהה',

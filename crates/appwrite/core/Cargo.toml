@@ -69,3 +69,6 @@ backtrace = { workspace = true }
 flate2.workspace = true
 libc.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+
+[lints]
+workspace = true

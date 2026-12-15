@@ -28,6 +28,7 @@ trait StagesBase
         $this->assertContains('functions.create', $ids);
         $this->assertContains('cli.install', $ids);
         $this->assertContains('mcp.install', $ids);
+        $this->assertContains('app.request', $ids);
 
         foreach ($response['body']['stages'] as $stage) {
             $this->assertSame($stage['id'], $stage['sdk']);
@@ -264,6 +265,84 @@ trait StagesBase
         $stage = $this->awaitStage($projectId, 'monitors.createUsageMonitor', ONBOARDING_STATUS_COMPLETED);
         $this->assertSame(ACTOR_TYPE_KEY_PROJECT, $stage['actorType']);
         $this->assertSame('pending', $this->getStage($projectId, 'monitors.createHttpMonitor')['status']);
+    }
+
+    public function testAppRequestIgnoresConsoleAndCompletesOnKeyRequest(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $this->assertSame('pending', $this->getStage($projectId, 'app.request')['status']);
+
+        // The Console team browsing the project is not the project's app talking to Appwrite.
+        $console = $this->client->call(Client::METHOD_GET, '/users', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-mode' => 'admin',
+        ]);
+        $this->assertSame(200, $console['headers']['status-code']);
+
+        $server = $this->client->call(Client::METHOD_GET, '/users', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertSame(200, $server['headers']['status-code']);
+
+        // A completed stage is never rewritten, so a key actor proves the Console call didn't count.
+        $stage = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+        $this->assertNotEmpty($stage['at']);
+        $this->assertSame(ACTOR_TYPE_KEY_PROJECT, $stage['actorType']);
+    }
+
+    public function testAppRequestSkipsFailedRequestsAndCompletesOnClientRequest(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        // A failed request doesn't count.
+        $failed = $this->client->call(Client::METHOD_GET, '/users/' . ID::unique(), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertSame(404, $failed['headers']['status-code']);
+
+        $ping = $this->client->call(Client::METHOD_GET, '/ping', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertSame(200, $ping['headers']['status-code']);
+
+        // A guest actor, not the key: the failed key request left the stage pending.
+        $stage = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+        $this->assertSame(ACTOR_TYPE_GUEST, $stage['actorType']);
+    }
+
+    public function testSkippingACompletedStageKeepsItCompleted(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $ping = $this->client->call(Client::METHOD_GET, '/ping', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertSame(200, $ping['headers']['status-code']);
+        $completed = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+
+        $response = $this->updateStage($projectId, 'app.request', true);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(ONBOARDING_STATUS_COMPLETED, $response['body']['status']);
+        $this->assertSame(ACTOR_TYPE_GUEST, $response['body']['actorType']);
+
+        $stage = $this->getStage($projectId, 'app.request');
+        $this->assertSame(ONBOARDING_STATUS_COMPLETED, $stage['status']);
+        $this->assertSame($completed['at'], $stage['at']);
     }
 
     public function testCreateProjectKeyFromConsoleCompletesStageOnPathProject(): void

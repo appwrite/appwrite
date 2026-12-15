@@ -102,7 +102,7 @@ class Create extends Base
             }
             $bucket = $this->bucket($dbForProject, $bucketId);
             $uploadId = \bin2hex(\random_bytes(16));
-            $this->createMultipartUpload($locks, $dbForProject, $cache, $project, $deviceForFiles, $bucket, $key, $uploadId, $request->getHeaderLine('content-type', 'application/octet-stream'), $this->requestObjectMetadata($request));
+            $this->createMultipartUpload($locks, $dbForProject, $cache, $project, $deviceForFiles, $bucket, $plan, $key, $uploadId, $request->getHeaderLine('content-type', 'application/octet-stream'), $this->requestObjectMetadata($request));
             $this->sendXml($response, S3Xml::initiateMultipart($bucketId, $key, $uploadId));
             return;
         }
@@ -122,7 +122,7 @@ class Create extends Base
                 [$sourceBucketId, $sourceKey] = \array_pad(\explode('/', $copySource, 2), 2, '');
                 $sourceBucket = $this->bucket($dbForProject, $sourceBucketId);
                 $sourceFile = $this->getObject($dbForProject, $sourceBucket, $sourceKey);
-                $this->validateCopySize($bucket, $sourceFile);
+                $this->validateCopySize($bucket, $plan, $sourceFile);
                 if (\preg_match('/^bytes=(\d+)-(\d+)$/', $request->getHeaderLine('x-amz-copy-source-range'), $matches) === 1) {
                     $start = (int) $matches[1];
                     $end = (int) $matches[2];
@@ -141,9 +141,9 @@ class Create extends Base
             // SDKs upload parts of one upload concurrently; the cached parts map
             // and device chunk bookkeeping are read-modify-write, so load and
             // save must share the upload's critical section.
-            $locks($this->multipartLockKey($project, $uploadId), 600, function () use ($cache, $project, $deviceForFiles, $bucket, $uploadId, $bucketId, $key, $partNumber, $body, $etag): void {
+            $locks($this->multipartLockKey($project, $uploadId), 600, function () use ($cache, $project, $deviceForFiles, $bucket, $plan, $uploadId, $bucketId, $key, $partNumber, $body, $etag): void {
                 $upload = $this->multipartUploadForBucket($cache, $project, $uploadId, $bucketId, $key);
-                $this->uploadMultipartPart($cache, $project, $deviceForFiles, $bucket, $upload, $partNumber, $body, $etag);
+                $this->uploadMultipartPart($cache, $project, $deviceForFiles, $bucket, $plan, $upload, $partNumber, $body, $etag);
             }, timeout: 120.0);
             if ($copySource !== '') {
                 $this->sendXml($response, S3Xml::copyPart($etag));
@@ -167,7 +167,7 @@ class Create extends Base
             // connections from the fail-fast lock pool at once.
             $selected = CompleteMultipartUpload::parts($this->requestBody($request));
             $upload = $this->multipartUploadForBucket($cache, $project, $this->query($request, 'uploadId'), $bucketId, $key);
-            [$file, $event] = $this->completeMultipartUpload($locks, $dbForProject, $cache, $project, $publisherForDeletes, $deviceForFiles, $bucket, $upload, $selected);
+            [$file, $event] = $this->completeMultipartUpload($locks, $dbForProject, $cache, $project, $publisherForDeletes, $deviceForFiles, $bucket, $plan, $upload, $selected);
             // Overwriting an existing key keeps the file id but changes its bytes, so the
             // image-transformation cache keyed on that id must be dropped or /preview keeps serving
             // the old image. A retry that finds the object already committed returns a null event
@@ -214,12 +214,12 @@ class Create extends Base
             [$sourceBucketId, $sourceKey] = \array_pad(\explode('/', $copySource, 2), 2, '');
             $sourceBucket = $this->bucket($dbForProject, $sourceBucketId);
             $sourceFile = $this->getObject($dbForProject, $sourceBucket, $sourceKey);
-            $this->validateCopySize($bucket, $sourceFile);
+            $this->validateCopySize($bucket, $plan, $sourceFile);
             $metadata = $sourceFile->getAttribute('metadata', []);
             if (\strtoupper($request->getHeaderLine('x-amz-metadata-directive')) === 'REPLACE') {
                 $metadata = $this->requestObjectMetadata($request);
             }
-            [$file, $event] = $this->putObjectLocked($locks, $dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $key, (string) $deviceForFiles->read($sourceFile->getAttribute('path', '')), $sourceFile->getAttribute('mimeType', 'application/octet-stream'), $metadata);
+            [$file, $event] = $this->putObjectLocked($locks, $dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $plan, $key, (string) $deviceForFiles->read($sourceFile->getAttribute('path', '')), $sourceFile->getAttribute('mimeType', 'application/octet-stream'), $metadata);
             if ($event === 'update') {
                 $this->enqueueFileCacheDelete($publisherForDeletes, $queueForEvents, $bucket, $file);
             }
@@ -229,7 +229,7 @@ class Create extends Base
             return;
         }
 
-        [$file, $event] = $this->putObjectLocked($locks, $dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $key, $this->requestBody($request), $request->getHeaderLine('content-type', 'application/octet-stream'), $this->requestObjectMetadata($request));
+        [$file, $event] = $this->putObjectLocked($locks, $dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $plan, $key, $this->requestBody($request), $request->getHeaderLine('content-type', 'application/octet-stream'), $this->requestObjectMetadata($request));
         if ($event === 'update') {
             $this->enqueueFileCacheDelete($publisherForDeletes, $queueForEvents, $bucket, $file);
         }

@@ -417,14 +417,14 @@ async function mockAppwriteApi(
   })
 }
 
-/** Pins the console profile, with or without usage monitors. */
-async function useProfile(page: Page, alerts: boolean) {
-  await page.addInitScript((alerts) => {
+/** Pins the Cloud console profile. */
+async function useProfile(page: Page) {
+  await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { alerts } }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
-  }, alerts)
+  })
 }
 
 async function attachScreenshot(page: Page, name: string) {
@@ -461,7 +461,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test('creates a monitor from a drafted threshold', async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await openRequests(page)
 
@@ -561,7 +561,7 @@ test.describe('usage shortcuts (mocked API)', () => {
   })
 
   test('keeps the line of a monitor already on the chart', async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, {
       monitors: [
         usageMonitor(
@@ -606,7 +606,7 @@ test.describe('usage shortcuts (mocked API)', () => {
     page,
   }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     const handles = page.getByRole('button', { name: 'Add monitor threshold' })
     const grip = page.getByRole('slider', { name: 'Threshold' })
@@ -670,7 +670,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test('creates a database monitor from its monitor tab', async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(
       `/projects/${PROJECT_ID}/databases/tablesdb/${DATABASE.$id}/monitor`,
@@ -701,7 +701,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test('lets a two-series chart watch either series', async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(
       `/projects/${PROJECT_ID}/databases/postgres/${POSTGRES.$id}/monitor`,
@@ -733,7 +733,7 @@ test.describe('usage shortcuts (mocked API)', () => {
   })
 
   test('filters and blocks from a breakdown row', async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page)
     await openRequests(page)
 
@@ -762,7 +762,7 @@ test.describe('usage shortcuts (mocked API)', () => {
   })
 
   test('filters from a row in the Show more drawer', async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page)
     await openRequests(page)
 
@@ -789,7 +789,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test('creates a monitor from a resource row', async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(`/projects/${PROJECT_ID}/usage/compute`, {
       waitUntil: 'domcontentloaded',
@@ -812,7 +812,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test("creates a monitor from a function's menu", async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(`/projects/${PROJECT_ID}/functions`, {
       waitUntil: 'domcontentloaded',
@@ -837,7 +837,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test("creates a monitor from a chart's menu", async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await openRequests(page)
 
@@ -861,7 +861,7 @@ test.describe('usage shortcuts (mocked API)', () => {
   })
 
   test("drafts a threshold from a chart's menu", async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page)
     await openRequests(page)
 
@@ -880,20 +880,9 @@ test.describe('usage shortcuts (mocked API)', () => {
     await expect(page.getByRole('group', { name: 'New monitor' })).toBeVisible()
   })
 
-  test('draws no threshold while monitors are off', async ({ page }) => {
-    await useProfile(page, false)
-    await mockAppwriteApi(page)
-    await openRequests(page)
-
-    await expect(page.locator('.recharts-area').first()).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: 'Add monitor threshold' }),
-    ).toHaveCount(0)
-  })
-
   test('creates a basic monitor from a function page', async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(`/projects/${PROJECT_ID}/functions/${FUNCTION.$id}`, {
       waitUntil: 'domcontentloaded',
@@ -941,7 +930,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
   test('creates an uptime check from a site page', async ({ page }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(`/projects/${PROJECT_ID}/sites/${SITE.$id}`, {
       waitUntil: 'domcontentloaded',
@@ -978,19 +967,5 @@ test.describe('usage shortcuts (mocked API)', () => {
     )
     await expect(page.getByText('Uptime · Storefront').first()).toBeVisible()
     await attachScreenshot(page, 'site-created')
-  })
-
-  test('offers no Monitor menu while monitors are off', async ({ page }) => {
-    await useProfile(page, false)
-    await mockAppwriteApi(page)
-    await page.goto(`/projects/${PROJECT_ID}/functions/${FUNCTION.$id}`, {
-      waitUntil: 'domcontentloaded',
-    })
-    await expect(page.getByText(FUNCTION.name).first()).toBeVisible({
-      timeout: 30_000,
-    })
-    await expect(
-      page.getByRole('button', { name: 'Monitor', exact: true }),
-    ).toHaveCount(0)
   })
 })

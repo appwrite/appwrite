@@ -63,9 +63,8 @@ export function MonitorShortcutsProvider({
   const { features } = useConsoleProfile()
   const { project } = useProject(projectId)
   const { access } = useOrganizationScopes(project?.teamId)
-  const shown = Boolean(features.alerts)
-  const canCreate = shown && canWriteMonitors(access, features)
-  const { monitors } = useMonitors(shown ? projectId : null)
+  const canCreate = canWriteMonitors(access, features)
+  const { monitors } = useMonitors(projectId)
   const [open, setOpen] = useState(false)
   const [start, setStart] = useState<CreateStart>({ type: 'usage' })
 
@@ -83,16 +82,13 @@ export function MonitorShortcutsProvider({
   )
 
   const value = useMemo(
-    () =>
-      shown
-        ? {
-            monitors,
-            charts: true,
-            onCreateMonitor: canCreate ? openCreateMonitor : undefined,
-            onCreateProbe: canCreate ? openCreateProbe : undefined,
-          }
-        : null,
-    [shown, monitors, canCreate, openCreateMonitor, openCreateProbe],
+    () => ({
+      monitors,
+      charts: true,
+      onCreateMonitor: canCreate ? openCreateMonitor : undefined,
+      onCreateProbe: canCreate ? openCreateProbe : undefined,
+    }),
+    [monitors, canCreate, openCreateMonitor, openCreateProbe],
   )
 
   return (

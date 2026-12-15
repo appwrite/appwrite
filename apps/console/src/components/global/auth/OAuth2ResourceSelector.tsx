@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, CircleAlert, Loader2, Pencil, Plus, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -57,8 +57,11 @@ export function OAuth2ResourceSelector({
   // add resources the client didn't ask for.
   const searchable = wildcard && !isAll
 
-  const labelFor = (id: string): ResolvedResource =>
-    names[id] ?? { id, name: id, resolved: false }
+  const labelFor = useCallback(
+    (id: string): ResolvedResource =>
+      names[id] ?? { id, name: id, resolved: false },
+    [names],
+  )
 
   // Resolve the display names for the requested specific ids.
   useEffect(() => {
@@ -76,8 +79,7 @@ export function OAuth2ResourceSelector({
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requested.join(',')])
+  }, [requested, resolveNames])
 
   // Debounced live search while narrowing a wildcard grant.
   const findRef = useRef(find)
@@ -119,8 +121,7 @@ export function OAuth2ResourceSelector({
     if (specificIds.length <= 2)
       return specificIds.map((id) => labelFor(id).name).join(', ')
     return `${specificIds.length} ${pluralLabel}`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAll, specificIds, names, pluralLabel])
+  }, [isAll, specificIds, labelFor, pluralLabel, t])
 
   return (
     <div>

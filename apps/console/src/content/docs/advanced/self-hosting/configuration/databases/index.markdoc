@@ -79,6 +79,10 @@ MongoDB is a document-based database and was the default in Appwrite 1.9. The in
 - **Container name:** `appwrite-mongodb`
 - **Default port:** `27017`
 
+{% info title="Linux kernel 6.19 and newer" %}
+MongoDB refuses to start on Linux kernels 6.19 to 7.0.13, including Docker Desktop releases that ship one of these kernels. Update the host kernel to 7.0.14 or newer, or add `GLIBC_TUNABLES=glibc.pthread.rseq=1` to the `environment` of the `mongodb` service in `docker-compose.yml` and restart it.
+{% /info %}
+
 # Environment variables {% #environment-variables %}
 
 All database backends use the same environment variables. The values differ depending on which database you selected during installation.
