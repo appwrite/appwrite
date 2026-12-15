@@ -16,6 +16,8 @@ use Appwrite\Event\Validator\Reason;
 use Appwrite\Extend\Exception;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
+use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Token as IntegrityToken;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Modules\Storage\Config\CacheControl;
