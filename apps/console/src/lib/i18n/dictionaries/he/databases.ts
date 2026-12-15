@@ -2383,4 +2383,9 @@ export const heDatabasesDictionary: Record<string, string> = {
     'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
+  'Permanently delete this database and all its data. This action cannot be undone.': 'מחיקה לצמיתות של מסד הנתונים הזה וכל הנתונים שלו. פעולה זו אינה ניתנת לביטול.',
+  'Create a backup policy to automate regular and secure data protection.': 'צרו מדיניות גיבוי כדי להגן על הנתונים באופן קבוע, מאובטח ואוטומטי.',
+  'Create a manual backup or set up a policy to get started.': 'כדי להתחיל, צרו גיבוי ידני או הגדירו מדיניות גיבוי.',
+  'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': 'גיבויים ידניים נשמרים לתמיד, אלא אם מוחקים אותם ידנית. השתמשו בהם לפני שינויים גדולים בנתונים או כרשת ביטחון לחזרה לאחור.',
+  'I understand that all current database data will be permanently replaced by this backup.': 'ברור לי שכל הנתונים הנוכחיים במסד הנתונים יוחלפו לצמיתות בגיבוי הזה.',
 }

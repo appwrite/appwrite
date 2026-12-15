@@ -32,17 +32,20 @@ import {
 } from '@/lib/databases/dedicated-database-regions'
 import { postgresNav } from '@/lib/postgres-database-routes'
 import { mysqlNav } from '@/lib/mysql-database-routes'
+import { mongoNav } from '@/lib/mongo-database-routes'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
   dedicatedDatabaseSourceFromRouteKind,
   useDatabaseSpecifications,
   useOrganizationPlan,
   useOrganizationScopes,
   usePostgresDatabase,
   useMysqlDatabase,
+  useMongoDatabase,
   useProject,
   useProjectDatabase,
   useProjectDedicatedDatabases,
@@ -59,7 +62,7 @@ import { DatabaseSidebarComputeSpecDisplay } from './DatabaseSidebarComputeSpecD
 type DatabaseSidebarComputeSpecProps = {
   projectId: string
   databaseId: string
-  mode: 'product' | 'postgres' | 'mysql'
+  mode: 'product' | 'postgres' | 'mysql' | 'mongo'
   dbKind?: DatabaseRouteKind
   /** Renders inside the nav footer with a spaced separator above. */
   variant?: 'footer' | 'standalone'
@@ -106,7 +109,9 @@ export function DatabaseSidebarComputeSpec({
       ? POSTGRES_DATABASE_SPECS_SOURCE
       : mode === 'mysql'
         ? MYSQL_DATABASE_SPECS_SOURCE
-        : dedicatedDatabaseSourceFromRouteKind(dbKind ?? 'tablesdb')
+        : mode === 'mongo'
+          ? MONGO_DATABASE_SPECS_SOURCE
+          : dedicatedDatabaseSourceFromRouteKind(dbKind ?? 'tablesdb')
   const { data: specificationsData } = useDatabaseSpecifications(
     projectId,
     specificationsSource,
@@ -125,6 +130,10 @@ export function DatabaseSidebarComputeSpec({
   const { database: mysqlDatabase } = useMysqlDatabase(
     projectId,
     mode === 'mysql' ? databaseId : null,
+  )
+  const { database: mongoDatabase } = useMongoDatabase(
+    projectId,
+    mode === 'mongo' ? databaseId : null,
   )
   const { databases: dedicatedDatabases } =
     useProjectDedicatedDatabases(projectId)
@@ -153,9 +162,13 @@ export function DatabaseSidebarComputeSpec({
   const resolved = useMemo(() => {
     const connectionsUnit = t('connections')
 
-    if (mode === 'postgres' || mode === 'mysql') {
+    if (mode === 'postgres' || mode === 'mysql' || mode === 'mongo') {
       const nativeDatabase =
-        mode === 'postgres' ? postgresDatabase : mysqlDatabase
+        mode === 'postgres'
+          ? postgresDatabase
+          : mode === 'mysql'
+            ? mysqlDatabase
+            : mongoDatabase
       const nativeDedicated = dedicatedById.get(databaseId)
       const specSlug =
         coerceTrimmedString(nativeDatabase?.specification) ||
@@ -178,7 +191,9 @@ export function DatabaseSidebarComputeSpec({
       const computeLink =
         mode === 'postgres'
           ? postgresNav({ projectId, databaseId }).computeSettings()
-          : mysqlNav({ projectId, databaseId }).computeSettings()
+          : mode === 'mysql'
+            ? mysqlNav({ projectId, databaseId }).computeSettings()
+            : mongoNav({ projectId, databaseId }).computeSettings()
 
       return {
         displayParts,
@@ -264,6 +279,7 @@ export function DatabaseSidebarComputeSpec({
     mode,
     postgresDatabase,
     mysqlDatabase,
+    mongoDatabase,
     productDatabase,
     projectId,
     specificationsData?.specifications,

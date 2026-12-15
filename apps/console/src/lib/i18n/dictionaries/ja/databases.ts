@@ -1513,7 +1513,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to update comment': 'コメントの更新に失敗しました',
   'Select a schema to visualize': '可視化するスキーマを選択',
   'Run': '実行',
-  'Explain': '説明',
+  'Explain': 'Explain',
   'Analyze': 'Analyze',
   'Analyzing query…': 'クエリを分析中…',
   'Analyze failed': '分析に失敗しました',
@@ -2319,4 +2319,9 @@ export const jaDatabasesDictionary: Record<string, string> = {
     '一部の専用データベースが十分に保護されていません',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
+  'Permanently delete this database and all its data. This action cannot be undone.': 'このデータベースとすべてのデータを完全に削除します。この操作は元に戻せません。',
+  'Create a backup policy to automate regular and secure data protection.': 'バックアップポリシーを作成して、定期的で安全なデータ保護を自動化します。',
+  'Create a manual backup or set up a policy to get started.': '手動バックアップを作成するか、ポリシーを設定して始めましょう。',
+  'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': '手動バックアップは、手動で削除しない限り無期限に保持されます。大きなデータ変更の前や、ロールバックの備えとして使用してください。',
+  'I understand that all current database data will be permanently replaced by this backup.': '現在のデータベースデータがこのバックアップで完全に置き換えられることを理解しています。',
 }

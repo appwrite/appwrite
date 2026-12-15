@@ -34,7 +34,8 @@
  * (see `fetchPostgresDatabaseConnections` / `fetchPostgresActiveConnections`).
  * Query EXPLAIN runs via `postgresql.createExecution` with `EXPLAIN (FORMAT JSON)`.
  *
- * Note: `mongo` has no `createExecution` or `getPooler`.
+ * Note: `mongo` has no `getPooler`, and its `createExecution` (hand-written
+ * in `@/lib/appwrite/mongo`) takes a command document instead of SQL.
  */
 import type { Models } from '@appwrite.io/console'
 import type { ProjectSdk } from '@/lib/appwrite/sdk'
@@ -113,7 +114,7 @@ function parseDedicatedConnectionString(connectionString: string): {
  */
 export async function resetDedicatedDatabaseCredentials(
   service: Pick<
-    ProjectSdk['postgresql' | 'mysql'],
+    ProjectSdk['postgresql' | 'mysql' | 'mongo'],
     'updateCredentials' | 'listOperations' | 'get'
   >,
   databaseId: string,
