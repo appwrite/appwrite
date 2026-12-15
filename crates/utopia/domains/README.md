@@ -72,3 +72,20 @@ php crates/utopia/domains/data/export.php > crates/utopia/domains/data/public-su
 ## License
 
 BSD-3-Clause. See [LICENSE](LICENSE).
+
+## Optional features
+
+Enable `validators` for `validator::registrable_domain` (lowercase host under a known suffix) and `validator::apex_domain` (public apex or its URL). Enable `registrar` for the async registrar interface. Both are off by default.
+
+```rust
+use utopia_domains::registrar::{Mock, Registrar, Registration};
+
+# async fn example() -> utopia_domains::registrar::Result<()> {
+let registrar = Mock::default();
+let quote = registrar.get_price("example.com", 1, Registration::New, 3600).await?;
+assert_eq!(quote.price, 12.99);
+# Ok(())
+# }
+```
+
+Treat `Error::Unconfirmed` as a change that may already have happened. Check provider records before trying again. An empty order ID in that error means the response lacked an order number. Use a separate cache per registrar. Like PHP, the mock caches by domain alone, so purge it before changing the term or registration type.

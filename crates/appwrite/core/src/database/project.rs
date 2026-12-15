@@ -407,26 +407,12 @@ impl From<&Document> for Project {
     }
 }
 
-/// `Utopia\Domains\Validator\RegistrableDomain::isValid()`: a lowercase domain name, not an
-/// IP address, under a known public suffix without being one.
-fn registrable_domain(value: &str) -> bool {
-    use utopia_validators::object::Validator as _;
-    if php_std::string::strtolower(value.as_bytes()).as_ref() != value.as_bytes() {
-        return false;
-    }
-    let valid = utopia_validators::object::Domain::default().is_valid(&Value::String(value.to_owned()));
-    if !valid || utopia_validators::ip_str(value.as_bytes(), utopia_validators::IpType::All) {
-        return false;
-    }
-    utopia_domains::Domain::new(value).is_ok_and(|domain| domain.is_known() && domain.suffix() != value)
-}
-
 /// `Appwrite\Auth\Passkey\Console::getAuths($url, $origins)`: whether the
 /// console signs in with passkeys, its relying party ID and its origins.
 fn console_passkeys(url: &str, origins: &str) -> (bool, String, Vec<String>) {
     let rp_id = crate::network::url_host(url).unwrap_or_default();
     let mut normalized: Vec<String> = Vec::new();
-    let valid = rp_id == "localhost" || registrable_domain(&rp_id);
+    let valid = rp_id == "localhost" || utopia_domains::validator::registrable_domain(&rp_id);
     if valid {
         let origin = utopia_auth::passkeys::Origin::new(rp_id.clone());
         for candidate in std::iter::once(url).chain(origins.split(',')) {
