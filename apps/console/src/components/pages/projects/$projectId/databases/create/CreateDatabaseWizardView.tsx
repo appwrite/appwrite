@@ -272,14 +272,6 @@ export function CreateDatabaseWizardView({
     () => mapDedicatedDatabaseSpecifications(specificationsData?.specifications),
     [specificationsData?.specifications],
   )
-  const dedicatedPricing = useMemo(
-    () =>
-      getDedicatedDatabaseCreatePricing(
-        organizationPlan,
-        specificationsData?.pricing ?? null,
-      ),
-    [organizationPlan, specificationsData?.pricing],
-  )
   const dedicatedCloudEnabled = isCloudDedicatedDatabasesEnabled()
   const dedicatedTypeSpecSources = useMemo(() => {
     const items: { id: DatabaseTypeOption; source: DedicatedDatabaseSource }[] =
@@ -451,6 +443,16 @@ export function CreateDatabaseWizardView({
   const selectedSpec = useMemo(
     () => (specId ? selectableSpecs.find((s) => s.id === specId) : null),
     [specId, selectableSpecs],
+  )
+  const dedicatedPricing = useMemo(
+    () =>
+      getDedicatedDatabaseCreatePricing(
+        organizationPlan,
+        specificationsData?.specifications.find(
+          (spec) => spec.slug === selectedSpec?.id,
+        ),
+      ),
+    [organizationPlan, selectedSpec?.id, specificationsData?.specifications],
   )
   const selectedDbType = useMemo(
     () => (dbType ? dbTypeOptions.find((opt) => opt.id === dbType) : null),

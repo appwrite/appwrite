@@ -1,24 +1,24 @@
 name: kache
 description: >-
   Install kache and write its configuration for a build in a container: a 30 GiB local store, and on gcrunner a
-  remote in the runner registry that pushes to a protected branch write and every other job reads. The env file it
-  writes carries the credentials and the GitHub variables kache's write policy reads; pass it to `docker run --env-file`.
+  remote in a GCS bucket that pushes to a protected branch write and every other job reads. The env file it
+  writes carries the GitHub variables kache's write policy reads; pass it to `docker run --env-file`.
 
 inputs:
   version:
     description: kache release
     required: false
-    default: 'v2.3.1'
+    default: 'v2.5.1'
   sha256:
     description: SHA-256 of the x86_64 musl release tarball
     required: false
-    default: '6f1ff3f9faf5a9bb0e38501c5bfe9ab5b4a980834f1c835d09ad5b0fdf9b6ab9'
-  registry:
-    description: Registry for the remote (the gcrunner registry); empty keeps the cache local
+    default: 'af8c4f205bde66cf650efd35d9d912f9d631e3a19cbe410850600186cb9d00f1'
+  bucket:
+    description: GCS bucket for the remote, read with the VM's credentials; empty keeps the cache local
     required: false
     default: ''
   repository:
-    description: Repository in the registry that holds the cache entries
+    description: Prefix in the bucket that holds the cache entries
     required: false
     default: 'kache'
 
@@ -41,7 +41,7 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         SHA256: ${{ inputs.sha256 }}
-        REGISTRY: ${{ inputs.registry }}
+        BUCKET: ${{ inputs.bucket }}
         REPOSITORY: ${{ inputs.repository }}
       run: |
         set -euo pipefail
@@ -63,22 +63,11 @@ runs:
         } > "$env_file"
         printf '[cache]\nlocal_max_size = "30GiB"\n' > "$RUNNER_TEMP/kache-config/config.toml"
 
-        token=""
-        if [ -n "$REGISTRY" ]; then
-          token=$(curl -fsS --max-time 10 -H 'Metadata-Flavor: Google' \
-            'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' |
-            python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])' || true)
-        fi
-        if [ -n "$token" ]; then
-          echo "::add-mask::$token"
-          printf '\n[cache.remote]\ntype = "oci"\nrepository = "%s/%s"\nprefix = "artifacts"\n' \
-            "$REGISTRY" "$REPOSITORY" >> "$RUNNER_TEMP/kache-config/config.toml"
-          {
-            echo "KACHE_OCI_USERNAME=oauth2accesstoken"
-            echo "KACHE_OCI_PASSWORD=$token"
-          } >> "$env_file"
+        if [ -n "$BUCKET" ]; then
+          printf '\n[cache.remote]\ntype = "gcs"\nbucket = "%s"\nprefix = "%s"\n' \
+            "$BUCKET" "$REPOSITORY" >> "$RUNNER_TEMP/kache-config/config.toml"
         else
-          echo "No registry credentials: the kache store stays local to this job."
+          echo "No bucket: the kache store stays local to this job."
         fi
         cat "$RUNNER_TEMP/kache-config/config.toml"
 

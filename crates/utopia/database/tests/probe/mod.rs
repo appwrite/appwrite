@@ -56,6 +56,8 @@ pub struct Probe {
     pub with_schemaless: bool,
     /// Spatial values, decoded as MariaDB's are, and the form it names (`None`: none).
     pub with_spatial: Option<Option<Geometry>>,
+    /// Answers [`TransactionStrategy::Sessions`], as Mongo does, instead of savepoints.
+    pub with_sessions: bool,
     schemaless: AtomicBool,
     /// `$timeouts` and `$timeout` of `TimeoutRecordingMemory`.
     timeouts: Mutex<(Vec<(Event, i64)>, i64)>,
@@ -78,6 +80,7 @@ impl Probe {
             with_timeouts: false,
             with_schemaless: false,
             with_spatial: None,
+            with_sessions: false,
             schemaless: AtomicBool::new(false),
             timeouts: Mutex::new((Vec::new(), 0)),
             snapshots: Mutex::new(Vec::new()),
@@ -187,6 +190,17 @@ impl Probe {
 impl Adapter for Probe {
     fn state(&self) -> &State {
         self.inner.state()
+    }
+
+    async fn transaction_strategy(&self) -> utopia_database::Result<utopia_database::adapter::TransactionStrategy> {
+        if self.with_sessions {
+            return Ok(utopia_database::adapter::TransactionStrategy::Sessions {
+                conflict_code: 112,
+                conflict_retries: 0,
+                conflict_wait: std::time::Duration::ZERO,
+            });
+        }
+        self.inner.transaction_strategy().await
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -383,6 +397,11 @@ impl Adapter for Probe {
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         self.log("deleteIndex");
         self.inner.delete_index(collection, key).await
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.log("getSharedIndexes");
+        self.inner.shared_indexes(collection, owner).await
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {

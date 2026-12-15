@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { adminPreview } from '@/lib/appwrite/admin-preview'
 import { ORGANIZATION_ROLES, type OrganizationRole } from '@/lib/admin/labels'
 import type { AdminSearch } from '@/lib/admin/search'
@@ -19,6 +18,7 @@ import {
   Subject,
   toastActionError,
 } from './ActionDialog'
+import { EntitySelector } from '../_components/Selectors'
 import type { ActionTarget } from './BlockActions'
 import { UserPicker, useUserPicker } from './UserPicker'
 
@@ -120,23 +120,15 @@ export function MemberAction({ search, target, onClose }: ActionProps) {
             {user.data?.name || user.data?.email || target.userId || '-'}
           </Subject>
           <Field
-            label="Organization ID"
+            label="Organization"
             htmlFor="member-organization"
-            hint={
-              organization.data
-                ? organization.data.name || organization.data.$id
-                : organization.isError
-                  ? 'No organization has this ID.'
-                  : undefined
-            }
+            hint={organization.isError ? 'No organization has this ID.' : undefined}
           >
-            <Input
+            <EntitySelector
               id="member-organization"
-              value={organizationId}
-              onChange={(e) => setOrganizationId(e.target.value)}
-              className="h-9 font-mono text-[13px]"
-              autoComplete="off"
-              autoFocus
+              kind="organization"
+              value={organizationId.trim() || undefined}
+              onChange={(entity) => setOrganizationId(entity?.id ?? '')}
             />
           </Field>
         </>

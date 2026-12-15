@@ -5,11 +5,9 @@ type Dictionary = Record<string, string>
 const cache: Partial<Record<SupportedLanguage, Dictionary>> = {}
 const inflight = new Map<SupportedLanguage, Promise<Dictionary | undefined>>()
 
-let version = 0
 const listeners = new Set<() => void>()
 
 function emit() {
-  version += 1
   for (const listener of listeners) {
     listener()
   }
@@ -33,10 +31,6 @@ export function subscribeLanguageDictionaries(onStoreChange: () => void) {
   return () => {
     listeners.delete(onStoreChange)
   }
-}
-
-export function getLanguageDictionariesVersion() {
-  return version
 }
 
 export function getLanguageDictionary(

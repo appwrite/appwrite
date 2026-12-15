@@ -116,7 +116,6 @@ fn sort4<T>(v: &mut [T], a: usize, b: usize, c: usize, d: usize, cmp: &mut impl 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sort5<T>(v: &mut [T], a: usize, b: usize, c: usize, d: usize, e: usize, cmp: &mut impl FnMut(&T, &T) -> i32) {
     sort4(v, a, b, c, d, cmp);
     if cmp(&v[d], &v[e]) > 0 {

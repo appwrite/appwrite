@@ -76,19 +76,6 @@ const KNOWN_CLIENTS: KnownOAuthClientMatcher[] = [
     uriPatterns: [LOOPBACK, /^https:\/\/(www\.)?opencode\.ai(\/|$)/i],
   },
   {
-    id: 'cursor',
-    name: 'Cursor',
-    iconPath: '/icons/apps/cursor.svg',
-    // Cursor sends its own logo_uri; this entry mainly canonicalizes
-    // naming/grouping and covers registrations missing the logo.
-    namePattern: /^cursor$/i,
-    uriPatterns: [
-      /^cursor:\/\/anysphere\.cursor-mcp\//i,
-      /^https:\/\/(www\.)?cursor\.com(\/|$)/i,
-      LOOPBACK,
-    ],
-  },
-  {
     id: 'vscode',
     name: 'Visual Studio Code',
     iconPath: '/icons/apps/vscode.svg',
@@ -130,9 +117,16 @@ const KNOWN_CLIENTS: KnownOAuthClientMatcher[] = [
     id: 'grok-build',
     name: 'Grok Build',
     iconPath: '/icons/apps/grok-build.svg',
-    // Terminal agent; loopback MCP OAuth plus grok.com / x.ai client URIs.
-    namePattern: /^grok(\s+build)?(\s+cli)?$/i,
-    uriPatterns: [LOOPBACK, /^https:\/\/(www\.)?(x\.ai|grok\.com)(\/|$)/i],
+    // The desktop app was Cursor until Nov 30, 2026 and may still register
+    // as "Cursor" with cursor:// or cursor.com redirects; the `grok` terminal
+    // uses loopback MCP OAuth plus grok.com / x.ai client URIs.
+    namePattern: /^(cursor|grok(\s+build)?(\s+cli)?)$/i,
+    uriPatterns: [
+      LOOPBACK,
+      /^cursor:\/\/anysphere\.cursor-mcp\//i,
+      /^https:\/\/(www\.)?cursor\.com(\/|$)/i,
+      /^https:\/\/(www\.)?(x\.ai|grok\.com)(\/|$)/i,
+    ],
   },
   {
     id: 'pi',

@@ -200,7 +200,6 @@ impl Spatial {
 
 /// `isValidCoordinate((float) $x, (float) $y)`: finite (8.3.4), then in
 /// range.
-#[allow(clippy::manual_range_contains)]
 fn coordinate(x: &Value, y: &Value) -> Result<(), String> {
     let (x, y) = (x.to_double(), y.to_double());
     if !x.is_finite() || !y.is_finite() {

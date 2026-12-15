@@ -320,6 +320,12 @@ impl Databases {
         Ok(database)
     }
 
+    /// The `scope` of `database`'s metadata, next to its `host` and `project`: what its
+    /// statements are run for, written into their comments (`api.<METHOD>.<path>` for a request).
+    pub fn scope(database: &Database, scope: &str) {
+        database.set_metadata("scope", Value::from(scope));
+    }
+
     /// An authorization that checks nothing, for work done outside a
     /// request's permissions (PHP wraps it in `$authorization->skip()`).
     pub fn unchecked() -> Arc<Authorization> {
@@ -809,6 +815,60 @@ mod tests {
         }
     }
 
+    /// A user read again through the cache is the same kept copy, so it is typed once; a write
+    /// makes a new copy, typed anew.
+    #[test]
+    fn a_cached_user_is_typed_once_per_kept_copy() {
+        filters::tests::serial(async {
+            use super::documents::{typed_user, typed_user_kept};
+            use utopia_database::{Attribute, Collection, Document};
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            db.create(None).await.unwrap();
+            let users = Collection::create(
+                "users",
+                "users",
+                vec![Attribute::string("name", 255)],
+                Vec::new(),
+                Some(vec!["read(\"any\")".to_owned()]),
+                false,
+                utopia_database::Array::new(),
+            )
+            .unwrap();
+            db.create_collection(users).await.unwrap();
+            let mut user = Document::default();
+            user.put("$id", Value::from("memo-u1"));
+            user.put("name", Value::from("Ada"));
+            db.create_document("users", user).await.unwrap();
+            let read = || async { db.get_document("users", "memo-u1", Vec::new(), false).await.unwrap() };
+
+            read().await;
+            let (first, second) = (read().await, read().await);
+            assert!(first.as_array().shares(second.as_array()), "a kept copy is read as the same elements");
+            assert_eq!(typed_user(&first).name.as_deref(), Some("Ada"));
+            assert!(typed_user_kept(&second), "the second read finds the first's typed user");
+            assert_eq!(typed_user(&second).name.as_deref(), Some("Ada"));
+
+            let mut changed = second.clone();
+            changed.put("name", Value::from("Grace"));
+            db.update_document("users", "memo-u1", changed).await.unwrap();
+            let updated = read().await;
+            assert!(!typed_user_kept(&updated), "a write makes a new copy");
+            assert_eq!(typed_user(&updated).name.as_deref(), Some("Grace"));
+            let (third, fourth) = (read().await, read().await);
+            assert!(third.as_array().shares(fourth.as_array()));
+            assert_eq!(typed_user(&third).name.as_deref(), Some("Grace"));
+            assert!(typed_user_kept(&fourth), "the new copy's typed user, found again");
+            assert!(!typed_user_kept(&second), "and not the old one's");
+        });
+    }
+
     /// An edition's project hooks are on the project's database and on each database it keeps
     /// its collections in, on the project's server or a dedicated one: a query hook there rewrites a read before it is planned, so the
     /// statement orders by what the hook asked for ahead of the `_id` tie break, and the row
@@ -1022,7 +1082,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:2c1d696dcfac0af84157b09a8f94d85b",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:000aaf84bc062bb89c0a1953473e1042",
                 ]
             );
             assert_eq!(
@@ -1030,13 +1090,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:9472919e216ce00d4cafbf9a99d131e7"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5bcbf6c181ce9687a5db5e05dfbf0f63"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1049,7 +1109,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042"
             );
         });
     }

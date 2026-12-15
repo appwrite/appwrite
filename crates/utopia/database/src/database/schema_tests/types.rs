@@ -6,7 +6,7 @@
 use utopia_query::OrderDirection;
 use utopia_query::schema::{ColumnType, IndexType};
 
-use super::{Fixture, definition};
+use super::{Fixture, definition, text};
 use crate::attribute::Attribute;
 use crate::capability::Capability;
 use crate::database::testing::{block_on, limits};
@@ -17,10 +17,6 @@ use crate::permission::{Permission, PermissionType};
 use crate::query::Query;
 use crate::role::Role;
 use crate::value::{Array, ArrayKey, Str, Value};
-
-fn s(v: &str) -> Value {
-    Value::Str(Str::from(v))
-}
 
 fn list(items: Vec<Value>) -> Value {
     Value::Array(Array::from_list(items))
@@ -42,7 +38,7 @@ fn query_floats(items: &[f64]) -> utopia_query::Array {
 /// A document readable by anyone with the given attributes.
 fn readable(pairs: Vec<(&str, Value)>) -> Document {
     let mut d = Document::empty();
-    d.set(document::PERMISSIONS, list(vec![s(&Permission::read(&Role::any()))])).unwrap();
+    d.set(document::PERMISSIONS, list(vec![text(&Permission::read(&Role::any()))])).unwrap();
     for (k, v) in pairs {
         d.set(k, v).unwrap();
     }
@@ -63,7 +59,7 @@ fn fixture(id: &str, attributes: Vec<Attribute>, capabilities: &[Capability]) ->
 fn object_attributes_refuse_scalars() {
     block_on(async {
         let f = fixture("objInvalid", vec![Attribute::object("meta")], &[Capability::Objects]);
-        for value in [s("this is a string not an object"), Value::Int(12345), Value::Bool(true)] {
+        for value in [text("this is a string not an object"), Value::Int(12345), Value::Bool(true)] {
             let error = f.db.create_document("objInvalid", readable(vec![("meta", value.clone())])).await.unwrap_err();
             assert!(error.is_a(Kind::Structure), "{value:?}: {error:?}");
         }
@@ -76,28 +72,29 @@ fn object_attributes_take_their_defaults() {
         let attributes = vec![
             Attribute::object("metaDefaultEmpty").default(list(Vec::new())),
             Attribute::object("settings")
-                .default(assoc(vec![("config", assoc(vec![("theme", s("light")), ("lang", s("en"))]))])),
+                .default(assoc(vec![("config", assoc(vec![("theme", text("light")), ("lang", text("en"))]))])),
             Attribute::object("profile").required(true),
-            Attribute::object("profile2").default(assoc(vec![("name", s("anon"))])),
+            Attribute::object("profile2").default(assoc(vec![("name", text("anon"))])),
             Attribute::object("misc"),
         ];
         let f = fixture("objDefaults", attributes, &[Capability::Objects]);
-        let error = f.db.create_document("objDefaults", readable(vec![(document::ID, s("def1"))])).await.unwrap_err();
+        let error =
+            f.db.create_document("objDefaults", readable(vec![(document::ID, text("def1"))])).await.unwrap_err();
         assert!(error.is_a(Kind::Structure), "{error:?}");
 
         let created =
             f.db.create_document(
                 "objDefaults",
-                readable(vec![(document::ID, s("def2")), ("profile", assoc(vec![("name", s("provided"))]))]),
+                readable(vec![(document::ID, text("def2")), ("profile", assoc(vec![("name", text("provided"))]))]),
             )
             .await
             .unwrap();
         assert_eq!(created.raw("metaDefaultEmpty"), Some(&list(Vec::new())));
         let settings = created.array("settings");
         let Some(Value::Array(config)) = settings.get_str("config") else { panic!("a config: {settings:?}") };
-        assert_eq!(config.get_str("theme"), Some(&s("light")));
-        assert_eq!(created.array("profile").get_str("name"), Some(&s("provided")));
-        assert_eq!(created.array("profile2").get_str("name"), Some(&s("anon")));
+        assert_eq!(config.get_str("theme"), Some(&text("light")));
+        assert_eq!(created.array("profile").get_str("name"), Some(&text("provided")));
+        assert_eq!(created.array("profile2").get_str("name"), Some(&text("anon")));
         assert_eq!(created.get("misc"), None);
     });
 }
@@ -130,7 +127,7 @@ fn invalid_coordinates_are_refused() {
         let error =
             f.db.create_document(
                 "test_invalid_coord",
-                readable(vec![(document::ID, s("invalidDoc1")), ("pointAttr", floats(&[200.0, 20.0]))]),
+                readable(vec![(document::ID, text("invalidDoc1")), ("pointAttr", floats(&[200.0, 20.0]))]),
             )
             .await
             .unwrap_err();
@@ -199,7 +196,7 @@ fn vector_attributes_need_valid_dimensions() {
         let f = fixture("vectorError", Vec::new(), &[Capability::Vectors]);
         let key = |k: &str| ArrayKey::Str(Str::from(k));
         let data: Array =
-            [(key("key"), s("bad_embedding")), (key("type"), s("vector")), (key("required"), Value::Bool(true))]
+            [(key("key"), text("bad_embedding")), (key("type"), text("vector")), (key("required"), Value::Bool(true))]
                 .into_iter()
                 .collect();
         let error = f.db.create_attribute("vectorError", Attribute::from_array(&data).unwrap()).await.unwrap_err();
@@ -233,13 +230,13 @@ fn vector_values_must_be_lists_of_numbers_of_the_dimensions() {
         sparse.set(ArrayKey::Int(0), Value::Float(1.0));
         sparse.set(ArrayKey::Int(2), Value::Float(1.0));
         for value in [
-            list(vec![s("one"), s("two"), s("three")]),
-            list(vec![Value::Float(1.0), s("two"), Value::Float(3.0)]),
+            list(vec![text("one"), text("two"), text("three")]),
+            list(vec![Value::Float(1.0), text("two"), Value::Float(3.0)]),
             assoc(vec![("x", Value::Float(1.0)), ("y", Value::Float(0.0)), ("z", Value::Float(0.0))]),
             Value::Array(sparse),
             list(vec![floats(&[1.0]), floats(&[0.0]), floats(&[0.0])]),
             list(vec![Value::Bool(true), Value::Bool(false), Value::Bool(true)]),
-            list(vec![s("1.0"), s("2.0"), s("3.0")]),
+            list(vec![text("1.0"), text("2.0"), text("3.0")]),
             list(vec![Value::Float(1.0), Value::Null, Value::Float(0.0)]),
         ] {
             let error = create(value.clone()).await.unwrap_err();
@@ -259,7 +256,7 @@ fn valid_vectors_are_stored() {
             (floats(&[1.0, 0.0, 0.0]), Permission::read(&Role::user("user1", ""))),
         ] {
             let mut d = readable(vec![("embedding", embedding), ("score", Value::Int(4))]);
-            d.set(document::PERMISSIONS, list(vec![s(&permission)])).unwrap();
+            d.set(document::PERMISSIONS, list(vec![text(&permission)])).unwrap();
             assert!(!f.db.create_document("vectorOk", d).await.unwrap().id().is_empty());
         }
     });
@@ -288,7 +285,7 @@ fn schemaless_documents_still_validate_their_internal_attributes() {
     // PHP's documents refuse these when built (`new Document()`), before
     // `createDocuments()` sees them.
     let build = |key: &str, value: Value| {
-        let data: Array = [(ArrayKey::Str(Str::from(key)), value), (ArrayKey::Str(Str::from("freeA")), s("doc1"))]
+        let data: Array = [(ArrayKey::Str(Str::from(key)), value), (ArrayKey::Str(Str::from("freeA")), text("doc1"))]
             .into_iter()
             .collect();
         Document::new(data)
@@ -303,7 +300,9 @@ fn schemaless_documents_still_validate_their_internal_attributes() {
 fn schemaless_indexes_refuse_duplicates_and_a_second_ttl_index() {
     block_on(async {
         let f = schemaless("sl_idx_dup");
-        f.db.create_document("sl_idx_dup", readable(vec![(document::ID, s("a")), ("name", s("x"))])).await.unwrap();
+        f.db.create_document("sl_idx_dup", readable(vec![(document::ID, text("a")), ("name", text("x"))]))
+            .await
+            .unwrap();
         let index = || Index::key("duplicate", ["name"], vec![Some(0)], vec![Some(OrderDirection::Asc)]).unwrap();
         assert_eq!(f.db.create_index("sl_idx_dup", index()).await.unwrap().key, "duplicate");
         assert!(f.db.create_index("sl_idx_dup", index()).await.unwrap_err().is_a(Kind::Duplicate));
@@ -328,10 +327,10 @@ fn schemaless_documents_carry_their_internal_attributes() {
     block_on(async {
         let f = schemaless("sl_internal");
         let any = Role::any();
-        let mut d = readable(vec![(document::ID, s("i1")), ("name", s("alpha"))]);
+        let mut d = readable(vec![(document::ID, text("i1")), ("name", text("alpha"))]);
         let permissions =
             [Permission::read(&any), Permission::create(&any), Permission::update(&any), Permission::delete(&any)];
-        d.set(document::PERMISSIONS, list(permissions.iter().map(|p| s(p)).collect())).unwrap();
+        d.set(document::PERMISSIONS, list(permissions.iter().map(|p| text(p)).collect())).unwrap();
         let created = f.db.create_document("sl_internal", d).await.unwrap();
         assert_eq!(created.id(), "i1");
         assert_eq!(created.collection(), "sl_internal");

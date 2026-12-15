@@ -77,8 +77,8 @@ async function buildRouter() {
     // Fires when any route CatchBoundary catches - before the error UI mounts.
     // Critical for max-update-depth and other crashes that can break the error page.
     defaultOnCatch: (error, errorInfo) => {
-      // Stale hashed chunks often surface here as a generic TypeError from
-      // lazyRouteComponent, not as an unhandled import rejection.
+      // A failed route chunk load surfaces here as the rejected import, which
+      // names the hashed /assets/ URL, not as an unhandled rejection.
       if (tryReloadForStaleChunk(error)) return
       reportRouterCaughtError(error, errorInfo, {
         source: 'router-defaultOnCatch',
@@ -144,16 +144,12 @@ async function buildRouter() {
     // Do not reload on the event alone (Firefox cancels intent preloads with
     // the same signal). tryReloadForStaleChunk only reloads after MIME / 404
     // confirmation on a hashed /assets/ URL.
+    // Never preventDefault: Vite then resolves the import to `undefined`, and
+    // the caller crashes reading its export instead of seeing the load error.
+    // A failed CSS dependency therefore fails the import too (Vite's default).
     const onVitePreloadError = (event: Event) => {
       const payload = (event as Event & { payload?: unknown }).payload
-      if (
-        tryReloadForStaleChunk(payload, {
-          event,
-          fromVitePreload: true,
-        })
-      ) {
-        event.preventDefault()
-      }
+      tryReloadForStaleChunk(payload, { event, fromVitePreload: true })
     }
     window.addEventListener('unhandledrejection', onUnhandledRejection)
     window.addEventListener('error', onWindowError, true)

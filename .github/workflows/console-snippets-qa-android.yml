@@ -140,9 +140,13 @@ jobs:
             config_file: .env
             copy_to: .
             create: npx -y create-vite@latest "$APP_DIR" --template react-ts
-            configure: 'true'
+            configure: |
+              mv capacitor.config.ts.in capacitor.config.ts
+              mv src/main.tsx.in src/main.tsx
             install: npm install && npm install appwrite @ionic/react @capacitor/core @capacitor/cli @capacitor/android
-            build: npm run build && rm -rf android && npx cap add android && npx cap sync android && ./android/gradlew -p android assembleDebug
+            build: >-
+              npx tsc --ignoreConfig --strict --noEmit --skipLibCheck --types node capacitor.config.ts &&
+              npm run build && rm -rf android && npx cap add android && npx cap sync android && ./android/gradlew -p android assembleDebug
             apk: android/app/build/outputs/apk/debug/app-debug.apk
 
           - id: tauri

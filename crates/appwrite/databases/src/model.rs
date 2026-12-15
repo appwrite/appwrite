@@ -47,7 +47,11 @@ pub(crate) fn filter(api: Api, document: &mut Document, kind: Kind) {
         }
     } else if !document.is_empty() {
         for attribute in ["$sequence", "$createdAt", "$updatedAt"] {
-            let text = document.get(attribute).map(to_text).unwrap_or_default();
+            let value = document.get(attribute);
+            if matches!(value, Some(Value::Str(s)) if s.as_str().is_some()) {
+                continue;
+            }
+            let text = value.map(to_text).unwrap_or_default();
             document.put(attribute, Value::from(text.as_str()));
         }
     }

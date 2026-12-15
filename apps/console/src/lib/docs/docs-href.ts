@@ -39,7 +39,7 @@ export function docsHrefToRoute(href: string) {
 
   if (pathname === '/docs/partners' || pathname === '/docs/partners/') {
     return {
-      to: '/docs/partners/' as const,
+      to: '/docs/partners' as const,
       params: undefined,
       hash: hashValue,
     }

@@ -52,6 +52,7 @@
 //! returns the value in its type, so the struct holds a `u16`, not a string known to be a port.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]

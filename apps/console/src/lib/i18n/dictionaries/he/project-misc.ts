@@ -1703,8 +1703,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'which SDKs to install (e.g. TypeScript, Go).':
     'אילו SDK להתקין (למשל TypeScript, Go).',
   Tools: 'כלים',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'אילו כלי AI ישתמשו בהן (Cursor, Claude ועוד).',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'אילו כלי AI ישתמשו בהן (Claude, Grok Build ועוד).',
   'project (this repo) or global.': 'פרויקט (ה-repo הזה) או גלובלי.',
   'prefer symlink so skills stay up to date.':
     'עדיף קישור סימבולי כדי שהמיומנויות יישארו מעודכנות.',
@@ -1954,8 +1954,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Show details': 'הצגת פרטים',
   'Hide details': 'הסתרת פרטים',
   'Next: install MCP in your editor': 'השלב הבא: התקינו MCP בעורך',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'התקינו את Appwrite MCP ב-Cursor, Claude Code, Codex או VS Code כדי שהסוכן שלכם יוכל לנהל את הפרויקט.',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'התקינו את Appwrite MCP ב-Claude Code, Codex, Grok Build או VS Code כדי שהסוכן שלכם יוכל לנהל את הפרויקט.',
   'What you get': 'מה תקבלו',
   'Why connect': 'למה להתחבר',
   'Without MCP': 'בלי MCP',
@@ -3073,7 +3073,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     'הוסיפו משתמשי פרויקט כדי לשלוח לכל יעד ערוץ תואם בחשבונם (אימייל, SMS או Push), בנוסף לנושאים שבחרתם.',
   'Add subscriber': 'הוספת מנוי',
-  'Add subscriber functionality coming soon': 'אפשרות הוספת מנויים תגיע בקרוב',
   'Add subscribers': 'הוספת מנויים',
   'Add subscribers to this topic': 'הוסיפו מנויים לנושא הזה',
   'Add subscribers to this topic to start sending messages':
@@ -3348,8 +3347,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'JSON של חשבון שירות',
   'Service account JSON must be valid JSON':
     'ה-JSON של חשבון השירות חייב להיות JSON תקין',
-  'Settings tab coming soon': 'לשונית ההגדרות תגיע בקרוב',
-  'Settings update functionality coming soon': 'אפשרות עדכון הגדרות תגיע בקרוב',
   Sound: 'צליל',
   'Subscriber ID': 'מזהה מנוי',
   'Subscriber actions': 'פעולות מנוי',
@@ -4944,6 +4941,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
   'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
   'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  '{amount} in credits pending.': '{amount} בקרדיטים ממתינים לכם.',
+  '{amount} in credits added to your organization.':
+    '{amount} בקרדיטים נוספו לארגון שלכם.',
   'Your project is live.': 'הפרויקט שלכם באוויר.',
   'Waiting for your first request.': 'ממתינים לבקשה הראשונה שלכם.',
   'Connect with an SDK': 'חיבור עם SDK',

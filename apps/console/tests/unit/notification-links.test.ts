@@ -68,6 +68,35 @@ describe('getNotificationNavigateTarget', () => {
     }
   })
 
+  test("opens the organization's billing for an organization notification", () => {
+    // Billing notifications name the organization as their team and are filed under the console project.
+    for (const projectId of ['console', '', null]) {
+      expect(
+        getNotificationNavigateTarget(
+          notification({
+            type: 'error',
+            projectId,
+            parentResourceType: 'teams',
+            parentResourceId: 'team1',
+            teamId: 'team1',
+          }),
+        ),
+      ).toEqual({
+        to: '/organizations/$orgId/settings/billing',
+        params: { orgId: 'team1' },
+      })
+    }
+  })
+
+  test('keeps a project notification that names its team on the project', () => {
+    expect(
+      getNotificationNavigateTarget(notification({ teamId: 'team1' })),
+    ).toEqual({
+      to: '/projects/$projectId',
+      params: { projectId: 'project1' },
+    })
+  })
+
   test('opens the project for a notification about nothing more specific', () => {
     expect(getNotificationNavigateTarget(notification({}))).toEqual({
       to: '/projects/$projectId',

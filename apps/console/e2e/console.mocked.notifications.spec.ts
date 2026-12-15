@@ -410,15 +410,6 @@ async function settledBox(locator: Locator) {
   return locator.boundingBox()
 }
 
-async function enableAlertCtas(page: Page) {
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { alertCtas: true } }),
-    )
-  })
-}
-
 async function openNotifications(page: Page) {
   await page.goto('/account')
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
@@ -625,20 +616,8 @@ test.describe('Notification center (mocked API)', () => {
     expect(writes.reads).toEqual([{ id: 'alertwarning00000001', read: true }])
   })
 
-  test('shows no CTA buttons while the alert CTAs flag is off', async ({
-    page,
-  }) => {
-    await mockApi(page)
-    const popover = await openNotifications(page)
-
-    await expect(
-      popover.getByRole('button', { name: 'View alert' }),
-    ).toHaveCount(0)
-  })
-
   test('opens the alert from its View alert button', async ({ page }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await popover
@@ -654,7 +633,6 @@ test.describe('Notification center (mocked API)', () => {
 
   test('opens webhook settings from a paused webhook', async ({ page }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await popover.getByRole('button', { name: 'Open webhooks' }).click()
@@ -668,7 +646,6 @@ test.describe('Notification center (mocked API)', () => {
     page,
   }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await popover.getByRole('button', { name: 'Edit budget cap' }).click()
@@ -684,7 +661,6 @@ test.describe('Notification center (mocked API)', () => {
     page,
   }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await expect(
@@ -794,6 +770,8 @@ test.describe('Notification center (mocked API)', () => {
   test('keeps its size and header in place when switching tabs', async ({
     page,
   }) => {
+    // The Beep promotion shakes the bell that anchors the popover.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await mockApi(page)
     const popover = await openNotifications(page)
     const settings = popover.getByRole('button', {
