@@ -199,7 +199,11 @@ impl Call {
                     Ok(response) => response
                         .results
                         .iter()
-                        .map(|r| if r.status == email::DeliveryStatus::Success { "success" } else { "failure" })
+                        .map(|r| match r.status {
+                            email::DeliveryStatus::Success => "success",
+                            email::DeliveryStatus::Failed => "failure",
+                            email::DeliveryStatus::Unconfirmed => "unconfirmed",
+                        })
                         .collect(),
                     Err(email::TransportError::Unconfirmed(_)) => vec!["unconfirmed"; mail.to.len()],
                     Err(_) => vec!["failure"; mail.to.len()],

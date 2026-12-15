@@ -193,7 +193,7 @@ impl ResendTransport {
         } else {
             serde_json::to_vec(payload)
         }
-        .map_err(|_| TransportError::Rejected("Invalid Resend payload".into()))?;
+        .map_err(|e| TransportError::Rejected(format!("Failed to serialize Resend payload: {e}")))?;
         let base = self.config.base_url.trim_end_matches('/');
         let mut request = self
             .http
@@ -208,12 +208,7 @@ impl ResendTransport {
         } else {
             &self.config.user_agent
         };
-        request
-            .header("user-agent", agent)
-            .body(body)
-            .send()
-            .await
-            .map_err(|_| TransportError::Unconfirmed("Resend delivery unconfirmed".into()))
+        request.header("user-agent", agent).body(body).send().await.map_err(|e| super::request_error(e, multi))
     }
 
     async fn multiple(&self, mail: &Mail, mut payload: Map<String, Value>) -> Result<SendOutcome, TransportError> {
@@ -223,8 +218,32 @@ impl ResendTransport {
             let mut results = Vec::with_capacity(mail.to.len());
             for to in &mail.to {
                 payload.insert("to".into(), json!([to.formatted()]));
-                let reply = self.post("emails", &payload, true).await?;
-                results.push(super::outcome(to, (!reply.status().is_success()).then_some("Resend rejected message")));
+                let result = match self.post("emails", &payload, true).await {
+                    Ok(reply) => {
+                        let error = (!reply.status().is_success()).then_some("Resend rejected message");
+                        let mut result = super::http_outcome(to, error, Some(reply.status().as_u16()));
+                        if matches!(result.code, Some(400 | 422)) {
+                            result.permanent = true;
+                        }
+                        result
+                    }
+                    Err(TransportError::Unconfirmed(_)) => crate::RecipientOutcome {
+                        recipient: to.email.clone(),
+                        status: crate::DeliveryStatus::Unconfirmed,
+                        error: Some("Resend delivery unconfirmed".into()),
+                        code: None,
+                        permanent: false,
+                    },
+                    Err(TransportError::Delivery(_)) => {
+                        super::http_outcome(to, Some("Resend request was not sent"), None)
+                    }
+                    Err(TransportError::Rejected(_)) => {
+                        let mut result = super::http_outcome(to, Some("Invalid Resend message"), None);
+                        result.permanent = true;
+                        result
+                    }
+                };
+                results.push(result);
             }
             return Ok(super::report(results));
         }
@@ -242,6 +261,9 @@ impl ResendTransport {
         let fields = &payload;
         let messages: Vec<_> = mail.to.iter().map(|to| Message { from: &from, to: [to.formatted()], fields }).collect();
         let reply = self.post("emails/batch", &messages, true).await?;
+        if reply.status().as_u16() == 422 {
+            return Err(TransportError::Rejected("Resend rejected batch".into()));
+        }
         let mut errors = vec![None; mail.to.len()];
         if reply.status().is_success() {
             let unknown = || TransportError::Unconfirmed("Invalid Resend batch reply".into());
@@ -258,7 +280,13 @@ impl ResendTransport {
         } else {
             errors.fill(Some("Resend rejected batch"));
         }
-        Ok(super::report(mail.to.iter().zip(errors).map(|(to, error)| super::outcome(to, error)).collect()))
+        Ok(super::report(
+            mail.to
+                .iter()
+                .zip(errors)
+                .map(|(to, error)| super::http_outcome(to, error, Some(reply.status().as_u16())))
+                .collect(),
+        ))
     }
 }
 

@@ -171,7 +171,7 @@ impl Transport for SendGridTransport {
                 attachments,
             })
         }
-        .map_err(|_| TransportError::Rejected("Invalid SendGrid payload".into()))?;
+        .map_err(|e| TransportError::Rejected(format!("Failed to serialize SendGrid payload: {e}")))?;
 
         let base = self.config.base_url.trim_end_matches('/');
         let url = format!("{base}/v3/mail/send");
@@ -190,16 +190,15 @@ impl Transport for SendGridTransport {
         } else {
             &self.config.user_agent
         };
-        let response = request
-            .header("user-agent", agent)
-            .send()
-            .await
-            .map_err(|_| TransportError::Unconfirmed("SendGrid delivery unconfirmed".into()))?;
+        let response = request.header("user-agent", agent).send().await.map_err(|e| super::request_error(e, multi))?;
 
         let status = response.status().as_u16();
         if mail.to.len() > 1 {
+            if status == 422 {
+                return Err(TransportError::Rejected("SendGrid rejected batch".into()));
+            }
             let error = (!(200..300).contains(&status)).then_some("SendGrid rejected message");
-            return Ok(super::report(mail.to.iter().map(|to| super::outcome(to, error)).collect()));
+            return Ok(super::report(mail.to.iter().map(|to| super::http_outcome(to, error, Some(status))).collect()));
         }
         if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(mail));
