@@ -194,6 +194,7 @@ pub const OPS: &[&str] = &[
     "db.cache",
     "db.log",
     "db.mirror",
+    "db.mongo",
     "db.open",
     "db.profiler",
     "db.redis",

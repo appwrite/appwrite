@@ -19,16 +19,13 @@ function TooltipProvider({
   )
 }
 
-export type TooltipProps = React.ComponentProps<
-  typeof TooltipPrimitive.Root
-> & { className?: string }
+type TooltipProps = React.ComponentProps<typeof TooltipPrimitive.Root>
 
-const Tooltip: React.FC<TooltipProps> = ({ className, ...props }) => {
+const Tooltip: React.FC<TooltipProps> = (props) => {
   return (
     <TooltipProvider>
       <TooltipPrimitive.Root
         data-slot="tooltip"
-        className={cn(className)}
         {...props}
       />
     </TooltipProvider>

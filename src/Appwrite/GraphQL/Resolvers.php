@@ -353,11 +353,18 @@ class Resolvers
 
             $request->setRoute($utopia->match($request)?->route);
 
-            // Roles a field grants itself end with that field
-            $authorization->withRoles(
-                $authorization->getRoles(),
-                fn () => $utopia->execute($request, $resolverResponse)
-            );
+            // Roles a field grants itself end with that field, and so does the
+            // authorization status: a field's hooks may disable authorization for
+            // its own route, which must not carry over to the fields after it.
+            $status = $authorization->getStatus();
+            try {
+                $authorization->withRoles(
+                    $authorization->getRoles(),
+                    fn () => $utopia->execute($request, $resolverResponse)
+                );
+            } finally {
+                $authorization->setStatus($status);
+            }
 
             self::mergeResponseSideEffects($resolverResponse, $response);
 

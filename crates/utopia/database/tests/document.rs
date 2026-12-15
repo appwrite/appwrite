@@ -87,20 +87,19 @@ fn test_from_row_coerces_null_id_to_empty_string() {
 }
 
 #[test]
-fn test_from_row_drops_pdo_column_indexes() {
+fn test_from_row_keeps_all_digit_column_names() {
     let document = Document::from_row(arr! {
-        0 => 1,
-        1 => "migration",
+        0 => "zero",
+        333 => "three",
         d::ID => "migration",
         "state" => "pending",
         d::SEQUENCE => "1",
     })
     .unwrap();
-    // Same keys, same order (array equality is ordered).
-    assert_eq!(document.array_copy(), arr! {"$id" => "migration", "state" => "pending", "$sequence" => "1"});
     assert_eq!(document.id(), "migration");
     assert_eq!(document.get("state"), Some(&v("pending")));
-    assert_eq!(document.get("0"), None);
+    assert_eq!(document.get("0"), Some(&v("zero")));
+    assert_eq!(document.get("333"), Some(&v("three")));
 }
 
 #[test]

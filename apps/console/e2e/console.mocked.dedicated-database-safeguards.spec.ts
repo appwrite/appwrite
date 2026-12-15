@@ -1,11 +1,12 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
 /**
  * Safeguard banners for dedicated PostgreSQL and MySQL databases: what they
  * report, that adding a replica, PITR or a backup policy only happens after
- * a confirmation that states the price, and where they stay out of the way.
+ * a confirmation that states the price, that they follow every screen of the
+ * database, and the nav warnings that point at each fix.
  *
  * The API is mocked at the network layer so the real pages run, and the
  * assertions are made on what the page shows and the requests it sends.
@@ -336,6 +337,22 @@ function safeguardsBanner(page: Page) {
   return page.getByRole('region', { name: 'Database safeguards' })
 }
 
+/** The database tools in the sidebar (Monitor, Backups, Settings, …). */
+function databaseNav(page: Page) {
+  return page.locator('#database-admin-nav')
+}
+
+/** The sections of a database's settings page (General, Replication, …). */
+function settingsNav(page: Page) {
+  return page.getByTestId('settings-navigation')
+}
+
+function navWarning(nav: Locator, item: string) {
+  return nav
+    .getByRole('link', { name: item })
+    .getByTestId('database-safeguard-warning')
+}
+
 test.describe('dedicated database safeguards (mocked API)', () => {
   test('names the databases without replicas or PITR on the list', async ({
     page,
@@ -458,7 +475,9 @@ test.describe('dedicated database safeguards (mocked API)', () => {
     await expect(banner).toBeHidden()
   })
 
-  test('stays off settings pages and stays dismissed', async ({ page }) => {
+  test('shows on settings and backups pages and stays dismissed', async ({
+    page,
+  }) => {
     const state = createState()
     await mockAppwriteApi(page, state)
 
@@ -469,7 +488,14 @@ test.describe('dedicated database safeguards (mocked API)', () => {
     await expect(page.getByText('Point-in-time recovery (PITR)').first()).toBeVisible({
       timeout: 30_000,
     })
-    await expect(safeguardsBanner(page)).toHaveCount(0)
+    await expect(safeguardsBanner(page)).toBeVisible()
+    await expect(safeguardsBanner(page)).toContainText('No read replicas')
+
+    await page.goto(
+      `/projects/${PROJECT.$id}/databases/mysql/${LEGACY}/backups`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(safeguardsBanner(page)).toBeVisible({ timeout: 30_000 })
 
     await page.goto(databasePath('mysql', LEGACY), {
       waitUntil: 'domcontentloaded',
@@ -484,6 +510,50 @@ test.describe('dedicated database safeguards (mocked API)', () => {
       timeout: 30_000,
     })
     await expect(safeguardsBanner(page)).toHaveCount(0)
+    // Dismissing the banner does not fix the gap, so its nav warning stays.
+    await expect(navWarning(databaseNav(page), 'Settings')).toBeVisible()
+  })
+
+  test('marks the nav items that turn on each missing safeguard', async ({
+    page,
+  }) => {
+    const state = createState()
+    await mockAppwriteApi(page, state)
+
+    await page.goto(
+      `/projects/${PROJECT.$id}/databases/postgres/${ORDERS}/settings`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const sidebar = databaseNav(page)
+    await expect(navWarning(sidebar, 'Settings')).toBeVisible({ timeout: 30_000 })
+    await expect(navWarning(sidebar, 'Backups')).toBeVisible()
+    await expect(navWarning(sidebar, 'Roles')).toHaveCount(0)
+
+    const sections = settingsNav(page)
+    await expect(navWarning(sections, 'Replication')).toBeVisible()
+    await expect(navWarning(sections, 'PITR')).toBeVisible()
+    await expect(navWarning(sections, 'Compute')).toHaveCount(0)
+
+    // Fixing a gap from the banner clears only that gap's warning.
+    await safeguardsBanner(page).getByRole('button', { name: 'Enable PITR' }).click()
+    await page
+      .getByRole('dialog', { name: 'Enable point-in-time recovery' })
+      .getByRole('button', { name: 'Enable PITR' })
+      .click()
+    await expect.poll(() => state.updates).toHaveLength(1)
+    await expect(navWarning(sections, 'PITR')).toHaveCount(0)
+    await expect(navWarning(sections, 'Replication')).toBeVisible()
+    await expect(navWarning(sidebar, 'Settings')).toBeVisible()
+
+    // A database with replicas and PITR warns only on Backups.
+    await page.goto(
+      `/projects/${PROJECT.$id}/databases/postgres/${ANALYTICS}/settings`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(navWarning(sidebar, 'Backups')).toBeVisible({ timeout: 30_000 })
+    await expect(navWarning(sidebar, 'Settings')).toHaveCount(0)
+    await expect(navWarning(sections, 'Replication')).toHaveCount(0)
   })
 
   test('stays hidden when the plan has no dedicated databases', async ({
@@ -499,5 +569,6 @@ test.describe('dedicated database safeguards (mocked API)', () => {
       timeout: 30_000,
     })
     await expect(safeguardsBanner(page)).toHaveCount(0)
+    await expect(navWarning(databaseNav(page), 'Settings')).toHaveCount(0)
   })
 })

@@ -374,9 +374,8 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertEquals('error', $payload['type']);
         $this->assertEquals(1008, $payload['data']['code']);
         $this->assertEquals('Invalid Origin. Register your new client (appwrite.unknown) as a new Web platform on your project console dashboard', $payload['data']['message']);
-        \usleep(250000); // 250ms
-        $this->expectException(ConnectionException::class); // Check if server disconnnected client
-        $client->close();
+        // The server closes the socket after the error frame, with a close frame since 1008 can carry one.
+        $this->receiveUntilClosed($client);
     }
 
     public function testChannelAccount()
@@ -904,7 +903,7 @@ final class RealtimeCustomClientTest extends Scope
         // The client connects on its first receive, so read the error before waiting for the close.
         $response = \json_decode($client->receive(), true);
         $this->assertSame('error', $response['type'] ?? null);
-        $this->assertSame(1008, $response['data']['code'] ?? null);
+        $this->assertSame(1013, $response['data']['code'] ?? null);
         $this->assertSame('Too many open connections. Close an existing connection and try again.', $response['data']['message'] ?? null);
         $this->receiveUntilClosed($client);
 
@@ -952,7 +951,7 @@ final class RealtimeCustomClientTest extends Scope
 
         $this->assertNotNull($refused, 'Guest connections from one address were not limited.');
         $this->assertSame('error', $refused['type'] ?? null);
-        $this->assertSame(1008, $refused['data']['code'] ?? null);
+        $this->assertSame(1013, $refused['data']['code'] ?? null);
         $this->assertSame('Too many open connections. Close an existing connection and try again.', $refused['data']['message'] ?? null);
 
         /**

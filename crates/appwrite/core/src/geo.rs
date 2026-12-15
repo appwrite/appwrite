@@ -1,140 +1,154 @@
-//! Geo lookups through the `appwrite-geo` service (`Appwrite\Geo\Geo`).
+//! Where an IP is (`Appwrite\Geo\Geo`): its country and continent from the database embedded
+//! in [`utopia_geo`], or what a geo service answers, for an edition with a larger database.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bytes::Bytes;
-use http_body_util::{BodyExt, Empty};
-use hyper_util::client::legacy::Client;
-use serde_json::Value;
-use utopia_async::hyper::{Connector, Executor};
+pub use utopia_geo::Record;
 
-const CACHE_SIZE: usize = 10_000;
+/// How long a service lookup may take before the IP is unknown.
+const TIMEOUT: Duration = Duration::from_secs(3);
 
-/// What `Geo::get()` knows about an IP (`Appwrite\Locale\GeoRecord`), as
-/// `Geo::build()` shapes the service's record.
-#[derive(Debug, Clone, Default)]
-pub struct GeoRecord {
-    /// Upper case, or `--` when unknown.
-    pub country_code: String,
-    /// Upper case, or `--` when unknown.
-    pub continent_code: String,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-    pub time_zone: Option<String>,
-    pub weather_code: Option<String>,
-    pub postal_code: Option<String>,
-    pub autonomous_system_number: Option<String>,
-    pub autonomous_system_organization: Option<String>,
-    pub connection_type: Option<String>,
-    pub connection_usage_type: Option<String>,
-    pub connection_organization: Option<String>,
-    pub isp: Option<String>,
+enum Source {
+    /// The database embedded in [`utopia_geo`].
+    Embedded,
+    /// A geo service, or `None` without a usable endpoint and a secret: nothing is looked up.
+    Service(Option<Box<utopia_geo::Client>>),
 }
 
-impl GeoRecord {
-    fn unknown() -> Self {
-        Self { country_code: "--".into(), continent_code: "--".into(), ..Self::default() }
-    }
-
-    /// `Geo::build($ip, $record)`.
-    fn build(record: &Value) -> Self {
-        let text = |key: &str| match record.get(key) {
-            Some(Value::String(s)) => Some(s.clone()),
-            Some(Value::Number(n)) => Some(n.to_string()),
-            _ => None,
-        };
-        let float = |key: &str| match record.get(key) {
-            Some(Value::Number(n)) => n.as_f64(),
-            Some(Value::String(s)) => s.parse().ok(),
-            _ => None,
-        };
-        let upper = |key: &str| text(key).unwrap_or_else(|| "--".into()).to_uppercase();
-        Self {
-            country_code: upper("countryCode"),
-            continent_code: upper("continentCode"),
-            latitude: float("latitude"),
-            longitude: float("longitude"),
-            time_zone: text("timeZone"),
-            weather_code: text("weatherCode"),
-            postal_code: text("postalCode"),
-            autonomous_system_number: text("autonomousSystemNumber"),
-            autonomous_system_organization: text("autonomousSystemOrganization"),
-            connection_type: text("connection"),
-            connection_usage_type: text("user").or_else(|| text("type")),
-            connection_organization: text("organization"),
-            isp: text("isp"),
-        }
-    }
-}
-
-/// Lookups with an in-process cache.
+/// Where an IP is.
 pub struct Geo {
-    endpoint: Option<String>,
-    secret: String,
-    client: Client<Connector, Empty<Bytes>>,
-    cache: Mutex<HashMap<String, Arc<GeoRecord>>>,
+    source: Source,
 }
 
 impl Geo {
-    pub fn new(endpoint: Option<String>, secret: Option<String>) -> Self {
-        let mut connector = Connector::new();
-        connector.set_connect_timeout(Some(Duration::from_secs(3)));
-        connector.set_nodelay(true);
-        let client = Client::builder(Executor).pool_max_idle_per_host(64).build(connector);
-        let enabled = endpoint.is_some() && secret.is_some();
-        Self {
-            endpoint: if enabled { endpoint.map(|e| e.trim_end_matches('/').to_owned()) } else { None },
-            secret: secret.unwrap_or_default(),
-            client,
-            cache: Mutex::new(HashMap::new()),
+    /// Lookups in the embedded database: countries and continents.
+    pub fn embedded() -> Self {
+        Self { source: Source::Embedded }
+    }
+
+    /// Lookups against the geo service at `endpoint` (`Appwrite\Geo\Client::pooled()`), which
+    /// answers whatever its database holds. Without a secret, every IP is unknown.
+    pub fn service(endpoint: impl Into<String>, secret: Option<String>) -> Self {
+        let client = secret.and_then(|secret| {
+            utopia_geo::Client::new(endpoint)
+                .ok()
+                .map(|client| Box::new(client.with_token(secret).with_timeout(TIMEOUT)))
+        });
+        Self { source: Source::Service(client) }
+    }
+
+    /// The same lookups, a service's given up after `timeout` (3s by default).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        if let Source::Service(client) = self.source {
+            self.source = Source::Service(client.map(|client| Box::new(client.with_timeout(timeout))));
         }
+        self
+    }
+
+    /// The record of `ip`: `None` for an IP no country is known for, and when a service's
+    /// lookup fails (`Appwrite\Geo\Client::lookup()` returns `null`). An invalid IP is looked
+    /// up as `0.0.0.0`, as `Geo::get()` does.
+    pub async fn record(&self, ip: &str) -> Option<Record> {
+        let client = match &self.source {
+            Source::Embedded => return Record::lookup(ip.parse().ok()?),
+            Source::Service(client) => client.as_ref()?,
+        };
+        let ip = if ip.parse::<IpAddr>().is_ok() { ip } else { "0.0.0.0" };
+        client.lookup(ip).await
     }
 
     /// Upper-case ISO country code, or `--` when unknown.
     pub async fn country_code(&self, ip: &str) -> String {
-        self.get(ip).await.country_code.clone()
+        match self.record(ip).await.and_then(|record| record.country_code) {
+            Some(code) => code.to_ascii_uppercase(),
+            None => "--".to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    /// A geo service on a free port that answers `/v1/ips/203.0.113.10` with a record, any
+    /// other IP with a `500`, and keeps the paths it was asked for.
+    fn service() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let paths = Arc::new(Mutex::new(Vec::new()));
+        let seen = paths.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buffer = [0; 4096];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
+                let (status, body) = if path == "/v1/ips/203.0.113.10" {
+                    ("200 OK", r#"{"countryCode":"DE","continentCode":"EU","city":{"en":"Berlin"},"isp":"Example"}"#)
+                } else {
+                    ("500 Internal Server Error", "")
+                };
+                seen.lock().unwrap().push(path);
+                let response =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://127.0.0.1:{port}/v1"), paths)
     }
 
-    /// `Geo::get($ip)`.
-    pub async fn get(&self, ip: &str) -> Arc<GeoRecord> {
-        let ip = if ip.parse::<IpAddr>().is_ok() { ip } else { "0.0.0.0" };
-        if let Some(record) = self.cache.lock().ok().and_then(|c| c.get(ip).cloned()) {
-            return record;
-        }
-        let Some(endpoint) = &self.endpoint else {
-            return Arc::new(GeoRecord::unknown());
-        };
-        let lookup = async {
-            let request = http::Request::get(format!("{endpoint}/ips/{ip}"))
-                .header("authorization", format!("Bearer {}", self.secret))
-                .body(Empty::<Bytes>::new())
-                .ok()?;
-            let response = self.client.request(request).await.ok()?;
-            if response.status() != 200 {
-                return None;
-            }
-            let body = response.into_body().collect().await.ok()?.to_bytes();
-            let json: Value = serde_json::from_slice(&body).ok()?;
-            match &json {
-                Value::Object(m) if !m.is_empty() => Some(GeoRecord::build(&json)),
-                _ => None,
-            }
-        };
-        match utopia_async::timeout(Duration::from_secs(3), lookup).await {
-            Ok(Some(record)) => {
-                let record = Arc::new(record);
-                if let Ok(mut cache) = self.cache.lock() {
-                    if cache.len() >= CACHE_SIZE {
-                        cache.clear();
-                    }
-                    cache.insert(ip.to_owned(), record.clone());
-                }
-                record
-            }
-            _ => Arc::new(GeoRecord::unknown()),
-        }
+    #[utopia_async::test]
+    async fn a_record_carries_every_field_the_service_answers() {
+        let (endpoint, _) = service();
+        let geo = Geo::service(endpoint, Some("secret".to_owned()));
+
+        let record = geo.record("203.0.113.10").await.unwrap();
+
+        assert_eq!(record.country_code.as_deref(), Some("de"));
+        assert_eq!(record.continent_code.as_deref(), Some("EU"));
+        assert_eq!(record.city.as_deref(), Some("Berlin"));
+        assert_eq!(record.isp.as_deref(), Some("Example"));
+        assert_eq!(geo.country_code("203.0.113.10").await, "DE");
+    }
+
+    #[utopia_async::test]
+    async fn a_failed_lookup_has_no_record() {
+        let (endpoint, paths) = service();
+        let geo = Geo::service(endpoint, Some("secret".to_owned()));
+
+        assert_eq!(geo.record("198.51.100.1").await, None);
+        assert_eq!(geo.country_code("198.51.100.1").await, "--");
+        assert_eq!(geo.record("not an ip").await, None);
+        assert!(paths.lock().unwrap().contains(&"/v1/ips/0.0.0.0".to_owned()));
+    }
+
+    #[utopia_async::test]
+    async fn without_a_secret_nothing_is_looked_up() {
+        let (endpoint, paths) = service();
+        let geo = Geo::service(endpoint, None);
+
+        assert_eq!(geo.record("203.0.113.10").await, None);
+        assert_eq!(geo.country_code("203.0.113.10").await, "--");
+        assert!(paths.lock().unwrap().is_empty());
+    }
+
+    #[utopia_async::test]
+    async fn the_embedded_database_answers_countries_and_continents() {
+        let geo = Geo::embedded();
+
+        let record = geo.record("8.8.8.8").await.unwrap();
+
+        assert_eq!(record.country_code.as_deref(), Some("us"));
+        assert_eq!(record.continent_code.as_deref(), Some("NA"));
+        assert_eq!(record.city, None);
+        assert_eq!(geo.country_code("8.8.8.8").await, "US");
+        assert_eq!(geo.country_code("10.0.0.1").await, "--");
+        assert_eq!(geo.record("not an ip").await, None);
     }
 }

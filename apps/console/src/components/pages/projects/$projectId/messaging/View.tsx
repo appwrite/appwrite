@@ -50,7 +50,6 @@ import {
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { getMessagePreview } from '@/lib/messaging/message-preview'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import type { Models } from '@appwrite.io/console'
@@ -61,6 +60,7 @@ import { ProviderContextMenu } from './_components/ProviderContextMenu'
 import { MessagingCreateControls } from './_components/MessagingCreateControls'
 import { MessagingEmptyState } from './_components/MessagingEmptyState'
 import { MessageErrorDialog } from './_components/MessageErrorDialog'
+import { MessagePreview } from './_components/MessagePreview'
 import { MessageStatusBadge } from './_components/MessageStatusBadge'
 import { Overview } from './Overview'
 
@@ -495,10 +495,6 @@ export function View() {
     )
   }
 
-  // Get message content preview
-  const getMessageContent = (message: Models.Message) =>
-    getMessagePreview(message) ?? t('No content')
-
   return (
     <div className="flex flex-col">
       <ServiceHeader
@@ -613,7 +609,7 @@ export function View() {
                   </TableHeader>
                   <TableBody>
                     {activeTab === 'messages' &&
-                      (currentData.items ?? []).map(
+                      (messages ?? []).map(
                         (message: Models.Message) => {
                           if (!message?.$id) return null
                           const TypeIcon = getMessageTypeIcon(
@@ -686,7 +682,7 @@ export function View() {
                                     className="block"
                                   >
                                     <p className="text-[13px] font-medium text-foreground">
-                                      {getMessageContent(message)}
+                                      <MessagePreview message={message} />
                                     </p>
                                   </Link>
                                 </TableCell>
@@ -752,7 +748,7 @@ export function View() {
                         },
                       )}
                     {activeTab === 'topics' &&
-                      (currentData.items ?? []).map((topic: Models.Topic) => {
+                      (topics ?? []).map((topic: Models.Topic) => {
                         if (!topic?.$id) return null
                         const totalSubscribers =
                           (topic.emailTotal || 0) +
@@ -864,7 +860,7 @@ export function View() {
                         )
                       })}
                     {activeTab === 'providers' &&
-                      (currentData.items ?? []).map(
+                      (providers ?? []).map(
                         (provider: Models.Provider) => {
                           if (!provider?.$id) return null
                           const TypeIcon = getMessageTypeIcon(provider.type)

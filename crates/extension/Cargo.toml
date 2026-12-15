@@ -20,7 +20,7 @@ indexmap.workspace = true
 mimalloc.workspace = true
 # Not the default `ravif`: libheif writes AVIF as ImageMagick does, and rav1e
 # would bring its thread pool (rayon) into a process that forks.
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter", "hash", "yaml"] }
 stacker.workspace = true
 psm.workspace = true
 libc.workspace = true
@@ -33,6 +33,8 @@ utopia-domains.workspace = true
 utopia-dsn.workspace = true
 # `service`: the email validators (`emails-validators`).
 utopia-emails = { workspace = true, features = ["service"] }
+# The embedded country database alone: no `client`.
+utopia-geo.workspace = true
 # Without `server`: the routing table alone (`http-router`), no hyper or Tokio.
 utopia-http = { workspace = true, default-features = false }
 utopia-image = { workspace = true, features = ["libwebp", "libheif"] }
@@ -42,3 +44,6 @@ utopia-query.workspace = true
 utopia-system = { workspace = true, default-features = false }
 utopia-user-agent.workspace = true
 utopia-validators.workspace = true
+
+[lints]
+workspace = true

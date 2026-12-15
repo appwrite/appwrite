@@ -42,6 +42,14 @@ const SINGLE: [&str; 8] = [
 /// PHP: `Request::SCHEMES`.
 pub const SCHEMES: [&str; 4] = ["http", "https", "ws", "wss"];
 
+/// Socket addresses are already parsed. Preserve the exact text supplied
+/// by `with_remote`, including values that are not valid IP addresses.
+#[derive(Debug, Clone)]
+enum RemoteAddr {
+    Ip(IpAddr),
+    Text(String),
+}
+
 /// An incoming HTTP request.
 ///
 /// Query, body and cookie params and uploaded files are parsed on first use.
@@ -51,7 +59,7 @@ pub struct Request {
     uri: String,
     query_string: Option<String>,
     protocol: Cow<'static, str>,
-    remote_addr: Option<String>,
+    remote_addr: Option<RemoteAddr>,
     remote_port: Option<u16>,
     server_port: Option<u16>,
     time: f64,
@@ -192,7 +200,7 @@ impl Request {
             _ => "HTTP/1.1",
         });
         if let Some(remote) = remote {
-            request.remote_addr = Some(remote.ip().to_string());
+            request.remote_addr = Some(RemoteAddr::Ip(remote.ip()));
             request.remote_port = Some(remote.port());
         }
         request
@@ -209,7 +217,7 @@ impl Request {
     ///
     /// PHP: `$server['remote_addr']`, `$server['remote_port']`.
     pub fn with_remote(mut self, addr: impl Into<String>, port: Option<u16>) -> Self {
-        self.remote_addr = Some(addr.into());
+        self.remote_addr = Some(RemoteAddr::Text(addr.into()));
         self.remote_port = port;
         self
     }
@@ -250,7 +258,10 @@ impl Request {
             }
             "query_string" => self.query_string.clone(),
             "server_protocol" => Some(self.protocol.clone().into_owned()),
-            "remote_addr" => self.remote_addr.clone(),
+            "remote_addr" => self.remote_addr.as_ref().map(|addr| match addr {
+                RemoteAddr::Ip(ip) => ip.to_string(),
+                RemoteAddr::Text(text) => text.clone(),
+            }),
             "remote_port" => self.remote_port.map(|p| p.to_string()),
             "server_port" => self.server_port.map(|p| p.to_string()),
             "request_time" => Some((self.time as i64).to_string()),
@@ -344,7 +355,10 @@ impl Request {
 
     /// The client's socket address, when known and a valid IP.
     pub fn remote_addr(&self) -> Option<IpAddr> {
-        self.remote_addr.as_deref().and_then(|a| a.parse().ok())
+        match self.remote_addr.as_ref()? {
+            RemoteAddr::Ip(ip) => Some(*ip),
+            RemoteAddr::Text(text) => text.parse().ok(),
+        }
     }
 
     // -- headers -----------------------------------------------------------
@@ -611,6 +625,11 @@ impl Request {
         self.cookies().get(name).and_then(Value::as_str)
     }
 
+    /// The `Cookie` header lines as sent, which [`Request::headers`] leaves out.
+    pub fn cookie_lines(&self) -> &[String] {
+        &self.cookie_lines
+    }
+
     /// Replaces the cookies.
     ///
     /// PHP: `setCookieParams($cookies)`.
@@ -712,6 +731,25 @@ impl Request {
     /// The request body as received.
     pub fn body(&self) -> &Bytes {
         &self.body
+    }
+
+    /// Replaces the body and its content type (`None` removes the header): the body params
+    /// and form fields are parsed again, from the new body, on their next use.
+    ///
+    /// Rust only: for a request that arrives wrapped in another body.
+    pub fn set_content(&mut self, content_type: Option<&str>, body: Bytes) -> &mut Self {
+        match content_type {
+            Some(content_type) => self.headers.set("content-type", content_type),
+            None => self.headers.remove("content-type"),
+        };
+        self.form = match content_type {
+            Some(content_type) if self.has_body_params() => Form::from_content_type(content_type),
+            _ => Form::None,
+        };
+        self.body = body;
+        self.payload = OnceLock::new();
+        self.post = OnceLock::new();
+        self
     }
 
     /// The raw body, except that a body of exactly `0` reads as empty.

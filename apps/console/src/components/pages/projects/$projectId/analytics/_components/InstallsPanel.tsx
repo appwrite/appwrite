@@ -47,7 +47,7 @@ const INSTALLS_COLOR = 'var(--chart-brand)'
 const UPDATES_COLOR = 'var(--chart-2)'
 
 /** Body height shared with the Push notifications card beside it. */
-export const MOBILE_CARD_BODY_CLASS = 'h-[320px]'
+export const MOBILE_CARD_BODY_CLASS = 'h-[360px]'
 
 type InstallsPanelProps = {
   projectId: string

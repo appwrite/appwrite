@@ -257,14 +257,40 @@ impl Database {
     }
 
     /// The registered lifecycle hooks that handle `event` now (`listens()`):
-    /// none while events are silenced; a silenced named hook and a selective
-    /// hook that does not handle the event are left out. The list is a
-    /// snapshot an operation reuses for every event of its dispatch loop.
+    /// none while events are silenced (a hook that runs in the write's transaction is still
+    /// handed the writes made under `silent()`, such as nested relationship writes, as PHP's
+    /// Cloud database records them); a silenced named hook, a selective
+    /// hook that does not handle the event and a hook that runs in the
+    /// write's transaction ([`Lifecycle::transactional`]) are left out. The
+    /// list is a snapshot an operation reuses for every event of its
+    /// dispatch loop.
     ///
     /// A mirror's lifecycle hooks are its source's.
     pub(crate) fn listens(&self, event: Event) -> Vec<Arc<dyn Lifecycle>> {
+        self.handling(event, false)
+    }
+
+    /// The hooks that handle `event` in the write's transaction
+    /// ([`Lifecycle::transactional`]), chosen as [`Database::listens`]
+    /// chooses the others.
+    pub(crate) fn joins(&self, event: Event) -> Vec<Arc<dyn Lifecycle>> {
+        self.handling(event, true)
+    }
+
+    /// Hands the event built by `event` to the hooks that handle `kind` in
+    /// the write's transaction, building it only when one does; the first
+    /// error reaches the caller, so the write rolls back.
+    pub(crate) async fn join(&self, kind: Event, event: impl FnOnce() -> Domain) -> Result<()> {
+        let joined = self.joins(kind);
+        if joined.is_empty() {
+            return Ok(());
+        }
+        self.dispatch_propagating(&event(), &joined).await
+    }
+
+    fn handling(&self, event: Event, transactional: bool) -> Vec<Arc<dyn Lifecycle>> {
         if let Some(parts) = self.inner.mirror.get() {
-            return parts.source.listens(event);
+            return parts.source.handling(event, transactional);
         }
         let hooks: Vec<Arc<dyn Lifecycle>> = {
             let settings = self.settings();
@@ -273,7 +299,7 @@ impl Database {
             }
             settings.lifecycle_hooks.iter().map(|r| r.hook.clone()).collect()
         };
-        if self.are_events_silenced() {
+        if !transactional && self.are_events_silenced() {
             return Vec::new();
         }
         let silenced = self.silenced_listeners();
@@ -285,7 +311,7 @@ impl Database {
                 {
                     return false;
                 }
-                hook.selective().is_none_or(|s| s.handles(event))
+                hook.transactional() == transactional && hook.selective().is_none_or(|s| s.handles(event))
             })
             .collect()
     }

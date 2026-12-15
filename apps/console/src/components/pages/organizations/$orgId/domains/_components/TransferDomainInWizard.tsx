@@ -335,7 +335,7 @@ export function TransferDomainInWizard({
           {isDomainLimitReached ? (
             <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
               {t('Your current plan includes up to')} {domainsLimit}{' '}
-              {t('domains')}. <UpgradePlanLink orgId={orgId} />{' '}
+              {t('domains')}. <UpgradePlanLink orgId={orgId} analytics="transfer-domain-upgrade" />{' '}
               {t('to transfer another domain.')}
             </p>
           ) : null}

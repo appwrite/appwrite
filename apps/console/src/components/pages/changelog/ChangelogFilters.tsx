@@ -22,6 +22,7 @@ const TAG_LABELS: Record<ChangelogTag, string> = {
   domains: 'Domains',
   realtime: 'Realtime',
   firewall: 'Firewall',
+  monitors: 'Monitors',
   // Developer Tools
   console: 'Console',
   mcp: 'MCP',
@@ -42,7 +43,7 @@ const FILTER_GROUPS: {
 }[] = [
   {
     title: 'Products',
-    tags: ['auth', 'databases', 'storage', 'functions', 'messaging', 'sites', 'domains', 'realtime', 'firewall'],
+    tags: ['auth', 'databases', 'storage', 'functions', 'messaging', 'sites', 'domains', 'realtime', 'firewall', 'monitors'],
   },
   {
     title: 'Tools',

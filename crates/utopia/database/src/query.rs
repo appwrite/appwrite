@@ -65,6 +65,7 @@ pub struct Query(utopia_query::Query);
 /// ([`Kind::QueryValidation`]) instead of becoming a [`Kind::Query`] error,
 /// which PHP raises only around a select (`Adapter/SQL.php`
 /// `executeSelect()` and `compileFilters()`).
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn statement_error(e: utopia_query::Error) -> Error {
     match &e {
         utopia_query::Error::Validation(message) if e.previous().is_none() => {
@@ -954,8 +955,9 @@ impl ParsedQuery {
                         parsed.offset = first.and_then(to_integer);
                     }
                 }
+                // The first cursor query wins, even without a value.
                 Method::CursorAfter | Method::CursorBefore => {
-                    if cursor.is_none() {
+                    if parsed.cursor_direction.is_none() {
                         cursor = first.filter(|v| !matches!(v, QValue::Null)).cloned();
                         parsed.cursor_direction = Some(if method == Method::CursorAfter {
                             CursorDirection::After
@@ -1036,7 +1038,7 @@ fn to_integer(value: &QValue) -> Option<i64> {
     Some(number as i64)
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "postgres", feature = "mariadb", feature = "sqlite")))]
 mod statement_error_tests {
     use super::{Kind, query_error, statement_error};
 

@@ -167,8 +167,8 @@ class Kakao extends OAuth2
             return false;
         }
 
-        return ($user['kakao_account']['is_email_verified'] ?? false) === true
-            && ($user['kakao_account']['is_email_valid'] ?? false) === true;
+        return $this->isTrue($user['kakao_account']['is_email_verified'] ?? null)
+            && $this->isTrue($user['kakao_account']['is_email_valid'] ?? null);
     }
 
     /**

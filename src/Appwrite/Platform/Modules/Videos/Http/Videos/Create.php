@@ -13,6 +13,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Database\Database;
@@ -71,6 +72,7 @@ class Create extends Base
             ->param('fileId', '', new UID(), 'Source file unique ID.')
             ->param('name', '', new Text(2048), 'Video name. Defaults to the source file name. Max length: 2048 chars.', true)
             ->param('permissions', null, new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write])), 'An array of permission strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('project')
@@ -88,6 +90,7 @@ class Create extends Base
         string $fileId,
         string $name,
         ?array $permissions,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Document $project,
@@ -97,7 +100,7 @@ class Create extends Base
         Event $queueForEvents,
         VideoPublisher $publisherForVideos
     ): void {
-        $file = $this->assertFileAccess($dbForProject, $authorization, $user, $bucketId, $fileId);
+        $file = $this->assertFileAccess($dbForProject, $authorization, $user, $request->getScopes(), $bucketId, $fileId);
 
         $mimeType = $file->getAttribute('mimeType', '');
         $isSupported = \in_array($mimeType, self::SOURCE_MIME_TYPES, true);
@@ -159,13 +162,17 @@ class Create extends Base
             }
         }
 
+        // An API key or a privileged console caller spends the project's encode budget. Any signed-in user holds
+        // videos.write, so a client caller is counted on its own: one account cannot spend the budget the
+        // project's own servers rely on, or lock every other user out of creating videos.
         $isRateLimited = $timelimit(
-            'url:/v1/videos,projectId:{projectId}',
+            self::videoAbuseKey($isAPIKey || $isPrivilegedUser),
             self::VIDEO_LIMIT,
             self::ENCODE_PERIOD,
-            function (TimeLimit $timeLimit) use ($project, $response): bool {
+            function (TimeLimit $timeLimit) use ($project, $user, $response): bool {
                 $timeLimit = $timeLimit->withParams([
                     '{projectId}' => (string) $project->getId(),
+                    '{userId}' => (string) $user->getId(),
                 ]);
 
                 $enabled = System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') !== 'disabled';
@@ -215,5 +222,16 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic($video, Response::MODEL_VIDEO);
+    }
+
+    /**
+     * The count a video create is kept against: the project's own for a trusted caller, and per user within the
+     * project for a client caller.
+     */
+    public static function videoAbuseKey(bool $trusted): string
+    {
+        return $trusted
+            ? 'url:/v1/videos,projectId:{projectId}'
+            : 'url:/v1/videos,projectId:{projectId},userId:{userId}';
     }
 }

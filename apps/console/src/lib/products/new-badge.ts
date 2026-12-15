@@ -29,6 +29,7 @@ const DOCS_PRODUCT_NEW_HREFS: Partial<Record<string, ProductNavItemId>> = {
   '/docs/products/agent': 'agent',
   '/docs/products/analytics': 'analytics',
   '/docs/products/videos': 'videos',
+  '/docs/products/reviews': 'reviews',
   '/docs/zero': 'zero',
 }
 

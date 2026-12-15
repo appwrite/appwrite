@@ -11,12 +11,14 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LibRouteImport } from './routes/$lib'
+import { Route as BenchmarksRouteImport } from './routes/benchmarks'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as ContributingRouteImport } from './routes/contributing'
 import { Route as LibrariesRouteImport } from './routes/libraries'
 import { Route as MapRouteImport } from './routes/map'
 import { Route as LibIndexRouteImport } from './routes/$lib/index'
 import { Route as LibSplatRouteImport } from './routes/$lib/$'
+import { Route as LibBenchmarksRouteImport } from './routes/$lib/benchmarks'
 import { Route as LibDependenciesRouteImport } from './routes/$lib/dependencies'
 import { Route as CategoriesCategoryRouteImport } from './routes/categories/$category'
 
@@ -28,6 +30,11 @@ const IndexRoute = IndexRouteImport.update({
 const LibRoute = LibRouteImport.update({
   id: '/$lib',
   path: '/$lib',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BenchmarksRoute = BenchmarksRouteImport.update({
+  id: '/benchmarks',
+  path: '/benchmarks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChangelogRoute = ChangelogRouteImport.update({
@@ -60,6 +67,11 @@ const LibSplatRoute = LibSplatRouteImport.update({
   path: '/$',
   getParentRoute: () => LibRoute,
 } as any)
+const LibBenchmarksRoute = LibBenchmarksRouteImport.update({
+  id: '/benchmarks',
+  path: '/benchmarks',
+  getParentRoute: () => LibRoute,
+} as any)
 const LibDependenciesRoute = LibDependenciesRouteImport.update({
   id: '/dependencies',
   path: '/dependencies',
@@ -74,22 +86,26 @@ const CategoriesCategoryRoute = CategoriesCategoryRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$lib': typeof LibRouteWithChildren
+  '/benchmarks': typeof BenchmarksRoute
   '/changelog': typeof ChangelogRoute
   '/contributing': typeof ContributingRoute
   '/libraries': typeof LibrariesRoute
   '/map': typeof MapRoute
   '/$lib/$': typeof LibSplatRoute
+  '/$lib/benchmarks': typeof LibBenchmarksRoute
   '/$lib/dependencies': typeof LibDependenciesRoute
   '/categories/$category': typeof CategoriesCategoryRoute
   '/$lib/': typeof LibIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/benchmarks': typeof BenchmarksRoute
   '/changelog': typeof ChangelogRoute
   '/contributing': typeof ContributingRoute
   '/libraries': typeof LibrariesRoute
   '/map': typeof MapRoute
   '/$lib/$': typeof LibSplatRoute
+  '/$lib/benchmarks': typeof LibBenchmarksRoute
   '/$lib/dependencies': typeof LibDependenciesRoute
   '/categories/$category': typeof CategoriesCategoryRoute
   '/$lib': typeof LibIndexRoute
@@ -98,11 +114,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$lib': typeof LibRouteWithChildren
+  '/benchmarks': typeof BenchmarksRoute
   '/changelog': typeof ChangelogRoute
   '/contributing': typeof ContributingRoute
   '/libraries': typeof LibrariesRoute
   '/map': typeof MapRoute
   '/$lib/$': typeof LibSplatRoute
+  '/$lib/benchmarks': typeof LibBenchmarksRoute
   '/$lib/dependencies': typeof LibDependenciesRoute
   '/categories/$category': typeof CategoriesCategoryRoute
   '/$lib/': typeof LibIndexRoute
@@ -112,22 +130,26 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$lib'
+    | '/benchmarks'
     | '/changelog'
     | '/contributing'
     | '/libraries'
     | '/map'
     | '/$lib/$'
+    | '/$lib/benchmarks'
     | '/$lib/dependencies'
     | '/categories/$category'
     | '/$lib/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/benchmarks'
     | '/changelog'
     | '/contributing'
     | '/libraries'
     | '/map'
     | '/$lib/$'
+    | '/$lib/benchmarks'
     | '/$lib/dependencies'
     | '/categories/$category'
     | '/$lib'
@@ -135,11 +157,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/$lib'
+    | '/benchmarks'
     | '/changelog'
     | '/contributing'
     | '/libraries'
     | '/map'
     | '/$lib/$'
+    | '/$lib/benchmarks'
     | '/$lib/dependencies'
     | '/categories/$category'
     | '/$lib/'
@@ -148,6 +172,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LibRoute: typeof LibRouteWithChildren
+  BenchmarksRoute: typeof BenchmarksRoute
   ChangelogRoute: typeof ChangelogRoute
   ContributingRoute: typeof ContributingRoute
   LibrariesRoute: typeof LibrariesRoute
@@ -169,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/$lib'
       fullPath: '/$lib'
       preLoaderRoute: typeof LibRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/benchmarks': {
+      id: '/benchmarks'
+      path: '/benchmarks'
+      fullPath: '/benchmarks'
+      preLoaderRoute: typeof BenchmarksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/changelog': {
@@ -213,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LibSplatRouteImport
       parentRoute: typeof LibRoute
     }
+    '/$lib/benchmarks': {
+      id: '/$lib/benchmarks'
+      path: '/benchmarks'
+      fullPath: '/$lib/benchmarks'
+      preLoaderRoute: typeof LibBenchmarksRouteImport
+      parentRoute: typeof LibRoute
+    }
     '/$lib/dependencies': {
       id: '/$lib/dependencies'
       path: '/dependencies'
@@ -232,12 +271,14 @@ declare module '@tanstack/react-router' {
 
 interface LibRouteChildren {
   LibSplatRoute: typeof LibSplatRoute
+  LibBenchmarksRoute: typeof LibBenchmarksRoute
   LibDependenciesRoute: typeof LibDependenciesRoute
   LibIndexRoute: typeof LibIndexRoute
 }
 
 const LibRouteChildren: LibRouteChildren = {
   LibSplatRoute: LibSplatRoute,
+  LibBenchmarksRoute: LibBenchmarksRoute,
   LibDependenciesRoute: LibDependenciesRoute,
   LibIndexRoute: LibIndexRoute,
 }
@@ -247,6 +288,7 @@ const LibRouteWithChildren = LibRoute._addFileChildren(LibRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LibRoute: LibRouteWithChildren,
+  BenchmarksRoute: BenchmarksRoute,
   ChangelogRoute: ChangelogRoute,
   ContributingRoute: ContributingRoute,
   LibrariesRoute: LibrariesRoute,

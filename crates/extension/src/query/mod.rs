@@ -18,6 +18,82 @@ use ext_php_rs::zend::{ClassEntry, ce};
 use utopia_query::StringLiteral;
 
 use crate::emails::{construct, string};
+use crate::libraries::Library;
+
+/// `query`: the classes of `Utopia\Query` the extension serves. The feature interfaces are built
+/// by hand; the rest are `#[php_class]` classes.
+pub const LIBRARY: Library = Library {
+    name: "query",
+    classes: |module| {
+        module
+            .enumeration::<classifier::Type>()
+            .interface::<classifier::PhpInterfaceClassifier>()
+            .class::<classifier::Sql>()
+            .class::<classifier::MySqlClassifier>()
+            .class::<classifier::PostgreSqlClassifier>()
+            .class::<classifier::MongoDbClassifier>()
+            .class::<value::Query>()
+            .class::<tokenizer::Tokenizer>()
+            .class::<tokenizer::MySql>()
+            .class::<tokenizer::MariaDb>()
+            .class::<tokenizer::PostgreSql>()
+            .class::<tokenizer::Sqlite>()
+            .class::<tokenizer::ClickHouse>()
+            .class::<ast::Grammar>()
+            .class::<ast::Parser>()
+            .class::<ast::Serializer>()
+            .class::<ast::MySqlSerializer>()
+            .class::<ast::MariaDbSerializer>()
+            .class::<ast::PostgreSqlSerializer>()
+            .class::<ast::SqliteSerializer>()
+            .class::<ast::ClickHouseSerializer>()
+            .interface::<schema::feature::PhpInterfaceAnalyzeTable>()
+            .interface::<schema::feature::PhpInterfaceColumnComments>()
+            .interface::<schema::feature::PhpInterfaceCreatePartition>()
+            .interface::<schema::feature::PhpInterfaceDatabases>()
+            .interface::<schema::feature::PhpInterfaceDropPartition>()
+            .interface::<schema::feature::PhpInterfaceForeignKeys>()
+            .interface::<schema::feature::PhpInterfaceMaterializedViews>()
+            .interface::<schema::feature::PhpInterfacePartitioning>()
+            .interface::<schema::feature::PhpInterfaceProcedures>()
+            .interface::<schema::feature::PhpInterfaceRenameIndex>()
+            .interface::<schema::feature::PhpInterfaceReplaceView>()
+            .interface::<schema::feature::PhpInterfaceSequences>()
+            .interface::<schema::feature::PhpInterfaceTableComments>()
+            .interface::<schema::feature::PhpInterfaceTriggers>()
+            .interface::<schema::feature::PhpInterfaceTypes>()
+            .interface::<schema::feature::PhpInterfaceViews>()
+            .class::<schema::Base>()
+            .class::<schema::Sql>()
+            .class::<schema::MySqlSchema>()
+            .class::<schema::PostgreSqlSchema>()
+            .class::<schema::SqliteSchema>()
+            .class::<schema::ClickHouseSchema>()
+            .class::<schema::MongoDbSchema>()
+            .interface::<builder::PhpInterfaceCompiler>()
+            .class::<builder::Base>()
+            .class::<builder::Sql>()
+            .class::<builder::MySqlBuilder>()
+            .class::<builder::MariaDbBuilder>()
+            .class::<builder::PostgreSqlBuilder>()
+            .class::<builder::SqliteBuilder>()
+            .class::<builder::ClickHouseBuilder>()
+            .class::<builder::MongoDbBuilder>()
+    },
+    startup: features::register,
+    retarget: || {
+        value::retarget();
+        classifier::retarget();
+    },
+    request_shutdown: || {
+        value::request_shutdown();
+        classifier::request_shutdown();
+        ast::request_shutdown();
+        schema::request_shutdown();
+        builder::request_shutdown();
+    },
+    ..Library::NONE
+};
 
 /// `error` as the exception the PHP package throws for it, its message byte for byte.
 /// The exception classes are the package's own PHP.

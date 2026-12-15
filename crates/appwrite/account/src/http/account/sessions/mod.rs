@@ -1,0 +1,58 @@
+//! The sessions of the account.
+
+pub mod anonymous;
+pub mod bulk;
+pub mod delete;
+pub mod email;
+pub mod get;
+pub mod list;
+pub mod magic_url;
+pub mod oauth2;
+pub mod phone;
+pub mod token;
+pub mod update;
+
+use appwrite_core::database::documents::{Attributes, Session, User};
+use appwrite_core::platform::Context;
+use appwrite_core::response::SessionModel;
+
+/// The sessions of the `targetUser` resource: the impersonated user's, else
+/// the caller's (none for a caller who is no user).
+pub(super) fn sessions(context: &Context) -> (&[Session], &str) {
+    match context.roles_user() {
+        Some(User { sessions, name, .. }) => (sessions, name.as_deref().unwrap_or("")),
+        None => (&[], ""),
+    }
+}
+
+/// A session as the account presents it. While impersonating, the request
+/// runs on the impersonator's session, so none of the target's is current.
+pub(super) fn model<'a>(
+    context: &'a Context,
+    session: &'a Session,
+    user_name: &'a str,
+    country_name: &'a str,
+) -> SessionModel<'a> {
+    SessionModel {
+        session,
+        user_name,
+        country_name,
+        current: context.session.as_ref().is_some_and(|current| current.id == session.id),
+        secret: None,
+        render: context.render(),
+        attributes: context.state.hooks.session_attributes(context),
+    }
+}
+
+/// The deletes queue message that removes the push targets a deleted session
+/// registered (`DELETE_TYPE_SESSION_TARGETS`).
+pub(super) fn targets_message(context: &Context, session: &Session) -> serde_json::Value {
+    let document = serde_json::json!({
+        "$id": session.id,
+        "$sequence": session.document.sequence_i64().to_string(),
+        "$collection": "sessions",
+        "userId": session.user_id,
+        "userInternalId": session.document.string("userInternalId"),
+    });
+    appwrite_core::event::delete_message(&context.project.message_payload(), "session_targets", document)
+}

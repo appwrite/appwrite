@@ -236,7 +236,7 @@ export const copilotAlternativeContent: AlternativeContent = {
     {
       question: 'Does the reviewer answer my replies?',
       answer:
-        'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. Answers are free. GitHub documents that Copilot code review does not see or answer replies to its comments.',
+        'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. An answer costs 1 credit, and resolving or dismissing a finding is free. GitHub documents that Copilot code review does not see or answer replies to its comments.',
     },
     {
       question: 'How do the costs compare?',

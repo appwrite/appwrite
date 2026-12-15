@@ -13,6 +13,7 @@
 //! | `upsert.rs` | `upsertDocument()`, `upsertDocuments()` |
 //! | `numeric.rs` | `increaseDocumentAttribute()`, `decreaseDocumentAttribute()` |
 //! | `delete.rs` | `deleteDocument()`, `deleteDocuments()`, `deleteBatch()`, `stillMatching()`, `withoutStored()` |
+//! | `identities.rs` | (Rust only) the identities of documents whose independent decodes start with their read |
 //! | `relationship_queries.rs` | `validateRelationshipSelects()`, `withoutRelationshipQueries()` |
 
 mod cache;
@@ -20,9 +21,13 @@ pub(crate) mod cached;
 mod create;
 mod cursors;
 mod delete;
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod digit_keys_tests;
+mod fills;
 mod find;
 #[cfg(test)]
 mod find_tests;
+mod identities;
 pub(crate) mod joins;
 #[cfg(all(test, feature = "memory"))]
 mod memory_tests;

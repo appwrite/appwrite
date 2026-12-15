@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::attribute::{Attribute, Update};
 use crate::collection::Update as CollectionUpdate;
+use crate::database::fixtures::stable_filters;
 use crate::database::testing::{Call, block_on};
 use crate::database::testing_intercepted::Intercepted;
 use crate::database::{Database, METADATA};
@@ -72,6 +73,7 @@ async fn cached_read(db: &Database, adapter: &Intercepted) -> Read {
 
 #[test]
 fn every_schema_change_is_served_from_the_cached_definition() {
+    let _filters = stable_filters();
     block_on(async {
         let adapter = Intercepted::new();
         let db = database(adapter.clone(), cache(), "definitions_every").await;
@@ -100,6 +102,7 @@ fn every_schema_change_is_served_from_the_cached_definition() {
 
 #[test]
 fn a_schema_change_by_another_instance_is_served() {
+    let _filters = stable_filters();
     block_on(async {
         let adapter = Intercepted::new();
         let cache = cache();
@@ -116,6 +119,7 @@ fn a_schema_change_by_another_instance_is_served() {
 
 #[test]
 fn changing_a_read_model_does_not_change_the_next_read() {
+    let _filters = stable_filters();
     block_on(async {
         let adapter = Intercepted::new();
         let db = database(adapter.clone(), cache(), "definitions_model").await;
@@ -129,6 +133,7 @@ fn changing_a_read_model_does_not_change_the_next_read() {
 
 #[test]
 fn the_cached_definition_serves_its_current_permissions() {
+    let _filters = stable_filters();
     block_on(async {
         let adapter = Intercepted::new();
         let db = database(adapter.clone(), cache(), "definitions_permissions").await;
@@ -154,6 +159,7 @@ fn the_cached_definition_serves_its_current_permissions() {
 
 #[test]
 fn the_metadata_collection_needs_no_read() {
+    let _filters = stable_filters();
     block_on(async {
         let adapter = Intercepted::new();
         let db = database(adapter.clone(), cache(), "definitions_metadata").await;

@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
+use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
@@ -36,6 +37,7 @@ class Schedule extends Action
             ->inject('getProjectDB')
             ->inject('telemetry')
             ->inject('locks')
+            ->inject('publisherForDeletes')
             ->inject('publisherForMaintenance')
             ->inject('pools')
             ->inject('publisherForAlerts');
@@ -59,11 +61,12 @@ class Schedule extends Action
         callable $getProjectDB,
         Telemetry $telemetry,
         callable $locks,
+        DeletePublisher $publisherForDeletes,
         MaintenancePublisher $publisherForMaintenance,
         Group $pools,
         AlertPublisher $publisherForAlerts,
     ): never {
-        $this->start($publisherForFunctions, $publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $publisherForMaintenance, $pools, $publisherForAlerts);
+        $this->start($publisherForFunctions, $publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $publisherForDeletes, $publisherForMaintenance, $pools, $publisherForAlerts);
     }
 
     public function actionWithUsage(
@@ -74,6 +77,7 @@ class Schedule extends Action
         callable $getProjectDB,
         Telemetry $telemetry,
         callable $locks,
+        DeletePublisher $publisherForDeletes,
         MaintenancePublisher $publisherForMaintenance,
         Group $pools,
         AlertPublisher $publisherForAlerts,
@@ -88,6 +92,7 @@ class Schedule extends Action
             $getProjectDB,
             $telemetry,
             $locks,
+            $publisherForDeletes,
             $publisherForMaintenance,
             $pools,
             $publisherForAlerts,
@@ -104,6 +109,7 @@ class Schedule extends Action
         callable $getProjectDB,
         Telemetry $telemetry,
         callable $locks,
+        DeletePublisher $publisherForDeletes,
         MaintenancePublisher $publisherForMaintenance,
         Group $pools,
         AlertPublisher $publisherForAlerts,
@@ -122,7 +128,7 @@ class Schedule extends Action
         $this->loop(ScheduleMessages::getName(), fn () => (new ScheduleMessages())->action($publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $pools));
         $this->loop(ScheduleAlerts::getName(), fn () => (new ScheduleAlerts())->action($publisherForAlerts, $dbForPlatform, $telemetry, $pools));
         foreach ($cycles as [$cohort, $cycle]) {
-            $this->loop(ScheduleMaintenance::getName() . ':' . $cohort->value, fn () => (new ScheduleMaintenance())->run(ScheduleMaintenance::loop($cohort, $cycle, $publisherForMaintenance, $telemetry), $cohort, $pools));
+            $this->loop(ScheduleMaintenance::getName() . ':' . $cohort->value, fn () => (new ScheduleMaintenance())->run(ScheduleMaintenance::loop($cohort, $cycle, $dbForPlatform, $publisherForDeletes, $publisherForMaintenance, $telemetry), $cohort, $pools));
         }
 
         if ($publisherForStatsResources !== null && $usageConnection !== null) {

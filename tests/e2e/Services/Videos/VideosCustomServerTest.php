@@ -821,10 +821,9 @@ final class VideosCustomServerTest extends Scope
         $xywh = \explode(',', \explode("\n", \explode('#xywh=', (string) $response['body'], 2)[1], 2)[0]);
         $this->assertSame(480, (int) $xywh[2], 'timeline thumbnails should be 480px wide');
 
-        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
-        $this->assertEquals(200, $video['headers']['status-code']);
-        $this->assertSame('ready', $video['body']['timelineStatus']);
-        $this->assertSame('', $video['body']['timelineError']);
+        $video = $this->waitForTimelineTerminalState($videoId);
+        $this->assertSame('ready', $video['timelineStatus']);
+        $this->assertSame('', $video['timelineError']);
 
         $thumbnailId = $this->playlistToken(
             (string) $response['body'],
@@ -1175,6 +1174,63 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals('heb', $response['body']['language']);
     }
 
+    /**
+     * A source file's content is served back through the video, so attaching one needs
+     * files.read as well as the videos scope, like email attachments do.
+     */
+    public function testSourceFilesRequireFilesReadScope(): void
+    {
+        $videoId = $this->createVideo();
+        $captionId = $this->createCaption($videoId);
+
+        $videosOnly = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write']),
+        ];
+
+        $video = $this->client->call(Client::METHOD_POST, '/videos', $videosOnly, [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(401, $video['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $video['body']['type']);
+
+        $caption = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $videosOnly, [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getCaptionFile()['$id'],
+            'name' => 'English',
+            'language' => 'eng',
+        ]);
+        $this->assertEquals(401, $caption['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $caption['body']['type']);
+
+        $replaced = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $videosOnly, [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getCaptionFile()['$id'],
+        ]);
+        $this->assertEquals(401, $replaced['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $replaced['body']['type']);
+
+        // Changing a caption without replacing its file needs no files.read.
+        $renamed = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $videosOnly, [
+            'name' => 'Renamed',
+        ]);
+        $this->assertEquals(200, $renamed['headers']['status-code']);
+
+        // Holding files.read opens the gate.
+        $withFilesRead = $this->client->call(Client::METHOD_POST, '/videos', [
+            ...$videosOnly,
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write', 'files.read']),
+        ], [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(201, $withFilesRead['headers']['status-code']);
+    }
+
     public function testDeleteCaption(): void
     {
         $videoId = $this->createVideo();
@@ -1319,6 +1375,58 @@ final class VideosCustomServerTest extends Scope
         $body = $this->waitForRenditionTerminalState($video['$id'], $rendition['body']['$id']);
         $this->assertEquals('ready', $body['status'], 'Short silence rendition did not finish');
         $this->assertSame(100, $body['progress']);
+    }
+
+    /**
+     * loudnorm works at 192 kHz and hands that on, so without a resample after
+     * it AAC writes 96 kHz audio. A rendition's audio is served at 48 kHz.
+     */
+    public function testRenditionAudioIs48kHz(): void
+    {
+        $videoId = $this->createReadyVideo()['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $master['headers']['status-code']);
+
+        $uri = '';
+        foreach (\explode("\n", (string) $master['body']) as $line) {
+            if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                $uri = $this->attributeValue($line, 'URI');
+                break;
+            }
+        }
+        $this->assertNotSame('', $uri, 'The master names no audio playlist');
+
+        $playlist = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($uri), $this->headers());
+        $this->assertEquals(200, $playlist['headers']['status-code'], 'Audio playlist unreachable: ' . $uri);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) $playlist['body']);
+        $this->assertNotSame('', $segmentUri, 'Audio playlist has no segment: ' . $uri);
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code'], 'Audio segment unreachable: ' . $segmentUri);
+
+        // The segment goes in on stdin, so ffprobe reads it wherever this test runs.
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))
+                ->argument('exec')
+                ->flag('-i')
+                ->argument('appwrite')
+                ->argument('ffprobe')
+                ->argument('-v')->argument('error')
+                ->argument('-select_streams')->argument('a:0')
+                ->argument('-show_entries')->argument('stream=sample_rate')
+                ->argument('-of')->argument('default=noprint_wrappers=1:nokey=1')
+                ->argument('pipe:0'),
+            (string) $segment['body'],
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "ffprobe failed with code $code: $stderr");
+        // MPEG-TS lists the stream under its program as well, so the rate comes twice.
+        $this->assertSame('48000', \explode("\n", \trim($stdout))[0], 'Rendition audio sample rate');
     }
 
     /**
@@ -3137,6 +3245,8 @@ final class VideosCustomServerTest extends Scope
         $this->assertStringContainsString('segmentAlignment="true"', (string) $mpd['body']);
         $this->assertStringContainsString('startWithSAP="1"', (string) $mpd['body']);
         $this->assertStringNotContainsString('bitstreamSwitching=', (string) $mpd['body']);
+        // A single audio track needs no title to be told apart.
+        $this->assertStringNotContainsString('<Label', (string) $mpd['body']);
 
         $this->assertSame(
             1,
@@ -3674,6 +3784,69 @@ final class VideosCustomServerTest extends Scope
         );
         $this->assertEquals(200, $dashMatch['headers']['status-code']);
         $this->assertStringContainsString('video/iso.segment', (string) ($dashMatch['headers']['content-type'] ?? ''));
+    }
+
+    /**
+     * Every audio track of a source is a choice in each manifest, under the
+     * same title. HLS titles every track. DASH titles the ones a player cannot
+     * tell apart by language: it keeps a single track of those, and the others
+     * could not be chosen.
+     */
+    public function testManifestsNameAudioTracks(): void
+    {
+        // Audio tracks tagged eng, eng, spa and nothing, in that order.
+        $videoId = $this->createReadyVideo($this->getFourAudiosVideoFile())['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+        $this->createReadyRendition($videoId, 'dash');
+        $this->createReadyRendition($videoId, 'cmaf');
+
+        /**
+         * Test for SUCCESS
+         */
+        foreach (['hls', 'cmaf'] as $output) {
+            $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.m3u8', $this->headers());
+            $this->assertEquals(200, $master['headers']['status-code']);
+
+            $names = [];
+            foreach (\explode("\n", (string) $master['body']) as $line) {
+                if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                    $names[] = $this->attributeValue($line, 'NAME');
+                }
+            }
+
+            // A number is the track's place among the audio tracks, whatever
+            // stream the packager made of it.
+            $this->assertSame(['eng 0', 'eng 1', 'spa', 'Audio 3'], $names, 'Audio track names of the ' . $output . ' master');
+        }
+
+        foreach (['dash', 'cmaf'] as $output) {
+            $mpd = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.mpd', $this->headers());
+            $this->assertEquals(200, $mpd['headers']['status-code']);
+
+            $document = new \DOMDocument();
+            $this->assertNotFalse(@$document->loadXML((string) $mpd['body']), 'MPD is not valid XML');
+
+            $languages = [];
+            $labels = [];
+            foreach ($document->getElementsByTagName('AdaptationSet') as $set) {
+                if ($set->getAttribute('contentType') !== 'audio') {
+                    continue;
+                }
+
+                $languages[] = $set->getAttribute('lang');
+                $label = $set->getElementsByTagName('Label')->item(0);
+                $labels[] = $label?->textContent;
+
+                // The schema puts Label ahead of every Representation.
+                if ($label !== null) {
+                    $this->assertSame('Label', $set->firstElementChild?->nodeName);
+                }
+            }
+
+            $this->assertSame(['eng', 'eng', 'spa', ''], $languages, 'Audio languages of the ' . $output . ' MPD');
+            // The Spanish track is the only one of its language and needs no title.
+            $this->assertSame(['eng 0', 'eng 1', null, 'Audio 3'], $labels, 'Audio track titles of the ' . $output . ' MPD');
+        }
     }
 
     /**

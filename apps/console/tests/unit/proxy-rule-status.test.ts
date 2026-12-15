@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { ProxyRuleRecordRegion } from '@/lib/appwrite/proxy-rules'
+import type { Models } from '@appwrite.io/console'
 import { canRetryRule, canViewRuleLogs } from '@/lib/utils/proxy-domains'
 import {
   getDomainStatusBadgeConfig,
@@ -21,8 +21,8 @@ function expiresIn(ms: number): string {
 
 function region(
   id: string,
-  status: ProxyRuleRecordRegion['status'],
-): ProxyRuleRecordRegion {
+  status: Models.ProxyRuleRecordRegion['status'],
+): Models.ProxyRuleRecordRegion {
   return { id, name: id, status, current: [] }
 }
 
@@ -127,6 +127,39 @@ describe('getRuleStatusBadgeConfig', () => {
       label: 'Certificate blocked',
     })
     expect(config.hint).toBeDefined()
+  })
+
+  test('asks for the ownership TXT record of a contested rule, inside and past the check window', () => {
+    const records = [
+      { type: 'CNAME', status: 'verified', required: false },
+      { type: 'TXT', status: 'missing', required: true },
+    ]
+    const waiting = getRuleStatusBadgeConfig(
+      { status: 'created', $createdAt: expiresIn(-DAY_MS), records },
+      NOW,
+    )
+    expect(waiting).toMatchObject({ variant: 'error', label: 'Action needed' })
+    expect(waiting.hint).toContain('TXT record')
+    expect(waiting.hint).not.toContain('verify again')
+    const stopped = getRuleStatusBadgeConfig(
+      { status: 'created', $createdAt: expiresIn(-4 * DAY_MS), records },
+      NOW,
+    )
+    expect(stopped).toMatchObject({ variant: 'error', label: 'Action needed' })
+    expect(stopped.hint).toContain('verify again')
+  })
+
+  test('keeps the plain DNS badge once the holder proved it owns the domain', () => {
+    expect(
+      getRuleStatusBadgeConfig(
+        {
+          status: 'created',
+          $createdAt: expiresIn(-DAY_MS),
+          records: [{ type: 'TXT', status: 'verified', required: false }],
+        },
+        NOW,
+      ),
+    ).toMatchObject({ variant: 'warning', label: 'Waiting for DNS' })
   })
 
   test('waits for DNS while Appwrite still checks a rule, and fails it once the checks stop', () => {

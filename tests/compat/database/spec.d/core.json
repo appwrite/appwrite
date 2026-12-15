@@ -1314,6 +1314,7 @@
         "Utopia\\Database\\Adapter::getNamespace",
         "Utopia\\Database\\Adapter::getProfiler",
         "Utopia\\Database\\Adapter::getSchemaIndexType",
+        "Utopia\\Database\\Adapter::getSharedIndexes",
         "Utopia\\Database\\Adapter::estimateCount",
         "Utopia\\Database\\Adapter::getTenant",
         "Utopia\\Database\\Adapter::getTenantHook",
@@ -1355,6 +1356,7 @@
         "Utopia\\Database\\Adapter\\MariaDB::encode",
         "Utopia\\Database\\Adapter\\MariaDB::getSchemaAttributes",
         "Utopia\\Database\\Adapter\\MariaDB::getSchemaIndexes",
+        "Utopia\\Database\\Adapter\\MariaDB::getSharedIndexes",
         "Utopia\\Database\\Adapter\\MariaDB::getSizeOfCollection",
         "Utopia\\Database\\Adapter\\MariaDB::getSizeOfCollectionOnDisk",
         "Utopia\\Database\\Adapter\\MariaDB::getTimeout",
@@ -1396,6 +1398,7 @@
         "Utopia\\Database\\Adapter\\Memory::getDriver",
         "Utopia\\Database\\Adapter\\Memory::getSchemaAttributes",
         "Utopia\\Database\\Adapter\\Memory::getSchemaIndexes",
+        "Utopia\\Database\\Adapter\\Memory::getSharedIndexes",
         "Utopia\\Database\\Adapter\\Memory::getSequences",
         "Utopia\\Database\\Adapter\\Memory::getSizeOfCollection",
         "Utopia\\Database\\Adapter\\Memory::getSizeOfCollectionOnDisk",
@@ -1446,6 +1449,7 @@
         "Utopia\\Database\\Adapter\\Mongo::getDriver",
         "Utopia\\Database\\Adapter\\Mongo::getSchemaAttributes",
         "Utopia\\Database\\Adapter\\Mongo::getSchemaIndexes",
+        "Utopia\\Database\\Adapter\\Mongo::getSharedIndexes",
         "Utopia\\Database\\Adapter\\Mongo::getSequences",
         "Utopia\\Database\\Adapter\\Mongo::getSizeOfCollection",
         "Utopia\\Database\\Adapter\\Mongo::getSizeOfCollectionOnDisk",
@@ -1462,6 +1466,7 @@
         "Utopia\\Database\\Adapter\\Mongo::renameAttribute",
         "Utopia\\Database\\Adapter\\Mongo::renameIndex",
         "Utopia\\Database\\Adapter\\Mongo::rollbackTransaction",
+        "Utopia\\Database\\Adapter\\Mongo::setDatabase",
         "Utopia\\Database\\Adapter\\Mongo::setSchemaless",
         "Utopia\\Database\\Adapter\\Mongo::setTimeout",
         "Utopia\\Database\\Adapter\\Mongo::startTransaction",
@@ -1519,6 +1524,7 @@
         "Utopia\\Database\\Adapter\\Pool::getSchemaAttributes",
         "Utopia\\Database\\Adapter\\Pool::getSchemaIndexType",
         "Utopia\\Database\\Adapter\\Pool::getSchemaIndexes",
+        "Utopia\\Database\\Adapter\\Pool::getSharedIndexes",
         "Utopia\\Database\\Adapter\\Pool::getSequences",
         "Utopia\\Database\\Adapter\\Pool::getSizeOfCollection",
         "Utopia\\Database\\Adapter\\Pool::estimateCount",
@@ -1628,6 +1634,7 @@
         "Utopia\\Database\\Adapter\\Redis::getDriver",
         "Utopia\\Database\\Adapter\\Redis::getSchemaAttributes",
         "Utopia\\Database\\Adapter\\Redis::getSchemaIndexes",
+        "Utopia\\Database\\Adapter\\Redis::getSharedIndexes",
         "Utopia\\Database\\Adapter\\Redis::getSequences",
         "Utopia\\Database\\Adapter\\Redis::getSizeOfCollection",
         "Utopia\\Database\\Adapter\\Redis::getSizeOfCollectionOnDisk",
@@ -1873,6 +1880,12 @@
       "services": [
         "database-redis-adapter"
       ]
+    },
+    "db.mongo": {
+      "doc": "A raw command (`command`, a JSON object as text) on the MongoDB adapter's client, in its database: corrupts state behind the adapter; null",
+      "services": [
+        "database-mongo"
+      ]
     }
   },
   "scrub": [
@@ -1891,6 +1904,7 @@
     }
   ],
   "tests_waived": {
+    "vendor/utopia-php/database/tests/e2e/Adapter/Scopes/PreimageTests.php": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
     "vendor/utopia-php/database/tests/e2e/Adapter/MySQLTest.php": "Declares no test of its own: it runs the scope traits on MySQL, ported as cases/MySQL-Scope-*.json",
     "vendor/utopia-php/database/tests/e2e/Adapter/SharedTables/MariaDBTest.php": "Declares no test of its own: it runs the scope traits on MariaDB with shared tables, ported as cases/MariaDB-Scope-SharedTables-*.json",
     "vendor/utopia-php/database/tests/e2e/Adapter/SharedTables/MySQLTest.php": "Declares no test of its own: it runs the scope traits on MySQL with shared tables, ported as cases/MySQL-Scope-SharedTables-*.json"

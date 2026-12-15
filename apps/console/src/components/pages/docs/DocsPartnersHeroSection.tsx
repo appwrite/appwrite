@@ -10,10 +10,6 @@ export function DocsPartnersHeroSection() {
   return (
     <section className="relative isolate overflow-hidden border-b border-border bg-background">
       <HomeSoftLights variant="partners" />
-      <div
-        className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px]"
-        aria-hidden
-      />
 
       <div
         className={cn(

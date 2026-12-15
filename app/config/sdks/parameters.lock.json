@@ -85,6 +85,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -94,7 +98,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -128,6 +132,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -225,13 +236,17 @@
             "bundleId",
             "environment"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -1105,6 +1120,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -1114,7 +1133,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -1149,6 +1168,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -1242,13 +1268,17 @@
             "bundleId",
             "environment"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -2191,7 +2221,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -2292,6 +2323,10 @@
             "queries",
             "total"
         ],
+        "functions.listFrameworks": [
+            "queries",
+            "total"
+        ],
         "functions.listRuntimes": [
             "total"
         ],
@@ -2338,7 +2373,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -3166,7 +3202,8 @@
         ],
         "organization.updateProjectTransferStatus": [
             "transferId",
-            "secret"
+            "secret",
+            "name"
         ],
         "ping.get": [],
         "presences.delete": [
@@ -5703,6 +5740,10 @@
             "phone"
         ],
         "account.createPhoneVerification": [],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -5712,7 +5753,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -5743,6 +5784,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -5834,13 +5882,17 @@
         "account.updatePrefs": [
             "prefs"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -6769,7 +6821,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -6867,6 +6920,10 @@
             "queries",
             "total"
         ],
+        "functions.listFrameworks": [
+            "queries",
+            "total"
+        ],
         "functions.listRuntimes": [
             "total"
         ],
@@ -6906,7 +6963,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",

@@ -266,19 +266,26 @@ class Gitea extends Git
     }
 
     /**
-     * Get a short-lived presigned URL to download the repository archive.
+     * @return array<string, string>
+     */
+    #[\Override]
+    public function getRepositoryPresignedUrlHeaders(): array
+    {
+        return ['Authorization' => "token $this->accessToken"];
+    }
+
+    /**
+     * Get a URL to download the repository archive.
      *
-     * Gitea has no signing service for local storage, so we build a directly
-     * downloadable archive URL with the access token embedded as a query
-     * parameter. Since the adapter's tokens are short-lived, the URL is
-     * effectively time-limited. Note the URL carries the token; treat it as a
-     * secret.
+     * Gitea has no signing service for local storage, so this is the plain
+     * archive endpoint; the access token travels in the headers from
+     * getRepositoryPresignedUrlHeaders(), never in the URL.
      *
      * @param  string  $owner Owner name of the repository
      * @param  string  $repositoryName Name of the repository
      * @param  string  $ref Branch, tag or commit to download (defaults to the default branch)
      * @param  string  $format Archive format: 'tarball' or 'zipball'
-     * @return string Presigned download URL
+     * @return string Archive download URL
      */
     public function getRepositoryPresignedUrl(string $owner, string $repositoryName, string $ref = '', string $format = 'tarball'): string
     {
@@ -298,7 +305,7 @@ class Gitea extends Git
         // Encode the ref but keep slashes so nested branch names (e.g. feature/foo) still resolve
         $encodedRef = str_replace('%2F', '/', rawurlencode((string) $ref));
 
-        return "{$this->endpoint}/repos/{$owner}/{$repositoryName}/archive/{$encodedRef}.{$extension}?token=" . urlencode($this->accessToken);
+        return "{$this->endpoint}/repos/{$owner}/{$repositoryName}/archive/{$encodedRef}.{$extension}";
     }
 
     public function getRepositoryName(string $repositoryId): string

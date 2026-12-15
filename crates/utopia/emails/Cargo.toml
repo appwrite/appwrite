@@ -32,7 +32,7 @@ mail = [
 telemetry = ["mail", "dep:opentelemetry"]
 
 [dependencies]
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 serde_json.workspace = true
 thiserror.workspace = true
 
@@ -55,3 +55,6 @@ tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-th
 [package.metadata.utopia]
 category = "messaging"
 php-sync = "7b0d70bc62"
+
+[lints]
+workspace = true

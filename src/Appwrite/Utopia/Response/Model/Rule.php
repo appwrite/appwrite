@@ -119,7 +119,7 @@ class Rule extends Model
             ])
             ->addRule('records', [
                 'type' => Response::MODEL_PROXY_RULE_RECORD,
-                'description' => 'DNS records the domain was last verified against, with what DNS returned for each. The CAA record, when listed, is required. CNAME, A and AAAA records are alternatives: the domain is verified when any one of them is. Empty until the domain is first checked.',
+                'description' => 'DNS records the domain was last verified against, with what DNS returned for each. The CAA record, when listed, is required. CNAME, A and AAAA records are alternatives: the domain is verified when any one of them is. A TXT ownership record is listed once another project tried to add the domain: while it is required, the domain verifies only when the TXT record also resolves to this project. Empty until the domain is first checked.',
                 'required' => false,
                 'default' => [],
                 'example' => new \stdClass(),

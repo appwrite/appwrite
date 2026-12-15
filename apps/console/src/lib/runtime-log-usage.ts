@@ -20,6 +20,20 @@ export const RUNTIME_LOG_METRICS = {
   stderr: 'logs.lines.stderr',
 } as const
 
+/**
+ * The same counts for one function or site deployment, filed under the
+ * `deployments` resource type. They are separate metrics so that summing
+ * `logs.lines` over a project counts each line once.
+ */
+export const RUNTIME_LOG_DEPLOYMENT_METRICS = {
+  lines: 'deployments.logs.lines',
+  stderr: 'deployments.logs.lines.stderr',
+} as const
+
+export type RuntimeLogMetrics =
+  | typeof RUNTIME_LOG_METRICS
+  | typeof RUNTIME_LOG_DEPLOYMENT_METRICS
+
 /** One bucket of both metrics; empty buckets are left out. */
 export interface RuntimeLogUsageBucket {
   date: string

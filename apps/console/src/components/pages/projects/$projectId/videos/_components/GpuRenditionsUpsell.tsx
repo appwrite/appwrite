@@ -5,6 +5,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useContactSalesVisibility } from '@/hooks/use-contact-sales-visibility'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { VIDEOS_GPU_BANNER_ID } from '@/lib/console-banners/catalog'
 import { useT } from '@/lib/i18n/translate'
@@ -14,7 +15,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * GPU compute for renditions, offered through sales on a video's Renditions
- * page. Shown on Cloud until dismissed.
+ * page. Shown on Cloud, except to free organizations, until dismissed.
  */
 export function GpuRenditionsUpsell({
   projectId,
@@ -27,12 +28,14 @@ export function GpuRenditionsUpsell({
   const { account } = useAuth()
   const { isCloud } = useConsoleProfile()
   const { project } = useProject(projectId)
+  const showContactSales = useContactSalesVisibility(project?.teamId)
   const dismissBanner = useDismissConsoleBanner()
   const [dismissed, setDismissed] = useState(false)
   const user = account as Models.User | undefined
 
   if (
     !isCloud ||
+    !showContactSales ||
     !user ||
     dismissed ||
     isConsoleBannerDismissed(user.prefs as UserPrefs, VIDEOS_GPU_BANNER_ID)

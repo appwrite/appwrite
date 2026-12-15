@@ -8,9 +8,9 @@ use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::resources::user::session_from_request;
 
 /// Refuses admin mode for the console project.
-pub(in crate::platform) fn admin_console(ctx: &mut Context) -> Result<()> {
-    if ctx.mode == Mode::Admin && ctx.project_found && ctx.project.is_console() {
-        session_from_request(ctx);
+pub(in crate::platform) fn admin_console(context: &mut Context) -> Result<()> {
+    if context.mode == Mode::Admin && context.project_found && context.project.is_console() {
+        session_from_request(context);
         return Err(Error::with_message(ErrorType::GeneralBadRequest, "Admin mode is not allowed for console project"));
     }
     Ok(())

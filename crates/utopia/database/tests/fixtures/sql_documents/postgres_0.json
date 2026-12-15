@@ -179,7 +179,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "doc1"
                 }
@@ -210,7 +210,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "nope"
                 }
@@ -224,7 +224,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT \"title\", \"count\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" IN (?)",
+                "q": "SELECT \"title\", \"count\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?)",
                 "b": [
                     "doc1"
                 ]
@@ -249,7 +249,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid FOR UPDATE",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid FOR UPDATE",
                 "b": {
                     ":_uid": "doc2"
                 }
@@ -279,7 +279,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT \"title\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" IN (?) FOR UPDATE",
+                "q": "SELECT \"title\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) FOR UPDATE",
                 "b": [
                     "doc2"
                 ]
@@ -302,7 +302,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT \"_uid\", \"_id\" FROM \"bdocs_postgres\".\"ns_docs\" WHERE \"_uid\" IN (?, ?)",
+                "q": "SELECT \"_uid\", \"_id\" FROM \"bdocs_postgres\".\"ns_docs\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?, ?)",
                 "b": [
                     "doc1",
                     "doc4"
@@ -1620,7 +1620,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "doc1b"
                 }
@@ -1690,7 +1690,7 @@
         "statements": [
             {
                 "op": "document_increase",
-                "q": "UPDATE \"bdocs_postgres\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" IN (?)",
+                "q": "UPDATE \"bdocs_postgres\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" COLLATE utf8_ci_ai IN (?)",
                 "b": [
                     "2024-04-04 00:00:00.000",
                     3,
@@ -1706,7 +1706,7 @@
         "statements": [
             {
                 "op": "document_decrease",
-                "q": "UPDATE \"bdocs_postgres\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" IN (?) AND (\"count\" <= ? OR \"count\" IS NULL) AND (\"count\" >= ? OR \"count\" IS NULL)",
+                "q": "UPDATE \"bdocs_postgres\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND (\"count\" <= ? OR \"count\" IS NULL) AND (\"count\" >= ? OR \"count\" IS NULL)",
                 "b": [
                     "2024-04-05 00:00:00.000",
                     -1,
@@ -1724,7 +1724,7 @@
         "statements": [
             {
                 "op": "document_increase",
-                "q": "UPDATE \"bdocs_postgres\".\"ns_docs\" SET \"_updatedAt\" = ?, \"price\" = COALESCE(\"price\", 0) + ? WHERE \"_uid\" IN (?) AND \"price\" <= ? AND \"price\" >= ?",
+                "q": "UPDATE \"bdocs_postgres\".\"ns_docs\" SET \"_updatedAt\" = ?, \"price\" = COALESCE(\"price\", 0) + ? WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND \"price\" <= ? AND \"price\" >= ?",
                 "b": [
                     "2024-04-05 00:00:00.000",
                     1.5,
@@ -2016,21 +2016,21 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "doc5"
                 }
             },
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "doc6"
                 }
             },
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "doc8"
                 }
@@ -2096,7 +2096,7 @@
         "statements": [
             {
                 "op": "document_delete",
-                "q": "DELETE FROM \"bdocs_postgres\".\"ns_docs\" WHERE \"_uid\" IN (?)",
+                "q": "DELETE FROM \"bdocs_postgres\".\"ns_docs\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?)",
                 "b": [
                     "doc4"
                 ]
@@ -2110,7 +2110,7 @@
         "statements": [
             {
                 "op": "document_delete",
-                "q": "DELETE FROM \"bdocs_postgres\".\"ns_docs\" WHERE \"_uid\" IN (?)",
+                "q": "DELETE FROM \"bdocs_postgres\".\"ns_docs\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?)",
                 "b": [
                     "doc4"
                 ]
@@ -4408,7 +4408,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "q": "SELECT * FROM \"bdocs_postgres\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
                 "b": {
                     ":_uid": "doc2"
                 }

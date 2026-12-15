@@ -94,16 +94,17 @@ describe('init default day', () => {
   const init4 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-july-2026')!
   const DURING_INIT_5 = new Date('2026-11-30T12:00:00Z')
 
-  test('reveals Init 5 days 1 and 2 with later days locked', () => {
+  test('opens Init 5 as a recap with every day revealed', () => {
     const display = applyInitEventVisibility(init5)
-    expect(display.isRecapMode).toBe(false)
-    expect(display.currentDay).toBe(2)
+    expect(display.isRecapMode).toBe(true)
+    expect(display.currentDay).toBe(7)
     expect(display.days.map((day) => 'isLocked' in day)).toEqual([
       false,
       false,
-      true,
-      true,
-      true,
+      false,
+      false,
+      false,
+      false,
     ])
   })
 
@@ -111,9 +112,9 @@ describe('init default day', () => {
     const currentDay = resolveInitBrowseDisplayCurrentDay(
       init5,
       getInitMockCurrentDayDefault(),
-      new Date('2026-12-03T12:00:00Z'),
+      new Date('2026-12-05T12:00:00Z'),
     )
-    expect(currentDay).toBe(2)
+    expect(currentDay).toBe(8)
   })
 
   test('opens a past Init week as a recap from the default day', () => {

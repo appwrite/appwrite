@@ -47,8 +47,12 @@ export type ConsoleProfileFeatures = {
   orgApiKeys: boolean
   /** In-app AI agent (chat panel, header button, /agent routes, and Agent docs) */
   agent: boolean
-  /** Console notifications center (header bell and inbox popover) */
-  notifications: boolean
+  /**
+   * Project Agents page (`/projects/:projectId/agents`) and the MCP connection
+   * status on its sidebar entry. The status reads the account's OAuth2
+   * consents, a Cloud-only API, so it is off on self-hosted.
+   */
+  agents: boolean
   /** Account browser alerts and build-completion desktop notifications */
   browserAlerts: boolean
   /** Database backup policies and archives */
@@ -59,24 +63,21 @@ export type ConsoleProfileFeatures = {
   databaseSpecifications: boolean
   /** Native MongoDB databases via the `mongo` SDK service. */
   nativeDbsMongo: boolean
-  /**
-   * Videos product (transcoding, renditions, subtitles, HLS/DASH playback)
-   * via the `videos` SDK service. Generally available on Cloud; off on
-   * self-hosted.
-   */
-  videos: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
-  /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
-  alertCtas: boolean
   /**
-   * An experiment, off by default; the quality team turns it on from the
-   * header Previews menu. Review product (AI code review of pull requests) via
-   * the `reviews` service, and its docs. Even when on, the product shows only
-   * where the server reports `_APP_REVIEWS_ENABLED`, since self-hosted
-   * instances run the review service only when they opt in.
+   * Internal only, switched on from the debug menu. Sandboxes product (live
+   * workspaces you run commands, files, processes and terminals in) via the
+   * Cloud-only `sandboxes` service.
    */
-  reviews: boolean
+  sandboxes: boolean
+  /** Internal only, switched on from the debug menu. Function frameworks: the picker, the settings card and the badges. */
+  functionFrameworks: boolean
+  /**
+   * Internal only, switched on from the debug menu. The Monitors Uptime tab:
+   * endpoint uptime against an SLA target, the error budget and incidents.
+   */
+  uptime: boolean
   /**
    * Organization settings → Single sign-on (Cloud only, owners). Owners verify
    * domains with a DNS record and connect identity providers, so people on
@@ -86,8 +87,6 @@ export type ConsoleProfileFeatures = {
    * API for it.
    */
   sso: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Usage monitors and the alerts they raise: the Usage sidebar's Monitors and Alerts pages, their quick actions, budget monitors in billing, and the alert events in the webhook event picker. */
-  alerts: boolean
   /** Multi-region support (region picker/labels in project UX). */
   multiRegion: boolean
   /**
@@ -116,21 +115,18 @@ export type ConsoleProfileFeatures = {
    * metrics. Generally available on Cloud; off on self-hosted.
    */
   analytics: boolean
-  /** Appwrite push messaging provider (create wizard and its QoS/expiry settings). */
-  appwritePush: boolean
   /** Runtime logs: the project Logs page, the Runtime logs tabs on functions and sites, and the deployment page Build / Runtime switch. Cloud only: served by `/v1/logs`. */
   runtimeLogs: boolean
   /**
    * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
    * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
-   * Off until launch: the page returns 404 while this is off.
-   * Enable from Debug → Feature flags; at launch, default it on.
+   * On for Cloud; off on self-hosted, where the page returns 404.
    */
   zero: boolean
   /**
    * Appwrite Beep marketing page (`/products/beep`), the Beep mobile app's
-   * Products menu and footer links. Off until launch: the page returns 404
-   * while this is off. Enable from Debug → Feature flags; at launch, default it on.
+   * Products menu and footer links. On for Cloud; off on self-hosted, where
+   * the page returns 404.
    */
   beep: boolean
 }
@@ -157,18 +153,17 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   compliance: 'Compliance',
   orgApiKeys: 'Partners keys',
   agent: 'Agent',
-  notifications: 'Notifications',
+  agents: 'Agents',
   browserAlerts: 'Browser alerts',
   databaseBackups: 'Database backups',
   databasePitrRestore: 'Database PITR restore',
   databaseSpecifications: 'Database specifications',
   nativeDbsMongo: 'Native DBs: MongoDB',
-  videos: 'Videos',
   gitInstallationReuse: 'Git installation reuse',
-  alertCtas: 'Alert CTAs',
-  reviews: 'Review',
+  sandboxes: 'Sandboxes',
+  functionFrameworks: 'Function frameworks',
+  uptime: 'Uptime',
   sso: 'Single sign-on',
-  alerts: 'Alerts',
   multiRegion: 'Multi-region',
   edgeNetwork: 'Edge network',
   userVerification: 'User verification',
@@ -176,7 +171,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   cookieBanner: 'Cookie banner',
   blogDrafts: 'Blog drafts',
   analytics: 'Analytics',
-  appwritePush: 'Appwrite push',
   runtimeLogs: 'Runtime logs',
   zero: 'Zero',
   beep: 'Beep',
@@ -216,18 +210,17 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: true,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      agents: true,
       browserAlerts: false,
       databaseBackups: true,
       databasePitrRestore: false,
       databaseSpecifications: true,
       nativeDbsMongo: false,
-      videos: true,
       gitInstallationReuse: false,
-      alertCtas: false,
-      reviews: false,
+      sandboxes: false,
+      functionFrameworks: false,
+      uptime: false,
       sso: true,
-      alerts: false,
       multiRegion: true,
       edgeNetwork: true,
       userVerification: true,
@@ -235,11 +228,10 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: true,
       blogDrafts: false,
       analytics: true,
-      appwritePush: true,
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
-      zero: false,
-      beep: false,
+      zero: true,
+      beep: true,
     },
   },
   'self-hosted': {
@@ -256,7 +248,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       multiTenancy: false,
       orgRoles: false,
       systemStatus: false,
-      accountMfa: false,
+      accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
       accountPasskeys: false,
@@ -264,18 +256,17 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: false,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      agents: false,
       browserAlerts: false,
       databaseBackups: false,
       databasePitrRestore: false,
       databaseSpecifications: false,
       nativeDbsMongo: false,
-      videos: false,
       gitInstallationReuse: false,
-      alertCtas: false,
-      reviews: false,
+      sandboxes: false,
+      functionFrameworks: false,
+      uptime: false,
       sso: false,
-      alerts: false,
       multiRegion: false,
       edgeNetwork: false,
       userVerification: false,
@@ -283,7 +274,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
-      appwritePush: true,
       runtimeLogs: false,
       zero: false,
       beep: false,
@@ -397,6 +387,11 @@ const REMOVED_PROFILE_FEATURE_KEYS = [
   'extraVcsOAuth',
   'vcsOrigin',
   'projectEnvironments',
+  'videos',
+  'alerts',
+  'appwritePush',
+  'notifications',
+  'alertCtas',
 ] as const
 
 function migrateStoredProfileFeatures(
@@ -450,6 +445,7 @@ function syncDebugProfileCookie(profile: StoredConsoleProfile | null) {
   if (typeof document === 'undefined') return
   const secure = window.location.protocol === 'https:' ? '; Secure' : ''
   if (!profile) {
+    if (!document.cookie.includes(`${DEBUG_PROFILE_COOKIE}=`)) return
     document.cookie = `${DEBUG_PROFILE_COOKIE}=; path=/; max-age=0; SameSite=Lax${secure}`
     return
   }

@@ -47,7 +47,6 @@ type StorageMetricBentoCardProps = {
 }
 
 export function StorageMetricBentoCard({
-  projectId,
   title,
   description,
   unitLabel,

@@ -62,6 +62,8 @@ pub(crate) struct Conn {
     /// Set by the `REGEXP` function when a pattern does not compile, which
     /// fails the statement as an invalid query.
     invalid_regex: Arc<AtomicBool>,
+    /// [`Config::stringify`].
+    stringify: bool,
 }
 
 impl Conn {
@@ -87,7 +89,7 @@ impl Conn {
             connect_error(sqlstate(code), i64::from(code), &message)
         })?;
         conn.busy_timeout(config.timeout).map_err(from_rusqlite)?;
-        Ok(Conn { conn, invalid_regex: Arc::new(AtomicBool::new(false)) })
+        Ok(Conn { conn, invalid_regex: Arc::new(AtomicBool::new(false)), stringify: config.stringify })
     }
 
     /// A statement's failure: the `REGEXP` function's refusal of a pattern,
@@ -138,7 +140,12 @@ impl Conn {
             }
         }
         let affected = if columns.is_empty() { self.conn.changes() } else { out.len() as u64 };
-        Ok(Rows { columns, rows: out, affected, last_insert_id: 0 })
+        Ok(Rows { columns, rows: out, affected, last_insert_id: 0, native: !self.stringify })
+    }
+
+    /// Compiles the first statement of `sql` without running it.
+    pub(crate) fn compile(&self, sql: &str) -> Result<()> {
+        Batch::new(&self.conn, sql).next().map(|_| ()).map_err(from_rusqlite)
     }
 
     /// Every statement of `sql`: the rows the last one changed.

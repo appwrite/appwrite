@@ -31,7 +31,8 @@
         isValidEmail,
         isValidPublishedPort,
         isValidHostnameInput,
-        isValidPassword
+        isValidPassword,
+        isValidServicePassword
     } = Validation;
 
     const {
@@ -44,6 +45,7 @@
         openAccordion,
         disableControls,
         generateSecretKey,
+        generatePassword,
         copyToClipboard,
         setTooltipText,
         resetTooltipText,
@@ -261,11 +263,10 @@
     };
 
     const hydrateStep2State = (root) => {
-        const value = root.querySelector('#secret-key')?.value;
-        if (formState.opensslKey) return;
-        if (value) {
-            formState.opensslKey = value;
-        }
+        State.setStateIfEmpty?.('opensslKey', root.querySelector('#secret-key')?.value);
+        root.querySelectorAll('[data-service-password]').forEach((password) => {
+            State.setStateIfEmpty?.(password.dataset.servicePassword, password.value);
+        });
     };
 
     const applyStep2State = (root) => {
@@ -273,6 +274,12 @@
         if (input && formState.opensslKey) {
             input.value = formState.opensslKey;
         }
+        root.querySelectorAll('[data-service-password]').forEach((password) => {
+            const key = password.dataset.servicePassword;
+            if (formState[key]) {
+                password.value = formState[key];
+            }
+        });
     };
 
     const initStep2 = (root) => {
@@ -285,6 +292,14 @@
             formState.opensslKey = generateSecretKey?.();
             dispatchStateChange?.('opensslKey');
         }
+        const servicePasswords = root.querySelectorAll('[data-service-password]');
+        servicePasswords.forEach((password) => {
+            const key = password.dataset.servicePassword;
+            if (!formState[key]) {
+                formState[key] = generatePassword?.();
+                dispatchStateChange?.(key);
+            }
+        });
         applyStep2State(root);
 
         const input = root.querySelector('#secret-key');
@@ -292,16 +307,31 @@
             bindInputToState(input, 'opensslKey');
             bindErrorClear?.(input);
         }
+        servicePasswords.forEach((password) => {
+            bindInputToState(password, password.dataset.servicePassword);
+            bindErrorClear?.(password);
 
-        const copyButton = root.querySelector('[data-copy-target]');
-        const tooltipWrapper = copyButton?.closest('.tooltip-wrapper');
+            const passwordToggle = root.querySelector(`[data-password-toggle="${password.id}"]`);
+            passwordToggle?.addEventListener('click', () => {
+                const isVisible = passwordToggle.classList.toggle('is-visible');
+                password.type = isVisible ? 'text' : 'password';
+                passwordToggle.setAttribute('aria-label', isVisible ? 'Hide password' : 'Show password');
+            });
+        });
 
-        if (tooltipWrapper) {
-            tooltipWrapper.addEventListener('mouseenter', () => resetTooltipText?.(tooltipWrapper));
-            tooltipWrapper.addEventListener('focusin', () => resetTooltipText?.(tooltipWrapper));
-        }
+        // Enter in a password field must not submit (and reload) the page.
+        root.querySelectorAll('[data-credentials-form]').forEach((form) => {
+            form.addEventListener('submit', (event) => event.preventDefault());
+        });
 
-        if (copyButton) {
+        root.querySelectorAll('[data-copy-target]').forEach((copyButton) => {
+            const tooltipWrapper = copyButton.closest('.tooltip-wrapper');
+
+            if (tooltipWrapper) {
+                tooltipWrapper.addEventListener('mouseenter', () => resetTooltipText?.(tooltipWrapper));
+                tooltipWrapper.addEventListener('focusin', () => resetTooltipText?.(tooltipWrapper));
+            }
+
             copyButton.addEventListener('click', () => {
                 const targetId = copyButton.getAttribute('data-copy-target');
                 const targetInput = targetId ? root.querySelector(`#${targetId}`) : null;
@@ -314,10 +344,10 @@
                     setTooltipText?.(tooltipWrapper, successText);
                 }
             });
-        }
+        });
 
-        const regenerateButton = root.querySelector('[data-regenerate-target]');
-        if (regenerateButton && !isInstallLocked?.()) {
+        root.querySelectorAll('[data-regenerate-target]').forEach((regenerateButton) => {
+            if (isInstallLocked?.()) return;
             regenerateButton.addEventListener('click', () => {
                 const targetId = regenerateButton.getAttribute('data-regenerate-target');
                 const targetInput = targetId ? root.querySelector(`#${targetId}`) : null;
@@ -329,10 +359,12 @@
                     regenerateButton.classList.remove('is-rotating');
                 };
                 regenerateButton.addEventListener('animationend', handleAnimationEnd, { once: true });
-                targetInput.value = generateSecretKey?.();
+                targetInput.value = regenerateButton.dataset.regenerateFormat === 'password'
+                    ? generatePassword?.()
+                    : generateSecretKey?.();
                 targetInput.dispatchEvent(new Event('input', { bubbles: true }));
             });
-        }
+        });
 
         if (isInstallLocked?.()) {
             disableControls?.(root);
@@ -513,6 +545,12 @@
                 }
                 if (secretValue.length > 64) {
                     setFieldError?.(secretKey, 'Secret key must be 1-64 characters');
+                    return false;
+                }
+                const invalidPassword = [...(root?.querySelectorAll('[data-service-password]') ?? [])]
+                    .find((password) => !password.value || !isValidServicePassword?.(password.value));
+                if (invalidPassword) {
+                    setFieldError?.(invalidPassword, 'Use 16–128 letters, digits or - _ . ~, not starting with -');
                     return false;
                 }
             }

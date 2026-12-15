@@ -1,0 +1,23 @@
+---
+layout: changelog
+title: "Join tables and aggregate rows in TablesDB queries"
+date: 2026-12-05
+cover: /images/blog/announcing-tablesdb-joins-and-aggregations/cover.avif
+tags: databases, sdk, api
+---
+
+TablesDB queries can now join tables and aggregate rows on the server, so a list that used to take several requests, or a total your app used to count by hand, now takes one query.
+
+- **[Joins](/docs/products/databases/tablesdb/joins):** read rows from several tables in one request, with left, right, full outer, and cross joins, and select, filter, and sort on the joined columns.
+- **[Aggregations](/docs/products/databases/tablesdb/aggregations):** count, sum, average, and find the minimum or maximum of a column, grouped and filtered by group, and get the totals instead of every row.
+- **[Query builder](/docs/products/databases/tablesdb/queries#query-builder):** every Appwrite SDK can now chain queries into one list, turn a page number into a limit and offset, and send long query lists in the request body.
+
+Joins and aggregations work on TablesDB SQL databases, and they respect table and row permissions.
+
+{% arrow_link href="/blog/post/announcing-tablesdb-joins-and-aggregations" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/databases/tablesdb/joins" %}
+Join tables in a query
+{% /arrow_link %}

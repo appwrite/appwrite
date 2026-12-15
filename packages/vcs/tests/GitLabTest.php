@@ -302,4 +302,19 @@ final class GitLabTest extends Base
         $this->assertSame('group/sub', $result['owner']);
         $this->assertSame('app', $result['repositoryName']);
     }
+
+    public function testPresignedUrlCarriesNoCredential(): void
+    {
+        $adapter = $this->createAdapter();
+        $adapter->initializeVariables('', '', accessToken: 'archive-token');
+
+        foreach (['tarball', 'zipball'] as $format) {
+            $url = $adapter->getRepositoryPresignedUrl('owner', 'repo', 'main', $format);
+
+            $this->assertStringNotContainsString('archive-token', $url, "The {$format} URL must not carry the access token");
+            $this->assertStringNotContainsString('access_token=', $url, "The {$format} URL must not carry an access_token parameter");
+        }
+
+        $this->assertSame(['Authorization' => 'Bearer archive-token'], $adapter->getRepositoryPresignedUrlHeaders());
+    }
 }

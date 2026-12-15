@@ -144,13 +144,6 @@ function FlagImage({ code, className }: { code?: string; className?: string }) {
 
 function ProductsIncluded() {
   const t = useT()
-  const { features } = useConsoleProfile()
-  // Gated like the project nav: Videos on its flag, Monitors on alerts.
-  const products = PRODUCTS.filter((product) => {
-    if (product.id === 'videos') return features.videos
-    if (product.id === 'monitors') return features.alerts
-    return true
-  })
   return (
     <section className="space-y-3">
       <h2 className={cn('text-muted-foreground', ONBOARDING_MONO_LABEL_CLASS)}>
@@ -164,7 +157,7 @@ function ProductsIncluded() {
       */}
       <div className="overflow-hidden rounded-xl border border-border">
         <div className="-me-px -mb-px grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
-          {products.map((product) => {
+          {PRODUCTS.map((product) => {
             const Icon = product.icon
             return (
               <div
@@ -228,7 +221,7 @@ function RegionTiles({
             className={cn(
               'flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed',
               selected
-                ? 'border-[color-mix(in_oklch,var(--brand-cta)_55%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_6%,transparent)]'
+                ? 'border-foreground/35 bg-muted/60'
                 : 'border-border hover:bg-muted/40',
               comingSoon && 'opacity-50',
             )}
@@ -247,7 +240,7 @@ function RegionTiles({
               </span>
             </span>
             {selected ? (
-              <Check className="h-4 w-4 shrink-0 text-[var(--brand-cta)]" />
+              <Check className="h-4 w-4 shrink-0 text-foreground" />
             ) : null}
           </button>
         )
@@ -297,7 +290,7 @@ function ProjectRows({
               </span>
             </span>
             {selected ? (
-              <Check className="h-4 w-4 shrink-0 text-[var(--brand-cta)]" />
+              <Check className="h-4 w-4 shrink-0 text-foreground" />
             ) : null}
           </button>
         )
@@ -493,6 +486,7 @@ export function ProjectStep({
       description={description}
       onBack={frame.onBack}
       notice={frame.notice}
+      credits={frame.credits}
       busy={pending}
       primary={{
         label: creating && !noAccess ? t('Create project') : t('Continue'),

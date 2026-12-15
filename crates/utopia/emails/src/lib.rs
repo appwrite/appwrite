@@ -19,6 +19,7 @@
 //! - `telemetry` — records OpenTelemetry `messaging.send` counters in [`Mailer`] (implies `mail`).
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod canonicals;
 mod email;
@@ -43,11 +44,13 @@ pub use address::{Address, Format};
 #[cfg(feature = "service")]
 pub use validator::{EmailCorporate, EmailDomain, EmailLocal, EmailNotDisposable, EmailValidator};
 
-// Outgoing mail sending, unsubscribe enforcement, and delivery transports (`mail`).
+// Outgoing mail sending, unsubscribe enforcement, template rendering, and delivery transports (`mail`).
 #[cfg(feature = "mail")]
 pub mod mail;
 #[cfg(feature = "mail")]
 pub mod mailer;
+#[cfg(feature = "mail")]
+pub mod template;
 #[cfg(feature = "mail")]
 pub mod transports;
 #[cfg(feature = "mail")]
@@ -58,6 +61,11 @@ pub use crate::mail::{Attachment, Mail, Recipient, ValidationError, format_addre
 #[cfg(feature = "mail")]
 pub use crate::mailer::{
     DeliveryFailure, DeliveryStatus, Mailer, RecipientOutcome, SendError, SendOutcome, Transport, TransportError,
+};
+#[cfg(feature = "mail")]
+pub use crate::template::{
+    DEFAULT_PREVIEW_MAX_LEN, EmailRenderInput, RenderedMail, TemplateError, TemplateRegistry, escape_html, nl2p,
+    strip_tags, strtr,
 };
 #[cfg(feature = "mail")]
 pub use crate::transports::{

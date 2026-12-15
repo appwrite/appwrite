@@ -107,6 +107,7 @@ final class InstallationTokensTest extends TestCase
     public function testExpiredTokenIsRefreshedAndPersisted(): void
     {
         $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
 
         $db->expects($this->once())
             ->method('updateDocument')
@@ -128,6 +129,7 @@ final class InstallationTokensTest extends TestCase
     public function testTokenAboutToExpireIsRefreshed(): void
     {
         $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
         $db->expects($this->once())->method('updateDocument')->willReturnArgument(2);
 
         $oauth2 = $this->fakeOAuth2();
@@ -396,6 +398,7 @@ final class InstallationTokensTest extends TestCase
         ]);
 
         $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
         $db->expects($this->once())->method('updateDocument')->willReturnArgument(2);
 
         $installation = new Document([

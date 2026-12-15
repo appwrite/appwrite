@@ -17,12 +17,14 @@ import {
   useAppwriteCloudStatus,
 } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useContactSalesVisibility } from '@/hooks/use-contact-sales-visibility'
 import { navigateToUpgradeWizard } from '@/lib/open-upgrade-wizard'
 import { useDebugOverrides } from '@/lib/debug-overrides'
 import { getSupportHoursInLocalTime } from '@/lib/support'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 interface SupportPanelProps {
   orgId?: string | null
@@ -143,6 +145,7 @@ export function SupportPanel({ orgId, onNavigateAway }: SupportPanelProps) {
 
   const hasPremiumSupport = organizationPlan?.premiumSupport === true
   const hasContactSupportOptions = hasPremiumSupport || features.billing
+  const showContactSales = useContactSalesVisibility(orgId)
 
   const handleUpgrade = () => {
     onNavigateAway?.()
@@ -254,7 +257,12 @@ export function SupportPanel({ orgId, onNavigateAway }: SupportPanelProps) {
             <p className="mt-3 text-xs text-muted-foreground">
               {t('Upgrade your plan to get email support.')}
             </p>
-            <Button className="mt-2 w-full" size="sm" onClick={handleUpgrade}>
+            <Button
+              className="mt-2 w-full"
+              size="sm"
+              onClick={handleUpgrade}
+              {...analyticsAttrs('support-upgrade')}
+            >
               {t('Upgrade')}
             </Button>
           </>
@@ -269,21 +277,25 @@ export function SupportPanel({ orgId, onNavigateAway }: SupportPanelProps) {
         </h4>
 
         <div className="space-y-2">
-          <ContactSalesLink
-            source="support"
-            orgId={orgId}
-            className="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-muted"
-          >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-              <Building2 className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium text-foreground">
-                {t('Enterprise & 24/7 support')}
-              </p>
-              <p className="text-xs text-muted-foreground">{t('Contact sales')}</p>
-            </div>
-          </ContactSalesLink>
+          {showContactSales && (
+            <ContactSalesLink
+              source="support"
+              orgId={orgId}
+              className="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-muted"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <Building2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-foreground">
+                  {t('Enterprise & 24/7 support')}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t('Contact sales')}
+                </p>
+              </div>
+            </ContactSalesLink>
+          )}
 
           <MarketingSiteLink className="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-muted" href="/discord">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">

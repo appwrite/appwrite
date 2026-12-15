@@ -124,6 +124,11 @@ class Create extends Action
             }
         }
 
+        // On an account switching device $user can be the signed-in caller: clear it so the anonymous account inherits nothing
+        foreach (\array_keys($user->getArrayCopy()) as $key) {
+            $user->removeAttribute($key);
+        }
+
         $userId = Id::unique();
         $user->setAttributes([
             '$id' => $userId,

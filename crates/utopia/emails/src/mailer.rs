@@ -31,6 +31,10 @@ pub struct RecipientOutcome {
     pub status: DeliveryStatus,
     /// Transport diagnostic when [`DeliveryStatus::Failed`].
     pub error: Option<String>,
+    /// Protocol status code (e.g. SMTP `550` or `451`) when [`DeliveryStatus::Failed`], if known.
+    pub code: Option<u16>,
+    /// True when the recipient failure is permanent (e.g. SMTP `5xx`), so retrying cannot succeed.
+    pub permanent: bool,
 }
 
 /// Summary returned when a transport finishes a send attempt.
@@ -50,7 +54,13 @@ impl SendOutcome {
             .iter()
             .chain(mail.cc.iter())
             .chain(mail.bcc.iter())
-            .map(|r| RecipientOutcome { recipient: r.email.clone(), status: DeliveryStatus::Success, error: None })
+            .map(|r| RecipientOutcome {
+                recipient: r.email.clone(),
+                status: DeliveryStatus::Success,
+                error: None,
+                code: None,
+                permanent: false,
+            })
             .collect();
         Self { delivered: results.len(), results }
     }

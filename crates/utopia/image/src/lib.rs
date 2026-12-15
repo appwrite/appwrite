@@ -46,6 +46,7 @@
 //! | `apply(Transform)` | [`Canvas::apply`] with [`Transform`] |
 //! | `draw(Path\|Text)` | [`Canvas::draw`] with [`Drawing`] |
 //! | `encode(Format, ?int $quality)` | [`Canvas::encode`] with [`OutputFormat`] |
+//! | `Canvas::stripMetadata($data)` | [`strip_metadata`] |
 //! | `Limits` | [`Limits`] |
 //! | `Gravity`, `Point` | [`Gravity`], [`FocalPoint`] |
 //! | `Font::has($character)` | [`has_glyph`] |
@@ -53,6 +54,7 @@
 //! | `Exception\ImageException` and its `UnsupportedFormatException`, `CorruptImageException` and `LimitExceededException`; `InvalidArgumentException`, `DivisionByZeroError` | [`Error`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod canvas;
 mod color;
@@ -67,6 +69,7 @@ mod heif;
 mod image;
 mod jpeg_source;
 mod options;
+mod strip;
 mod transform;
 
 pub use crate::canvas::{Canvas, Drawing, Transform};
@@ -76,6 +79,7 @@ pub use crate::error::{Error, Result};
 pub use crate::format::Format;
 pub use crate::image::Image;
 pub use crate::options::{FocalPoint, Gravity, Limits, OutputFormat};
+pub use crate::strip::strip_metadata;
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]

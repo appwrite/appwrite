@@ -12,7 +12,7 @@ use crate::cache::Target;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
-use crate::event::{Domain, Event};
+use crate::event::{Domain, Event, Written};
 use crate::hook::relationships::Preparation;
 use crate::permission::PermissionType;
 use crate::validator::authorization::Input;
@@ -55,6 +55,11 @@ impl Database {
                         }
 
                         let document = self.inner.adapter.create_document(collection, document).await?;
+                        self.join(Event::DocumentCreate, || Domain::DocumentCreated {
+                            collection: collection.id().to_owned(),
+                            document: document.clone(),
+                        })
+                        .await?;
                         self.with_document_tenant(
                             &document,
                             self.purge_cached_document_internal(collection.id(), Some(document.id())),
@@ -160,6 +165,8 @@ impl Database {
 
         let time = crate::datetime::now();
         let mut modified = 0;
+        let mut ids: Vec<String> = Vec::new();
+        let mut written: Vec<Written> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
 
         let mut documents = documents;
@@ -235,6 +242,13 @@ impl Database {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
                     let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    self.join(Event::DocumentsCreate, || Domain::DocumentBatchCreated {
+                        collection: collection.id().to_owned(),
+                        count: batch.len() as i64,
+                        ids: batch.iter().map(|document| document.id().to_owned()).collect(),
+                        written: batch.iter().map(|document| Written::of(document, true)).collect(),
+                    })
+                    .await?;
                     for document in &chunk {
                         self.with_document_tenant(
                             document,
@@ -282,6 +296,8 @@ impl Database {
                 }
             }
 
+            ids.extend(decoded.iter().map(|document| document.id().to_owned()));
+            written.extend(decoded.iter().map(|document| Written::of(document, true)));
             let batch = self.decorate_documents(Event::DocumentsCreate, &collection, decoded).await?;
 
             for document in batch {
@@ -294,7 +310,8 @@ impl Database {
 
         let listeners = self.listens(Event::DocumentsCreate);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchCreated { collection: collection.id().to_owned(), count: modified };
+            let event =
+                Domain::DocumentBatchCreated { collection: collection.id().to_owned(), count: modified, ids, written };
             self.dispatch(&event, &listeners).await?;
         }
 
@@ -313,7 +330,9 @@ impl Database {
 
     /// Writes documents [`Database::prepare_create`] prepared, one at a time
     /// in order, each the way [`Database::create_document`] writes it,
-    /// under one invalidation scope (`createPrepared()`, internal).
+    /// under one invalidation scope (`createPrepared()`, internal). A hook that runs in the
+    /// write's transaction is handed each, in a transaction, as PHP's Cloud database captures
+    /// them here.
     pub async fn create_prepared(&self, documents: Vec<(Collection, Document)>) -> Result<()> {
         self.with_invalidation_scope(async {
             let mut collections: Vec<(String, Vec<Target>)> = Vec::new();
@@ -329,17 +348,32 @@ impl Database {
                 self.block_mutation(Event::DocumentCreate, created).await?;
             }
 
-            for (collection, document) in documents {
-                let document = self.inner.adapter.create_document(&collection, document).await?;
-                self.with_document_tenant(
-                    &document,
-                    self.purge_cached_document_internal(collection.id(), Some(document.id())),
-                )
-                .await?;
+            // A hook in the write's transaction gets one even when the parents' has not begun.
+            if self.joins(Event::DocumentCreate).is_empty() {
+                self.write_created(&documents).await
+            } else {
+                self.with_transaction(|| self.write_created(&documents)).await
             }
-            Ok(())
         })
         .await
+    }
+
+    /// Writes prepared documents in order, handing each to the hooks in the write's transaction.
+    async fn write_created(&self, documents: &[(Collection, Document)]) -> Result<()> {
+        for (collection, document) in documents {
+            let document = self.inner.adapter.create_document(collection, document.clone()).await?;
+            self.join(Event::DocumentCreate, || Domain::DocumentCreated {
+                collection: collection.id().to_owned(),
+                document: document.clone(),
+            })
+            .await?;
+            self.with_document_tenant(
+                &document,
+                self.purge_cached_document_internal(collection.id(), Some(document.id())),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Checks, without writing, that the caller may create `document`, and

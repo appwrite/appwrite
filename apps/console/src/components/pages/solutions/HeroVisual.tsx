@@ -163,7 +163,7 @@ export function HeroVisual({ hero }: HeroVisualProps) {
 
   return (
     <div className="relative mx-auto w-full max-w-xl pb-10 pt-10 text-start">
-      <ProductVisualAura>
+      <ProductVisualAura dots={false}>
         <div className="product-hero-rise flex flex-wrap items-center gap-x-3 gap-y-1 pe-28" style={riseStyle(80)}>
           <p dir="ltr" className="font-mono text-[12px] text-muted-foreground">
             {hero.orgLabel}

@@ -1283,7 +1283,10 @@ class S3 extends Device
             $request = $request->withHeader($header, $value);
         }
         $request = $request
-            ->withHeader('authorization', $this->getSignatureV4($method, $uri, $parameters, $headers, $amzHeaders))
+            // Google Cloud Storage's front end rewrites Accept-Encoding before it checks
+            // the signature, so a signed one never matches (403 SignatureDoesNotMatch).
+            // SigV4 only requires host and x-amz-* to be signed.
+            ->withHeader('authorization', $this->getSignatureV4($method, $uri, $parameters, array_diff_key($headers, ['accept-encoding' => true]), $amzHeaders))
             ->withHeader('user-agent', 'utopia-php/storage');
 
         try {

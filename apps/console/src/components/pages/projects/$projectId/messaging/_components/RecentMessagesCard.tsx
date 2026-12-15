@@ -12,9 +12,9 @@ import {
 } from '@/components/ui/table'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
-import { getMessagePreview } from '@/lib/messaging/message-preview'
 import { formatMessagingCountValue } from '@/lib/usage/messaging-usage'
 import { useT } from '@/lib/i18n/translate'
+import { MessagePreview } from './MessagePreview'
 import { MessageStatusBadge } from './MessageStatusBadge'
 import { MessagingCreateControls } from './MessagingCreateControls'
 import { MessagingEmptyState } from './MessagingEmptyState'
@@ -125,7 +125,7 @@ export function RecentMessagesCard({
                     <ChannelIcon providerType={message.providerType} />
                     <div className="min-w-0">
                       <p className="max-w-[420px] truncate text-[13px] font-medium text-foreground">
-                        {getMessagePreview(message) ?? t('No content')}
+                        <MessagePreview message={message} />
                       </p>
                       <div className="mt-0.5">
                         <CopyableId id={message.$id} size="xs" />

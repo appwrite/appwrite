@@ -21,6 +21,7 @@
 //! in the digits that read back as the double, booleans as `"1"` or `"0"`),
 //! so the documents and results the adapters build from them are PHP's.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use php_std::json::Flags;
@@ -98,8 +99,10 @@ pub(crate) fn fetched(value: &Value) -> Value {
 pub struct Prepared {
     /// The SQL, its metadata comments and transforms applied.
     pub sql: String,
-    /// The values bound.
+    /// The values bound, in the order first bound ([`Prepared::bind_value`]).
     pub params: Vec<(Param, Value)>,
+    /// Where each parameter is in `params`.
+    slots: HashMap<Param, usize>,
     /// What it returned, once it ran.
     pub rows: Rows,
     /// The event it runs for.
@@ -108,6 +111,10 @@ pub struct Prepared {
     pub bindings: Array,
     /// The collection it reads or writes, for the profiler.
     pub collection: String,
+    /// The statement the profiler records in place of this one's, as
+    /// built (before comments and transforms): the statement it replaces
+    /// and that statement's. See [`Sql::run_select_as`].
+    pub profiled_as: Option<(String, String)>,
 }
 
 impl Prepared {
@@ -116,10 +123,12 @@ impl Prepared {
         Prepared {
             sql,
             params: Vec::new(),
+            slots: HashMap::new(),
             rows: Rows::default(),
             event: None,
             bindings: Array::new(),
             collection: String::new(),
+            profiled_as: None,
         }
     }
 
@@ -140,9 +149,12 @@ impl Prepared {
             (ParamType::Str, value @ Value::Str(_)) => value,
             (ParamType::Str, value) => Value::Str(value.to_php_string().map_err(Error::from)?),
         };
-        match self.params.iter_mut().find(|(p, _)| *p == param) {
-            Some(slot) => slot.1 = value,
-            None => self.params.push((param, value)),
+        match self.slots.get(&param) {
+            Some(&slot) => self.params[slot].1 = value,
+            None => {
+                self.slots.insert(param.clone(), self.params.len());
+                self.params.push((param, value));
+            }
         }
         Ok(())
     }
@@ -161,10 +173,16 @@ impl Prepared {
         ArrayKey::normalize(Str::from(column))
     }
 
+    /// A value as it is read: as [`fetched`] reads it, unless the rows keep
+    /// their types.
+    fn read(&self, value: &Value) -> Value {
+        if self.rows.native { value.clone() } else { fetched(value) }
+    }
+
     fn assoc(&self, row: &[Value]) -> Array {
         let mut a = Array::with_capacity(row.len());
         for (name, value) in self.rows.columns.iter().zip(row) {
-            a.set(Self::name(name), fetched(value));
+            a.set(Self::name(name), self.read(value));
         }
         a
     }
@@ -175,6 +193,17 @@ impl Prepared {
         self.rows.rows.iter().map(|row| self.assoc(row)).collect()
     }
 
+    /// [`Prepared::all`], yielding between rows inside [`crate::cooperative::cooperative`].
+    pub(crate) async fn all_paced(&self) -> Vec<Array> {
+        let mut pace = crate::cooperative::Pace::new();
+        let mut rows = Vec::with_capacity(self.rows.rows.len());
+        for row in &self.rows.rows {
+            rows.push(self.assoc(row));
+            pace.step().await;
+        }
+        rows
+    }
+
     /// The first row as column name => value.
     pub fn first(&self) -> Option<Array> {
         self.rows.rows.first().map(|row| self.assoc(row))
@@ -182,19 +211,19 @@ impl Prepared {
 
     /// Every row as a list of values.
     pub fn lists(&self) -> Vec<Array> {
-        self.rows.rows.iter().map(|row| Array::from_list(row.iter().map(fetched).collect())).collect()
+        self.rows.rows.iter().map(|row| Array::from_list(row.iter().map(|v| self.read(v)).collect())).collect()
     }
 
     /// The value of column `column` (0-based) of every row.
     pub fn column(&self, column: usize) -> Result<Vec<Value>> {
-        self.rows.rows.iter().map(|row| row.get(column).map(fetched).ok_or_else(invalid_column)).collect()
+        self.rows.rows.iter().map(|row| row.get(column).map(|v| self.read(v)).ok_or_else(invalid_column)).collect()
     }
 
     /// The value of column `column` (0-based) of the first row, `None`
     /// without rows.
     pub fn scalar(&self, column: usize) -> Result<Option<Value>> {
         match self.rows.rows.first() {
-            Some(row) => row.get(column).map(|v| Some(fetched(v))).ok_or_else(invalid_column),
+            Some(row) => row.get(column).map(|v| Some(self.read(v))).ok_or_else(invalid_column),
             None => Ok(None),
         }
     }
@@ -215,7 +244,7 @@ impl Prepared {
                 Value::Str(s) => ArrayKey::normalize(s),
                 _ => ArrayKey::Str(Str::from("")),
             };
-            out.set(key, fetched(value));
+            out.set(key, self.read(value));
         }
         Ok(out)
     }
@@ -292,8 +321,37 @@ impl Sql {
     }
 
     /// `prepareStatement()`: the SQL with the metadata comments ahead of
-    /// it and, for an event, through the transforms, ready to bind.
+    /// it and, for an event, through the transforms, ready to bind. A
+    /// read-only adapter refuses it unless a read event labels it.
     pub(crate) async fn prepare_statement(&self, sql: &str, event: Option<Event>) -> Result<Prepared> {
+        // The transforms first: one may refuse the statement itself.
+        let prepared = self.prepare_unchecked(sql, event).await?;
+        if !event.is_some_and(Event::reads) {
+            self.require_writable(event)?;
+        }
+        Ok(prepared)
+    }
+
+    /// [`Sql::prepare_statement`] for a statement of this adapter's own, no
+    /// event labels, that only reads (a ping, an introspection `PRAGMA`) or
+    /// controls a transaction: a read-only adapter runs it too. Never for
+    /// SQL a caller wrote.
+    pub(crate) async fn prepare_read(&self, sql: &str) -> Result<Prepared> {
+        self.prepare_unchecked(sql, None).await
+    }
+
+    /// Fails when the adapter is read-only ([`Adapter::set_read_only`]),
+    /// after reporting the refusal of a statement of `event`.
+    pub(crate) fn require_writable(&self, event: Option<Event>) -> Result<()> {
+        let refused = self.state().lock().read_only.clone();
+        if let Some(refused) = refused {
+            refused(event);
+            return Err(Error::new(Kind::Database, "The database is read-only: only reads may run"));
+        }
+        Ok(())
+    }
+
+    async fn prepare_unchecked(&self, sql: &str, event: Option<Event>) -> Result<Prepared> {
         let mut sql = self.comments() + sql;
         if let Some(event) = event {
             sql = self.state().transform(event, sql)?;
@@ -309,7 +367,9 @@ impl Sql {
     /// Runs a statement of the caller's as written (no comments, transforms,
     /// timeouts or profiling) and returns its rows as the adapter reads
     /// them.
+    /// A read-only adapter refuses it: nothing says it only reads.
     pub async fn select(&self, sql: &str) -> Result<Vec<Array>> {
+        self.require_writable(None)?;
         let mut prepared = Prepared::new(sql.to_owned());
         self.run(&mut prepared).await?;
         Ok(prepared.all())
@@ -368,7 +428,14 @@ impl Sql {
                 Value::Bool(b) if integer_booleans => Value::Int(i64::from(b)),
                 other => other,
             };
-            let (value, ty) = self.bindable(value)?;
+            let (value, ty) = match self.bindable(value) {
+                Ok(bound) => bound,
+                Err(e) => {
+                    // pdo_sqlite prepares natively: a statement that does not compile fails first.
+                    self.connection.lock().await.compile(&prepared.sql)?;
+                    return Err(e);
+                }
+            };
             prepared.bind_value(i + 1, value, ty)?;
         }
         Ok(prepared)
@@ -407,8 +474,12 @@ impl Sql {
         let result = self.run(prepared).await;
         if let Some(profiler) = profiler {
             let result = result?;
+            let sql = match &prepared.profiled_as {
+                Some((built, profiled)) => prepared.sql.replacen(built.as_str(), profiled, 1),
+                None => prepared.sql.clone(),
+            };
             profiler.log(
-                &prepared.sql,
+                &sql,
                 prepared.bindings.clone(),
                 start.elapsed().as_secs_f64() * 1000.0,
                 &prepared.collection,
@@ -527,9 +598,32 @@ impl Sql {
         let run = async {
             let mut prepared = self.execute_result(result, Some(event), collection).await?;
             self.execute(&mut prepared).await?;
-            Ok::<_, Error>(prepared.all())
+            Ok::<_, Error>(prepared.all_paced().await)
         };
         run.await.map_err(|e| self.process_select_exception(e, &result.query))
+    }
+
+    /// [`Sql::run_select`] for `statement`, a statement Rust runs in place of
+    /// `profiled`, the one PHP runs for the same read (a plan hint, a
+    /// deferred page): the same rows, so the profiler records `profiled`
+    /// and its values, as PHP's would.
+    pub(crate) async fn run_select_as(
+        &self,
+        statement: &Statement,
+        profiled: &Statement,
+        event: Event,
+        collection: &str,
+    ) -> Result<Vec<Array>> {
+        let run = async {
+            let mut prepared = self.execute_result(statement, Some(event), collection).await?;
+            if self.profiling() {
+                prepared.profiled_as = Some((statement.query.clone(), profiled.query.clone()));
+                prepared.bindings = profiled.bindings.iter().map(crate::value::from_query).collect();
+            }
+            self.execute(&mut prepared).await?;
+            Ok::<_, Error>(prepared.all_paced().await)
+        };
+        run.await.map_err(|e| self.process_select_exception(e, &statement.query))
     }
 
     /// `setTimeout()`: fails for a timeout that is not positive. MariaDB
@@ -564,7 +658,38 @@ fn php_type(value: &Value) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::format_float;
+    use super::{Param, ParamType, Prepared, format_float};
+    use crate::value::Value;
+
+    /// A scan of the values bound so far takes minutes at this size, a lookup well under a second.
+    #[test]
+    fn many_values_bind_in_one_pass() {
+        let started = std::time::Instant::now();
+        let mut prepared = Prepared::new(String::new());
+        for n in 1..=200_000 {
+            prepared.bind_value(n, Value::Int(1), ParamType::Int).unwrap();
+        }
+        assert_eq!(prepared.params.len(), 200_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn binding_a_parameter_again_replaces_its_value_in_place() {
+        let mut prepared = Prepared::new("SELECT ?, :a, ?".to_owned());
+        prepared.bind_value(1, Value::Int(1), ParamType::Int).unwrap();
+        prepared.bind_value(":a", Value::from("a"), ParamType::Str).unwrap();
+        prepared.bind_value(2, Value::Int(2), ParamType::Int).unwrap();
+        prepared.bind_value(1, Value::Int(10), ParamType::Int).unwrap();
+        prepared.bind_value(":a", Value::Int(5), ParamType::Str).unwrap();
+        assert_eq!(
+            prepared.params,
+            vec![
+                (Param::Position(1), Value::Int(10)),
+                (Param::from(":a"), Value::from("5")),
+                (Param::Position(2), Value::Int(2)),
+            ]
+        );
+    }
 
     /// PHP 8.3.6 Adapter/SQL.php:212-222 (`formatFloat()`) and
     /// FloatBindingTest::floats(): the digits PHP writes when they read back

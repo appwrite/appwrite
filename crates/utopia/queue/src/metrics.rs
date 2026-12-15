@@ -7,7 +7,7 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Histogram, Meter};
+use opentelemetry::metrics::{Gauge, Histogram, Meter};
 
 /// `Server::DURATION_BUCKETS`, in seconds.
 const DURATION_BUCKETS: [f64; 24] = [
@@ -25,6 +25,8 @@ pub(crate) struct Metrics {
     wait: Histogram<f64>,
     process: Histogram<f64>,
     size: Histogram<u64>,
+    concurrency_limit: Gauge<u64>,
+    prefetch_limit: Gauge<u64>,
     attributes: [KeyValue; 2],
 }
 
@@ -46,11 +48,19 @@ impl Metrics {
                 .with_unit("By")
                 .with_boundaries(SIZE_BUCKETS.to_vec())
                 .build(),
+            concurrency_limit: meter.u64_gauge("messaging.process.concurrency.limit").build(),
+            prefetch_limit: meter.u64_gauge("messaging.process.prefetch.limit").build(),
             attributes: [
                 KeyValue::new("messaging.destination.name", queue.to_owned()),
                 KeyValue::new("messaging.destination.namespace", NAMESPACE),
             ],
         }
+    }
+
+    /// Record the active concurrency and prefetch ceilings for observability.
+    pub(crate) fn limits(&self, concurrency: usize, prefetch: usize) {
+        self.concurrency_limit.record(concurrency as u64, &self.attributes);
+        self.prefetch_limit.record(prefetch as u64, &self.attributes);
     }
 
     /// A message was taken to be worked on: how long it waited since it was enqueued, and its
@@ -159,5 +169,42 @@ mod tests {
     fn a_publisher_clock_ahead_of_ours_waits_zero_not_less() {
         let get = export(|metrics| metrics.received(now() + 5, 10));
         assert_eq!(get("messaging.process.wait.duration").sum, 0.0);
+    }
+
+    #[test]
+    fn records_concurrency_and_prefetch_limit_gauges() {
+        let exporter = InMemoryMetricExporter::default();
+        let provider =
+            SdkMeterProvider::builder().with_reader(PeriodicReader::builder(exporter.clone()).build()).build();
+        Metrics::new(&provider.meter("utopia-queue"), "v1-mails").limits(12, 4);
+        provider.force_flush().unwrap();
+        let exported = exporter.get_finished_metrics().unwrap();
+
+        let gauge = |name: &str| {
+            let metric = exported
+                .iter()
+                .flat_map(|resource| resource.scope_metrics())
+                .flat_map(|scope| scope.metrics())
+                .find(|metric| metric.name() == name)
+                .unwrap_or_else(|| panic!("{name} was not exported"));
+            match metric.data() {
+                AggregatedMetrics::U64(MetricData::Gauge(g)) => {
+                    let point = g.data_points().next().unwrap();
+                    let mut attrs: Vec<_> = point.attributes().cloned().collect();
+                    attrs.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
+                    (point.value(), attrs)
+                }
+                _ => panic!("{name} is not a u64 gauge"),
+            }
+        };
+
+        let expected_attrs = [
+            KeyValue::new("messaging.destination.name", "v1-mails"),
+            KeyValue::new("messaging.destination.namespace", "utopia-queue"),
+        ];
+        let (concurrency, c_attrs) = gauge("messaging.process.concurrency.limit");
+        let (prefetch, p_attrs) = gauge("messaging.process.prefetch.limit");
+        assert_eq!((concurrency, c_attrs.as_slice()), (12, expected_attrs.as_slice()));
+        assert_eq!((prefetch, p_attrs.as_slice()), (4, expected_attrs.as_slice()));
     }
 }

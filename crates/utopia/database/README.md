@@ -16,7 +16,7 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 utopia-database = { git = "https://github.com/utopia-rs/database" }
 ```
 
-A document database over SQL: collections with typed attributes and indexes, documents carrying their own permissions, queries that filter, order and page them, relationships between collections, tenancy and caching. It is the Rust port of `utopia-php/database` 10.2.5 and reads and writes the same schemas, rows and metadata, so a PHP service and a Rust service can work on one dataset. This guide covers the common tasks, then how the crate is built.
+A document database over SQL: collections with typed attributes and indexes, documents carrying their own permissions, queries that filter, order and page them, relationships between collections, tenancy and caching. It is the Rust port of `utopia-php/database` 10.2.5, with the relationship indexes of 10.5.0 and 10.5.1 and the 10.5.1 rollback of a failed relationship update, and reads and writes the same schemas, rows and metadata, so a PHP service and a Rust service can work on one dataset. This guide covers the common tasks, then how the crate is built.
 
 ## Parse the queries of a list request
 
@@ -114,7 +114,7 @@ utopia_async::Runtime::new()?.block_on(async {
 
 ## Status
 
-Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters; the MongoDB adapter is not in this build yet. The MariaDB and MySQL adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@mariadb` and `database@mysql`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
+Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror, MongoDB (feature `mongo`) and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters. Of 10.5.0 and 10.5.1, only the relationship-index behaviour and how a failed `updateRelationship()` is rolled back are ported: a relationship attribute with a column can be indexed, unique indexes included; indexes follow a renamed column, and are shrunk or dropped when a column leaves a collection (deleting an attribute, a relationship or a collection, or flipping a one-to-one relationship to one-way); adapters report the indexes they share across tenants (`getSharedIndexes()`); and a failed `updateRelationship()` restores the indexes it shrank and renames the relationship back, reporting a rename that cannot be undone as an incomplete rollback with the original error as its cause. On MongoDB under shared tables, `updateRelationship()` renames the fields of each collection only on the documents of the tenant that owns that collection's definition, and fails before renaming anything when the tenant has neither its own definition nor one without a tenant; a user index that another tenant's definition lists stays on the old field, so it does not cover the renamed documents. On MongoDB, when `updateRelationship()` fails partway through renaming the fields or rebuilding the user indexes, the steps it took are undone in reverse order: the indexes it rebuilt are put back as the engine held them and the fields renamed back, before the error is reported, and a rollback step that fails is reported as an incomplete rollback naming the collections, with the original error as its cause. Of the compat cases, the hand-written `core-Indexes` (and the shared-index cases of `core-Pool`, `core-Redis` and `core-Mongo`) cover its public API, and `Unit-Indexes-ShrinkTest`, written by hand, ports the library's `ShrinkTest` but for the tests the recorder lists in `NOT_PORTED`. The PostgreSQL, MariaDB, MySQL and MongoDB adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@postgres`, `database@mariadb`, `database@mysql` and `database@mongo`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
 
 ## Contributing
 
@@ -146,6 +146,19 @@ bin/compat run database
 bin/compat fuzz database
 bin/compat check database
 ```
+
+### Record the cases
+
+The `Scope-*`, `MariaDB-*`, `MySQL-*`, `Mongo-*`, `Unit-*` and suite (`PostgresTest`, `PoolTest`, …) cases are recorded from the library's own tests, so every one can be recorded again after a `utopia-php/database` update:
+
+```bash
+docker compose build appwrite
+tests/compat/database/services.sh up
+bin/compat-record postgres CaseVariantUpsertTests
+bin/compat-record units Validator/
+```
+
+`bin/compat-record <profile> [<file filter>]` runs one e2e suite in PHP through a recording database ([`tests/compat/database/recorder`](https://github.com/appwrite/appwrite/tree/main/tests/compat/database/recorder)), writes a case per test to the files the filter names (all of them without one), records their expectations with `bin/compat record database` and masks the join rows the server leaves tied. The profiles are `postgres`, `shared`, `pool`, `mirror`, `redis`, `shared-redis`, `sqlite`, `sqlite-shared`, `memory`, `mariadb`, `shared-mariadb`, `mysql`, `shared-mysql`, `mongo`, `mongo-shared` and `mongo-schemaless`; `units` records the unit tests instead. Each run reads the library from the dev image's `vendor/` (`COMPAT_IMAGE`, `appwrite-dev` by default), so build it from the `composer.lock` you record against. The tests a case cannot carry are listed with the reason in the recorder (`NOT_PORTED`) or waived in [`tests/compat/database/spec.d`](https://github.com/appwrite/appwrite/tree/main/tests/compat/database/spec.d). `Adapter-MariaDB-*` and `Adapter-MySQL-*` are derived from the PostgreSQL `Adapter-*` cases by `python3 tests/compat/database/recorder/derive.py`; `core-*` cases are written by hand.
 
 ### Benchmark
 

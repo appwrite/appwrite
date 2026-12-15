@@ -293,10 +293,10 @@ Database::addFilter(
         $resourceType = match ($document->getCollection()) {
             'functions' => ['function'],
             'sites' => ['site'],
-            default => ['function', 'site']
+            default => [],
         };
 
-        return $database->getAuthorization()->skip(fn () => $database
+        return empty($resourceType) ? [] : $database->getAuthorization()->skip(fn () => $database
             ->find('variables', [
                 Query::equal('resourceInternalId', [$document->getSequence()]),
                 Query::equal('resourceType', $resourceType),

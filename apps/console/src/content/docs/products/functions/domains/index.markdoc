@@ -67,6 +67,10 @@ When both **VERIFICATION STATUS** and **CERTIFICATE STATUS** are green, the new 
 A domain can also receive email for your function. Email domains use `MX` and `TXT` records instead of a `CNAME` record. [Learn about email triggers](/docs/products/functions/email).
 {% /info %}
 
+# Domain used by another project {% #domain-used-by-another-project %}
+
+{% partial file="contested-domain.md" /%}
+
 # Update a domain {% #update-a-domain %}
 
 You can change what a domain executes without removing it. The domain keeps its DNS records and TLS certificate, so there is nothing to change at your DNS provider and nothing to verify again.

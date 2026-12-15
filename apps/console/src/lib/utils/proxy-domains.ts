@@ -253,6 +253,10 @@ export function getVerificationMethods(input: {
   return methods
 }
 
+export const OWNERSHIP_RECORD_TYPE = 'TXT' as const
+
+export const OWNERSHIP_RECORD_PREFIX = '_appwrite'
+
 /**
  * TXT record that proves a project owns a domain: the project ID at
  * `_appwrite.<domain>`, named relative to the registrable domain.
@@ -260,11 +264,44 @@ export function getVerificationMethods(input: {
 export function getClaimRecord(domain: string, projectId: string) {
   const name = getRecordName(domain)
   return {
-    type: 'TXT' as const,
-    name: name === '@' ? '_appwrite' : `_appwrite.${name}`,
+    type: OWNERSHIP_RECORD_TYPE,
+    name:
+      name === '@'
+        ? OWNERSHIP_RECORD_PREFIX
+        : `${OWNERSHIP_RECORD_PREFIX}.${name}`,
     value: projectId,
     ttl: 3600,
   }
+}
+
+/** The full hostname of a domain's ownership TXT record. */
+export function getOwnershipHostname(domain: string): string {
+  return `${OWNERSHIP_RECORD_PREFIX}.${domain}`
+}
+
+/**
+ * The stored ownership check of a rule another project tried to add while it
+ * was not verified yet. Its `name` is the bare domain and its `expected` the
+ * holder's project ID. Undefined for an uncontested rule.
+ */
+export function getOwnershipCheck<
+  Check extends Pick<Models.ProxyRuleRecord, 'type'>,
+>(rule: { records?: Check[] | null }): Check | undefined {
+  return rule.records?.find((check) => check.type === OWNERSHIP_RECORD_TYPE)
+}
+
+/**
+ * Whether a contested rule still waits on its ownership TXT record. Until it
+ * is found, the pointing records alone no longer verify the domain.
+ */
+export function isOwnershipPending(rule: {
+  records?:
+    | (Pick<Models.ProxyRuleRecord, 'type' | 'status'> &
+        Partial<Pick<Models.ProxyRuleRecord, 'required'>>)[]
+    | null
+}): boolean {
+  const check = getOwnershipCheck(rule)
+  return !!check?.required && check.status !== 'verified'
 }
 
 export type DomainClaimReason = 'pointed' | 'held' | 'organization'
@@ -273,8 +310,8 @@ export type DomainClaimReason = 'pointed' | 'held' | 'organization'
  * Why a rule create was refused until the project proves it owns the domain
  * with the claim record, or null when it was refused for another reason.
  * Cloud answers 400 `rule_verification_failed` for a domain that already
- * points to Appwrite (self-hosted never does on a create), 409
- * `rule_claim_required` for one another project holds, and 403
+ * points to Appwrite (self-hosted never does on a create), both answer 409
+ * `rule_claim_required` for one another project holds, and Cloud answers 403
  * `domain_owned_by_different_organization` for one in a zone another
  * organization manages.
  */

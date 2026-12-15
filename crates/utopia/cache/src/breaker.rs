@@ -207,6 +207,10 @@ impl<A: Adapter> Adapter for CircuitBreaker<A> {
         self.versioned(self.adapter.load_versioned(key)).await
     }
 
+    async fn peek_versioned(&self, key: &str) -> Result<Option<Snapshot>> {
+        self.versioned(self.adapter.peek_versioned(key)).await
+    }
+
     /// An open circuit or a failing backend fails with
     /// [`Error::Unavailable`], never a conflict.
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {

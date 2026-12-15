@@ -1,23 +1,22 @@
-A balancer picks one endpoint out of many: a worker for the next job, a region for the next request. You give it options, filters that rule out the options that cannot serve right now, and an algorithm that chooses among the rest. Options can be any type; `Candidate` is a ready-made one holding named values such as a hostname or a CPU load. This guide covers the common tasks.
+A balancer picks one endpoint out of many: a worker for the next job, a region for the next request. You give it options, filters that rule out the options that cannot serve right now, and an algorithm that chooses among the rest. Options are any type: usually a struct of your own with the fields filters and algorithms look at, such as a hostname or a CPU load. This guide covers the common tasks.
 
 ## Rotate between options
 
 `RoundRobin` hands out each option in turn and starts over after the last. Start it at `-1` to begin with the first option.
 
 ```
-use utopia_balancer::{Balancer, Candidate, RoundRobin};
+use utopia_balancer::{Balancer, RoundRobin};
 
 let mut balancer = Balancer::new(RoundRobin::new(-1));
 for host in ["worker-1", "worker-2", "worker-3"] {
-    balancer.add_option(Candidate::from([("hostname", host.into())]));
+    balancer.add_option(host);
 }
 
 let mut picks = Vec::new();
 for _ in 0..4 {
-    let option = balancer.run()?.expect("an option");
-    picks.push(option.get("hostname").cloned());
+    picks.push(*balancer.run()?.expect("an option"));
 }
-assert_eq!(picks, [Some("worker-1".into()), Some("worker-2".into()), Some("worker-3".into()), Some("worker-1".into())]);
+assert_eq!(picks, ["worker-1", "worker-2", "worker-3", "worker-1"]);
 # Ok::<(), utopia_balancer::Error>(())
 ```
 
@@ -41,19 +40,25 @@ foreach ([1, 2, 3, 4] as $_) {
 Filters decide which options the algorithm may choose. An option must pass every filter. `filtered` lists all the options that pass, for when you act on every one of them rather than choosing.
 
 ```
-use utopia_balancer::{Balancer, Candidate, First};
+use utopia_balancer::{Balancer, First};
+
+struct Worker {
+    hostname: &'static str,
+    online: bool,
+    cpu: u8,
+}
 
 let mut balancer = Balancer::new(First);
 balancer
-    .add_option(Candidate::from([("hostname", "worker-1".into()), ("online", true.into()), ("cpu", 80.into())]))
-    .add_option(Candidate::from([("hostname", "worker-2".into()), ("online", false.into()), ("cpu", 20.into())]))
-    .add_option(Candidate::from([("hostname", "worker-3".into()), ("online", true.into()), ("cpu", 35.into())]))
-    .add_filter(|c| c.get("online").is_some_and(|v| v.truthy()));
+    .add_option(Worker { hostname: "worker-1", online: true, cpu: 80 })
+    .add_option(Worker { hostname: "worker-2", online: false, cpu: 20 })
+    .add_option(Worker { hostname: "worker-3", online: true, cpu: 35 })
+    .add_filter(|w| w.online);
 
 assert_eq!(balancer.filtered().len(), 2);
 
-balancer.add_filter(|c| c.get("cpu").is_some_and(|v| v.to_double() < 50.0));
-assert_eq!(balancer.run()?.and_then(|c| c.get("hostname")), Some(&"worker-3".into()));
+balancer.add_filter(|w| w.cpu < 50);
+assert_eq!(balancer.run()?.map(|w| w.hostname), Some("worker-3"));
 # Ok::<(), utopia_balancer::Error>(())
 ```
 
@@ -80,18 +85,18 @@ echo $balancer->run()->getState('hostname'), "\n"; // worker-3
 `Random` picks uniformly with PHP's Mersenne Twister. Seed it to replay a sequence in a test: `Random::seeded(7)` picks what PHP picks after `mt_srand(7)`.
 
 ```
-use utopia_balancer::{Balancer, Candidate, Random};
+use utopia_balancer::{Balancer, Random};
 
 let mut balancer = Balancer::new(Random::seeded(7));
 for dc in ["fra-1", "fra-2", "lon-1"] {
-    balancer.add_option(Candidate::from([("dc", dc.into())]));
+    balancer.add_option(dc);
 }
 
 let mut picks = Vec::new();
 for _ in 0..3 {
-    picks.push(balancer.run()?.and_then(|c| c.get("dc")).cloned());
+    picks.push(*balancer.run()?.expect("an option"));
 }
-assert_eq!(picks, [Some("fra-1".into()), Some("fra-2".into()), Some("fra-2".into())]);
+assert_eq!(picks, ["fra-1", "fra-2", "fra-2"]);
 # Ok::<(), utopia_balancer::Error>(())
 ```
 
@@ -113,7 +118,7 @@ foreach ([1, 2, 3] as $_) {
 
 ## Balance your own endpoint type
 
-Options do not have to be `Candidate`s. Use your own type, and filters and custom algorithms see it directly.
+Filters and custom algorithms see your option type directly, so they read its fields with their own types.
 
 ```
 use utopia_balancer::{Balancer, Last};

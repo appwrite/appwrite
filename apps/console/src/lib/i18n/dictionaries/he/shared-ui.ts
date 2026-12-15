@@ -348,6 +348,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Spread the word': 'הפיצו את הבשורה',
   'Thank you for building with us.': 'תודה שאתם בונים איתנו.',
   'Just now': 'הרגע',
+  today: 'היום',
   'Ago relative time': 'לפני',
   'In relative time': 'בעוד',
   minute: 'דקה',
@@ -795,7 +796,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'No rows to display.': 'אין שורות להצגה.',
   'No matching settings': 'אין הגדרות תואמות',
   'Select project': 'בחירת פרויקט',
-  'Select date': 'בחירת תאריך',
   'Select date & time': 'בחירת תאריך ושעה',
   'Select branch': 'בחירת Branch',
   'Clone template': 'שכפול תבנית',
@@ -1341,8 +1341,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Browse documentation': 'עיון בדוקומנטציה',
 
   // Cover generator backgrounds
-  'Light backgrounds': 'רקעים בהירים',
-  'Dark backgrounds': 'רקעים כהים',
   'Plain, bottom pink & purple': 'חלק, ורוד וסגול מלמטה',
   'Plain, bottom teal ambient glow': 'חלק, זוהר טורקיז מלמטה',
   'Plain, monochrome shade glow': 'חלק, זוהר מונוכרום',
@@ -1354,7 +1352,6 @@ export const heSharedUiDictionary: Record<string, string> = {
     'רקע כהה אחיד עם שטיפות רכות בפינות בגוון כהה יותר של אותו צבע.',
 
   // Screenshot frames (cover generator, perspective cards)
-  'Screenshot preview': 'תצוגה מקדימה של צילום מסך',
   Green: 'ירוק',
   Amber: 'ענבר',
   Red: 'אדום',
@@ -1441,6 +1438,13 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Introducing Appwrite Monitors & Appwrite Beep':
     'מציגים את Appwrite Monitors ואת Appwrite Beep',
   'Introducing Appwrite Reviews': 'מציגים את Appwrite Reviews',
+  'One more thing': 'עוד דבר אחד',
+  "What's next for TablesDB": 'מה הלאה ב-TablesDB',
+  'Joins, aggregates and grouping in one query, and faster on every engine.':
+    'Joins, צבירות וקיבוץ בשאילתה אחת, ומהיר יותר בכל מנוע.',
+  'Init has one more thing to show you.': 'ל-Init יש עוד דבר אחד להראות לכם.',
+  'Check back when the countdown ends.': 'חזרו לכאן כשהספירה לאחור תסתיים.',
+  'View launch': 'צפו בהשקה',
   'Ask us anything': 'שאלו אותנו הכול',
   'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
     'הביאו את השאלות שלכם על כל השקה של Init 5. הצוות עונה בשידור חי ב-r/appwrite.',

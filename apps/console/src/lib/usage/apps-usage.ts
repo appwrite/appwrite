@@ -1,5 +1,6 @@
 import type { DateRange } from 'react-day-picker'
-import { Query } from '@appwrite.io/console'
+import { Query, type Models, type UsageRange } from '@appwrite.io/console'
+import { sdk } from '@/lib/appwrite/sdk'
 import { formatCompactCount } from '@/lib/usage/format-metric'
 import {
   computeChangePercent,
@@ -28,6 +29,10 @@ const APP_RESOURCE_SERIES = [{ key: 'apps', resourceTypes: ['app'] }] as const
 export interface AppsUsageChartOverview {
   changePercent: number
   chartPoints: UsageChartPoint[]
+}
+
+export interface AppInstallsOverview extends AppsUsageChartOverview {
+  total: number
 }
 
 export const APPS_INSTALLS_DESCRIPTION =
@@ -88,6 +93,45 @@ export async function fetchProjectAppsInstallsOverview(
     changePercent: computeChangePercent(
       chartPoints.at(-1)?.total ?? 0,
       previousChartPoints.at(-1)?.total ?? 0,
+    ),
+    chartPoints,
+  }
+}
+
+/**
+ * A marketplace app's installs: organizations that installed it plus users
+ * who authorized it. The range has no previous period, so the change compares
+ * its first bucket with its last. Buckets before the first install are
+ * zero-filled, including those from before recording began, so they are
+ * dropped rather than drawn as growth from zero.
+ */
+export async function fetchAppInstallsOverview(
+  appId: string,
+  range: UsageRange,
+): Promise<AppInstallsOverview> {
+  return toAppInstallsOverview(
+    await sdk.forConsole.apps.getUsage({ appId, range }),
+  )
+}
+
+export function toAppInstallsOverview(
+  usage: Models.UsageApp,
+): AppInstallsOverview {
+  const toPoints = (metrics: Models.Metric[]): UsageChartPoint[] =>
+    metrics.map((metric) => ({
+      date: metric.date,
+      day: new Date(metric.date),
+      total: metric.value,
+    }))
+  const points = addPoints(toPoints(usage.users), toPoints(usage.installations))
+  const first = points.findIndex((point) => point.total > 0)
+  const chartPoints = first > 0 ? points.slice(first) : points
+
+  return {
+    total: usage.installationsTotal + usage.usersTotal,
+    changePercent: computeChangePercent(
+      chartPoints.at(-1)?.total ?? 0,
+      chartPoints[0]?.total ?? 0,
     ),
     chartPoints,
   }

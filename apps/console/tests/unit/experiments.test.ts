@@ -1,17 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { isRedirect } from '@tanstack/react-router'
 import {
   CONSOLE_PROFILES,
   getCanonicalProfileFeatures,
   getDebugProfileFeatureOverrides,
 } from '@/lib/console-profiles'
-import {
-  EXPERIMENTS,
-  hasQualityLabel,
-  setExperimentEnabled,
-} from '@/lib/experiments'
+import { EXPERIMENTS, hasQualityLabel } from '@/lib/experiments'
 import { Route as IdentityServersRoute } from '@/routes/_public/projects.$projectId.settings.identity-servers'
-import { Route as MonitorsRoute } from '@/routes/_public/projects.$projectId.monitors'
 import { Route as UsageAlertsRoute } from '@/routes/_public/projects.$projectId.usage.alerts'
 
 describe('hasQualityLabel', () => {
@@ -25,25 +20,23 @@ describe('hasQualityLabel', () => {
   })
 })
 
+const RELEASED_FLAGS = [
+  'videos',
+  'alerts',
+  'appwritePush',
+  'notifications',
+  'alertCtas',
+] as const
+
 describe('experiments catalog', () => {
-  test('lists alerts and Reviews', () => {
-    expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'alerts',
-      'reviews',
-    ])
-    expect(EXPERIMENTS[0]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Reviews')
-    for (const experiment of EXPERIMENTS) {
-      expect(experiment.description.length).toBeGreaterThan(0)
-    }
+  test('lists no previews', () => {
+    expect(EXPERIMENTS).toEqual([])
   })
 
-  test('Git installation reuse and alert CTAs are debug-menu flags, not previews', () => {
+  test('Git installation reuse is a debug-menu flag, not a preview', () => {
     const flags: string[] = EXPERIMENTS.map((experiment) => experiment.flag)
     expect(flags).not.toContain('gitInstallationReuse')
-    expect(flags).not.toContain('alertCtas')
     expect(CONSOLE_PROFILES.cloud.features.gitInstallationReuse).toBe(false)
-    expect(CONSOLE_PROFILES.cloud.features.alertCtas).toBe(false)
   })
 
   test('Origin is generally available: no feature flag and not in the previews menu', () => {
@@ -89,26 +82,17 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Appwrite Videos is generally available on Cloud: on without a preview, and off on self-hosted', () => {
-    expect(CONSOLE_PROFILES.cloud.features.videos).toBe(true)
-    expect(getCanonicalProfileFeatures('cloud').videos).toBe(true)
-    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(false)
-    expect(
-      EXPERIMENTS.some(
-        (experiment) => (experiment.flag as string) === 'videos',
-      ),
-    ).toBe(false)
-  })
-
-  test('Reviews is off in every profile until the experiment turns it on', () => {
+  test('Appwrite Reviews is generally available: no feature flag in any profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.reviews).toBe(false)
+      expect(profile.features).not.toHaveProperty('reviews')
     }
   })
 
-  test('usage alerts are off in every profile until the experiment turns them on', () => {
+  test('Videos, Monitors, Appwrite push and the notifications center are generally available: no feature flag in any profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.alerts).toBe(false)
+      for (const flag of RELEASED_FLAGS) {
+        expect(profile.features).not.toHaveProperty(flag)
+      }
     }
   })
 })
@@ -193,13 +177,28 @@ describe('project environments flag removal', () => {
   })
 })
 
-describe('usage alerts flag', () => {
+describe('released flags removal', () => {
   const globals = globalThis as { window?: unknown; localStorage?: unknown }
   const originalWindow = globals.window
   const originalLocalStorage = globals.localStorage
 
-  beforeEach(() => {
-    const storage = new Map<string, string>()
+  afterEach(() => {
+    globals.window = originalWindow
+    globals.localStorage = originalLocalStorage
+  })
+
+  test('overrides of released flags saved in the browser are dropped', () => {
+    const storage = new Map<string, string>([
+      [
+        'debug:consoleProfile',
+        JSON.stringify({
+          id: 'cloud',
+          features: Object.fromEntries(
+            RELEASED_FLAGS.map((flag) => [flag, false]),
+          ),
+        }),
+      ],
+    ])
     const localStorage = {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => void storage.set(key, value),
@@ -211,44 +210,11 @@ describe('usage alerts flag', () => {
       location: new URL('https://cloud.appwrite.io/console'),
       dispatchEvent: () => true,
     }
-  })
 
-  afterEach(() => {
-    globals.window = originalWindow
-    globals.localStorage = originalLocalStorage
-  })
-
-  const params = { projectId: 'project' }
-
-  function enter(
-    route: typeof MonitorsRoute | typeof UsageAlertsRoute,
-  ): unknown {
-    const beforeLoad = route.options.beforeLoad as unknown as (context: {
-      params: typeof params
-      search: Record<string, unknown>
-    }) => unknown
-    try {
-      beforeLoad({ params, search: { alert: 'alert' } })
-      return null
-    } catch (thrown) {
-      return thrown
+    const overrides = getDebugProfileFeatureOverrides()
+    for (const flag of RELEASED_FLAGS) {
+      expect(flag in overrides).toBe(false)
     }
-  }
-
-  test('a deep link to monitors lands on the overview while the flag is off', () => {
-    const thrown = enter(MonitorsRoute)
-    expect(isRedirect(thrown)).toBe(true)
-    expect(
-      (thrown as { options: { to: string; params: unknown } }).options,
-    ).toMatchObject({ to: '/projects/$projectId/overview', params })
-  })
-
-  test('the pages open once the experiment turns the flag on', () => {
-    setExperimentEnabled('alerts', true)
-    expect(enter(MonitorsRoute)).toBeNull()
-
-    setExperimentEnabled('alerts', false)
-    expect(isRedirect(enter(MonitorsRoute))).toBe(true)
   })
 })
 

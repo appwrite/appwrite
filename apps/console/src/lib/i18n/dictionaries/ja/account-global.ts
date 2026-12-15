@@ -326,6 +326,11 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'to:': 'が次を実行できます:',
   'Verification code': '確認コード',
   'Verification email has been sent': '確認メールを送信しました',
+  'Change email': 'メールアドレスを変更',
+  'Change your email': 'メールアドレスを変更',
+  'Enter the right address and your password. We will send a new verification link there.':
+    '正しいメールアドレスとパスワードを入力してください。そのアドレスに新しい確認リンクを送信します。',
+  'Wrong email?': 'メールアドレスが間違っていますか?',
   'Verify your email': 'メールアドレスを確認',
   'Verifying your email': 'メールアドレスを確認中',
   'Welcome back': 'おかえりなさい',
@@ -785,6 +790,13 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   '(Blocked)': '(ブロック済み)',
   'Resuming…': '再開中…',
   'Restore project': 'プロジェクトを復元',
+  'Restoring project': 'プロジェクトを復元しています',
+  'Project restored': 'プロジェクトを復元しました',
+  'Opening your project.': 'プロジェクトを開いています。',
+  'Verifying access': 'アクセスを確認中',
+  'Lifting the pause': '一時停止を解除中',
+  'Reopening API access': 'API アクセスを再開中',
+  'Loading project data': 'プロジェクトデータを読み込み中',
   'Budget limit reached': '予算上限に達しました',
   'Back to organization': '組織に戻る',
   'Back to console': 'コンソールに戻る',
@@ -959,6 +971,10 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Select a method to inspect and send a request.':
     '確認してリクエストを送信するメソッドを選択してください。',
   'Select a service': 'サービスを選択',
+  'The {service} API is not available in client SDKs.':
+    '{service} API はクライアント SDK では利用できません。',
+  'Use a server SDK instead.': '代わりにサーバー SDK を使用してください。',
+  'View server reference': 'サーバーのリファレンスを表示',
   'Select a user to act as, or choose Guest.':
     '操作するユーザーを選択するか、Guest を選んでください。',
   'Select at least one scope for the ephemeral key.':
@@ -1500,4 +1516,49 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'ID プロバイダーから返されたメールアドレスは、組織が検証したドメインのものではありません。勤務先のメールアカウントでサインインしてください。',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ID プロバイダーからメールアドレスが共有されませんでした。メールアドレスを Appwrite に提供するよう管理者に依頼してください。',
+  'Why are you deleting your account?':
+    'アカウントを削除する理由は何ですか？',
+  'This permanently deletes your account. It cannot be undone.':
+    'アカウントが完全に削除されます。この操作は元に戻せません。',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'プロフィール、セッション、サインイン方法が削除されます。',
+  'You lose access to your organization.':
+    '組織にアクセスできなくなります。',
+  'You lose access to {count} organizations.':
+    '{count} 件の組織にアクセスできなくなります。',
+  'Deleted accounts cannot be recovered.':
+    '削除したアカウントは復元できません。',
+  'Checking your organizations...':
+    '組織を確認しています...',
+  'Organizations you\'re the only owner of':
+    'あなたが唯一のオーナーである組織',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'アカウントを削除しても、これらの組織は削除されません。オーナー不在のまま残り、組織や請求を誰も管理できなくなります。先に組織を削除するか、別のメンバーをオーナーにしてください。',
+  'Keeps billing after your account is deleted.':
+    'アカウント削除後も請求が続きます。',
+  'Downgrade':
+    'ダウングレード',
+  'Downgrade or delete paid organizations first':
+    '先に有料の組織をダウングレードまたは削除してください',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'あなたは有料プランの組織の唯一のオーナーです。アカウントを削除すると、誰もサインインして停止できないまま請求が続きます。',
+  "Couldn't check your organizations":
+    '組織を確認できませんでした',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
+  // Appwrite Beep header phone
+  'Get alerts on your phone': 'アラートをスマートフォンで受け取る',
+  'The free Appwrite Cloud app for iPhone, iPad and Android.':
+    'iPhone、iPad、Android 向けの無料の Appwrite Cloud アプリです。',
+  'A push when a monitor fires': 'モニターのアラート発生時にプッシュ通知',
+  'Usage and budget monitors, plus HTTP, DNS, TCP and SMTP checks. Acknowledge, snooze or mute right from the push.':
+    '使用量と予算のモニターに加え、HTTP、DNS、TCP、SMTP のチェックに対応。プッシュ通知から直接、確認済みにする、スヌーズ、ミュートができます。',
+  'Every project at a glance': 'すべてのプロジェクトをひと目で',
+  'Requests, bandwidth, storage, executions and compute over 24 hours, 7 or 30 days.':
+    'リクエスト、帯域幅、ストレージ、実行、コンピュートを 24 時間、7 日間、30 日間で確認できます。',
+  'Snooze during an incident': 'インシデント中はスヌーズ',
+  "Quiet an organization's pushes while you fix things, from a push or the app icon.":
+    '対応中は組織のプッシュ通知を止められます。プッシュ通知やアプリアイコンから操作できます。',
+  'Scan to install': 'スキャンしてインストール',
+  'Sign in with your Console account.': 'コンソールのアカウントでサインインします。',
 }

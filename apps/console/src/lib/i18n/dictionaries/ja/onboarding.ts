@@ -22,6 +22,20 @@ export const jaOnboardingDictionary: Record<string, string> = {
     '{total} 中 {earned} のクレジットを獲得しました。',
   'Credits are added to your organization and apply when you upgrade to Pro. They stay valid for 6 months.':
     'クレジットは組織に追加され、Pro にアップグレードすると適用されます。有効期間は 6 か月です。',
+  '{amount} added': '{amount} 追加済み',
+  '{amount} pending': '{amount} 保留中',
+  '{amount} in credits added': '{amount} のクレジットを追加しました',
+  '{amount} in credits pending': '{amount} のクレジットが保留中',
+  'They are in your organization, ready for when you upgrade.':
+    '組織に追加済みで、アップグレード時に使えます。',
+  '{done} of {total} done': '{total} 件中 {done} 件完了',
+  'Sign in to Appwrite from your agent over MCP.':
+    'エージェントから MCP で Appwrite にサインインします。',
+  'Make your first API request': '最初の API リクエストを送信',
+  'From your app with an SDK, or from your agent with a prompt.':
+    'アプリから SDK で、またはエージェントからプロンプトで送信します。',
+  'Added to your organization as soon as each step happens.':
+    '各ステップが完了するとすぐに組織に追加されます。',
   'Join {count} developers who starred the open source code.':
     'オープンソースのコードにスターを付けた {count} 人の開発者に加わりましょう。',
   Star: 'スターする',
@@ -47,11 +61,12 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'How did you first hear about us?': 'Appwrite を最初に知ったきっかけは？',
   'Help us understand how developers discover Appwrite.':
     '開発者が Appwrite を知るきっかけを把握するためにご協力ください。',
+  'Pick an option to continue': '続けるには、いずれかを選んでください',
   'Search engine (Google, Bing)': '検索エンジン（Google、Bing）',
   'AI assistant (ChatGPT, Claude, Perplexity)':
     'AI アシスタント（ChatGPT、Claude、Perplexity）',
-  'Coding agent (Claude Code, Cursor, Codex)':
-    'コーディングエージェント（Claude Code、Cursor、Codex）',
+  'Coding agent (Claude Code, Codex, Grok Build)':
+    'コーディングエージェント（Claude Code、Codex、Grok Build）',
   'Blog, docs, or tutorial': 'ブログ、ドキュメント、チュートリアル',
   'Social media (X, LinkedIn, Reddit)':
     'ソーシャルメディア（X、LinkedIn、Reddit）',
@@ -78,8 +93,9 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Clients (agency or freelance)': 'クライアント（制作会社・フリーランス）',
   'School or a course': '学校・講座',
   'What are you building?': '何を開発していますか？',
-  'Optional. Pick all that apply.':
-    '任意です。当てはまるものをすべて選んでください。',
+  'Pick all that apply.': '当てはまるものをすべて選んでください。',
+  'Pick what you are building to continue':
+    '続けるには、開発しているものを選んでください',
   'SaaS or B2B product': 'SaaS・B2B プロダクト',
   'AI app or agent': 'AI アプリ・エージェント',
   'Internal tool or dashboard': '社内ツール・ダッシュボード',
@@ -127,7 +143,8 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Choose how you will build to continue':
     '続けるには、開発方法を選んでください',
   'With an AI agent': 'AI エージェントで',
-  'Claude Code, Codex, Cursor, and more': 'Claude Code、Codex、Cursor など',
+  'Claude Code, Codex, Grok Build, and more':
+    'Claude Code、Codex、Grok Build など',
   'With the SDKs and API': 'SDK と API で',
   'Web, mobile, and server SDKs, or REST':
     'Web、モバイル、サーバー向け SDK、または REST',
@@ -135,6 +152,8 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Connect your Appwrite account from your coding agent. It signs in with your browser, so there is no API key to manage.':
     'コーディングエージェントから Appwrite アカウントに接続します。ブラウザでサインインするため、API キーを管理する必要はありません。',
   'Waiting for your agent': 'エージェントの接続を待機中',
+  'Waiting for your first request': '最初のリクエストを待機中',
+  'Request received': 'リクエストを受信しました',
   'Install in {app}': '{app} にインストール',
   'Your first prompt': '最初のプロンプト',
   'Your project': 'プロジェクト情報',
@@ -167,18 +186,30 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'File sharing': 'ファイル共有',
   Blog: 'ブログ',
   Listings: '掲載一覧',
-  'Build a team task board in my Appwrite project "{projectName}", using only Appwrite for the backend and hosting: Appwrite Auth for email sign-up and login, Appwrite Teams to invite teammates, an Appwrite Databases table for tasks with To do, Doing, and Done columns, Appwrite Realtime so changes show up for everyone instantly, Appwrite Storage for file attachments, and an Appwrite Function that runs every night to archive tasks finished more than a week ago.{analytics} Deploy it on Appwrite Sites and send me the live URL.':
-    'Appwrite プロジェクト「{projectName}」でチーム用のタスクボードを作ってください。バックエンドとホスティングには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、チームメイトの招待には Appwrite Teams、「未着手」「進行中」「完了」の列があるタスクには Appwrite Databases のテーブル、変更を全員に即時反映するには Appwrite Realtime、添付ファイルには Appwrite Storage、完了から 1 週間以上たったタスクを毎晩アーカイブするには Appwrite Function を使います。{analytics}Appwrite Sites にデプロイして、公開 URL を送ってください。',
-  'Build a photo sharing app in my Appwrite project "{projectName}", using only Appwrite for the backend and hosting: Appwrite Auth for email sign-up and login, Appwrite Storage for photo uploads with resized previews, Appwrite Databases tables for posts and likes, Appwrite Realtime so new posts and likes appear instantly, and an Appwrite Function that runs every hour to rank trending posts by recent likes.{videos}{analytics} Deploy it on Appwrite Sites and send me the live URL.':
-    'Appwrite プロジェクト「{projectName}」で写真共有アプリを作ってください。バックエンドとホスティングには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、縮小プレビュー付きの写真アップロードには Appwrite Storage、投稿といいねには Appwrite Databases のテーブル、新しい投稿といいねを即時表示するには Appwrite Realtime、最近のいいねで人気の投稿を毎時ランク付けするには Appwrite Function を使います。{videos}{analytics}Appwrite Sites にデプロイして、公開 URL を送ってください。',
-  'Build a team chat app in my Appwrite project "{projectName}", using only Appwrite for the backend and hosting: Appwrite Auth for email sign-up and login, Appwrite Databases tables for channels and messages, Appwrite Realtime so messages arrive instantly, Appwrite Presences to show who is online and who is typing, Appwrite Storage for image attachments, and an Appwrite Function that posts a welcome message when someone joins a channel.{analytics} Deploy it on Appwrite Sites and send me the live URL.':
-    'Appwrite プロジェクト「{projectName}」でチームチャットアプリを作ってください。バックエンドとホスティングには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、チャンネルとメッセージには Appwrite Databases のテーブル、メッセージを即時に届けるには Appwrite Realtime、オンライン中や入力中のメンバーを表示するには Appwrite Presences、画像の添付には Appwrite Storage、チャンネルに参加した人に歓迎メッセージを送るには Appwrite Function を使います。{analytics}Appwrite Sites にデプロイして、公開 URL を送ってください。',
-  'Build a file sharing app in my Appwrite project "{projectName}", using only Appwrite for the backend and hosting: Appwrite Auth for email sign-up and login, Appwrite Storage for uploads with file previews, Appwrite Databases tables for folders and shares, share links that expire using Appwrite Storage file tokens, and an Appwrite Function that runs every night to remove expired shares.{analytics} Deploy it on Appwrite Sites and send me the live URL.':
-    'Appwrite プロジェクト「{projectName}」でファイル共有アプリを作ってください。バックエンドとホスティングには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、プレビュー付きのアップロードには Appwrite Storage、フォルダと共有には Appwrite Databases のテーブル、期限付きの共有リンクには Appwrite Storage のファイルトークン、期限切れの共有を毎晩削除するには Appwrite Function を使います。{analytics}Appwrite Sites にデプロイして、公開 URL を送ってください。',
-  'Build a blog in my Appwrite project "{projectName}", using only Appwrite for the backend and hosting: Appwrite Auth so authors can sign up and log in, an Appwrite Databases table for posts with drafts and a publish date, Appwrite Storage for cover images with resized previews, and an Appwrite Function that runs every few minutes to publish scheduled posts on time.{analytics} Deploy it on Appwrite Sites with server-side rendering and send me the live URL.':
-    'Appwrite プロジェクト「{projectName}」でブログを作ってください。バックエンドとホスティングには Appwrite だけを使ってください。著者のサインアップとログインには Appwrite Auth、下書きと公開日を持つ投稿には Appwrite Databases のテーブル、縮小プレビュー付きのカバー画像には Appwrite Storage、予約投稿を時間どおりに公開するために数分ごとに実行する Appwrite Function を使います。{analytics}サーバーサイドレンダリングで Appwrite Sites にデプロイして、公開 URL を送ってください。',
-  'Build a listings marketplace in my Appwrite project "{projectName}", using only Appwrite for the backend and hosting: an Appwrite Databases table for listings with search and filters by price and location, Appwrite Storage for listing photos with resized previews, Appwrite Auth so people can sign up and save favorites, and an Appwrite Function that seeds 20 sample listings so the app is not empty.{analytics} Deploy it on Appwrite Sites and send me the live URL.':
-    'Appwrite プロジェクト「{projectName}」で掲載型のマーケットプレイスを作ってください。バックエンドとホスティングには Appwrite だけを使ってください。価格と場所で検索・絞り込みできる掲載には Appwrite Databases のテーブル、縮小プレビュー付きの掲載写真には Appwrite Storage、サインアップとお気に入りの保存には Appwrite Auth、アプリが空にならないようにサンプル掲載を 20 件追加するには Appwrite Function を使います。{analytics}Appwrite Sites にデプロイして、公開 URL を送ってください。',
+  'Build a team task board {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Teams to invite teammates, an Appwrite Databases table for tasks with To do, Doing, and Done columns, Appwrite Realtime so changes show up for everyone instantly, Appwrite Storage for file attachments, and an Appwrite Function that runs every night to archive tasks finished more than a week ago.{analytics} {launch}':
+    'Appwrite プロジェクト「{projectName}」で、{platform}チーム用のタスクボードを作ってください。バックエンドには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、チームメイトの招待には Appwrite Teams、「未着手」「進行中」「完了」の列があるタスクには Appwrite Databases のテーブル、変更を全員に即時反映するには Appwrite Realtime、添付ファイルには Appwrite Storage、完了から 1 週間以上たったタスクを毎晩アーカイブするには Appwrite Function を使います。{analytics}{launch}',
+  'Build a photo sharing app {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Storage for photo uploads with resized previews, Appwrite Databases tables for posts and likes, Appwrite Realtime so new posts and likes appear instantly, and an Appwrite Function that runs every hour to rank trending posts by recent likes.{videos}{analytics} {launch}':
+    'Appwrite プロジェクト「{projectName}」で、{platform}写真共有アプリを作ってください。バックエンドには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、縮小プレビュー付きの写真アップロードには Appwrite Storage、投稿といいねには Appwrite Databases のテーブル、新しい投稿といいねを即時表示するには Appwrite Realtime、最近のいいねで人気の投稿を毎時ランク付けするには Appwrite Function を使います。{videos}{analytics}{launch}',
+  'Build a team chat app {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Databases tables for channels and messages, Appwrite Realtime so messages arrive instantly, Appwrite Presences to show who is online and who is typing, Appwrite Storage for image attachments, and an Appwrite Function that posts a welcome message when someone joins a channel.{analytics} {launch}':
+    'Appwrite プロジェクト「{projectName}」で、{platform}チームチャットアプリを作ってください。バックエンドには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、チャンネルとメッセージには Appwrite Databases のテーブル、メッセージを即時に届けるには Appwrite Realtime、オンライン中や入力中のメンバーを表示するには Appwrite Presences、画像の添付には Appwrite Storage、チャンネルに参加した人に歓迎メッセージを送るには Appwrite Function を使います。{analytics}{launch}',
+  'Build a file sharing app {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Storage for uploads with file previews, Appwrite Databases tables for folders and shares, share links that expire using Appwrite Storage file tokens, and an Appwrite Function that runs every night to remove expired shares.{analytics} {launch}':
+    'Appwrite プロジェクト「{projectName}」で、{platform}ファイル共有アプリを作ってください。バックエンドには Appwrite だけを使ってください。メールでのサインアップとログインには Appwrite Auth、プレビュー付きのアップロードには Appwrite Storage、フォルダと共有には Appwrite Databases のテーブル、期限付きの共有リンクには Appwrite Storage のファイルトークン、期限切れの共有を毎晩削除するには Appwrite Function を使います。{analytics}{launch}',
+  'Build a blog {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth so authors can sign up and log in, an Appwrite Databases table for posts with drafts and a publish date, Appwrite Storage for cover images with resized previews, and an Appwrite Function that runs every few minutes to publish scheduled posts on time.{analytics} {launch}':
+    'Appwrite プロジェクト「{projectName}」で、{platform}ブログを作ってください。バックエンドには Appwrite だけを使ってください。著者のサインアップとログインには Appwrite Auth、下書きと公開日を持つ投稿には Appwrite Databases のテーブル、縮小プレビュー付きのカバー画像には Appwrite Storage、予約投稿を時間どおりに公開するために数分ごとに実行する Appwrite Function を使います。{analytics}{launch}',
+  'Build a listings marketplace {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: an Appwrite Databases table for listings with search and filters by price and location, Appwrite Storage for listing photos with resized previews, Appwrite Auth so people can sign up and save favorites, and an Appwrite Function that seeds 20 sample listings so the app is not empty.{analytics} {launch}':
+    'Appwrite プロジェクト「{projectName}」で、{platform}掲載型のマーケットプレイスを作ってください。バックエンドには Appwrite だけを使ってください。価格と場所で検索・絞り込みできる掲載には Appwrite Databases のテーブル、縮小プレビュー付きの掲載写真には Appwrite Storage、サインアップとお気に入りの保存には Appwrite Auth、アプリが空にならないようにサンプル掲載を 20 件追加するには Appwrite Function を使います。{analytics}{launch}',
+  'with {framework}': '{framework} を使って',
+  'for mobile with {framework}': '{framework} を使ってモバイル向けに',
+  'for iOS with {framework}': '{framework} を使って iOS 向けに',
+  'for Android with {framework}': '{framework} を使って Android 向けに',
+  'with a framework of your choice': 'お好みのフレームワークを使って',
+  'Deploy it on Appwrite Sites and send me the live URL.':
+    'Appwrite Sites にデプロイして、公開 URL を送ってください。',
+  'Deploy it on Appwrite Sites with server-side rendering and send me the live URL.':
+    'サーバーサイドレンダリングで Appwrite Sites にデプロイして、公開 URL を送ってください。',
+  'Run it in a simulator and tell me how to open it on my phone.':
+    'シミュレーターで実行して、スマートフォンで開く方法を教えてください。',
+  'Your framework': 'フレームワーク名',
   'Track visits, sign-ups, and new tasks with Appwrite Analytics.':
     '訪問数、サインアップ数、新しいタスク数を Appwrite Analytics で記録します。',
   'Track visits, sign-ups, posts, and likes with Appwrite Analytics.':

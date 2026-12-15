@@ -39,3 +39,4 @@ src/Appwrite/Platform/Modules/Databases/_semgrep_prove/
 # Cargo build output (crates/)
 /target/
 
+__pycache__/

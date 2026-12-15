@@ -22,7 +22,7 @@ export function isZeroDocsHref(href: string): boolean {
   return isZeroDocsPathname(path)
 }
 
-/** Zero docs follow the `zero` flag, which turns on at launch with the Zero page. */
+/** Zero docs follow the `zero` flag: on for Cloud, off on self-hosted. */
 export function isZeroDocsEnabled(): boolean {
   return getActiveProfileFeatures().zero
 }
@@ -30,10 +30,10 @@ export function isZeroDocsEnabled(): boolean {
 /**
  * Whether Zero docs should be treated as unavailable for route guards.
  *
- * Before launch the `zero` flag is turned on through a debug profile override,
- * which lives in localStorage and isn't visible to SSR. On the server, do not
- * block so a reload doesn't bounce to /docs before the client can apply the
- * override. The docs sidebar still enforces the real flag.
+ * When the `zero` flag is off, it can be turned on through a debug profile
+ * override, which lives in localStorage and isn't visible to SSR. On the
+ * server, do not block so a reload doesn't bounce to /docs before the client
+ * can apply the override. The docs sidebar still enforces the real flag.
  */
 export function shouldBlockZeroDocs(): boolean {
   if (isZeroDocsEnabled()) return false

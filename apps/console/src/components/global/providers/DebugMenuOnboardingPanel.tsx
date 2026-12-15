@@ -62,7 +62,7 @@ const VARIANT_OPTIONS: {
 }[] = [
   {
     id: 'current',
-    label: 'Current',
+    label: 'Classic',
     description:
       'New accounts land on the organization overview, with the Get started checklist in each project.',
   },
@@ -266,7 +266,7 @@ export function DebugMenuOnboardingPanel({
         <p className={MUTED}>
           {isCloud
             ? `${pickedOption.description} Saved in this browser only.`
-            : 'Self-hosted always uses the current onboarding: the sign-up flow is Cloud-only.'}
+            : 'Self-hosted always uses the classic onboarding: the sign-up flow is Cloud-only.'}
         </p>
       </section>
 
@@ -299,6 +299,15 @@ export function DebugMenuOnboardingPanel({
               checked={scenario.agentConnected}
               onCheckedChange={(checked) =>
                 setScenario({ agentConnected: checked })
+              }
+            />
+            <ToggleRow
+              id="onboarding-sim-request"
+              label="First request received"
+              description="The project has had its first API request."
+              checked={scenario.firstRequest}
+              onCheckedChange={(checked) =>
+                setScenario({ firstRequest: checked })
               }
             />
             <div className="space-y-1.5">

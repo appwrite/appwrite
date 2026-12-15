@@ -437,6 +437,16 @@ fn object_vs<X: Extension>(other: &Value<X>, object_lhs: bool) -> i32 {
 }
 
 impl<X: Extension> Value<X> {
+    /// [`PartialEq`], with the arrays both values share at any depth taken as
+    /// equal without comparing their entries ([`Array::same_as`]).
+    pub fn same_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Value::Array(a), Value::Array(b)) | (Value::Object(a), Value::Object(b)) => a.same_as(b),
+            (Value::Ext(a), Value::Ext(b)) => a.same_as(b),
+            (a, b) => a == b,
+        }
+    }
+
     /// The request-model JSON of this value, exactly: like [`Value::to_json`]
     /// (lists are arrays, other arrays and objects are objects with integer
     /// keys as strings, an extension object its `to_array()`), but `None`

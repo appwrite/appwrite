@@ -15,6 +15,8 @@ interface PaymentModalProps {
   organizationId?: string
   isBackup?: boolean
   onSuccess?: () => void
+  /** A card could not be added or the form could not load (for analytics). */
+  onError?: (error: unknown) => void
   /** When true, dialog and overlay use z-[9999] so they appear above fullscreen wizards */
   elevatedForWizard?: boolean
 }
@@ -25,6 +27,7 @@ export function PaymentModal({
   organizationId,
   isBackup = false,
   onSuccess,
+  onError,
   elevatedForWizard = false,
 }: PaymentModalProps) {
   const t = useT()
@@ -52,6 +55,7 @@ export function PaymentModal({
               onSuccess?.()
             }}
             onCancel={() => onOpenChange(false)}
+            onError={onError}
             variant="dialog"
           />
         </div>

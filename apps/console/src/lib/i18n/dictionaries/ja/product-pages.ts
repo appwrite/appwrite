@@ -1653,11 +1653,11 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'It posts a verdict with every review: approve, request changes, or comment. The verdict and the grade cap are decided by code from the findings, not by the model, and a pull request from someone without write access is not approved by default. Each review also posts a status check, so your branch rules can require it.':
     'レビューごとに、承認、変更をリクエスト、コメントのいずれかの判定を投稿します。判定とグレードの上限は、モデルではなく指摘事項をもとにコードで決まり、書き込み権限のないユーザーからのプルリクエストはデフォルトでは承認されません。各レビューはステータスチェックも投稿するため、ブランチ保護ルールで必須にできます。',
   'Can I talk to the reviewer?': 'レビュアーと会話できますか?',
-  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. Answers use no credits.':
-    'はい。指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、会話で結論が出れば指摘を解決済みにしたり却下したりできます。また、以降のレビューのために学習を保存することもできます。回答ではクレジットを消費しません。',
+  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. An answer costs 1 credit, and resolving or dismissing a finding is free.':
+    'はい。指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、会話で結論が出れば指摘を解決済みにしたり却下したりできます。また、以降のレビューのために学習を保存することもできます。回答は 1 クレジットで、指摘の解決や却下は無料です。',
   'How is Reviews priced?': 'コードレビューの料金はどのように決まりますか?',
-  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. Answers in conversations, failed reviews, and skipped reviews are free.':
-    'レビューには Appwrite プランのクレジットを使用し、シート単位の料金はかかりません。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトあたり月 2,000 クレジット、Scale には 20,000 クレジットが含まれます。有料プランでは、追加クレジットは 100 クレジットあたり $1 です。会話での回答、失敗したレビュー、スキップされたレビューは無料です。',
+  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.':
+    'レビューには Appwrite プランのクレジットを使用し、シート単位の料金はかかりません。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトあたり月 2,000 クレジットが含まれます。有料プランでは、追加クレジットは 100 クレジットあたり $1 です。回答は 1 クレジットです。失敗したレビュー、スキップされたレビュー、指摘を解決または却下する返信は無料です。',
   'Does Reviews work with self-hosted Appwrite?':
     'コードレビューはセルフホストの Appwrite でも使えますか?',
   'Self-hosted instances can opt in by running the review service with their own model provider. Reviews there read the code without running commands in a sandbox.':
@@ -1677,10 +1677,10 @@ export const jaProductPagesDictionary: Record<string, string> = {
     '各指摘は、重要度、カテゴリ、わかりやすい説明とともに、変更された行に投稿されます。修正が小さく、局所的で、確実な場合は変更の提案として届き、すべての指摘に AI で修正するためのプロンプトが付きます。',
   'Grounded in your code, checked before it posts':
     'コードに基づき、投稿前に検証',
-  'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
-    'レビュアーは、プルリクエストのヘッド時点のリポジトリ全体、チームのガイドラインファイル、リンクされた Issue、ほかの CI アプリで失敗したチェックを読み込みます。ノーマルとエキスパートでは、隔離されたサンドボックスでコマンドを実行してバグの疑いを確かめられ、投稿前には 2 つめのモデルがすべての指摘を検証します。',
-  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. Answers use no credits.':
-    '指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、あなたが正しければスレッドを解決します。バグやセキュリティの問題については、事実が異なると示されるまで見解を変えません。回答ではクレジットを消費しません。',
+  'The reviewer searches the whole repository at the pull request’s head for the code a change touches, and reads your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
+    'レビュアーは、プルリクエストのヘッド時点のリポジトリ全体から変更に関わるコードを検索し、チームのガイドラインファイル、リンクされた Issue、ほかの CI アプリで失敗したチェックを読み込みます。ノーマルとエキスパートでは、隔離されたサンドボックスでコマンドを実行してバグの疑いを確かめられ、投稿前には 2 つめのモデルがすべての指摘を検証します。',
+  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.':
+    '指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、あなたが正しければスレッドを解決します。バグやセキュリティの問題については、事実が異なると示されるまで見解を変えません。回答は 1 クレジットで、指摘の解決は無料です。',
   'It remembers how your team works': 'チームのやり方を記憶',
   'Ask it to remember a preference in any pull request and it becomes a learning that later reviews and answers in that repository follow. See every learning in the Console, who asked for it, and remove the ones you no longer want.':
     'どのプルリクエストでも、好みを覚えるよう依頼すると学習として保存され、そのリポジトリでの以降のレビューと回答はそれに従います。コンソールではすべての学習と依頼者を確認でき、不要になった学習は削除できます。',
@@ -1716,7 +1716,7 @@ export const jaProductPagesDictionary: Record<string, string> = {
     'これは問題ありません。失敗した送信はキューがリトライします。',
   'Confirmed in the mail queue: failed sends retry three times, then land in the dead-letter queue. Dismissing this finding.':
     'メールキューで確認しました。失敗した送信は 3 回リトライされ、その後デッドレターキューに入ります。この指摘は却下します。',
-  'Answers use no credits': '回答ではクレジットを消費しません',
+  'Settling a finding is free': '指摘の解決は無料',
   'Reviews use your organization’s review credits.':
     'レビューには組織のレビュークレジットが使われます。',
   'Suggested change': '変更の提案',

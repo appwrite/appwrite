@@ -33,7 +33,6 @@ function plan(entry: PricingPlan): string[] {
     .replace(' /', '/')
   const lines = [`### ${entry.name}: ${price}`, '', entry.description, '']
   if (entry.callout) lines.push(entry.callout, '')
-  if (entry.featuresIntro) lines.push(entry.featuresIntro, '')
   lines.push(...entry.features.map((feature) => `- ${feature}`), '')
   if (entry.footnote) lines.push(entry.footnote, '')
   return lines

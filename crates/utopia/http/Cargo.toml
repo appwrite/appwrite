@@ -1,7 +1,7 @@
 [package]
 name = "utopia-http"
 description = "An HTTP framework on hyper: routes, hooks, parameters with validators, requests and responses."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -39,7 +39,7 @@ http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true }
 indexmap.workspace = true
 libz-sys = { workspace = true, optional = true }
-php-std = { workspace = true, optional = true }
+php-std = { workspace = true, optional = true, features = ["filter"] }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 tower = { workspace = true, optional = true }
@@ -56,3 +56,6 @@ php-sync = "88ab2cbc5ccc09d3b12934caecc625851ffe5ea4"
 [[test]]
 name = "server"
 required-features = ["server"]
+
+[lints]
+workspace = true

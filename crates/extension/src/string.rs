@@ -8,6 +8,8 @@ use ext_php_rs::flags::DataType;
 use ext_php_rs::types::{ZendCallable, ZendStr, Zval};
 use ext_php_rs::zend::ce;
 
+use crate::ffi::zend_empty_string;
+
 /// A PHP string made straight from bytes: one allocation, where `Binary` copies
 /// into a `Vec` first.
 pub struct Bytes<'a>(pub &'a [u8]);
@@ -92,9 +94,6 @@ impl Shared {
 
     /// `''`: the engine's interned empty string, as PHP's `''` literal is, so no allocation.
     pub fn empty() -> Self {
-        unsafe extern "C" {
-            static zend_empty_string: *mut ext_php_rs::ffi::zend_string;
-        }
         let mut zval = Zval::new();
         // SAFETY: the engine sets `zend_empty_string` at startup and never frees it; an
         // interned string is not refcounted, so the zval holds no reference to release.

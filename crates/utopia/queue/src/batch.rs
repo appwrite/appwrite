@@ -166,7 +166,8 @@ impl Worker {
                     }
                 }
                 delivery = async { pull.as_mut().expect("guarded").next().await }, if pull.is_some() => match delivery {
-                    Some(Ok(delivery)) => waiting.push_back(delivery),
+                    Some(Ok(Some(delivery))) => waiting.push_back(delivery),
+                    Some(Ok(None)) => {}
                     Some(Err(error)) => {
                         failed = Some(error);
                         pull = None;

@@ -18,25 +18,30 @@
 
 mod app;
 mod compression_layer;
+mod header_timer;
 mod in_flight;
 mod mode;
 mod server_options;
 mod settings;
 
+use std::any::TypeId;
 use std::convert::Infallible;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures_util::FutureExt;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use tower::Service;
-use utopia_async::hyper::{Io, Timer};
+use utopia_async::hyper::Io;
 use utopia_async::net::TcpListener;
 use utopia_async::sync::watch;
 
@@ -45,6 +50,7 @@ use crate::{Request, Response};
 
 pub use app::App;
 pub use compression_layer::{Compressed, CompressionLayer};
+use header_timer::HeaderTimer;
 use in_flight::InFlight;
 pub use mode::Mode;
 pub use server_options::ServerOptions;
@@ -111,12 +117,12 @@ where
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                async move { Ok::<_, Infallible>(dispatch(app, req, remote, &options, &in_flight, &buffered).await) }
+                detached(app, req, remote, options, in_flight, buffered)
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
                 .title_case_headers(true)
-                .timer(Timer)
+                .timer(HeaderTimer::default())
                 .header_read_timeout(header_read_timeout)
                 .serve_connection(Io::new(stream), service);
             utopia_async::pin!(conn);
@@ -143,34 +149,122 @@ where
     Ok(())
 }
 
+/// Keep dispatch (including its in-flight slot) alive when the client
+/// disconnects, unless cancellation was requested. A panic returns a 500.
+async fn detached<A>(
+    app: A,
+    req: hyper::Request<Incoming>,
+    remote: SocketAddr,
+    options: Arc<ServerOptions>,
+    in_flight: Arc<AtomicUsize>,
+    buffered: Arc<AtomicUsize>,
+) -> Result<http::Response<Body>, Infallible>
+where
+    A: Service<Request, Error = Infallible> + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
+{
+    let cancel = options.cancel_on_disconnect;
+    let request = dispatch(app, req, remote, options, in_flight, buffered);
+
+    // App already runs the handler in its own task. Wait for its response
+    // on the connection, detaching the wait only if the connection leaves.
+    // Other Tower services (including layers) need their own task from the
+    // start so their task-local state stays isolated across requests.
+    let panic = if TypeId::of::<A>() == TypeId::of::<App>() {
+        let mut pending = ContinueOnDrop { request: Some(Box::pin(AssertUnwindSafe(request).catch_unwind())), cancel };
+        let result = pending.request.as_mut().expect("just installed").await;
+        pending.request = None;
+        match result {
+            Ok(response) => return Ok(response),
+            Err(panic) => panic,
+        }
+    } else {
+        let mut waited = Waited { task: utopia_async::spawn(request), cancel };
+        match (&mut waited.task).await {
+            Ok(response) => return Ok(response),
+            Err(e) if e.is_panic() => e.into_panic(),
+            Err(_) => return Ok(closed()),
+        }
+    };
+    let message = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+    tracing::error!(message = message.unwrap_or("unknown"), "request handler panicked");
+    Ok(failed())
+}
+
+/// A pending dispatch can outlive its connection. Keep it pinned when
+/// handing it off, including any body reservation and in-flight guard.
+struct ContinueOnDrop<F: Future + Send + 'static> {
+    request: Option<Pin<Box<F>>>,
+    cancel: bool,
+}
+
+impl<F: Future + Send + 'static> Drop for ContinueOnDrop<F> {
+    fn drop(&mut self) {
+        if !self.cancel
+            && let Some(request) = self.request.take()
+        {
+            utopia_async::spawn(async move {
+                let _ = request.await;
+            });
+        }
+    }
+}
+
+/// The task of a request [`detached`] waits for: aborted if the wait is dropped (its client
+/// left) and `cancel` is set, detached otherwise.
+struct Waited<T> {
+    task: utopia_async::task::JoinHandle<T>,
+    cancel: bool,
+}
+
+impl<T> Drop for Waited<T> {
+    fn drop(&mut self) {
+        if self.cancel && !self.task.is_finished() {
+            self.task.abort();
+        }
+    }
+}
+
+/// The 500 of a request whose handler panicked: the connection closes, as the handler's state
+/// is not to be trusted.
+fn failed() -> http::Response<Body> {
+    let mut r = Response::new();
+    r.set_status(http::StatusCode::INTERNAL_SERVER_ERROR);
+    r.add_header("connection", "close");
+    r.force_status();
+    r.flush();
+    r.into_http()
+}
+
 async fn dispatch<A>(
     mut app: A,
     req: hyper::Request<Incoming>,
     remote: SocketAddr,
-    options: &ServerOptions,
-    in_flight: &AtomicUsize,
-    buffered: &AtomicUsize,
+    options: Arc<ServerOptions>,
+    in_flight: Arc<AtomicUsize>,
+    buffered: Arc<AtomicUsize>,
 ) -> http::Response<Body>
 where
     A: Service<Request, Error = Infallible>,
     A::Response: Into<http::Response<Body>>,
 {
     let current = in_flight.fetch_add(1, Ordering::SeqCst);
-    let _guard = InFlight(in_flight);
+    let _guard = InFlight(&in_flight);
     let (parts, mut body) = req.into_parts();
     if current >= options.max_concurrency {
         // Read the body before answering, within bounds. Closing here makes
         // the client see a reset while it is still writing the upload, the
         // same failure a 413 used to cause in front of Traefik.
-        drain(&mut body, 0, options).await;
+        drain(&mut body, 0, &options).await;
         return busy();
     }
-    let mut held = Held { buffered, bytes: 0 };
-    let body = match collect_body(&mut body, options, &mut held).await {
+    let mut held = Held { buffered: &buffered, bytes: 0 };
+    let body = match collect_body(&mut body, &options, &mut held).await {
         Collected::Body(collected) => collected,
         Collected::TooLarge(read) => {
             drop(held);
-            drain(&mut body, read, options).await;
+            drain(&mut body, read, &options).await;
             // Read the body first. Closing early makes Traefik answer 502
             // instead of forwarding this 413, which is what Swoole returns.
             let mut r = Response::text_bytes(http::StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
@@ -180,7 +274,7 @@ where
         }
         Collected::Busy(read) => {
             drop(held);
-            drain(&mut body, read, options).await;
+            drain(&mut body, read, &options).await;
             return busy();
         }
         Collected::Failed => return closed(),
@@ -258,6 +352,11 @@ impl Drop for Held<'_> {
 /// The body, read within `max_body`, the server-wide body memory and
 /// `body_read_timeout`.
 async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut Held<'_>) -> Collected {
+    // Hyper already knows whether the stream ended, even for methods
+    // that can carry a body. Only arm a timeout if a frame may follow.
+    if hyper::body::Body::is_end_stream(body) {
+        return Collected::Body(Bytes::new());
+    }
     let mut collected = Vec::new();
     let read = async {
         loop {
@@ -298,4 +397,26 @@ async fn drain(body: &mut Incoming, mut read: usize, options: &ServerOptions) {
         }
     };
     let _ = utopia_async::timeout(options.drain_timeout, rest).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyper::rt::Timer;
+
+    #[utopia_async::test]
+    async fn each_header_read_uses_its_own_deadline() {
+        let timer = HeaderTimer::default();
+        let now = std::time::Instant::now();
+        let mut first = timer.sleep_until(now + Duration::from_millis(30));
+        assert!(futures_util::poll!(&mut first).is_pending());
+        drop(first);
+
+        let mut next = timer.sleep_until(now + Duration::from_secs(5));
+        assert!(utopia_async::timeout(Duration::from_millis(80), &mut next).await.is_err());
+        drop(next);
+
+        let shorter = timer.sleep_until(std::time::Instant::now() + Duration::from_millis(20));
+        utopia_async::timeout(Duration::from_secs(1), shorter).await.unwrap();
+    }
 }

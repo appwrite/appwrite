@@ -1,8 +1,9 @@
-//! Queue workers that share their queues with [utopia-php/queue].
+//! Queue workers and publishers that share their queues with [utopia-php/queue].
 //!
 //! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
 //! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
-//! messages from the same queue at the same time.
+//! messages from the same queue at the same time. [`Publisher`] enqueues onto those queues what
+//! the PHP brokers enqueue, so a PHP worker cannot tell a Rust producer from a PHP one.
 //!
 //! On NATS JetStream:
 //!
@@ -25,11 +26,14 @@
 //!
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
+mod adaptive;
 mod batch;
 mod consume;
+mod id;
 mod metrics;
 mod nats;
 mod provision;
+mod publish;
 mod redis;
 
 use std::pin::Pin;
@@ -94,16 +98,20 @@ pub fn shutdown() -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
+pub use crate::adaptive::{Concurrency, Prefetch};
 pub use crate::batch::{Batch, Batches, Flushed};
 pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 pub use crate::provision::Provision;
+pub use crate::publish::{Publisher, encode};
 
 #[derive(Debug)]
 pub enum Error {
     Dsn(String),
     Nats(async_nats::Error),
     Redis(::redis::RedisError),
+    /// A message that cannot be enqueued: no queue name, or a payload that is not an array.
+    Payload(String),
     /// The delivery is no longer this worker's: its claim was recovered while it ran.
     Lost,
 }
@@ -114,6 +122,7 @@ impl std::fmt::Display for Error {
             Error::Dsn(message) => write!(f, "invalid queue DSN: {message}"),
             Error::Nats(error) => write!(f, "NATS: {error}"),
             Error::Redis(error) => write!(f, "Redis: {error}"),
+            Error::Payload(message) => f.write_str(message),
             Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
         }
     }
@@ -127,7 +136,7 @@ impl std::error::Error for Error {
             // deeper cause that adds new context.
             Error::Nats(error) => distinct_source(&**error),
             Error::Redis(error) => distinct_source(error),
-            Error::Dsn(_) | Error::Lost => None,
+            Error::Dsn(_) | Error::Payload(_) | Error::Lost => None,
         }
     }
 }
@@ -170,6 +179,9 @@ pub struct Delivery {
     pub envelope: Envelope,
     /// Deliveries before this one, as `Utopia\Queue\Message::getAttempts()` counts them.
     pub attempts: u64,
+    /// Whether rejecting this delivery sends it to the dead stream (NATS `delivered >= maxDeliver`,
+    /// always `false` on Redis), as `Utopia\Queue\Message::isLastAttempt()` reports it.
+    pub is_last_attempt: bool,
     /// The message's size as it arrived.
     size: usize,
     receipt: Receipt,
@@ -185,16 +197,21 @@ enum Receipt {
     Nats(jetstream::Message),
     /// The token `Broker\Redis` claims a message under.
     Redis(String),
+    #[cfg(test)]
+    Memory(usize),
 }
 
 #[expect(clippy::large_enum_variant, reason = "one per worker")]
 enum Broker {
     Nats(nats::Nats),
     Redis(redis::Redis),
+    #[cfg(test)]
+    Memory(tests::MemoryBroker),
 }
 
-/// Messages from one request, handed over as they arrive.
-pub(crate) type Pull<'a> = BoxStream<'a, Result<Delivery>>;
+/// Messages from one request, handed over as they arrive (`Ok(None)` marks a broker delivery
+/// that was parked as unreadable or on its spare delivery, still counting against the pull).
+pub(crate) type Pull<'a> = BoxStream<'a, Result<Option<Delivery>>>;
 
 pub struct Worker {
     broker: Broker,
@@ -243,6 +260,8 @@ impl Worker {
         let mut deliveries = match &self.broker {
             Broker::Nats(nats) => nats.receive(max, expires).await?,
             Broker::Redis(redis) => redis.receive(max, expires).await?,
+            #[cfg(test)]
+            Broker::Memory(_) => unimplemented!("memory broker is used via consume"),
         };
         // The work starts when the caller has the batch, as PHP's starts when its job callback
         // runs.
@@ -259,6 +278,8 @@ impl Worker {
         match &self.broker {
             Broker::Nats(nats) => nats.pull(room).await,
             Broker::Redis(redis) => Ok(redis.pull(room)),
+            #[cfg(test)]
+            Broker::Memory(memory) => Ok(memory.pull(room)),
         }
     }
 
@@ -268,6 +289,8 @@ impl Worker {
         match &self.broker {
             Broker::Nats(nats) => nats.ack_wait / 3,
             Broker::Redis(_) => redis::CLAIM_TTL / 3,
+            #[cfg(test)]
+            Broker::Memory(memory) => memory.beat,
         }
     }
 
@@ -278,6 +301,11 @@ impl Worker {
             (Broker::Nats(nats), Receipt::Nats(message)) => nats.commit(message).await,
             (Broker::Redis(redis), Receipt::Redis(token)) => {
                 redis.settle(&delivery.envelope.pid, &token, redis::Settle::Commit).await
+            }
+            #[cfg(test)]
+            (Broker::Memory(memory), Receipt::Memory(id)) => {
+                memory.commit(id);
+                Ok(())
             }
             _ => unreachable!("a delivery is settled by the worker that received it"),
         }
@@ -298,6 +326,11 @@ impl Worker {
             (Broker::Redis(redis), Receipt::Redis(token)) => {
                 redis.settle(&delivery.envelope.pid, &token, redis::Settle::Reject).await
             }
+            #[cfg(test)]
+            (Broker::Memory(memory), Receipt::Memory(id)) => {
+                memory.reject(id, terminal);
+                Ok(())
+            }
             _ => unreachable!("a delivery is settled by the worker that received it"),
         }
     }
@@ -307,7 +340,45 @@ impl Worker {
         match (&self.broker, &delivery.receipt) {
             (Broker::Nats(nats), Receipt::Nats(message)) => nats.extend(message).await,
             (Broker::Redis(redis), Receipt::Redis(token)) => redis.extend(&delivery.envelope.pid, token).await,
+            #[cfg(test)]
+            (Broker::Memory(memory), Receipt::Memory(id)) => {
+                memory.extend(*id);
+                Ok(())
+            }
             _ => unreachable!("a delivery is extended by the worker that received it"),
+        }
+    }
+
+    /// Maximum messages one broker pull can return, so `consume` does not ask for more than the
+    /// broker can deliver (preventing `received < requested` false-quiet signals on Redis).
+    pub(crate) fn max_pull_room(&self) -> usize {
+        match &self.broker {
+            Broker::Redis(_) => redis::REAP_LIMIT,
+            Broker::Nats(_) => usize::MAX,
+            #[cfg(test)]
+            Broker::Memory(_) => usize::MAX,
+        }
+    }
+
+    /// Best-effort read of the queue's adaptive warm-start hint (each broker enforces
+    /// `HINT_IO_TIMEOUT` internally so timeouts update backoff state cleanly).
+    pub(crate) async fn load_hint(&self) -> Option<crate::adaptive::Hint> {
+        match &self.broker {
+            Broker::Nats(nats) => nats.load_hint().await,
+            Broker::Redis(redis) => redis.load_hint().await,
+            #[cfg(test)]
+            Broker::Memory(memory) => memory.load_hint(),
+        }
+    }
+
+    /// Best-effort write of the queue's adaptive warm-start hint (each broker enforces
+    /// `HINT_IO_TIMEOUT` internally so timeouts update backoff state cleanly).
+    pub(crate) async fn save_hint(&self, hint: crate::adaptive::Hint) {
+        match &self.broker {
+            Broker::Nats(nats) => nats.save_hint(hint).await,
+            Broker::Redis(redis) => redis.save_hint(hint).await,
+            #[cfg(test)]
+            Broker::Memory(memory) => memory.save_hint(hint),
         }
     }
 
@@ -339,10 +410,138 @@ pub struct GettingStarted;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
     use std::error::Error as _;
     use std::fmt;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
-    use super::Error;
+    use futures_util::StreamExt;
+    use futures_util::stream;
+    use tokio::sync::Notify;
+
+    use super::{Broker, Delivery, Envelope, Error, Pull, Receipt, Worker};
+
+    /// In-process broker for testing `Worker::consume` end to end without NATS or Redis.
+    pub(crate) struct MemoryBroker {
+        pub(crate) beat: Duration,
+        pull_delay: Duration,
+        state: Arc<Mutex<MemoryState>>,
+        available: Arc<Notify>,
+    }
+
+    #[derive(Default)]
+    pub(crate) struct MemoryState {
+        pending: VecDeque<usize>,
+        next_id: usize,
+        pub(crate) committed: Vec<usize>,
+        pub(crate) rejected: Vec<(usize, bool)>,
+        pub(crate) extended: Vec<usize>,
+        pub(crate) pulls: Vec<usize>,
+        pub(crate) hint: Option<crate::adaptive::Hint>,
+    }
+
+    impl MemoryBroker {
+        pub(crate) fn worker(count: usize, beat: Duration) -> (Worker, Arc<Mutex<MemoryState>>, Arc<Notify>) {
+            Self::worker_with_pull_delay(count, beat, Duration::ZERO)
+        }
+
+        pub(crate) fn worker_with_pull_delay(
+            count: usize,
+            beat: Duration,
+            pull_delay: Duration,
+        ) -> (Worker, Arc<Mutex<MemoryState>>, Arc<Notify>) {
+            let state = Arc::new(Mutex::new(MemoryState {
+                pending: (0..count).collect(),
+                next_id: count,
+                ..Default::default()
+            }));
+            let available = Arc::new(Notify::new());
+            let worker = Self::attach(Arc::clone(&state), Arc::clone(&available), beat, pull_delay);
+            (worker, state, available)
+        }
+
+        /// Attach another worker (e.g. a newly rolled-out pod) to the same in-memory broker state.
+        pub(crate) fn attach(
+            state: Arc<Mutex<MemoryState>>,
+            available: Arc<Notify>,
+            beat: Duration,
+            pull_delay: Duration,
+        ) -> Worker {
+            let broker = Self { beat, pull_delay, state, available };
+            Worker::new(Broker::Memory(broker), "memory-test")
+        }
+
+        pub(crate) fn push(state: &Arc<Mutex<MemoryState>>, available: &Arc<Notify>, count: usize) {
+            let mut guard = state.lock().unwrap();
+            for _ in 0..count {
+                let id = guard.next_id;
+                guard.next_id += 1;
+                guard.pending.push_back(id);
+            }
+            drop(guard);
+            available.notify_waiters();
+        }
+
+        pub(crate) fn pull(&self, room: usize) -> Pull<'_> {
+            self.state.lock().unwrap().pulls.push(room);
+            let state = Arc::clone(&self.state);
+            let available = Arc::clone(&self.available);
+            let pull_delay = self.pull_delay;
+            stream::unfold((state, available, room, pull_delay), |(state, available, left, delay)| async move {
+                if left == 0 {
+                    return None;
+                }
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                loop {
+                    let next = state.lock().unwrap().pending.pop_front();
+                    if let Some(id) = next {
+                        let delivery = Delivery {
+                            envelope: Envelope {
+                                pid: id.to_string(),
+                                queue: "memory-test".to_owned(),
+                                timestamp: 0,
+                                payload: serde_json::json!({ "n": id }),
+                            },
+                            attempts: 0,
+                            is_last_attempt: false,
+                            size: 16,
+                            receipt: Receipt::Memory(id),
+                            received: Instant::now(),
+                        };
+                        return Some((Ok(Some(delivery)), (state, available, left - 1, Duration::ZERO)));
+                    }
+                    // Wait briefly for new messages, then close the pull as a broker WAIT expiry.
+                    if tokio::time::timeout(Duration::from_millis(20), available.notified()).await.is_err() {
+                        return None;
+                    }
+                }
+            })
+            .boxed()
+        }
+
+        pub(crate) fn commit(&self, id: usize) {
+            self.state.lock().unwrap().committed.push(id);
+        }
+
+        pub(crate) fn reject(&self, id: usize, terminal: bool) {
+            self.state.lock().unwrap().rejected.push((id, terminal));
+        }
+
+        pub(crate) fn extend(&self, id: usize) {
+            self.state.lock().unwrap().extended.push(id);
+        }
+
+        pub(crate) fn load_hint(&self) -> Option<crate::adaptive::Hint> {
+            self.state.lock().unwrap().hint.filter(crate::adaptive::Hint::is_valid)
+        }
+
+        pub(crate) fn save_hint(&self, hint: crate::adaptive::Hint) {
+            self.state.lock().unwrap().hint = Some(hint);
+        }
+    }
 
     #[derive(Debug)]
     struct Wrapped {

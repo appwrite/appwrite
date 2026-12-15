@@ -243,6 +243,48 @@ describe('generateAgentSetupMarkdown', () => {
     expect(markdown).toContain('## Appwrite reference for the hand-off')
   })
 
+  test('starts a Zero project when there is no project, where Zero is released', () => {
+    const markdown = generateAgentSetupMarkdown(true)
+    const zero = markdown.indexOf('## No Appwrite project yet')
+
+    expect(zero).toBeGreaterThan(-1)
+    expect(zero).toBeLessThan(
+      markdown.indexOf('## 1. Check what is already set up'),
+    )
+    expect(markdown).toContain('npx appwrite-cli@latest zero')
+    expect(markdown).toContain('- **Steps 2 to 4**: skip them.')
+    expect(markdown).toContain(
+      'scaffold first, then run the command instead of linking or creating a project',
+    )
+    expect(markdown).toContain(
+      'start one as described in "No Appwrite project yet"',
+    )
+    expect(markdown).toContain('the agent builds on an Appwrite Zero project')
+    expect(markdown).toContain('Build the whole app on Appwrite, end to end')
+    expect(markdown).toContain('monitors, a firewall, and AI code review')
+    expect(markdown).toContain('managed PostgreSQL and MySQL')
+    expect(markdown).not.toContain('—')
+  })
+
+  test('leaves Zero out where it is not released', () => {
+    const markdown = generateAgentSetupMarkdown(false)
+
+    expect(markdown).not.toContain('No Appwrite project yet')
+    expect(markdown).not.toContain('appwrite-cli@latest zero')
+    expect(markdown).toContain(
+      '- **No project yet**: `appwrite init project` links an existing project or creates one',
+    )
+    expect(markdown).toContain('Build the whole app on Appwrite, end to end')
+  })
+
+  test('names Grok Build where Cursor used to be', () => {
+    const markdown = generateAgentSetupMarkdown()
+    expect(markdown).toContain('### Grok Build')
+    expect(markdown).toContain('~/.cursor/mcp.json')
+    expect(markdown).not.toContain('### Cursor')
+    expect(markdown).not.toContain('grok mcp add')
+  })
+
   test('skips the MCP setup when MCP is already connected', () => {
     const markdown = generateAgentSetupMarkdown()
     expect(markdown).toContain('MCP is connected. Skip step 3.')

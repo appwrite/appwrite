@@ -123,7 +123,7 @@ export function NotificationSettings({
   onChange: Change
 }) {
   const t = useT()
-  const { isCloud } = useConsoleProfile()
+  const { isCloud, features } = useConsoleProfile()
   const browser = useBrowserAlertSettings()
   const { organizations } = useOrganizations()
   const onError = () => toast.error(t('Could not update push settings'))
@@ -152,97 +152,106 @@ export function NotificationSettings({
         </Row>
       </Section>
 
-      <Section
-        title={t('Mobile pushes')}
-        footer={t(
-          'Pushes go to the Beep app on every phone you are signed in on. Emails and this inbox are unaffected.',
-        )}
-      >
-        {isCloud ? (
-          <div className="flex items-center gap-3 py-2">
-            <img
-              src={BEEP_ICON_SRC}
-              alt=""
-              width={24}
-              height={24}
-              className="size-6 shrink-0 rounded-md ring-1 ring-black/5 dark:ring-white/10"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] text-foreground">Appwrite Beep</p>
-              <BeepStoreLinks className="flex items-center gap-1.5 text-[11px] font-medium" />
-            </div>
-          </div>
-        ) : null}
-        <Row
-          title={t('Resolved alerts')}
-          subtitle={t('Get a push when an alert stops firing')}
-        >
-          <Switch
-            checked={beep.resolved}
-            disabled={isSaving}
-            onCheckedChange={(resolved) =>
-              onChange((current) => ({ ...current, resolved }), { onError })
-            }
-            aria-label={t('Resolved alerts')}
-          />
-        </Row>
-      </Section>
-
-      {organizations.length > 0 ? (
-        <Section
-          title={t('Organizations')}
-          footer={t(
-            'Muted organizations send no pushes, including budget alerts.',
-          )}
-        >
-          {organizations.map((organization) => {
-            const snooze = snoozeOf(beep, organization.$id)
-            return (
-              <Row
-                key={organization.$id}
-                title={organization.name}
-                subtitle={
-                  snooze
-                    ? `${t('Snoozed until')} ${formatUntil(snooze.until, t)}`
-                    : undefined
+      {/* Mobile pushes, organization mutes and project mutes all set up Appwrite Beep. */}
+      {features.beep ? (
+        <>
+          <Section
+            title={t('Mobile pushes')}
+            footer={t(
+              'Pushes go to the Beep app on every phone you are signed in on. Emails and this inbox are unaffected.',
+            )}
+          >
+            {isCloud ? (
+              <div className="flex items-center gap-3 py-2">
+                <img
+                  src={BEEP_ICON_SRC}
+                  alt=""
+                  width={24}
+                  height={24}
+                  className="size-6 shrink-0 rounded-md ring-1 ring-black/5 dark:ring-white/10"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] text-foreground">Appwrite Beep</p>
+                  <BeepStoreLinks className="flex items-center gap-1.5 text-[11px] font-medium" />
+                </div>
+              </div>
+            ) : null}
+            <Row
+              title={t('Resolved alerts')}
+              subtitle={t('Get a push when an alert stops firing')}
+            >
+              <Switch
+                checked={beep.resolved}
+                disabled={isSaving}
+                onCheckedChange={(resolved) =>
+                  onChange((current) => ({ ...current, resolved }), { onError })
                 }
-              >
-                <Switch
-                  checked={
-                    !beep.mutedOrganizationIds.includes(organization.$id)
-                  }
+                aria-label={t('Resolved alerts')}
+              />
+            </Row>
+          </Section>
+
+          {organizations.length > 0 ? (
+            <Section
+              title={t('Organizations')}
+              footer={t(
+                'Muted organizations send no pushes, including budget alerts.',
+              )}
+            >
+              {organizations.map((organization) => {
+                const snooze = snoozeOf(beep, organization.$id)
+                return (
+                  <Row
+                    key={organization.$id}
+                    title={organization.name}
+                    subtitle={
+                      snooze
+                        ? `${t('Snoozed until')} ${formatUntil(snooze.until, t)}`
+                        : undefined
+                    }
+                  >
+                    <Switch
+                      checked={
+                        !beep.mutedOrganizationIds.includes(organization.$id)
+                      }
+                      disabled={isSaving}
+                      onCheckedChange={(on) =>
+                        onChange(
+                          (current) =>
+                            withMutedOrganization(
+                              current,
+                              organization.$id,
+                              !on,
+                            ),
+                          { onError },
+                        )
+                      }
+                      aria-label={`${t('Pushes from')} ${organization.name}`}
+                    />
+                  </Row>
+                )
+              })}
+            </Section>
+          ) : null}
+
+          {beep.mutedProjectIds.length > 0 ? (
+            <Section title={t('Muted projects')}>
+              {beep.mutedProjectIds.map((projectId) => (
+                <MutedProjectRow
+                  key={projectId}
+                  projectId={projectId}
                   disabled={isSaving}
-                  onCheckedChange={(on) =>
+                  onUnmute={() =>
                     onChange(
-                      (current) =>
-                        withMutedOrganization(current, organization.$id, !on),
+                      (current) => withMutedProject(current, projectId, false),
                       { onError },
                     )
                   }
-                  aria-label={`${t('Pushes from')} ${organization.name}`}
                 />
-              </Row>
-            )
-          })}
-        </Section>
-      ) : null}
-
-      {beep.mutedProjectIds.length > 0 ? (
-        <Section title={t('Muted projects')}>
-          {beep.mutedProjectIds.map((projectId) => (
-            <MutedProjectRow
-              key={projectId}
-              projectId={projectId}
-              disabled={isSaving}
-              onUnmute={() =>
-                onChange(
-                  (current) => withMutedProject(current, projectId, false),
-                  { onError },
-                )
-              }
-            />
-          ))}
-        </Section>
+              ))}
+            </Section>
+          ) : null}
+        </>
       ) : null}
 
       <div className="px-5 py-3">

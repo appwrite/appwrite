@@ -40,6 +40,10 @@ With these steps, your Appwrite project will accept API requests from your custo
 
 If you encounter any issues during the setup process or have questions, don't hesitate to [contact us](/contact-us), and we'll be happy to assist you.
 
+# Domain used by another project {% #domain-used-by-another-project %}
+
+{% partial file="contested-domain.md" /%}
+
 # Add a CNAME record {% #cname-record %}
 
 A [CNAME record](https://en.wikipedia.org/wiki/CNAME_record) (or a Canonical Name record) is a type of resource record in the Domain Name System (DNS), which maps one domain name (an alias) to another.

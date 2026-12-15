@@ -32,10 +32,13 @@ aes.workspace = true
 # random_bytes() and password_hash()'s salts.
 getrandom.workspace = true
 md-5.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter", "hash"] }
 sha2.workspace = true
 zeroize.workspace = true
 
 [package.metadata.utopia]
 category = "security"
 php-sync = "57748900ad9d8217892a42d315ad025b2ecaf5dc"
+
+[lints]
+workspace = true

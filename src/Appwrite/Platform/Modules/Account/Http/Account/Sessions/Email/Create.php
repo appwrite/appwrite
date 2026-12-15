@@ -150,7 +150,13 @@ class Create extends Action
 
         $userProofForPassword = ProofsPassword::createHash($profile->getAttribute('hash', $proofForPassword->getHash()->getName()), $profile->getAttribute('hashOptions', $proofForPassword->getHash()->getOptions()));
 
-        if ($profile->isEmpty() || empty($profile->getAttribute('passwordUpdate')) || !$userProofForPassword->verify($password, $profile->getAttribute('password'))) {
+        if ($profile->isEmpty() || empty($profile->getAttribute('passwordUpdate'))) {
+            // Spend what a password check costs, so an email without a password answers as slowly as a wrong password
+            $proofForPassword->hash($password);
+            throw new Exception(Exception::USER_INVALID_CREDENTIALS);
+        }
+
+        if (!$userProofForPassword->verify($password, $profile->getAttribute('password'))) {
             throw new Exception(Exception::USER_INVALID_CREDENTIALS);
         }
 

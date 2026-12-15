@@ -361,8 +361,8 @@ async function mockAppwriteApi(page: Page) {
       })
 
     if (apiPath === '/usage/events') {
-      // logs.lines and logs.lines.stderr per bucket, as the interval task
-      // records them: per resource, and again per function or site deployment
+      // logs.lines and logs.lines.stderr per bucket per resource, and
+      // deployments.logs.lines(.stderr) per function or site deployment
       const types = equalValues(url, 'resourceType')
       const ids = equalValues(url, 'resourceId')
       const interval = url.searchParams.get('interval') ?? '1h'
@@ -413,7 +413,7 @@ async function mockAppwriteApi(page: Page) {
           .filter(([key]) => key.startsWith('metrics['))
           .map(([, metric]) => ({
             metric,
-            points: series(metric === 'logs.lines.stderr'),
+            points: series(metric.endsWith('.stderr')),
           })),
       })
     }

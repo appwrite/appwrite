@@ -1,9 +1,9 @@
 /**
- * Which onboarding new accounts get. Until the sign-up flow (`/onboarding`)
- * launches, it is picked per browser in Debug → Onboarding; everyone else
- * keeps the current onboarding: the organization overview and the project's
- * Get started checklist. The sign-up flow is Cloud-only (its credits apply to
- * Pro), so self-hosted always gets the current one.
+ * Which onboarding new accounts get. On Cloud it is the sign-up flow
+ * (`/onboarding`); Debug → Onboarding can switch a browser back to the
+ * classic one: the organization overview and the project's Get started
+ * checklist. The sign-up flow is Cloud-only (its credits apply to Pro), so
+ * self-hosted always gets the classic one.
  */
 
 import { useSyncExternalStore } from 'react'
@@ -13,7 +13,7 @@ export const ONBOARDING_VARIANTS = ['current', 'signup'] as const
 
 export type OnboardingVariant = (typeof ONBOARDING_VARIANTS)[number]
 
-export const DEFAULT_ONBOARDING_VARIANT: OnboardingVariant = 'current'
+export const DEFAULT_ONBOARDING_VARIANT: OnboardingVariant = 'signup'
 
 const STORAGE_KEY = 'debug:onboardingVariant'
 const CHANGE_EVENT = 'appwrite:onboarding-variant-change'

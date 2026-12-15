@@ -93,7 +93,7 @@ class Update extends Base
 
         if ($name !== null) {
             $changes->setAttribute('name', $name);
-            $changes->setAttribute('search', $this->search($escalation->getId(), $name));
+            $changes->setAttribute('search', $this->search((string) $escalation->getAttribute('escalationId'), $name));
         }
 
         if (!$changes->isEmpty()) {

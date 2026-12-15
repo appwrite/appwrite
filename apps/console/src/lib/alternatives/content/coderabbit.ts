@@ -230,7 +230,7 @@ export const coderabbitAlternativeContent: AlternativeContent = {
     {
       question: 'Can I talk to the reviewer?',
       answer:
-        'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. Answers are free, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.',
+        'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. An answer costs 1 credit, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.',
     },
     {
       question: 'Does Appwrite Reviews read my deployments or logs?',

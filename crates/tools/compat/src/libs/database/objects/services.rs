@@ -10,7 +10,7 @@ use futures_util::FutureExt as _;
 use serde_json::{Map, Value as Json, json};
 use utopia_database::adapter::sql::hook::{column, join, permission, tenant};
 use utopia_database::adapter::{Feature, Limits, Profile};
-use utopia_database::cache::{self, Entry, Epoch, Invalidator, Mutation, Region, Scope};
+use utopia_database::cache::{self, Entry, Epoch, Invalidator, Mutation, Region, Scope, Unfinished};
 use utopia_database::capability::Capability;
 use utopia_database::database::Hook;
 use utopia_database::event::{DispatcherHook, Domain, Event};
@@ -950,6 +950,20 @@ pub async fn call_static(class: &str, method: &str, a: &Args) -> R<Option<Obj>> 
         )?)),
         ("Adapter\\SQL\\Hook\\Column\\AllowNull", "quote") => {
             column::AllowNull::quote(&a.string("identifier")?, &a.string_or("quoteCharacter", "`")?).into_obj()
+        }
+        ("Cache\\Unfinished", "add") => {
+            Unfinished::add(&a.string("key")?, &a.string("token")?, a.int("timeout")?);
+            ().into_obj()
+        }
+        ("Cache\\Unfinished", "of") => Unfinished::of(&a.string("key")?).into_obj(),
+        ("Cache\\Unfinished", "forget") => {
+            Unfinished::forget(&a.string("key")?, &a.strings("tokens")?);
+            ().into_obj()
+        }
+        ("Cache\\Unfinished", "count") => Unfinished::count().into_obj(),
+        ("Cache\\Unfinished", "reset") => {
+            Unfinished::reset();
+            ().into_obj()
         }
         _ => return Ok(None),
     }))

@@ -53,12 +53,14 @@ plausible.init({autoCapturePageviews:false,endpoint:${endpoint},captureOnLocalho
 }
 
 export type AnalyticsEventName =
+  | 'Beep Header Promo Shown'
   | 'Button Clicked'
   | 'Command Executed'
   | 'Control Changed'
   | 'Dialog Closed'
   | 'Dialog Opened'
   | 'Error Shown'
+  | 'Experiment Exposed'
   | 'External Link Opened'
   | 'Filter Applied'
   | 'Form Submitted'
@@ -70,11 +72,18 @@ export type AnalyticsEventName =
   | 'Overview Resource Opened'
   | 'Overview Resource View All Clicked'
   | 'Pagination Changed'
+  | 'Project Activated'
+  | 'Project Activation Bar Shown'
+  | 'Project Activation MCP Connected'
+  | 'Project Activation Prompt Copy Failed'
   | 'Resource Created'
   | 'Resource Creation Failed'
+  | 'Resource Deleted'
   | 'Search Performed'
   | 'Sort Changed'
   | 'Tab Changed'
+  | 'Terraform Config Copied'
+  | 'Terraform Promo Shown'
   | 'View Mode Changed'
   | 'Wizard Opened'
   | 'Wizard Option Selected'
@@ -120,6 +129,82 @@ const DEFAULT_SESSION_PROPS: AnalyticsSessionProps = {
 }
 
 let sessionProps: AnalyticsSessionProps = { ...DEFAULT_SESSION_PROPS }
+
+/**
+ * Context of the open page, added to every event it sends, clicks included
+ * (the upgrade page's entry source, mode and experiment variant). An event's
+ * own props win over these.
+ */
+let pageProps: AnalyticsProps = {}
+
+/** Set while a page is open; pass `null` when it closes. */
+export function setAnalyticsPageProps(next: AnalyticsProps | null) {
+  pageProps = next ?? {}
+}
+
+const RECENT_ACTION_KEY = 'analytics:recentAction'
+
+/** A click on a control without a catalog action. */
+export const UNTAGGED_ACTION = 'untagged'
+/** Back or forward in the browser's history. */
+export const HISTORY_ACTION = 'history'
+
+export type RecentAnalyticsAction = { action: string; at: number }
+
+/**
+ * Remember the last thing that could have opened a page, so the page can say
+ * what opened it: the catalog id of a tagged control, `untagged` for any other
+ * control, or `history` for back and forward. The newest wins, so an older
+ * tagged click never takes credit for a later one. Kept in sessionStorage to
+ * survive a full page load.
+ */
+export function rememberAnalyticsAction(action: string, at = Date.now()) {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(
+      RECENT_ACTION_KEY,
+      JSON.stringify({ action, at } satisfies RecentAnalyticsAction),
+    )
+  } catch {
+    // Storage can be full or blocked; the source then reads as untagged.
+  }
+}
+
+export function getRecentAnalyticsAction(): RecentAnalyticsAction | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.sessionStorage.getItem(RECENT_ACTION_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<RecentAnalyticsAction>
+    return typeof value.action === 'string' && typeof value.at === 'number'
+      ? { action: value.action, at: value.at }
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** The page open now and the one before it, as route templates. */
+let routes: { current: string | null; previous: string | null } = {
+  current: null,
+  previous: null,
+}
+
+/** Record a page change. Nothing is sent: consent doesn't apply. */
+export function noteAnalyticsRoute(route: string) {
+  if (routes.current === route) return
+  routes = { current: route, previous: routes.current }
+}
+
+/**
+ * The page the user was on before `route`, as a route template, so a page
+ * can say where its visit came from; `none` when `route` was the first page
+ * of this document. Correct before and after `route` itself is recorded.
+ */
+export function getAnalyticsReferrerRoute(route: string) {
+  const from = routes.current === route ? routes.previous : routes.current
+  return from ?? 'none'
+}
 
 /**
  * Custom events must not create Plausible visits before the first pageview.
@@ -170,12 +255,10 @@ function normalizeAnalyticsProps(props: AnalyticsProps = {}) {
 }
 
 /**
- * Route path used for analytics. Public pages (marketing, docs, blog, ...)
- * report the full concrete pathname so per-page traffic is visible.
- * Console, account, and auth routes report the sanitized route template
- * (e.g. /projects/$projectId/databases/$databaseId) so raw IDs never leave.
+ * The route template on every surface (`/blog/$slug`,
+ * `/projects/$projectId`), never a concrete path with IDs or slugs in it.
  */
-export function getAnalyticsRoutePath(
+export function getAnalyticsRouteTemplate(
   routeId: string | undefined,
   pathname: string,
 ) {
@@ -185,7 +268,20 @@ export function getAnalyticsRoutePath(
     .filter((part) => !part.startsWith('_'))
     .join('/')
 
-  const routePath = template ? `/${template}` : pathname || '/'
+  return template ? `/${template}` : pathname || '/'
+}
+
+/**
+ * Route path used for analytics. Public pages (marketing, docs, blog, ...)
+ * report the full concrete pathname so per-page traffic is visible.
+ * Console, account, and auth routes report the sanitized route template
+ * (e.g. /projects/$projectId/databases/$databaseId) so raw IDs never leave.
+ */
+export function getAnalyticsRoutePath(
+  routeId: string | undefined,
+  pathname: string,
+) {
+  const routePath = getAnalyticsRouteTemplate(routeId, pathname)
   const surface = getAnalyticsSurface(routePath)
   if (surface === 'marketing' || surface === 'docs') {
     return pathname || routePath
@@ -298,6 +394,7 @@ export function trackEvent(
       ...(routePath
         ? { route: routePath, area: getAnalyticsArea(routePath) }
         : {}),
+      ...pageProps,
       ...props,
       // Session dimensions win so callers cannot accidentally override them.
       ...getGlobalAnalyticsProps(routePath),

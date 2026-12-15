@@ -259,7 +259,7 @@ impl Sql {
         let mut builder = self.dialect_builder();
         builder.from_none().select_raw("1", Vec::new());
         let result = builder.build().map_err(query_error)?;
-        let mut prepared = self.prepare_statement(&result.query, None).await?;
+        let mut prepared = self.prepare_read(&result.query).await?;
         self.run(&mut prepared).await
     }
 
@@ -288,7 +288,7 @@ impl Sql {
         let mut builder = self.dialect_builder();
         builder.from_none().select_raw(function, Vec::new());
         let result = builder.build().map_err(query_error)?;
-        let mut prepared = self.prepare_statement(&result.query, None).await?;
+        let mut prepared = self.prepare_read(&result.query).await?;
         self.run(&mut prepared).await?;
         Ok(match prepared.scalar(0)? {
             Some(Value::Null) | None => String::new(),

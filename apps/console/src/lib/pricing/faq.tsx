@@ -136,9 +136,8 @@ export const pricingFaqItems: readonly FaqItem[] = [
   },
   {
     question: 'How are code review credits counted?',
-    flag: 'reviews',
     answer:
-      'Each completed review uses credits by its strength: 10 for basic, 50 for normal, and 500 for expert. Failed reviews and answers to review comments are free. Free includes 100 credits a month and Pro 2,000. On Pro, extra credits cost $1 per 100; on Free, reviews stop once the month\'s credits are used.',
+      'Each completed review uses credits by its strength: 10 for basic, 50 for normal, and 500 for expert. An answer to a review comment costs 1 credit, and failed reviews are free. Free includes 100 credits a month and Pro 2,000. On Pro, extra credits cost $1 per 100; on Free, reviews stop once the month\'s credits are used.',
   },
   {
     question: 'I have a Free plan account. How do I upgrade to a paid plan?',

@@ -144,6 +144,10 @@ impl<A: Adapter> Adapter for Sharding<A> {
         self.shard(key).load_versioned(key)
     }
 
+    fn peek_versioned(&self, key: &str) -> impl Future<Output = Result<Option<Snapshot>>> + Send {
+        self.shard(key).peek_versioned(key)
+    }
+
     fn compare_and_swap(
         &self,
         key: &str,

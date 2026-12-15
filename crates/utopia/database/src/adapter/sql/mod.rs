@@ -42,8 +42,8 @@ use async_trait::async_trait;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use crate::adapter::{
-    Adapter, Connection, Find, Limits, QueryBuilder, RawQuery, Relationships, Spatial, SqlSchema, State, TimeoutState,
-    Timeouts, Upserts,
+    Adapter, Connection, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships, Spatial, SqlSchema, State,
+    TimeoutState, Timeouts, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::Capabilities;
@@ -395,6 +395,11 @@ impl Adapter for Sql {
         Sql::delete_index(self, collection, key).await
     }
 
+    #[cfg(feature = "mariadb")]
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        Sql::shared_indexes(self, collection, owner).await
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         Sql::rename_index(self, collection, old, new).await
     }
@@ -569,6 +574,10 @@ impl Spatial for Sql {
 
     fn decode(&self, value: &[u8], kind: ColumnType) -> Result<Value> {
         Sql::decode(self, value, kind)
+    }
+
+    fn geometry(&self) -> Option<Geometry> {
+        Some(Sql::geometry(self))
     }
 }
 

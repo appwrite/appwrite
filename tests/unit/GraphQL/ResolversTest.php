@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Http\Response as SwooleResponse;
+use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\Http\Http;
 
@@ -124,5 +125,81 @@ final class ResolversTest extends TestCase
         });
 
         $this->assertSame([['team for /v1/mock/graphql/organization', 'key for team for /v1/mock/graphql/organization']], $seen);
+    }
+
+    /**
+     * A field's hooks can disable authorization for its own route (the admin branch of the
+     * shared API hook does). The fields after it share the request's Authorization, so the
+     * status has to end with the field, as its roles do, or a later field runs unchecked.
+     */
+    #[RunInSeparateProcess]
+    public function testAuthorizationDisabledByAFieldEndsWithThatField(): void
+    {
+        $seen = [];
+
+        $disabling = Http::get('/v1/mock/graphql/authorization-disable')
+            ->hook(false)
+            ->inject('authorization')
+            ->action(function (Authorization $authorization) use (&$seen): void {
+                $authorization->setStatus(false);
+                $seen[] = 'disabled';
+            });
+
+        $reading = Http::get('/v1/mock/graphql/authorization-read')
+            ->hook(false)
+            ->inject('authorization')
+            ->action(function (Authorization $authorization) use (&$seen): void {
+                $seen[] = $authorization->getStatus() ? 'enabled' : 'disabled';
+            });
+
+        $failing = Http::get('/v1/mock/graphql/authorization-fail')
+            ->hook(false)
+            ->inject('authorization')
+            ->action(function (Authorization $authorization): void {
+                $authorization->setStatus(false);
+                throw new \Exception('field failed');
+            });
+
+        run(function () use ($disabling, $reading, $failing, &$seen): void {
+            $server = new CoroutineServer();
+            $http = new Http($server, 'UTC');
+            $request = new Request(new SwooleRequest());
+            $response = new Response(new SwooleResponse());
+
+            $context = new Container($server->resources());
+            $setRequestContext = require __DIR__ . '/../../../app/init/resources/request.php';
+            $setRequestContext($context);
+            $context->set('request', fn () => $request);
+            $context->set('response', fn () => $response);
+            $context->set('utopia', fn () => $http);
+            Coroutine::getContext()[CoroutineServer::CONTEXT_KEY] = $context;
+
+            /** @var Authorization $authorization */
+            $authorization = $context->get('authorization');
+            $authorization->enable();
+
+            $wait = function (int $count) use (&$seen): void {
+                $deadline = \microtime(true) + 5;
+                while (\count($seen) < $count && \microtime(true) < $deadline) {
+                    Coroutine::sleep(0.01);
+                }
+            };
+
+            Resolvers::api($http, $disabling, Http::REQUEST_METHOD_GET)(null, [], null, null);
+            $wait(1);
+            Resolvers::api($http, $reading, Http::REQUEST_METHOD_GET)(null, [], null, null);
+            $wait(2);
+
+            $this->assertTrue($authorization->getStatus(), 'The request keeps authorization enabled after a field disables it');
+
+            Resolvers::api($http, $failing, Http::REQUEST_METHOD_GET)(null, [], null, null);
+            Coroutine::sleep(0.05);
+            Resolvers::api($http, $reading, Http::REQUEST_METHOD_GET)(null, [], null, null);
+            $wait(3);
+
+            $this->assertTrue($authorization->getStatus(), 'A failing field restores authorization too');
+        });
+
+        $this->assertSame(['disabled', 'enabled', 'enabled'], $seen);
     }
 }

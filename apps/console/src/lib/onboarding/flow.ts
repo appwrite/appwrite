@@ -34,7 +34,7 @@ export type OnboardingBuildPath = 'agent' | 'sdk'
 
 /** Steps a person can skip; the rest need an answer to continue. */
 export const ONBOARDING_OPTIONAL_STEPS: ReadonlySet<OnboardingStepId> = new Set(
-  ['community', 'source'],
+  ['community'],
 )
 
 /**

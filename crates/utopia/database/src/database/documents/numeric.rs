@@ -381,6 +381,16 @@ impl Database {
                     self.queue_document_purge(collection.id(), id).await?;
 
                     document.put(attribute, result);
+                    self.join(event, || {
+                        let (collection, document, attribute) =
+                            (collection.id().to_owned(), document.clone(), attribute.to_owned());
+                        if increase {
+                            Domain::DocumentIncreased { collection, document, attribute }
+                        } else {
+                            Domain::DocumentDecreased { collection, document, attribute }
+                        }
+                    })
+                    .await?;
                     Ok(document)
                 }
             })

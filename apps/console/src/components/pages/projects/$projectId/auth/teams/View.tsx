@@ -10,7 +10,6 @@ import { useTeam } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
-import { Button } from '@/components/ui/button'
 
 export function View() {
   const t = useT()

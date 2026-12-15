@@ -1,5 +1,6 @@
 'use client'
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -34,6 +35,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { EnableBaaDialog } from './EnableBaaDialog'
 import { DisableBaaDialog } from './DisableBaaDialog'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type BaaSettingsCardProps = {
   organizationId: string
@@ -74,7 +76,7 @@ export function BaaSettingsCard({ organizationId }: BaaSettingsCardProps) {
     ? formatCurrency(addonPrice.monthlyPrice, addonPrice.currency)
     : formatCurrency(350)
 
-  const confirmAddon = async (addonId: string) => {
+  const confirmAddon = useEventCallback(async (addonId: string) => {
     try {
       await sdk.forConsole.organizations.confirmAddonPayment({
         organizationId,
@@ -101,7 +103,7 @@ export function BaaSettingsCard({ organizationId }: BaaSettingsCardProps) {
       }
       toast.error(getErrorMessage(error))
     }
-  }
+  })
 
   useEffect(() => {
     if (!features.billing || typeof window === 'undefined') return
@@ -142,8 +144,7 @@ export function BaaSettingsCard({ organizationId }: BaaSettingsCardProps) {
         replace: true,
       })
     })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once for return URL
-  }, [features.billing, organizationId])
+  }, [features.billing, organizationId, confirmAddon, navigate, t])
 
   if (!features.billing) return null
 
@@ -267,6 +268,7 @@ export function BaaSettingsCard({ organizationId }: BaaSettingsCardProps) {
           size="sm"
           className="h-9 text-[13px]"
           onClick={() => navigateToUpgradeWizard(navigate, organizationId)}
+          {...analyticsAttrs('baa-upgrade')}
         >
           {t('Upgrade plan')}
         </Button>

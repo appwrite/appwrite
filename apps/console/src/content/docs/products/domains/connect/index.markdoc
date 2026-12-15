@@ -193,6 +193,10 @@ All connected hostnames use Appwrite [Network](/docs/products/network) features 
 
 - The apex must belong to the same organization as the project. Use [Change organization](/docs/products/domains/change-organization) or a different domain.
 
+**Domain used by another project**
+
+{% partial file="contested-domain.md" /%}
+
 **Site shows old content after verification**
 
 - DNS and browser caches can lag. Test in a private window or from another network.

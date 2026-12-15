@@ -16,6 +16,7 @@ import {
   SdkPath,
   type OnboardingConnectProject,
 } from './ConnectSections'
+import { PendingCredits, type ActivationCredits } from './Credits'
 import { OnboardingShell } from './OnboardingShell'
 import type { OnboardingStepProps } from './types'
 
@@ -41,14 +42,14 @@ function PathCard({
       className={cn(
         'flex w-full cursor-pointer items-start gap-3 rounded-xl border px-4 py-3.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
         selected
-          ? 'border-[color-mix(in_oklch,var(--brand-cta)_55%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_6%,transparent)]'
+          ? 'border-foreground/35 bg-muted/60'
           : 'border-border hover:bg-muted/40',
       )}
     >
       <Icon
         className={cn(
           'mt-0.5 h-[18px] w-[18px] shrink-0',
-          selected ? 'text-[var(--brand-cta)]' : 'text-muted-foreground',
+          selected ? 'text-foreground' : 'text-muted-foreground',
         )}
       />
       <span className="min-w-0 flex-1">
@@ -66,6 +67,9 @@ function PathCard({
 /**
  * Step 5: connect the project to a coding agent (MCP, plugins, one setup
  * prompt) or to code (an SDK of their choice, endpoint, API key, CLI).
+ * Accounts offered activation credits see them pending at the top: one
+ * reward for connecting a coding agent, one for the project's first request.
+ * The flow claims them as they happen.
  */
 export function ConnectStep({
   frame,
@@ -73,9 +77,12 @@ export function ConnectStep({
   update,
   track,
   simulation,
+  credits,
   onFinish,
 }: OnboardingStepProps & {
   simulation: OnboardingSimulation | null
+  /** Activation credits on offer; null when the account has none. */
+  credits: ActivationCredits | null
   onFinish: (path: OnboardingBuildPath | null) => void
 }) {
   const t = useT()
@@ -132,6 +139,7 @@ export function ConnectStep({
       badge="final"
       onBack={frame.onBack}
       notice={frame.notice}
+      credits={frame.credits}
       primary={{
         label: t('Get started'),
         onClick: () => onFinish(path),
@@ -140,6 +148,14 @@ export function ConnectStep({
       }}
     >
       <div className="space-y-10">
+        {credits ? (
+          <PendingCredits
+            credits={credits}
+            description={t(
+              'Added to your organization as soon as each step happens.',
+            )}
+          />
+        ) : null}
         <section className="space-y-3">
           <h2 className="text-[17px] font-semibold tracking-tight text-foreground">
             {t('How will you build with Appwrite?')}
@@ -152,7 +168,7 @@ export function ConnectStep({
             <PathCard
               icon={Bot}
               title={t('With an AI agent')}
-              description={t('Claude Code, Codex, Cursor, and more')}
+              description={t('Claude Code, Codex, Grok Build, and more')}
               selected={path === 'agent'}
               onSelect={() => choosePath('agent')}
             />
@@ -174,6 +190,7 @@ export function ConnectStep({
             simulatedConnected={
               simulation ? simulation.scenario.agentConnected : null
             }
+            credits={credits}
           />
         ) : null}
         {path === 'sdk' ? (
@@ -183,6 +200,7 @@ export function ConnectStep({
             simulated={simulation !== null}
             initialSdk={prefs.sdk}
             onSdkChange={(sdk) => update({ sdk })}
+            credits={credits}
           />
         ) : null}
       </div>

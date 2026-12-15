@@ -23,7 +23,7 @@ export const Route = createFileRoute('/_marketing/education')({
     });
     return { ...seo, scripts: [getMarketingFaqScript(educationFaqItems)] };
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: EducationPage,
 })

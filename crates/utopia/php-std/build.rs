@@ -4,6 +4,7 @@
 //! 8 and the same `config.h` settings. `php_std::pcre` calls it as PHP's
 //! `ext/pcre` does.
 
+#[cfg(feature = "pcre")]
 const SOURCES: &[&str] = &[
     "pcre2_auto_possess.c",
     "pcre2_chartables.c",
@@ -37,6 +38,12 @@ const SOURCES: &[&str] = &[
 ];
 
 fn main() {
+    #[cfg(feature = "pcre")]
+    pcre();
+}
+
+#[cfg(feature = "pcre")]
+fn pcre() {
     let dir = std::path::Path::new("pcre2");
     println!("cargo::rerun-if-changed=pcre2");
     let mut build = cc::Build::new();

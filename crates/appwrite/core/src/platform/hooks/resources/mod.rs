@@ -4,6 +4,7 @@
 //! first injects them; the `api` group's init hooks resolve them in that
 //! order (see [`crate::platform::lifecycle`]).
 
+pub(in crate::platform) mod auth_device;
 pub(in crate::platform) mod database_listeners;
 pub(in crate::platform) mod hostnames;
 pub(in crate::platform) mod impersonation;
@@ -22,5 +23,15 @@ pub(in crate::platform) fn string_param(request: &Request, key: &str) -> Option<
     match request.params().get(key) {
         Some(Value::String(s)) => Some(s.clone()),
         _ => None,
+    }
+}
+
+/// A non-empty `key` query parameter, else the `header` (empty when absent): PHP's
+/// `Request::getProject()` and `getMode()`. The body never names either, even on a write,
+/// whose body can carry a field of the same name.
+pub(in crate::platform) fn query_or_header(request: &Request, key: &str, header: &str) -> String {
+    match request.query_value(key) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => request.header_or_empty(header).to_owned(),
     }
 }

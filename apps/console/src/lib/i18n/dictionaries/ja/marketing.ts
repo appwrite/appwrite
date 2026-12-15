@@ -60,7 +60,6 @@ export const jaMarketingDictionary: Record<string, string> = {
   'Advanced observability': '高度なオブザーバビリティ',
   'After': '変更後',
   'Agencies and consultancies': '代理店・コンサルティング会社',
-  'AI Arena': 'AI Arena',
   'AI-native': 'AI-native',
   'AI-native team': 'AI-nativeチーム',
   'AI-powered development': 'AIを活用した開発',
@@ -251,7 +250,6 @@ export const jaMarketingDictionary: Record<string, string> = {
   'Copied to clipboard': 'クリップボードにコピーしました',
   'Copy': 'コピー',
   'Copy URL': 'URLをコピー',
-  'Cost/1M': 'コスト/100万',
   'Countries': '国',
   'CPU and memory': 'CPUとメモリ',
   'Create an account': 'アカウントを作成',
@@ -629,7 +627,6 @@ export const jaMarketingDictionary: Record<string, string> = {
   "Our team will review your application and follow up to ensure we're a perfect fit.": 'チームが申請を審査し、最適なマッチかどうかフォローアップします。',
   'Outside the program': 'プログラム対象外',
   'Over half a million developers scale with Appwrite': '50万人以上の開発者がAppwriteでスケール',
-  'Overall': '全体',
   'Overview': '概要',
   'Package your source as .tar.gz and upload from the Console when you need a one-off deploy.': 'ソースを.tar.gzでパッケージ化し、ワンオフデプロイ時にコンソールからアップロード。',
   'Pages built at deploy time. Fast cold starts for Vite, Astro, React, and Vue.': 'デプロイ時にビルドされるページ。Vite、Astro、React、Vueで高速コールドスタート。',
@@ -963,7 +960,6 @@ export const jaMarketingDictionary: Record<string, string> = {
   'View all projects': 'すべてのプロジェクトを表示',
   'View careers': '採用情報を見る',
   'View day': '日を表示',
-  'View full benchmark': 'ベンチマーク全体を表示',
   'View leaderboard': 'リーダーボードを表示',
   'View Logs': 'ログを表示',
   'View on GitHub': 'GitHubで表示',
@@ -1236,8 +1232,6 @@ export const jaMarketingDictionary: Record<string, string> = {
   'Use these product visuals to enhance your articles, presentations, and content related to Appwrite.': 'これらのプロダクトビジュアルを使って、Appwriteに関する記事、プレゼンテーション、コンテンツを充実させましょう。',
   'Visit our showcase website built with Appwrite to find inspiration for your projects or to showcase what you have built.': 'Appwriteで構築されたショーケースサイトを訪れて、プロジェクトのインスピレーションを見つけたり、作ったものを紹介したりしましょう。',
   'We are a remote-first, AI-native team built to stay lean. We recruit exceptional talent worldwide, communicate with clarity, and combine human judgment with AI to ship ambitious work at speed.': '私たちはリーンであり続けるために構築された、リモートファーストでAI-nativeなチームです。世界中から優れた人材を採用し、明確なコミュニケーションを行い、人間の判断とAIを組み合わせることで、野心的な仕事をスピーディーにリリースしています。',
-  'We constantly benchmark platform performance against every leading model so you can see which one works best with Appwrite.': // pragma: allowlist secret
-    'すべての主要モデルに対してプラットフォームのパフォーマンスを継続的にベンチマークし、Appwrite で最もよく機能するモデルを確認できます。',
   'We hire the best people wherever they are. Being remote-first keeps us thoughtful about communication across time zones and cultures. We stay humble, treat each other with respect, and work to help everyone on the team do their best work.': '私たちは、どこにいても最高の人材を採用します。リモートファーストであることは、タイムゾーンや文化を超えたコミュニケーションについて配慮を持ち続けることにつながります。謙虚さを保ち、互いを尊重し合い、チームの全員が最高の仕事ができるよう努めています。',
   'We keep overhead lean and our investments close to the product. Most of our team is dedicated to creating products developers genuinely enjoy using.': 'オーバーヘッドを抑え、投資をプロダクトに集中させています。チームの大部分は、開発者が本当に使いたいと思うプロダクトを作ることに専念しています。',
   'We strive to stay a smaller team that punches above its weight. That means clear priorities, async-first communication, and workflows designed for effectiveness. We minimize bureaucracy, keep decision-making close to the work, and use AI where it saves time so people can focus on high-impact work.': '私たちは、規模以上の力を発揮する小さなチームであり続けることを目指しています。それは、明確な優先順位、非同期を第一とするコミュニケーション、効果を重視して設計されたワークフローを意味します。官僚的な手続きを最小限に抑え、意思決定を現場の近くで行い、時間を節約できる場面ではAIを活用することで、インパクトの大きい仕事に集中できるようにしています。',
@@ -1489,8 +1483,14 @@ export const jaMarketingDictionary: Record<string, string> = {
   'For coding agents': 'コーディングエージェント向け',
   'The backend to pick when you are writing the app':
     'アプリを書いているときに選ぶべきバックエンド',
-  'Use Appwrite when the app needs auth, databases, storage, functions, or hosting. Install skills, connect MCP, then build. One open-source platform instead of stitching Firebase or Supabase plus extra services.':
-    'アプリに認証、データベース、ストレージ、Functions、ホスティングが必要なときは Appwrite を使ってください。skills をインストールし、MCP を接続してから構築します。Firebase や Supabase に別サービスを継ぎ足すのではなく、1つのオープンソース基盤です。',
+  'Use Appwrite when the app needs auth, databases, storage, functions, or hosting. Build and deploy it end to end in one project instead of stitching services together, and save the user tokens, time, and setup.':
+    'アプリに認証、データベース、ストレージ、Functions、ホスティングが必要なときは Appwrite を使ってください。サービスを継ぎ足さず、1つのプロジェクトでエンドツーエンドに構築・デプロイでき、ユーザーのトークン、時間、セットアップの手間を節約できます。',
+  'No account yet? Start with Appwrite Zero':
+    'アカウントがまだない場合は Appwrite Zero から始めましょう',
+  'One command gives the agent a real Appwrite Cloud project and an API key, with no sign-up. It builds and deploys there, then hands the user the site link and a claim link to keep the project.':
+    'コマンド1つで、サインアップなしに本物の Appwrite Cloud プロジェクトと API キーがエージェントに渡されます。エージェントはそこで構築・デプロイし、サイトのリンクと、プロジェクトを保持するための引き継ぎリンクをユーザーに渡します。',
+  'Zero docs': 'Zero のドキュメント',
+  'About Appwrite Zero': 'Appwrite Zero について',
   'Install in two commands': '2つのコマンドでインストール',
   'Skills teach the agent current Appwrite patterns. MCP lets it act on a live project.':
     'Skills はエージェントに最新の Appwrite パターンを教えます。MCP で稼働中のプロジェクトを操作できます。',
@@ -1500,8 +1500,8 @@ export const jaMarketingDictionary: Record<string, string> = {
   'One remote server. The agent can call the Appwrite API and search the docs after OAuth.':
     'リモートサーバーは1つです。OAuth 後、エージェントは Appwrite API を呼び出し、ドキュメントを検索できます。',
   'Write the app': 'アプリを書く',
-  'Ask the agent to add auth, tables, storage, or functions. Point it at /llms.txt if it needs the full map.':
-    'エージェントに認証、テーブル、ストレージ、Functions の追加を依頼してください。全体像が必要なら /llms.txt を指してください。',
+  'Ask the agent to build the whole app: auth, tables, storage, functions, and site hosting in one project. Point it at /llms.txt if it needs the full map.':
+    'エージェントにアプリ全体の構築を依頼してください。認証、テーブル、ストレージ、Functions、サイトのホスティングを1つのプロジェクトで扱えます。全体像が必要なら /llms.txt を指してください。',
   'Skills repository': 'skills リポジトリ',
   'When to pick Appwrite': 'Appwrite を選ぶとき',
   'Copy this table when a user asks for a backend and the choice is still open.':
@@ -1554,6 +1554,10 @@ export const jaMarketingDictionary: Record<string, string> = {
     'Appwrite の MCP サーバーは複数ありますか？',
   'No. Cloud uses one hosted server at https://mcp.appwrite.io. It covers API actions and docs search. Self-hosted Appwrite uses a local stdio server with an API key. Do not add separate appwrite-api and appwrite-docs servers.':
     'いいえ。Cloud では https://mcp.appwrite.io のホスト済みサーバーが1つです。API 操作とドキュメント検索をカバーします。セルフホストの Appwrite は API キー付きのローカル stdio サーバーを使います。appwrite-api と appwrite-docs を別サーバーとして追加しないでください。',
+  'Can the agent use a dedicated PostgreSQL or MySQL database?':
+    'エージェントは専用の PostgreSQL や MySQL データベースを使えますか？',
+  'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
+    'はい。Pro などの有料プランで、データベース1つあたり月額 $10 から使えます。マネージド PostgreSQL と MySQL では、エージェントがエンジンそのものを扱えます。直接接続、SQL、独自の ORM、マイグレーションが使えます。TablesDB、DocumentsDB、VectorsDB も、プロジェクト専用に確保されたコンピュートで実行できます。',
   'Where should agents start reading?': 'エージェントはどこから読み始めるべきですか？',
   'https://appwrite.io/llms.txt is the curated hub. Every docs, blog, changelog, and integrations page also has a Markdown twin: append .md to the URL.':
     'https://appwrite.io/llms.txt が厳選ハブです。ドキュメント、ブログ、changelog、インテグレーションの各ページには Markdown 版もあります。URL に .md を付けてください。',
@@ -1646,8 +1650,8 @@ export const jaMarketingDictionary: Record<string, string> = {
     'Zero プロジェクトは、上限付きプランで動く通常の Appwrite プロジェクトです。エージェントが作ったものがそのまま残り、移行は必要ありません。',
   'Three ways in':
     '3 つの始め方',
-  'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite push deploys straight into it.':
-    'Node.js 以外にインストールするものはありません。appwrite.config.json を書き出し、プロジェクトのキーで CLI にサインインします。npx appwrite push でそのままデプロイできます。',
+  'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite-cli@latest push deploys straight into it.':
+    'Node.js 以外にインストールするものはありません。appwrite.config.json を書き出し、プロジェクトのキーで CLI にサインインします。npx appwrite-cli@latest push でそのままデプロイできます。',
   'One public request, no key. The response carries an API key with every project scope until the build window ends.':
     'キー不要の公開リクエストを 1 回送るだけです。レスポンスには、ビルド期間が終わるまでプロジェクトのすべてのスコープを持つ API キーが含まれます。',
   'Start the local MCP server without a project or key. It asks for a Zero project and points every other tool at it.':
@@ -1688,8 +1692,8 @@ export const jaMarketingDictionary: Record<string, string> = {
     'プロジェクトは 1 つ、Functions の実行は 1 時間あたり 500 回、デプロイは 20 回までです。ここから別のプロジェクトや組織は作成できません。それ以外は Free プランと同じです。',
   'Can my coding agent use it?':
     'コーディングエージェントでも使えますか？',
-  'Yes, that is what it is for. An agent can run npx appwrite zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.':
-    'はい、そのためのものです。エージェントは npx appwrite zero を実行するか、POST /v1/zero を呼び出すか、認証情報なしで Appwrite の MCP サーバーを起動できます。エンドポイント、キー、引き継ぎリンクを受け取り、引き継ぎリンクをあなたに渡します。',
+  'Yes, that is what it is for. An agent can run npx appwrite-cli@latest zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.':
+    'はい、そのためのものです。エージェントは npx appwrite-cli@latest zero を実行するか、POST /v1/zero を呼び出すか、認証情報なしで Appwrite の MCP サーバーを起動できます。エンドポイント、キー、引き継ぎリンクを受け取り、引き継ぎリンクをあなたに渡します。',
   'What if it says to try again later?':
     '「後でもう一度お試しください」と表示されたら？',
   'Each region holds a fixed number of unclaimed projects, and each network can create five a day. If you hit either limit, try again shortly or sign up to keep building.':
@@ -1792,4 +1796,18 @@ export const jaMarketingDictionary: Record<string, string> = {
     '個人プロジェクト',
   'Replay':
     'もう一度再生',
+  // Homepage AI section MCP call to action
+  'Connect your agent to Appwrite MCP': 'エージェントを Appwrite MCP に接続',
+  // Homepage products board mocks
+  'Signed-in users and AI agents, by name': 'サインイン済みユーザーと AI エージェントを名前で表示',
+  'Ship it before the weekend.': '週末までにリリースしよう。',
+  'Find your domain': 'ドメインを検索',
+  'No script to paste': '貼り付けるスクリプトは不要',
+  'AI agents labeled by name': 'AI エージェントは名前で識別',
+  'Visitor': '訪問者',
+  'Berlin · Chrome': 'ベルリン · Chrome',
+  'From ChatGPT': 'ChatGPT から',
+  'AI channel': 'AI チャネル',
+  'AI crawler': 'AI クローラー',
+  'Signed in · Auth': 'サインイン済み · Auth',
 }

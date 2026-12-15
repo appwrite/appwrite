@@ -1200,6 +1200,10 @@ class Bitbucket extends Git
     {
         $source = \is_array($pullRequest['source'] ?? null) ? $pullRequest['source'] : [];
         $destination = \is_array($pullRequest['destination'] ?? null) ? $pullRequest['destination'] : [];
+        $sourceRepository = \is_array($source['repository'] ?? null) ? $source['repository'] : [];
+        $destinationRepository = \is_array($destination['repository'] ?? null) ? $destination['repository'] : [];
+        $sourceRepositoryId = $sourceRepository['uuid'] ?? null;
+        $destinationRepositoryId = $destinationRepository['uuid'] ?? null;
 
         return [
             'number' => $pullRequest['id'] ?? 0,
@@ -1213,6 +1217,10 @@ class Bitbucket extends Git
             'base' => [
                 'ref' => $destination['branch']['name'] ?? '',
             ],
+            // A pull request from another repository is a fork; unknown without both uuids
+            'external' => $sourceRepositoryId !== null && $destinationRepositoryId !== null
+                ? $sourceRepositoryId !== $destinationRepositoryId
+                : null,
         ];
     }
 
@@ -1512,9 +1520,9 @@ class Bitbucket extends Git
     /**
      * @link https://support.atlassian.com/bitbucket-cloud/kb/how-to-download-repositories-using-the-api/
      *
-     * Bitbucket answers this directly instead of redirecting to a signed URL,
-     * so the access token is embedded as HTTP Basic userinfo -- the returned
-     * URL carries the credential and must be treated as a secret.
+     * Bitbucket answers this directly instead of redirecting to a signed URL.
+     * The returned URL carries no credential; the access token travels in the
+     * headers from getRepositoryPresignedUrlHeaders().
      */
     public function getRepositoryPresignedUrl(string $owner, string $repositoryName, string $ref = '', string $format = 'tarball'): string
     {

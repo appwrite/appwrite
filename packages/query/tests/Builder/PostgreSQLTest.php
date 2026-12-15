@@ -6466,6 +6466,13 @@ class PostgreSQLTest extends TestCase
             ->build();
 
         $this->assertStringContainsString('"' . $identifier . '"', $result->query);
+
+        $result = new Builder()
+            ->from('t')
+            ->queries([Query::select([$identifier]), Query::groupBy([$identifier])])
+            ->build();
+
+        $this->assertSame('SELECT "' . $identifier . '" FROM "t" GROUP BY "' . $identifier . '"', $result->query);
     }
 
     #[DataProvider('unicodeIdentifiersProvider')]
@@ -6488,6 +6495,13 @@ class PostgreSQLTest extends TestCase
 
         $this->assertStringContainsString('"' . $identifier . '"', $result->query);
         $this->assertSame(['x'], $result->bindings);
+
+        $result = new Builder()
+            ->from('t')
+            ->filter([Query::exists([$identifier])])
+            ->build();
+
+        $this->assertSame('SELECT * FROM "t" WHERE ("' . $identifier . '" IS NOT NULL)', $result->query);
     }
 
     public function testWhereColumnEmitsQualifiedIdentifiers(): void

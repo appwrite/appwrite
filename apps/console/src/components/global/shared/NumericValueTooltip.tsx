@@ -22,28 +22,41 @@ export function NumericValueTooltip({
   display,
   className,
 }: NumericValueTooltipProps) {
-  const t = useT()
-  const entries = display.entries?.length ? display.entries : null
-
-  if (!entries?.length) {
-    return (
-      <code
-        className={cn(
-          'cursor-default font-mono text-[11px] text-foreground',
-          className,
-        )}
-      >
-        {display.label}
-      </code>
-    )
+  const labelClass = cn(
+    'cursor-default font-mono text-[11px] text-foreground',
+    className,
+  )
+  if (!display.entries?.length) {
+    return <code className={labelClass}>{display.label}</code>
   }
 
+  return (
+    <NumericValuePopover
+      label={display.label}
+      entries={display.entries}
+      className={labelClass}
+    />
+  )
+}
+
+function NumericValuePopover({
+  label,
+  entries,
+  className,
+}: {
+  label: string
+  entries: NonNullable<ColumnNumericDisplay['entries']>
+  className: string
+}) {
+  const t = useT()
   const [isOpen, setIsOpen] = useState(false)
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
   const closeTimeoutRef = useRef<number | null>(null)
+  const copyTimeoutRef = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     return () => {
+      window.clearTimeout(copyTimeoutRef.current)
       if (closeTimeoutRef.current !== null) {
         window.clearTimeout(closeTimeoutRef.current)
       }
@@ -77,21 +90,19 @@ export function NumericValueTooltip({
     event?.stopPropagation()
     navigator.clipboard.writeText(value)
     setCopiedIndex(index)
-    window.setTimeout(() => setCopiedIndex(null), 2000)
+    window.clearTimeout(copyTimeoutRef.current)
+    copyTimeoutRef.current = window.setTimeout(() => setCopiedIndex(null), 2000)
   }
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <code
-          className={cn(
-            'cursor-default font-mono text-[11px] text-foreground',
-            className,
-          )}
+          className={className}
           onMouseEnter={openPopover}
           onMouseLeave={scheduleClosePopover}
         >
-          {display.label}
+          {label}
         </code>
       </PopoverTrigger>
       <PopoverContent
@@ -111,9 +122,7 @@ export function NumericValueTooltip({
               key={`${entry.label ?? 'value'}-${index}`}
               type="button"
               className="group flex w-full cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-start transition-colors hover:bg-muted/40"
-              onClick={(event) =>
-                handleCopy(index, entry.copyValue, event)
-              }
+              onClick={(event) => handleCopy(index, entry.copyValue, event)}
             >
               {entry.label ? (
                 <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">

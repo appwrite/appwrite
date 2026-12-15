@@ -9,7 +9,7 @@ use std::path::Path;
 use utopia_locale::{Languages, Locale, Missing};
 
 /// Fallback language for missing keys and unknown locales.
-const FALLBACK: &str = "en";
+pub const FALLBACK: &str = "en";
 
 #[derive(Debug, Default)]
 pub struct Translations {

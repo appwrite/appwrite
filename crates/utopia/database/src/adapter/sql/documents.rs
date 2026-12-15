@@ -726,7 +726,10 @@ impl Sql {
 
     /// `increaseDocumentAttribute()`: `col = COALESCE(col, 0) + ?` within
     /// the bounds given.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn increase_document_attribute(
         &self,
         collection: &Collection,
@@ -953,7 +956,11 @@ impl Sql {
             self.execute(&mut statement).await
         };
         run.await.map_err(|e| self.process_exception(e))?;
-        let rows = statement.all();
+        let mut rows = statement.all();
+        // pdo_pgsql fetches a statement without rows (an INSERT) as one empty row per row it changed.
+        if self.engine == Engine::Postgres && rows.is_empty() {
+            rows = vec![Array::new(); usize::try_from(statement.row_count()).unwrap_or_default()];
+        }
         let mut documents = Vec::with_capacity(rows.len());
         for row in rows {
             documents.push(Document::from_row(row)?);

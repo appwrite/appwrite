@@ -22,7 +22,7 @@ Both allow passwordless login flows with different advantages.
 
 Email OTP authentication is done using a two-step authentication process. The authentication request is initiated from the client application and an email message is sent to the user's email inbox. The email will contain a 6-digit number the user can use to log in.
 
-Send an email to initiate the authentication process. If the email address has never been used, a **new account is created** using the provided `userId`. Otherwise, if the email address is already attached to an account, the **user ID is ignored**. Then, the user will receive an email with the one-time password.
+Send an email to initiate the authentication process. If the email address has never been used, a **new account is created** using the provided `userId`. Otherwise, the existing account keeps its own ID. Either way, the user receives an email with the one-time password, and the response looks the same, so it doesn't reveal whether the address has an account.
 
 {% multicode %}
 
@@ -40,7 +40,7 @@ const sessionToken = await account.createEmailToken({
     email: 'email@example.com'
 });
 
-const userId = sessionToken.userId;
+const tokenId = sessionToken.$id;
 ```
 
 ```client-flutter
@@ -57,7 +57,7 @@ final sessionToken = await account.createEmailToken(
     email: 'email@example.com'
 );
 
-final userId = sessionToken.userId;
+final tokenId = sessionToken.$id;
 ```
 ```client-apple
 import Appwrite
@@ -73,7 +73,7 @@ let sessionToken = try await account.createEmailToken(
     email: "email@example.com"
 );
 
-let userId = sessionToken.userId;
+let tokenId = sessionToken.id;
 ```
 
 ```client-android-kotlin
@@ -92,7 +92,7 @@ val sessionToken = account.createEmailToken(
     email = "email@example.com"
 );
 
-val userId = sessionToken.userId;
+val tokenId = sessionToken.id;
 ```
 ```graphql
 mutation {
@@ -109,7 +109,7 @@ mutation {
 
 # Login {% #login %}
 
-After initiating the email OTP authentication process, the returned user ID and secret are used to authenticate the user. The user will use their 6-digit one-time password to log in to your app.
+After initiating the email OTP authentication process, pass the returned token's `$id` as `tokenId`, together with the code, to create a session. The token response never carries the account's ID: read that from `account.get()` once the user is signed in. SDKs released before `tokenId` pass the returned `userId`, which holds the same token ID. The user will use their 6-digit one-time password to log in to your app.
 
 {% multicode %}
 
@@ -123,7 +123,7 @@ const client = new Client()
 const account = new Account(client);
 
 const session = await account.createSession({
-    userId: userId,
+    tokenId: tokenId,
     secret: '<SECRET>'
 });
 ```
@@ -138,7 +138,7 @@ final client = Client()
 final account = Account(client);
 
 final session = await account.createSession(
-    userId: userId,
+    tokenId: tokenId,
     secret: '<SECRET>'
 );
 ```
@@ -152,7 +152,7 @@ let client = Client()
 let account = Account(client);
 
 let session = try await account.createSession(
-    userId: userId,
+    tokenId: tokenId,
     secret: "<SECRET>"
 );
 ```
@@ -168,14 +168,14 @@ val client = Client(context)
 val account = Account(client);
 
 val session = account.createSession(
-    userId = userId,
+    tokenId = tokenId,
     secret = "<SECRET>"
 );
 ```
 
 ```graphql
 mutation {
-    accountcreateSession(userId: "<USER_ID>", secret: "<SECRET>") {
+    accountCreateSession(tokenId: "<TOKEN_ID>", secret: "<SECRET>") {
         _id
         userId
         provider

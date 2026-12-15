@@ -47,6 +47,7 @@ import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { useUsageFilters } from './usage-filters-context'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useProjectPremiumGeo } from '@/hooks/use-project-premium-geo'
 import { useT } from '@/lib/i18n/translate'
 import { splitUsageBreakdownEntries } from '@/lib/usage/usage-resources-breakdown'
 import { UsageBreakdownDrawer } from './_components/UsageBreakdownDrawer'
@@ -380,6 +381,7 @@ export function RequestsSection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
   const { isSelfHosted } = useConsoleProfile()
+  const premiumGeo = useProjectPremiumGeo(projectId)
   const [breakdownDrawer, setBreakdownDrawer] =
     useState<RequestsBreakdownDrawerState | null>(null)
   const { project } = useProject(projectId)
@@ -402,6 +404,7 @@ export function RequestsSection({
     dateRange,
     showBreakdown,
     !isSelfHosted,
+    premiumGeo,
   )
 
   const { standardEntries, resourceEntry, resourceTypeEntry } = useMemo(

@@ -5,7 +5,19 @@ import {
   MCP_SERVER_NAME,
   MCP_SERVER_URL,
 } from '../config/mcp.ts'
-import { APPWRITE_MCP_DOCS_PATH } from './agent-discovery.ts'
+import {
+  ZERO_AGENT_CAUTIONS,
+  ZERO_AGENT_HOW,
+  ZERO_AGENT_WHEN,
+  ZERO_COMMAND,
+} from '../zero/marketing-content.ts'
+import { getActiveProfileFeatures } from '../console-profiles.ts'
+import { isProductReleased } from '../products/availability.ts'
+import {
+  APPWRITE_AGENT_DEDICATED_DATABASES,
+  APPWRITE_AGENT_END_TO_END,
+  APPWRITE_MCP_DOCS_PATH,
+} from './agent-discovery.ts'
 import {
   API_KEY_PREFILL_NAME_PARAM,
   API_KEY_PREFILL_SCOPES_PARAM,
@@ -22,13 +34,12 @@ const AI_AGENT_DOC_SLUGS = [
   'claude-code',
   'codex',
   'chatgpt',
-  'cursor',
+  'grok-build',
   'vscode',
   'windsurf',
   'antigravity',
   'zed',
   'opencode',
-  'grok-build',
   'pi',
 ] as const
 const AI_AGENTS_DOCS = `${AGENT_SETUP_ORIGIN}${AI_AGENTS_DOCS_PATH}/<agent>.md, where \`<agent>\` is one of ${AI_AGENT_DOC_SLUGS.map((slug) => `\`${slug}\``).join(', ')}`
@@ -41,7 +52,9 @@ export const CLAUDE_PLUGIN_OFFICIAL = 'appwrite@claude-plugins-official'
 const CLAUDE_PLUGIN_MARKETPLACE_REPO = 'appwrite/claude-plugin'
 const CLAUDE_PLUGIN_REPO_URL = 'https://github.com/appwrite/claude-plugin'
 const CLAUDE_PLUGIN_PAGE_URL = 'https://claude.com/plugins/appwrite'
-export const CURSOR_PLUGIN_PAGE_URL = 'https://cursor.com/marketplace/appwrite'
+/** Grok Build (Cursor until Nov 30, 2026) kept Cursor's Marketplace and install links. */
+export const GROK_BUILD_PLUGIN_PAGE_URL =
+  'https://cursor.com/marketplace/appwrite'
 
 /** Appwrite's plugin in the OpenAI Curated catalog that ChatGPT and Codex share. */
 export const CODEX_PLUGIN_ID =
@@ -52,7 +65,7 @@ export const CODEX_PLUGIN_CONNECT_URL =
 /** Opens the project's create-key drawer filled in; placeholders for the agent to replace. */
 export const API_KEY_CREATE_LINK = `${AGENT_SETUP_ORIGIN}/projects/<projectId>/api-keys?${API_KEY_PREFILL_NAME_PARAM}=<App>%20server&${API_KEY_PREFILL_SCOPES_PARAM}=<scope>,<scope>`
 
-const CURSOR_MCP_INSTALL_URL =
+const GROK_BUILD_MCP_INSTALL_URL =
   'https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ=='
 
 const MCP_JSON = JSON.stringify(MCP_EDITOR_CONFIG_SNIPPET, null, 2)
@@ -82,12 +95,41 @@ const PI_JSON = JSON.stringify(
  * Agent-facing setup and build guide served at `/setup.md`.
  * Coding agents fetch this URL when the user pastes the short connect prompt.
  */
-export function generateAgentSetupMarkdown(): string {
+export function generateAgentSetupMarkdown(
+  zero: boolean = isProductReleased('zero', getActiveProfileFeatures()),
+): string {
+  const zeroSection = zero
+    ? `## No Appwrite project yet
+
+Skip this section when the user prompt includes a project ID. Also skip it when \`appwrite whoami\` shows the CLI is already signed in, and create the project in the user's account in step 6 instead.
+
+${ZERO_AGENT_WHEN}
+
+\`\`\`bash
+${ZERO_COMMAND}
+\`\`\`
+
+${ZERO_AGENT_HOW}
+
+${ZERO_AGENT_CAUTIONS}
+
+How a Zero project changes the steps below:
+
+- **Steps 2 to 4**: skip them. Appwrite MCP and \`appwrite login\` need an Appwrite account, and the command signs the CLI in to the project. Use \`npx appwrite-cli@latest\` wherever this page says \`appwrite\`.
+- **Step 5**: propose the build as usual, without the sign-in or the project question.
+- **Step 6**: scaffold first, then run the command instead of linking or creating a project, so the hour goes to the build. Continue with the endpoint and project ID from its output.
+- **Step 10**: lead with the site link and the claim link. Once the user claims the project, they can come back to this page to connect MCP and sign the CLI in to their account.
+
+`
+    : ''
+
   return `# Set up Appwrite and build with it
 
 This is Appwrite's setup guide for coding agents. Fetch it yourself and work through it end to end. It has ten numbered steps and ends with a Resources section. If your copy is missing any of them, or reads like a summary, download it with \`curl -fsSL ${AGENT_SETUP_URL}\` and read all of it.
 
 **The goal:** the user ends with a working app on Appwrite, not just installed tools. Connect Appwrite MCP, install the CLI and the SDKs the app needs, get the user signed in, propose a build, then build and deploy its first slice, and close with what Appwrite can do next for this app.
+
+${APPWRITE_AGENT_END_TO_END} ${APPWRITE_AGENT_DEDICATED_DATABASES}
 
 The user prompt may include a project ID, a project name, and an API endpoint. Use them when present. Otherwise you link or create a project in step 6.
 
@@ -108,7 +150,13 @@ For people reading along: what the agent does, and the little it needs from you.
 | 9. Ship | Deploys to Appwrite Sites, unless you chose local only | Nothing |
 | 10. Hand off | Reports what works, the live URL, and what to build next | Authorize MCP when it suits you |
 
-The agent messages you twice: at the checkpoint after step 5 (one browser approval and a "go"), and at the hand-off. Nothing in between waits on you.
+The agent messages you twice: at the checkpoint after step 5 (one browser approval and a "go"), and at the hand-off. Nothing in between waits on you.${
+    zero
+      ? `
+
+With no project to use and the CLI signed out, the agent builds on an Appwrite Zero project: no account or sign-in, only your "go" at the checkpoint, and a link at the hand-off that keeps the project.`
+      : ''
+  }
 
 ### What changes on your machine
 
@@ -147,7 +195,7 @@ The agent messages you twice: at the checkpoint after step 5 (one browser approv
 - State limits and costs plainly (for example, dedicated PostgreSQL is a paid compute tier). Never overstate what works.
 - No hype words ("seamless", "powerful", "supercharge"), no emoji, no exclamation marks.
 
-## 1. Check what is already set up
+${zeroSection}## 1. Check what is already set up
 
 Skip each step that is already done:
 
@@ -162,13 +210,13 @@ Use the section in step 3 for the product you run in. If you are unsure:
 
 - \`CLAUDECODE=1\` or a \`claude\` CLI session: **Claude Code**. The Claude desktop chat, Cowork, or claude.ai without the CLI: **Claude apps**.
 - A \`codex\` CLI session, the Codex IDE extension, or Codex in the ChatGPT desktop app: **Codex**.
-- Cursor's agent or the \`cursor-agent\` CLI: **Cursor**. GitHub Copilot or another agent inside VS Code: **VS Code**.
+- The Grok Build agent (formerly Cursor), the \`grok\` terminal, or the \`cursor-agent\` CLI: **Grok Build**. GitHub Copilot or another agent inside VS Code: **VS Code**.
 - Cascade or Devin Local in Devin Desktop (formerly Windsurf): **Devin Desktop and Windsurf**.
-- Antigravity, Zed, OpenCode, Grok Build, and Pi have their own sections. Anything else: **Other agents**.
+- Antigravity, Zed, OpenCode, and Pi have their own sections. Anything else: **Other agents**.
 
 If you still cannot tell, ask the user which app they are using.
 
-Your shell runs on the user's machine, even inside a sandbox that limits writes or network (Codex, Cursor, and Claude Code all have one). Treat it as remote only when you are a cloud agent (Codex cloud, Cursor background agents, Claude Code on the web, the GitHub Copilot coding agent) or the user says so, and then follow "If your shell is not on the user's machine" near the end. With no shell at all (a chat app where MCP is your only tool), the MCP setup goes on the user's list, the CLI is optional, and you build through MCP's write tools and hand over the code as files.
+Your shell runs on the user's machine, even inside a sandbox that limits writes or network (Codex, Grok Build, and Claude Code all have one). Treat it as remote only when you are a cloud agent (Codex cloud, Grok Build cloud agents, Claude Code on the web, the GitHub Copilot coding agent) or the user says so, and then follow "If your shell is not on the user's machine" near the end. With no shell at all (a chat app where MCP is your only tool), the MCP setup goes on the user's list, the CLI is optional, and you build through MCP's write tools and hand over the code as files.
 
 ## 3. Connect Appwrite MCP
 
@@ -227,15 +275,15 @@ codex plugin remove appwrite@appwrite
 codex plugin marketplace remove appwrite
 \`\`\`
 
-### Cursor
+### Grok Build
 
-Merge this into \`~/.cursor/mcp.json\` (create it if missing, and keep other servers). Cursor asks the user to approve the edit:
+Grok Build (Cursor until November 30, 2026) still reads Cursor's config. Merge this into \`~/.cursor/mcp.json\` (create it if missing, and keep other servers). The Grok Build app and the \`grok\` terminal both read it, and Grok Build asks the user to approve the edit:
 
 \`\`\`json
 ${MCP_JSON}
 \`\`\`
 
-For the user's list: **Cursor Settings** > **MCP**, then **Needs login** next to appwrite. If you cannot write the file, give the user the one-click install link: ${CURSOR_MCP_INSTALL_URL}. The optional [Appwrite plugin for Cursor](${CURSOR_PLUGIN_PAGE_URL}) adds commands, not the server.
+For the user's list: **Customize** in the Grok Build sidebar, then sign in to **appwrite** (in the \`grok\` terminal: \`/mcps\`, select **appwrite**, and press \`i\`). If you cannot write the file, give the user the one-click install link: ${GROK_BUILD_MCP_INSTALL_URL}. The optional [Appwrite plugin for Grok Build](${GROK_BUILD_PLUGIN_PAGE_URL}) adds commands, not the server, so keep the config either way.
 
 ### VS Code
 
@@ -288,14 +336,6 @@ ${OPENCODE_JSON}
 \`\`\`
 
 For the user's list: \`opencode mcp auth ${MCP_SERVER_NAME}\`, then approve the sign-in in the browser.
-
-### Grok Build
-
-\`\`\`sh
-grok mcp add -s user ${MCP_SERVER_NAME} ${MCP_SERVER_URL}
-\`\`\`
-
-For the user's list: in a new Grok session, run \`/mcps\`, select **appwrite**, and press \`i\` to sign in.
 
 ### Pi
 
@@ -418,7 +458,7 @@ If the repo already has code and settles the stack, you can install the SDKs (st
 
 ## 6. Link or create the project
 
-Continue here when the user replies. Run \`appwrite whoami\` to confirm the CLI sign-in. If it is not done, start \`appwrite login\` in the background again and send the user the new URL.
+Continue here when the user replies. Run \`appwrite whoami\` to confirm the CLI sign-in${zero ? ' (skip this on the Zero path)' : ''}. If it is not done, start \`appwrite login\` in the background again and send the user the new URL.
 
 ### Scaffold (empty repo only)
 
@@ -427,7 +467,7 @@ Check the toolchain (for example \`node -v\` or \`flutter --version\`), then sca
 ### Project
 
 - **Known project** (from the prompt or \`appwrite.config.json\`): use it, and run the \`appwrite client\` command from step 4 if you have not yet.
-- **No project yet**: \`appwrite init project\` links an existing project or creates one, and writes its ID and endpoint to \`appwrite.config.json\`. Pass \`--organization-id\`, \`--project-id\`, and \`--project-name\` so it does not prompt (\`appwrite list-organizations\` and \`appwrite list-projects\` list the options). To pick the region, create it with \`appwrite organization create-project --organization-id "<organizationId>" --project-id "<projectId>" --name "<App>" --region "<region>"\` (project IDs take lowercase letters and hyphens), then run the \`appwrite client\` command with \`https://<region>.cloud.appwrite.io/v1\`. If the plan's project limit blocks the create, list the user's projects and ask which one to link.
+- **No project yet**: ${zero ? 'with the CLI signed out, start one as described in "No Appwrite project yet". Otherwise, ' : ''}\`appwrite init project\` links an existing project or creates one, and writes its ID and endpoint to \`appwrite.config.json\`. Pass \`--organization-id\`, \`--project-id\`, and \`--project-name\` so it does not prompt (\`appwrite list-organizations\` and \`appwrite list-projects\` list the options). To pick the region, create it with \`appwrite organization create-project --organization-id "<organizationId>" --project-id "<projectId>" --name "<App>" --region "<region>"\` (project IDs take lowercase letters and hyphens), then run the \`appwrite client\` command with \`https://<region>.cloud.appwrite.io/v1\`. If the plan's project limit blocks the create, list the user's projects and ask which one to link.
 
 API calls use the project's regional endpoint from \`appwrite.config.json\`. \`appwrite whoami\` can show \`https://cloud.appwrite.io/v1\` for the account. That is expected.
 

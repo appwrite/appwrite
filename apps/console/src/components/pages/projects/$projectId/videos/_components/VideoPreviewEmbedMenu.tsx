@@ -15,7 +15,7 @@ import { openInNewTab } from '@/lib/utils/context-menu'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { VideoEmbed } from './VideoEmbed'
-import { VideoPreviewPopover } from './VideoPreviewPopover'
+import { VideoPreviewDialog } from './VideoPreviewDialog'
 
 type VideoPreviewEmbedMenuProps = {
   projectId: string
@@ -44,7 +44,7 @@ export function VideoPreviewEmbedMenu({
   const playerUrl = getVideoEmbedPlayerUrl(projectId, video.$id)
   const title = video.name?.trim() || t('Video player')
 
-  // The context menu has nothing to anchor the preview panel to.
+  // From a context menu, Preview opens the player page itself.
   const preview = () => {
     if (disabled) return
     openInNewTab(playerUrl)
@@ -81,18 +81,14 @@ export function VideoPreviewEmbedMenu({
         className={fillsRow ? 'flex-1' : undefined}
       />
     ) : (
-      <VideoPreviewPopover
-        projectId={projectId}
-        video={video}
-        align={fillsRow ? 'start' : 'end'}
-      >
+      <VideoPreviewDialog projectId={projectId} video={video}>
         <ActionButton
           label={t('Preview')}
           icon={MonitorPlay}
           disabled={false}
           className={fillsRow ? 'flex-1' : undefined}
         />
-      </VideoPreviewPopover>
+      </VideoPreviewDialog>
     )
 
   const embedControl =

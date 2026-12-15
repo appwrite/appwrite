@@ -46,6 +46,8 @@ type OnboardingShellProps = {
   busy?: boolean
   /** Shown above the title row while simulating from the debug menu. */
   notice?: ReactNode
+  /** Credits still pending, across from the logo. */
+  credits?: ReactNode
 }
 
 function StepProgress({ step }: { step: OnboardingStepId }) {
@@ -58,7 +60,7 @@ function StepProgress({ step }: { step: OnboardingStepId }) {
           className={cn(
             'h-1.5 rounded-full transition-[width,background-color] duration-300',
             index === current
-              ? 'w-8 bg-[var(--brand-cta)]'
+              ? 'w-8 bg-emerald-500 dark:bg-emerald-400'
               : index < current
                 ? 'w-1.5 bg-foreground/35'
                 : 'w-1.5 bg-foreground/12',
@@ -74,11 +76,8 @@ function StepBadge({ badge }: { badge: OnboardingStepBadge }) {
   return (
     <span
       className={cn(
-        'shrink-0 rounded-md border px-2 py-1',
+        'shrink-0 rounded-md border border-border bg-muted/60 px-2 py-1 text-muted-foreground',
         ONBOARDING_MONO_LABEL_CLASS,
-        badge === 'final'
-          ? 'border-[color-mix(in_oklch,var(--brand-cta)_45%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_6%,transparent)] text-[var(--brand-cta)]'
-          : 'border-border bg-muted/60 text-muted-foreground',
       )}
     >
       {badge === 'final' ? t('Final step') : t('Optional')}
@@ -102,6 +101,7 @@ export function OnboardingShell({
   onSkip,
   busy = false,
   notice,
+  credits,
 }: OnboardingShellProps) {
   const t = useT()
   const stepNumber = getOnboardingStepIndex(step) + 1
@@ -132,6 +132,7 @@ export function OnboardingShell({
           )}
         >
           <AppwriteLogo className="h-5 w-auto shrink-0" />
+          {credits}
         </div>
         <div className={cn(ONBOARDING_COLUMN_CLASS, 'pt-6 sm:pt-10')}>
           {notice}

@@ -537,19 +537,37 @@ impl Sql {
                 false,
                 &join_aliases,
             )?;
-            self.execute_select(&mut builder, Event::DocumentFind, &name).await?
+            let deferred = vector_queries.is_empty()
+                && adapter_filter_queries.is_empty()
+                && self.defers_page(&queries, &order_attributes, &order_types, limit, offset);
+            if deferred {
+                self.read_deferred_page(builder, &name, alias, &order_attributes, &order_types, cursor_direction)
+                    .await?
+            } else if !has_joins
+                && !has_aggregation
+                && self.ignores_primary_order(collection.id(), &queries, &order_attributes, limit)
+            {
+                let profiled = builder.build().map_err(crate::query::query_error)?;
+                let mut statement = profiled.clone();
+                self.ignore_primary_order(&mut statement, &name, alias);
+                self.run_select_as(&statement, &profiled, Event::DocumentFind, &name).await?
+            } else {
+                self.execute_select(&mut builder, Event::DocumentFind, &name).await?
+            }
         };
 
         if has_aggregation {
             let inputs = bitwise_inputs(&queries);
-            return results.into_iter().map(|row| Document::from_row(self.bitwise_results(row, &inputs))).collect();
+            let mut pace = crate::cooperative::Pace::new();
+            let mut documents = Vec::with_capacity(results.len());
+            for row in results {
+                documents.push(Document::from_row(self.bitwise_results(row, &inputs))?);
+                pace.step().await;
+            }
+            return Ok(documents);
         }
 
-        let mut documents = Vec::with_capacity(results.len());
-        for mut row in results {
-            self.remap_row(&mut row);
-            documents.push(Document::from_row(row)?);
-        }
+        let mut documents = self.documents_of(results).await?;
         if cursor_direction == CursorDirection::Before {
             documents.reverse();
         }
@@ -584,16 +602,23 @@ impl Sql {
             let mut prepared = self.prepare_statement(&sql, Some(Event::DocumentFind)).await?;
             self.describe_statement(&mut prepared, Array::new(), name);
             self.execute(&mut prepared).await?;
-            let rows = prepared.all();
-            Ok::<_, Error>(rows)
+            Ok::<_, Error>(prepared.all_paced().await)
         };
         let rows = run.await.map_err(|e| self.process_exception(e))?;
+        self.documents_of(rows).await
+    }
 
+    /// The documents of a read's rows ([`Sql::remap_row`]).
+    async fn documents_of(&self, rows: Vec<Array>) -> Result<Vec<Document>> {
+        let started = std::time::Instant::now();
+        let mut pace = crate::cooperative::Pace::new();
         let mut documents = Vec::with_capacity(rows.len());
         for mut row in rows {
             self.remap_row(&mut row);
             documents.push(Document::from_row(row)?);
+            pace.step().await;
         }
+        crate::phase::record(crate::phase::SQL_DECODE, started.elapsed());
         Ok(documents)
     }
 
@@ -719,7 +744,10 @@ impl Sql {
     /// The rows of an emulated full outer join: its left and right halves,
     /// each filtered, projected and past the cursor, as one union, ordered
     /// and paged (`fullOuterJoinUnion()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn full_outer_join_union(
         &self,
         collection: &Collection,
@@ -905,7 +933,10 @@ impl Sql {
     /// names the dotted attributes of `queries` by their columns in place,
     /// as PHP changes the query objects themselves. `authorize` is the
     /// authorization status the read runs under.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn configure_find_builder(
         &self,
         builder: &mut SqlBuilder,
@@ -1141,7 +1172,10 @@ impl Sql {
     /// `applyFindFilters()`: the filters (dotted attributes named by their
     /// columns in `queries` itself), the adapter's filters, and the tenant
     /// and permission hooks of the main table and of every join.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn apply_find_filters(
         &self,
         builder: &mut SqlBuilder,

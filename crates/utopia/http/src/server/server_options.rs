@@ -30,13 +30,18 @@ pub struct ServerOptions {
     pub drain_timeout: Duration,
     /// Which forwarded headers requests believe.
     pub trusted: Arc<TrustedHeaders>,
+    /// Whether a request stops when its client leaves. By default it runs to its end, as a
+    /// Swoole worker finishes a request whose client left; with this set, the request's
+    /// future is dropped at its next await point once hyper sees the connection close.
+    pub cancel_on_disconnect: bool,
 }
 
 impl Default for ServerOptions {
     /// 32 MiB bodies with 1 GiB of them in memory at once and two minutes to
     /// read one, keep-alive, 30 seconds to read headers and to drain on
     /// shutdown, 1000 requests in flight, rejected bodies read for up to
-    /// 64 MiB or 10 seconds, `x-forwarded-proto` trusted.
+    /// 64 MiB or 10 seconds, `x-forwarded-proto` trusted, requests run to their end when
+    /// their client leaves.
     fn default() -> Self {
         Self {
             max_body: 32 * 1024 * 1024,
@@ -49,6 +54,7 @@ impl Default for ServerOptions {
             drain_limit: 64 * 1024 * 1024,
             drain_timeout: Duration::from_secs(10),
             trusted: TrustedHeaders::shared_default(),
+            cancel_on_disconnect: false,
         }
     }
 }

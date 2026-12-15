@@ -244,7 +244,9 @@ impl Validator for Assoc {
     /// Valid for an array that is empty or not a list, within the size limit. A
     /// value that cannot be encoded counts as 0 bytes.
     fn validate(&self, value: Input<'_>) -> Result<Verdict, Error> {
-        if !value.is_array() {
+        // A request's `{}` is decoded to an empty array, as any of its objects is.
+        let empty_object = matches!(value, Input::Json(serde_json::Value::Object(o)) if o.is_empty());
+        if !value.is_array() && !empty_object {
             return Ok(Verdict::INVALID);
         }
         // `strlen(json_encode($value))`: a failed encoding (`false`) is 0 bytes.
@@ -308,5 +310,23 @@ impl<V: Validator> Validator for Nullable<V> {
     /// The inner validator's type.
     fn kind(&self) -> Type {
         self.0.kind()
+    }
+}
+
+#[cfg(test)]
+mod assoc_tests {
+    use serde_json::json;
+
+    use super::Assoc;
+    use crate::object::Validator;
+
+    #[test]
+    fn a_request_s_empty_object_is_an_empty_array() {
+        let assoc = Assoc::default();
+        assert!(assoc.is_valid(&json!({})));
+        assert!(assoc.is_valid(&json!([])));
+        assert!(assoc.is_valid(&json!({"a": 1})));
+        assert!(!assoc.is_valid(&json!([1, 2])));
+        assert!(!assoc.is_valid(&json!("a")));
     }
 }

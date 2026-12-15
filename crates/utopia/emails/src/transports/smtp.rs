@@ -186,6 +186,8 @@ impl SmtpTransport {
                         recipient: recipient.clone(),
                         status: DeliveryStatus::Success,
                         error: None,
+                        code: None,
+                        permanent: false,
                     });
                 }
                 for (recipient, reply) in &result.rejected {
@@ -193,6 +195,8 @@ impl SmtpTransport {
                         recipient: recipient.clone(),
                         status: DeliveryStatus::Failed,
                         error: Some(reply.to_string()),
+                        code: Some(reply.code),
+                        permanent: reply.outcome() == Some(utopia_smtp::Outcome::Permanent),
                     });
                 }
 

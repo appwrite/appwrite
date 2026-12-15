@@ -17,6 +17,7 @@ import {
   VerifyDomainContent,
   dnsPendingVerificationError,
   domainVerificationError,
+  notVerifiedYetMessage,
   type DomainVerificationError,
 } from './VerifyDomainContent'
 
@@ -55,12 +56,9 @@ export function RetryDomainDialog({
         ruleId: rule.$id,
         organizationDomainId,
       })
-      if (
-        updatedRule.status === 'created' ||
-        updatedRule.status === 'unverified'
-      ) {
+      if (updatedRule.status === 'unverified') {
         setVerificationError(dnsPendingVerificationError(t))
-        toast.info(t('Not verified yet. Appwrite keeps checking.'))
+        toast.info(notVerifiedYetMessage(t, rule))
       } else if (updatedRule.status === 'verified') {
         toast.success(
           rule.status === 'verified'
@@ -77,7 +75,7 @@ export function RetryDomainDialog({
       setVerificationError(error)
       // The DNS banners hide a pending error, so say what the check found
       if (error.pending) {
-        toast.info(t('Not verified yet. Appwrite keeps checking.'), {
+        toast.info(notVerifiedYetMessage(t, rule), {
           description: getErrorMessage(err),
         })
       }

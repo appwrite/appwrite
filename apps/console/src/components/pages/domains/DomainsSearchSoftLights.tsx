@@ -7,7 +7,7 @@ type DomainsSearchBackgroundProps = {
 }
 
 /**
- * Dotted grid with static hero lights for the domains marketing search page.
+ * Static hero lights for the domains marketing search page.
  */
 export function DomainsSearchBackground({
   className,
@@ -21,11 +21,6 @@ export function DomainsSearchBackground({
       )}
       aria-hidden
     >
-      <div
-        className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px]"
-        aria-hidden
-      />
-
       <div className="absolute inset-0 z-[1] overflow-hidden">
         {spotlight ? (
           <div

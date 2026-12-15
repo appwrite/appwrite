@@ -5,7 +5,7 @@ pub mod hash;
 
 use std::collections::HashSet;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use utopia_database::validator::key::Key;
 use utopia_database::validator::uid::Uid;
 use utopia_validators::object::Validator;
@@ -64,6 +64,12 @@ pub fn uid() -> Uid {
     Uid::new(MAX_UID)
 }
 
+/// `new UID($dbForProject->getMaxUidLength())`: the modules that size ids by the project's adapter
+/// (Functions, Sites, Messaging) rather than the fixed 36 of [`uid`].
+pub fn uid_for(db: &utopia_database::Database) -> Uid {
+    Uid::new(db.max_uid_length())
+}
+
 /// `KeywordId($keyword)`: the keyword or a valid UID.
 #[derive(Debug, Clone, Copy)]
 pub struct KeywordId(pub &'static str);
@@ -116,18 +122,6 @@ pub struct Phone {
     pub allow_empty: bool,
 }
 
-impl Phone {
-    /// `^\+[1-9]\d{6,14}$` (PCRE `$` also matches before a final newline).
-    pub fn format_ok(value: &str) -> bool {
-        let v = value.strip_suffix('\n').unwrap_or(value);
-        let bytes = v.as_bytes();
-        if bytes.len() < 8 || bytes.len() > 16 || bytes[0] != b'+' {
-            return false;
-        }
-        (b'1'..=b'9').contains(&bytes[1]) && bytes[2..].iter().all(u8::is_ascii_digit)
-    }
-}
-
 impl Validator for Phone {
     fn description(&self) -> String {
         "Phone number must start with a '+' can have a maximum of fifteen digits.".to_owned()
@@ -140,7 +134,7 @@ impl Validator for Phone {
         if self.allow_empty && s.is_empty() {
             return true;
         }
-        Self::format_ok(s) && calling_code(s).is_some()
+        utopia_validators::phone(s.as_bytes()) && calling_code(s).is_some()
     }
 }
 
@@ -237,7 +231,7 @@ impl Validator for PasswordStrength {
         if self.number && !s.bytes().any(|b| b.is_ascii_digit()) {
             return false;
         }
-        if self.symbols && !s.chars().any(|c| !(c.is_alphanumeric() || c.is_whitespace())) {
+        if self.symbols && !symbol().is_match(s.as_bytes()) {
             return false;
         }
         true
@@ -290,10 +284,15 @@ pub fn personal_data_ok(
     }
     let pw = password.to_lowercase();
     let check = |needle: &str| !needle.is_empty() && pw.contains(&needle.to_lowercase());
-    if check(user_id) {
+    // PHP's `$field && strpos(...)` skips a falsy field, and "0" is falsy: a password with a 0 in it
+    // is not personal data because a field is "0".
+    fn field(value: Option<&str>) -> Option<&str> {
+        value.filter(|value| *value != "0")
+    }
+    if field(Some(user_id)).is_some_and(check) {
         return false;
     }
-    if let Some(email) = email {
+    if let Some(email) = field(email) {
         if check(email) {
             return false;
         }
@@ -303,17 +302,24 @@ pub fn personal_data_ok(
             return false;
         }
     }
-    if let Some(name) = name
-        && check(name)
-    {
+    if field(name).is_some_and(check) {
         return false;
     }
-    if let Some(phone) = phone
+    if let Some(phone) = field(phone)
         && (check(&phone.replace('+', "")) || check(phone))
     {
         return false;
     }
     !deny_list.iter().any(|term| check(term))
+}
+
+/// `PasswordStrength`'s symbol rule, `/[^\p{L}\p{N}\s]/u`, through PCRE2 as PHP runs it.
+fn symbol() -> &'static php_std::pcre::Regex {
+    static SYMBOL: std::sync::LazyLock<std::sync::Arc<php_std::pcre::Regex>> = std::sync::LazyLock::new(|| {
+        php_std::pcre::Regex::compiled(br"/[^\p{L}\p{N}\s]/u")
+            .unwrap_or_else(|e| panic!("invalid symbol pattern: {}", String::from_utf8_lossy(&e.message)))
+    });
+    &SYMBOL
 }
 
 /// Reads the common-password dictionary file (one password per line).
@@ -324,14 +330,6 @@ pub fn load_dictionary(path: &std::path::Path) -> HashSet<String> {
             tracing::warn!(path = %path.display(), error = %e, "password dictionary unavailable");
             HashSet::new()
         }
-    }
-}
-
-/// `Assoc` helper re-export for prefs.
-pub fn object_or_list(value: &Value) -> Map<String, Value> {
-    match value {
-        Value::Object(m) => m.clone(),
-        _ => Map::new(),
     }
 }
 
@@ -371,6 +369,34 @@ mod tests {
         assert_eq!(s.description(), "Password must be between 8 and 256 characters long, include an uppercase letter.");
         assert!(personal_data_ok(Some("secret-pass"), "user1", Some("zz@b.com"), Some("John"), None, false, &[]));
         assert!(!personal_data_ok(Some("john-secret"), "user1", None, Some("John"), None, false, &[]));
+    }
+
+    #[test]
+    fn personal_data_skips_a_zero_field() {
+        // A field of "0" is falsy in PHP and checks nothing; a "0" inside a longer field still counts.
+        assert!(personal_data_ok(Some("password01"), "0", Some("0"), Some("0"), Some("0"), false, &[]));
+        assert!(!personal_data_ok(Some("password01"), "user1", None, Some("d01"), None, false, &[]));
+        // A deny-list term is skipped only when empty, as `$term !== ''` does.
+        assert!(!personal_data_ok(Some("password01"), "user1", None, None, None, false, &["0".to_owned()]));
+    }
+
+    #[test]
+    fn personal_data_lowercases_unicode() {
+        assert!(!personal_data_ok(Some("xxjürgen99"), "user1", None, Some("JÜRGEN"), None, false, &[]));
+        assert!(!personal_data_ok(Some("ÄRGER-pass"), "user1", None, None, None, false, &["ärger".to_owned()]));
+    }
+
+    #[test]
+    fn symbols_are_neither_letters_numbers_nor_space() {
+        let s = PasswordStrength::from_policy(Some(&json!({"symbols": true})), false);
+        assert!(s.is_valid(&json!("abcdefgh!")));
+        // Ⓐ is So: alphabetic to Rust's `char::is_alphanumeric`, a symbol to `\p{L}`.
+        assert!(s.is_valid(&json!("abcdefghⒶ")));
+        // Letters, numbers and white space of any script are not symbols.
+        assert!(!s.is_valid(&json!("abcdefghé")));
+        assert!(!s.is_valid(&json!("abcdefgh٣")));
+        assert!(!s.is_valid(&json!("abcdefghⅫ")));
+        assert!(!s.is_valid(&json!("abcd efgh\u{3000}")));
     }
 
     #[test]

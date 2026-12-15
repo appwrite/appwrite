@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import { enableDatabaseFeatureFlags } from './feature-flags'
 import { acceptCookieBannerIfPresent } from './cookie-banner'
+import { clickInPage } from './ui'
 
 export type WizardDatabaseType =
   | 'TablesDB'
@@ -92,6 +93,27 @@ export async function selectServerlessSpecificationIfPresent(
     return
   }
   await selectFirstEnabledSpecification(page)
+}
+
+/**
+ * The wizard starts dedicated databases with replicas and PITR on. Turn both
+ * off so test databases provision fast and stay cheap.
+ */
+export async function turnOffDedicatedOptions(page: Page): Promise<void> {
+  const decrease = page.getByRole('button', { name: 'Decrease replica count' })
+  const shown = await decrease
+    .waitFor({ state: 'visible', timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!shown) return
+  while (await decrease.isEnabled()) {
+    await clickInPage(decrease)
+  }
+  const pitr = page.locator('#db-pitr')
+  if ((await pitr.getAttribute('aria-checked')) === 'true') {
+    await clickInPage(pitr)
+  }
+  await expect(pitr).toHaveAttribute('aria-checked', 'false')
 }
 
 export async function fillWizardDatabaseName(

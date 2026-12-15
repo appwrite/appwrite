@@ -24,6 +24,8 @@ where
     Fut: std::future::Future,
     Fut::Output: Send,
 {
+    // Cache keys hash the global filters, so a test registering one meanwhile would change them mid-test.
+    let _filters = super::fixtures::stable_filters();
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)

@@ -61,6 +61,7 @@ pub(crate) struct Leasable {
     json: bool,
     intercepts: RwLock<Intercepts>,
     before_save: Mutex<Option<(SaveMatcher, BoxFuture<'static, ()>)>>,
+    before_load: Mutex<Option<(String, BoxFuture<'static, ()>)>>,
     before_completion: Mutex<Option<BoxFuture<'static, ()>>>,
 }
 
@@ -126,6 +127,12 @@ impl Leasable {
             Some((Box::new(move |key: &str, _: &Value| key.contains(&fragment)), Box::pin(future)));
     }
 
+    /// Runs `future` before the next load of a key containing `fragment`
+    /// reads the store.
+    pub(crate) fn before_next_load(&self, fragment: &str, future: impl Future<Output = ()> + Send + 'static) {
+        *self.before_load.lock().unwrap() = Some((fragment.to_owned(), Box::pin(future)));
+    }
+
     /// Runs `future` before the next completion (a swap of a `#state`
     /// record that drops a writer) compares (PHP's
     /// `OwnershipCache::pauseNextActivation()`).
@@ -150,6 +157,12 @@ impl Leasable {
                 Err(utopia_cache::Error::Unavailable { message: "Completion unavailable".to_owned(), previous: None })
             })
         });
+    }
+
+    /// `recoverCompletions()`: completions (and every other swap) go
+    /// through again.
+    pub(crate) fn recover_completions(&self) {
+        self.intercepts.write().unwrap().swap = None;
     }
 
     /// `FailingRegistrationCache::failRegistrations()`: the next `count`
@@ -352,22 +365,15 @@ impl Leasable {
         self.state().fields.get(key).and_then(|f| f.get(&field)).map(|(_, v)| v.clone())
     }
 
-    /// Stores a raw value, bypassing the intercepts.
-    pub(crate) fn put(&self, key: &str, hash: &str, data: Value) {
-        let field = self.field(key, hash);
-        self.state().fields.entry(key.to_owned()).or_default().insert(field, (now(), data));
-    }
-}
-
-impl Adapter for Leasable {
-    fn load(&self, key: &str, ttl: i64, hash: &str) -> impl Future<Output = Result<Option<Value>>> + Send {
+    /// A load once any hook ran: counted, intercepted or read from the store.
+    fn load_now(&self, key: &str, ttl: i64, hash: &str) -> Result<Option<Value>> {
         {
             let mut state = self.state();
             state.operations += 1;
             *state.loads.entry(key.to_owned()).or_insert(0) += 1;
         }
         let intercepted = self.intercepts.read().unwrap().load.as_ref().and_then(|i| i(key, hash, &Value::Null));
-        let result = match intercepted {
+        match intercepted {
             Some(answer) => answer,
             None => {
                 let field = self.field(key, hash);
@@ -380,8 +386,32 @@ impl Adapter for Leasable {
                     _ => None,
                 })
             }
+        }
+    }
+
+    /// Stores a raw value, bypassing the intercepts.
+    pub(crate) fn put(&self, key: &str, hash: &str, data: Value) {
+        let field = self.field(key, hash);
+        self.state().fields.entry(key.to_owned()).or_default().insert(field, (now(), data));
+    }
+}
+
+impl Adapter for Leasable {
+    fn load(&self, key: &str, ttl: i64, hash: &str) -> impl Future<Output = Result<Option<Value>>> + Send {
+        let before = {
+            let mut hook = self.before_load.lock().unwrap();
+            match hook.as_ref() {
+                Some((fragment, _)) if key.contains(fragment.as_str()) => hook.take().map(|(_, f)| f),
+                _ => None,
+            }
         };
-        std::future::ready(result)
+        let (key, hash) = (key.to_owned(), hash.to_owned());
+        async move {
+            if let Some(before) = before {
+                before.await;
+            }
+            self.load_now(&key, ttl, &hash)
+        }
     }
 
     fn save(&self, key: &str, data: &Value, hash: &str, _ttl: i64) -> impl Future<Output = Result<bool>> + Send {

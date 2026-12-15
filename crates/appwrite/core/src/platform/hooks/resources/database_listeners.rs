@@ -36,12 +36,26 @@ pub struct UsageMetric {
     /// `addResourceMetric()`'s resource type and internal ID, over the
     /// request's (the project).
     pub resource: Option<(String, String)>,
+    /// The resource's ID, over the request's (the project's), when the metric was added after
+    /// `setResourceId()`.
+    pub resource_id: Option<String>,
 }
 
 impl UsageMetric {
     /// `addMetric()`: counted against the request's resource.
     pub fn new(key: &str, value: i64) -> Self {
-        UsageMetric { key: key.to_owned(), value, resource: None }
+        UsageMetric { key: key.to_owned(), value, resource: None, resource_id: None }
+    }
+
+    /// `addMetric()` after `setResource($kind)`, `setResourceId($id)` and
+    /// `setResourceInternalId($internal_id)`: counted against that resource.
+    pub fn of_resource(key: &str, value: i64, kind: &str, id: &str, internal_id: &str) -> Self {
+        UsageMetric {
+            key: key.to_owned(),
+            value,
+            resource: Some((kind.to_owned(), internal_id.to_owned())),
+            resource_id: Some(id.to_owned()),
+        }
     }
 }
 
@@ -80,11 +94,13 @@ impl Usage {
                     key: format!("{kind}.deployments"),
                     value,
                     resource: resource.clone(),
+                    resource_id: None,
                 });
                 listened.metrics.push(UsageMetric {
                     key: format!("{kind}.deployments.storage"),
                     value: size * value,
                     resource,
+                    resource_id: None,
                 });
             }
             _ => {}
@@ -104,8 +120,8 @@ impl Lifecycle for Usage {
         match event {
             Domain::DocumentCreated { collection, document } => self.track_document(collection, document, 1),
             Domain::DocumentDeleted { collection, document } => self.track_document(collection, document, -1),
-            Domain::DocumentBatchCreated { collection, count } => self.track_batch(collection, *count),
-            Domain::DocumentBatchDeleted { collection, count } => self.track_batch(collection, -count),
+            Domain::DocumentBatchCreated { collection, count, .. } => self.track_batch(collection, *count),
+            Domain::DocumentBatchDeleted { collection, count, .. } => self.track_batch(collection, -count),
             Domain::DocumentBatchUpserted { collection, created, .. } => self.track_batch(collection, *created),
             _ => {}
         }
@@ -226,10 +242,25 @@ mod usage_tests {
         }
         let owner = |kind: &str, id: &str| Some((kind.to_owned(), id.to_owned()));
         let expected = vec![
-            UsageMetric { key: "functions.deployments".into(), value: 1, resource: owner("function", "12") },
-            UsageMetric { key: "functions.deployments.storage".into(), value: 2048, resource: owner("function", "12") },
-            UsageMetric { key: "sites.deployments".into(), value: -1, resource: owner("site", "3") },
-            UsageMetric { key: "sites.deployments.storage".into(), value: -10, resource: owner("site", "3") },
+            UsageMetric {
+                key: "functions.deployments".into(),
+                value: 1,
+                resource: owner("function", "12"),
+                resource_id: None,
+            },
+            UsageMetric {
+                key: "functions.deployments.storage".into(),
+                value: 2048,
+                resource: owner("function", "12"),
+                resource_id: None,
+            },
+            UsageMetric { key: "sites.deployments".into(), value: -1, resource: owner("site", "3"), resource_id: None },
+            UsageMetric {
+                key: "sites.deployments.storage".into(),
+                value: -10,
+                resource: owner("site", "3"),
+                resource_id: None,
+            },
             UsageMetric::new("sessions", 1),
         ];
         assert_eq!(lock(&listened).metrics, expected);

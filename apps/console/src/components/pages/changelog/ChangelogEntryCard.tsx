@@ -9,6 +9,9 @@ type ChangelogEntryCardProps = {
 }
 
 export function ChangelogEntryCard({ entry }: ChangelogEntryCardProps) {
+  // A tag without a label would render as an empty pill.
+  const labeledTags = entry.parsedTags.filter((tag) => TAG_LABELS[tag])
+
   return (
     <article className="grid min-w-0 gap-5">
       <time
@@ -45,9 +48,9 @@ export function ChangelogEntryCard({ entry }: ChangelogEntryCardProps) {
         </h2>
         <ChangelogMarkdown content={entry.content} />
         
-        {entry.parsedTags.length > 0 && (
+        {labeledTags.length > 0 && (
           <div className="mt-6 flex flex-wrap gap-2">
-            {entry.parsedTags.map((tag) => (
+            {labeledTags.map((tag) => (
               <span
                 key={tag}
                 className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-muted/50 text-muted-foreground border border-border/50"

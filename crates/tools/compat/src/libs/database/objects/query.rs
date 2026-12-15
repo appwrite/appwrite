@@ -459,12 +459,12 @@ fn query_static(method: &str, a: &Args) -> R<Option<Obj>> {
             Query::parse_query(&value::to_query_array(&raw), a.bool_or("allowRaw", false)?)?.into_obj()
         }
         "parseQueries" => {
-            // `Values::queries` has parsed the strings already, so PHP's
-            // `parse(string)` is handed a query.
+            // `Values::queries` has parsed the strings already, so the
+            // extension's `parse(string)` is handed a query.
             if !a.queries("queries")?.is_empty() {
                 return Err(Fail::Error(Error::new(
                     Kind::TypeError,
-                    "Utopia\\Database\\Query::parse(): Argument #1 ($query) must be of type string, Utopia\\Database\\Query given, called in /usr/src/code/packages/query/src/Query.php on line 361",
+                    "Utopia\\Query\\Query::parse(): Argument #1 ($query) must be of type string",
                 )));
             }
             Vec::<Query>::new().into_obj()

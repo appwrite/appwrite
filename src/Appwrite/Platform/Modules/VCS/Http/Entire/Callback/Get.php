@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Entire\Callback;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
@@ -25,6 +26,7 @@ class Get extends Action
 {
     use HTTP;
     use AppwritePermission;
+    use Ownership;
 
     public static function getName()
     {
@@ -173,31 +175,40 @@ class Get extends Action
             }
         }
 
-        $projectInternalId = $project->getSequence();
+        $installation = $this->writeInstallationAsMember($dbForPlatform, $authorization, $user, $projectId, function (Document $project) use ($dbForPlatform, $providerInstallationId, $projectId, $organization): Document {
+            $projectInternalId = $project->getSequence();
 
-        $installation = $dbForPlatform->findOne('installations', [
-            Query::equal('providerInstallationId', [$providerInstallationId]),
-            Query::equal('projectInternalId', [$projectInternalId]),
-            Query::equal('provider', ['entire']),
-        ]);
+            $installation = $dbForPlatform->findOne('installations', [
+                Query::equal('providerInstallationId', [$providerInstallationId]),
+                Query::equal('projectInternalId', [$projectInternalId]),
+                Query::equal('provider', ['entire']),
+            ]);
 
-        if ($installation->isEmpty()) {
-            $teamId = $project->getAttribute('teamId', '');
+            if ($installation->isEmpty()) {
+                $teamId = $project->getAttribute('teamId', '');
 
-            $installation = $dbForPlatform->createDocument('installations', new Document([
-                '$id' => Id::unique(),
-                '$permissions' => $this->getPermissions($teamId, $projectId),
-                'providerInstallationId' => $providerInstallationId,
-                'projectId' => $projectId,
-                'projectInternalId' => $projectInternalId,
-                'provider' => 'entire',
-                'organization' => $organization,
-                'personal' => false,
-            ]));
-        } else {
-            $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
-                'organization' => $organization,
-            ]));
+                $installation = $dbForPlatform->createDocument('installations', new Document([
+                    '$id' => Id::unique(),
+                    '$permissions' => $this->getPermissions($teamId, $projectId),
+                    'providerInstallationId' => $providerInstallationId,
+                    'projectId' => $projectId,
+                    'projectInternalId' => $projectInternalId,
+                    'provider' => 'entire',
+                    'organization' => $organization,
+                    'personal' => false,
+                ]));
+            } else {
+                $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+                    'organization' => $organization,
+                ]));
+            }
+
+            return $installation;
+        });
+
+        if ($installation === null) {
+            $this->failure($response, $redirectFailure, 'You are no longer a member of the organization that owns this project. Please restart the installation from the Appwrite Console.', Exception::USER_UNAUTHORIZED);
+            return;
         }
 
         $response

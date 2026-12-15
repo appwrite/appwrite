@@ -30,6 +30,8 @@ final readonly class Cycle
      */
     public const int LEASE = 60;
 
+    public int $period;
+
     public int $interval;
 
     public int $slots;
@@ -43,6 +45,7 @@ final readonly class Cycle
             throw new \InvalidArgumentException('Maintenance period must be at least 1 second, got ' . $period);
         }
 
+        $this->period = $period;
         $this->interval = \min(self::INTERVAL, $period);
         $this->slots = \intdiv($period, $this->interval);
     }

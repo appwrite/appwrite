@@ -12,8 +12,13 @@ use ext_php_rs::types::{ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecutorGlobals, ce};
 use utopia_emails::{Error, Lists};
 
+use crate::libraries::Library;
 use crate::string::Value;
 use crate::string::{Bytes, PhpString};
+
+/// `emails`: `Utopia\Emails\Email`, which builds a `Utopia\Domains\Domain`.
+pub const LIBRARY: Library =
+    Library { name: "emails", needs: &["domains"], classes: |module| module.class::<Email>(), ..Library::NONE };
 
 /// A PHP string of `bytes`.
 pub(crate) fn string(bytes: &[u8]) -> Zval {

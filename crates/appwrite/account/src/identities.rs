@@ -1,0 +1,386 @@
+//! What an external sign-in does to the account it lands on (`Utopia/Database/Documents/User.php`
+//! and `Modules/Account/Base.php`): the claim of an account by the verified owner of its address,
+//! the checks that the account is still the one the request read, the identity it links, and
+//! the undoing of a sign-in whose link did not hold.
+
+use utopia_database::{Document, Kind, PermissionType, Query, Value};
+
+use appwrite_core::database::documents::{self, Attributes, User};
+use appwrite_core::database::users::Metadata;
+use appwrite_core::platform::Context;
+use appwrite_core::{ErrorType, Result};
+
+type DbResult<T> = utopia_database::Result<T>;
+
+/// What `new Email($providerEmail)` tells of a provider's address, and the address an account
+/// keeps of it (`parseEmail()`): its local part canonical when the project wants canonical
+/// addresses and the provider verified it, its domain the provider's.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ParsedEmail {
+    /// The address to store.
+    pub email: String,
+    /// The addresses an existing account may have it as.
+    pub emails: Vec<String>,
+    pub canonical: Option<String>,
+    pub is_canonical: Option<bool>,
+    pub is_corporate: Option<bool>,
+    pub is_disposable: Option<bool>,
+    pub is_free: Option<bool>,
+    /// The local part was made canonical.
+    pub canonicalize: bool,
+}
+
+impl ParsedEmail {
+    /// `$emailMetadata` before a provider's address is parsed: every attribute `null`.
+    pub(crate) fn unparsed(email: &str) -> Self {
+        Self { email: email.to_owned(), emails: vec![email.to_owned()], ..Self::default() }
+    }
+
+    /// `None` where PHP's `Email` throws (`GENERAL_INVALID_EMAIL`).
+    pub(crate) fn parse(context: &Context, provider_email: &str, verified: bool) -> Option<Self> {
+        let meta = Metadata::parse(provider_email)?;
+        let canonical = meta.canonical.clone().unwrap_or_default();
+        let canonicalize = context.plan_allows("supportsCanonicalEmailValidation")
+            && context.project.auth_bool("canonicalEmails", false)
+            && verified;
+        let lower = provider_email.to_lowercase();
+        let email = if canonicalize {
+            let local = canonical.split('@').next().unwrap_or("");
+            let domain = lower.split_once('@').map(|(_, domain)| domain).unwrap_or("");
+            format!("{local}@{domain}")
+        } else {
+            provider_email.to_owned()
+        };
+        // Matched by the provider's own address only, never by a cross-domain canonical form.
+        let mut emails: Vec<String> = Vec::new();
+        for candidate in [email.clone(), provider_email.to_owned(), lower] {
+            if !php_empty(&candidate) && !emails.contains(&candidate) {
+                emails.push(candidate);
+            }
+        }
+        Some(Self {
+            is_canonical: Some(email.to_lowercase() == canonical),
+            canonical: Some(canonical),
+            is_corporate: meta.is_corporate,
+            is_disposable: meta.is_disposable,
+            is_free: meta.is_free,
+            emails,
+            email,
+            canonicalize,
+        })
+    }
+
+    /// The first email policy the address breaks (`assertEmailPolicy()`), each where the plan
+    /// supports it.
+    pub(crate) fn policy(&self, context: &Context) -> Option<ErrorType> {
+        let project = &context.project;
+        let on = |flag: &str, setting: &str| context.plan_allows(flag) && project.auth_bool(setting, false);
+        if on("supportsDisposableEmailValidation", "disposableEmails") && self.is_disposable == Some(true) {
+            return Some(ErrorType::UserEmailDisposable);
+        }
+        // A canonical local part was already applied, keeping the provider's domain.
+        if on("supportsCanonicalEmailValidation", "canonicalEmails")
+            && self.is_canonical == Some(false)
+            && !self.canonicalize
+        {
+            return Some(ErrorType::UserEmailNotCanonical);
+        }
+        if on("supportsFreeEmailValidation", "freeEmails") && self.is_free == Some(true) {
+            return Some(ErrorType::UserEmailFree);
+        }
+        if on("supportsCorporateEmailValidation", "corporateEmails") && self.is_corporate != Some(true) {
+            return Some(ErrorType::UserEmailNotCorporate);
+        }
+        None
+    }
+
+    /// The `emailCanonical` and `emailIs*` attributes.
+    pub(crate) fn apply(&self, document: &mut Document) {
+        let flag = |b: Option<bool>| b.map(Value::Bool).unwrap_or(Value::Null);
+        document.put("emailCanonical", self.canonical.as_deref().map(Value::from).unwrap_or(Value::Null));
+        document.put("emailIsCanonical", flag(self.is_canonical));
+        document.put("emailIsCorporate", flag(self.is_corporate));
+        document.put("emailIsDisposable", flag(self.is_disposable));
+        document.put("emailIsFree", flag(self.is_free));
+    }
+}
+
+/// A document key as text.
+fn key_text(key: utopia_database::value::KeyRef<'_>) -> String {
+    match key {
+        utopia_database::value::KeyRef::Int(index) => index.to_string(),
+        utopia_database::value::KeyRef::Str(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// PHP `empty()` of a string.
+pub(crate) fn php_empty(text: &str) -> bool {
+    text.is_empty() || text == "0"
+}
+
+/// `(new Email($a))->getDomain() === (new Email($b))->getDomain()`; `None` where `Email` throws.
+pub(crate) fn same_domain(a: &str, b: &str) -> Option<bool> {
+    let a = utopia_emails::Email::new(a).ok()?;
+    let b = utopia_emails::Email::new(b).ok()?;
+    Some(a.domain() == b.domain())
+}
+
+/// `User::claim($dbForProject, $user, $project)` for a proven email address: under the user row
+/// lock, an account whose address is still the one read and not yet verified has every other
+/// way in revoked and the address verified. `user` becomes the locked row. Whether it revoked.
+pub(crate) async fn claim(context: &mut Context, user: &mut User) -> Result<bool> {
+    let db = context.db()?;
+    let console = context.project.is_console();
+    let address = user.email.clone();
+    let id = user.id.clone();
+    let unchecked = db.authorization();
+    let outcome = unchecked
+        .skip(Box::pin(db.with_transaction(|| {
+            let db = db.clone();
+            let id = id.clone();
+            let address = address.clone();
+            async move {
+                let locked = db.get_document("users", &id, Vec::new(), true).await?;
+                if locked.is_empty() {
+                    return Ok(None);
+                }
+                let mut held = User::from(&locked);
+                // The proof covers the address read, not one the account moved to since. A blocked
+                // account keeps its credentials.
+                if held.email != address || held.status == Some(false) {
+                    return Ok(Some((held, false)));
+                }
+                let mut claimed = false;
+                if held.email_verification != Some(true) {
+                    held.revoke_credentials(&db, console, "email")
+                        .await
+                        .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
+                    let mut verified = Document::default();
+                    verified.put("emailVerification", Value::Bool(true));
+                    db.update_document("users", &id, verified).await?;
+                    claimed = true;
+                }
+                held.email_verification = Some(true);
+                Ok(Some((held, claimed)))
+            }
+        })))
+        .await?;
+    Ok(match outcome {
+        Some((held, claimed)) => {
+            *user = held;
+            claimed
+        }
+        None => false,
+    })
+}
+
+/// `User::lockUnchanged($dbForProject, $snapshot, $grounds)`: takes the user row lock, and holds
+/// whether the account still has the addresses, verifications and MFA the request read, and
+/// what it got in through (a session or an identity) still exists.
+pub(crate) async fn lock_unchanged(
+    db: &utopia_database::Database,
+    snapshot: &User,
+    grounds: &[(&'static str, String)],
+) -> DbResult<bool> {
+    let unchecked = db.authorization();
+    let locked = unchecked.skip(db.get_document("users", &snapshot.id, Vec::new(), true)).await?;
+    if locked.is_empty() || locked.boolean("status") == Some(false) {
+        return Ok(false);
+    }
+    let held = User::from(&locked);
+    if held.email.unwrap_or_default() != snapshot.email.clone().unwrap_or_default()
+        || held.phone.unwrap_or_default() != snapshot.phone.clone().unwrap_or_default()
+    {
+        return Ok(false);
+    }
+    let flags = |user: &User| {
+        [user.email_verification.unwrap_or(false), user.phone_verification.unwrap_or(false), user.mfa.unwrap_or(false)]
+    };
+    if flags(&User::from(&locked)) != flags(snapshot) {
+        return Ok(false);
+    }
+    for (collection, id) in grounds {
+        if unchecked.skip(db.get_document(collection, id, Vec::new(), true)).await?.is_empty() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// `User::reserveEmailTarget($dbForProject, $user, $email)`: the email target of an address the
+/// sign-in fills in, unless the account has it already. Another user's target is a duplicate.
+pub(crate) async fn reserve_email_target(
+    db: &utopia_database::Database,
+    user: &User,
+    email: &str,
+) -> DbResult<Option<Document>> {
+    let existing = db.authorization().skip(db.find_one("targets", vec![Query::equal("identifier", [email])])).await?;
+    if !existing.is_empty() {
+        if existing.string_or_empty("userInternalId") != user.sequence.to_string() {
+            return Err(utopia_database::Error::new(
+                Kind::Duplicate,
+                "The address is already a target of another user",
+            ));
+        }
+        return Ok(None);
+    }
+    db.create_document("targets", appwrite_core::database::users::new_target(user, "email", email)).await.map(Some)
+}
+
+/// The account attributes an address carries with it.
+const ADDRESS: [&str; 7] = [
+    "email",
+    "emailVerification",
+    "emailCanonical",
+    "emailIsCanonical",
+    "emailIsCorporate",
+    "emailIsDisposable",
+    "emailIsFree",
+];
+
+/// `User::revertSignIn($dbForProject, $snapshot, $changes, $target)`: under the user row lock,
+/// what the sign-in changed goes back where nothing changed it since. The address and what is
+/// recorded of it go back together or not at all, and with them the target reserved for it.
+pub(crate) async fn revert_sign_in(
+    db: &utopia_database::Database,
+    snapshot: &Document,
+    changes: &Document,
+    target: Option<&Document>,
+) -> DbResult<()> {
+    let unchecked = db.authorization();
+    let locked = unchecked.skip(db.get_document("users", snapshot.id(), Vec::new(), true)).await?;
+    if locked.is_empty() {
+        return Ok(());
+    }
+    let unchanged = |key: &str| locked.get(key) == changes.get(key);
+    let keys: Vec<String> = changes.keys().map(key_text).collect();
+    let address: Vec<&String> = keys.iter().filter(|key| ADDRESS.contains(&key.as_str())).collect();
+    let release = !address.is_empty() && address.iter().all(|key| unchanged(key));
+    let mut revert = Document::default();
+    let mut any = false;
+    for key in &keys {
+        let before = snapshot.get(key).cloned().unwrap_or(Value::Null);
+        if Some(&before) == changes.get(key) {
+            continue;
+        }
+        let revertible = if ADDRESS.contains(&key.as_str()) { release } else { unchanged(key) };
+        if revertible {
+            revert.put(key.clone(), before);
+            any = true;
+        }
+    }
+    if any {
+        unchecked.skip(db.update_document("users", locked.id(), revert)).await?;
+    }
+    if let Some(target) = target
+        && (address.is_empty() || release)
+    {
+        unchecked
+            .skip(async {
+                if !db.get_document("targets", target.id(), Vec::new(), false).await?.is_empty() {
+                    db.delete_document("targets", target.id()).await?;
+                }
+                Ok::<(), utopia_database::Error>(())
+            })
+            .await?;
+    }
+    Ok(())
+}
+
+/// `identityEmailTaken()`: another user's identity has `email`.
+async fn identity_email_taken(db: &utopia_database::Database, email: &str, user_internal_id: &str) -> DbResult<bool> {
+    if email.is_empty() {
+        return Ok(false);
+    }
+    let queries =
+        vec![Query::equal("providerEmail", [email]), Query::not_equal("userInternalId", user_internal_id.to_owned())];
+    Ok(!db.find_one("identities", queries).await?.is_empty())
+}
+
+/// `User::confirmIdentity($dbForProject, $identity)`: the link holds unless another user's
+/// identity has its address, in which case it is deleted.
+pub(crate) async fn confirm_identity(db: &utopia_database::Database, identity: &Document) -> DbResult<bool> {
+    let email = identity.string_or_empty("providerEmail");
+    if !identity_email_taken(db, &email, &identity.string_or_empty("userInternalId")).await? {
+        return Ok(true);
+    }
+    db.authorization().skip(db.delete_document("identities", identity.id())).await?;
+    Ok(false)
+}
+
+/// `writeIdentity()`: the identity `(provider, provider_uid)` of `user` updated with `changes`
+/// when it exists, else created with `attributes`. The created identity, or `None`; `Err` with
+/// `Ok(GENERAL_BAD_REQUEST)` inside when another user's identity has the address.
+pub(crate) async fn write_identity(
+    db: &utopia_database::Database,
+    user: &User,
+    provider: &str,
+    provider_uid: &str,
+    provider_email: &str,
+    attributes: &Document,
+    changes: &Document,
+) -> DbResult<std::result::Result<Option<Document>, ErrorType>> {
+    let sequence = user.sequence.to_string();
+    let identity = db
+        .find_one(
+            "identities",
+            vec![
+                Query::equal("userInternalId", [sequence.as_str()]),
+                Query::equal("provider", [provider]),
+                Query::equal("providerUid", [provider_uid]),
+            ],
+        )
+        .await?;
+    if !identity.is_empty() {
+        if !changes.is_empty() {
+            db.update_document("identities", identity.id(), changes.clone()).await?;
+        }
+        return Ok(Ok(None));
+    }
+    let mut identity = Document::default();
+    identity.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
+    identity.put("$permissions", appwrite_core::database::users::user_permissions(&user.id));
+    identity.put("userInternalId", documents::internal_id(user.sequence));
+    identity.put("userId", Value::from(user.id.as_str()));
+    identity.put("provider", Value::from(provider));
+    identity.put("providerUid", Value::from(provider_uid));
+    identity.put("providerEmail", Value::from(provider_email));
+    for (key, value) in attributes.iter() {
+        identity.put(key_text(key), value.clone());
+    }
+    // `User::linkIdentity()`: the ordinary conflict is refused without writing a row.
+    if identity_email_taken(db, provider_email, &sequence).await? {
+        return Ok(Err(ErrorType::GeneralBadRequest));
+    }
+    let created = db.create_document("identities", identity).await?;
+    if !confirm_identity(db, &created).await? {
+        return Ok(Err(ErrorType::GeneralBadRequest));
+    }
+    Ok(Ok(Some(created)))
+}
+
+/// `dropNewUser()`: the user and email target a sign-in created, deleted when what it went on to
+/// link did not hold.
+pub(crate) async fn drop_new_user(
+    context: &mut Context,
+    user: Option<&Document>,
+    target: Option<&Document>,
+) -> Result<()> {
+    let Some(user) = user else { return Ok(()) };
+    let db = context.db()?;
+    db.authorization()
+        .skip(async {
+            if let Some(target) = target {
+                db.delete_document("targets", target.id()).await?;
+            }
+            db.delete_document("users", user.id()).await?;
+            Ok::<(), utopia_database::Error>(())
+        })
+        .await?;
+    Ok(())
+}
+
+/// `$dbForProject->find($collection, $queries)` is not empty.
+pub(crate) async fn any(db: &utopia_database::Database, collection: &str, queries: Vec<Query>) -> Result<bool> {
+    Ok(!db.find(collection, queries, PermissionType::Read).await?.is_empty())
+}

@@ -22,13 +22,13 @@ Under **Settings** > **Git**, click **View reviews** to open the function's or s
 
 # The Reviews tab {% #reviews-tab %}
 
-The **Reviews** tab of a function or site has the **Code review** card at the top, and lists the reviews of pull requests that change files in its root directory. Reviews of pull requests that only change other parts of the repository aren't listed, so a function in `functions/api` and a site in `apps/web` each see their own.
-
 {% only_dark %}
 ![Reviews tab of a function with the Code review card and the reviews of pull requests that change files in its root directory](/images/docs/reviews/dark/function-reviews.avif)
 {% /only_dark %}
 {% only_light %}
 ![Reviews tab of a function with the Code review card and the reviews of pull requests that change files in its root directory](/images/docs/reviews/function-reviews.avif)
 {% /only_light %}
+
+The **Reviews** tab of a function or site has the **Code review** card at the top, and lists the reviews of pull requests that change files in its root directory. Reviews of pull requests that only change other parts of the repository aren't listed, so a function in `functions/api` and a site in `apps/web` each see their own.
 
 Open a review to see its summary, findings, and trace. See [Review results](/docs/products/reviews/results).

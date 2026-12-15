@@ -16,24 +16,27 @@ use crate::Error;
 /// position instead of the option.
 ///
 /// ```
-/// use utopia_balancer::{Algorithm, Candidate, Error};
+/// use utopia_balancer::{Algorithm, Error};
 ///
-/// /// The option with the lowest `cpu`.
+/// struct Worker {
+///     cpu: u8,
+/// }
+///
+/// /// The worker with the lowest `cpu`.
 /// struct Idlest;
 ///
-/// impl Algorithm<Candidate> for Idlest {
+/// impl Algorithm<Worker> for Idlest {
 ///     fn name(&self) -> &str {
 ///         "Idlest"
 ///     }
 ///
-///     fn pick(&mut self, options: &[&Candidate]) -> Result<Option<usize>, Error> {
-///         let cpu = |c: &Candidate| c.get("cpu").map_or(i64::MAX, |v| v.to_double() as i64);
-///         Ok((0..options.len()).min_by_key(|&i| cpu(options[i])))
+///     fn pick(&mut self, options: &[&Worker]) -> Result<Option<usize>, Error> {
+///         Ok((0..options.len()).min_by_key(|&i| options[i].cpu))
 ///     }
 /// }
 ///
-/// let busy = Candidate::from([("cpu", 80.into())]);
-/// let idle = Candidate::from([("cpu", 5.into())]);
+/// let busy = Worker { cpu: 80 };
+/// let idle = Worker { cpu: 5 };
 /// assert_eq!(Idlest.pick(&[&busy, &idle])?, Some(1));
 /// # Ok::<(), Error>(())
 /// ```
@@ -121,7 +124,27 @@ impl<T: ?Sized> Algorithm<T> for Last {
     }
 }
 
-/// A uniformly random option, from PHP's Mersenne Twister.
+/// Draws a number in a range: where [`Random`] gets its picks from.
+///
+/// [`Mt19937`] is PHP's Mersenne Twister owned by one [`Random`]; implement it
+/// to draw from somewhere else, such as the process-wide engine PHP's
+/// `mt_srand()` seeds.
+pub trait Source {
+    /// A uniformly random integer from `min` to `max`, both included.
+    ///
+    /// PHP: `mt_rand($min, $max)`, as `array_rand()` draws an index.
+    fn range(&mut self, min: i64, max: i64) -> i64;
+}
+
+impl Source for Mt19937 {
+    /// [`Mt19937::range`].
+    fn range(&mut self, min: i64, max: i64) -> i64 {
+        Mt19937::range(self, min, max)
+    }
+}
+
+/// A uniformly random option, from PHP's Mersenne Twister or another
+/// [`Source`].
 ///
 /// [`Random::seeded`] replays exactly what PHP picks after `mt_srand($seed)`,
 /// so a choice can be reproduced in tests and compared with PHP.
@@ -153,8 +176,8 @@ impl<T: ?Sized> Algorithm<T> for Last {
 /// }
 /// ```
 #[derive(Debug, Clone)]
-pub struct Random {
-    rng: Mt19937,
+pub struct Random<S = Mt19937> {
+    source: S,
 }
 
 impl Random {
@@ -162,12 +185,19 @@ impl Random {
     ///
     /// PHP: `new Random()`, on the default engine PHP seeds at startup.
     pub fn new() -> Self {
-        Random { rng: Mt19937::from_entropy() }
+        Random { source: Mt19937::from_entropy() }
     }
 
     /// Picks that PHP makes after `mt_srand($seed)`.
     pub fn seeded(seed: i64) -> Self {
-        Random { rng: Mt19937::new(seed) }
+        Random { source: Mt19937::new(seed) }
+    }
+}
+
+impl<S: Source> Random<S> {
+    /// Picks drawn from `source`.
+    pub fn with_source(source: S) -> Self {
+        Random { source }
     }
 }
 
@@ -178,17 +208,21 @@ impl Default for Random {
     }
 }
 
-impl<T: ?Sized> Algorithm<T> for Random {
+impl<T: ?Sized, S: Source> Algorithm<T> for Random<S> {
     /// `Random`.
     fn name(&self) -> &str {
         "Random"
     }
 
-    /// A random position. Without options this is an [`Error::Value`].
+    /// A random position, from one draw. Without options this is an
+    /// [`Error::Value`], and nothing is drawn.
     ///
     /// PHP: `array_rand()` throws a `ValueError` for an empty array.
     fn pick(&mut self, options: &[&T]) -> Result<Option<usize>, Error> {
-        self.rng.array_rand(options.len()).map(Some).map_err(|e| Error::Value(e.message))
+        if options.is_empty() {
+            return Err(Error::Value("array_rand(): Argument #1 ($array) must not be empty".to_owned()));
+        }
+        Ok(Some(self.source.range(0, options.len() as i64 - 1) as usize))
     }
 }
 
@@ -252,6 +286,29 @@ impl RoundRobin {
         self.index = last_index;
         self
     }
+
+    /// The key after the last one when `has` it, else key `0` (and the index
+    /// back at `0`) when `has` that, else `None`. [`Algorithm::pick`] is this
+    /// over the positions of a list; this is it over any keys, as PHP's
+    /// `run()` looks up `$options[$index]` in arrays with holes or other keys.
+    ///
+    /// PHP: an index at `PHP_INT_MAX` cannot be incremented (a `TypeError`
+    /// for the typed property); that is [`Error::Type`] here, with the index
+    /// left as it was.
+    pub fn pick_key(&mut self, has: impl Fn(i64) -> bool) -> Result<Option<i64>, Error> {
+        let Some(next) = self.index.checked_add(1) else {
+            return Err(Error::Type(
+                "Cannot increment property Utopia\\Balancer\\Algorithm\\RoundRobin::$index of type int past its maximal value"
+                    .to_owned(),
+            ));
+        };
+        if has(next) {
+            self.index = next;
+            return Ok(Some(next));
+        }
+        self.index = 0;
+        Ok(has(0).then_some(0))
+    }
 }
 
 impl<T: ?Sized> Algorithm<T> for RoundRobin {
@@ -262,25 +319,9 @@ impl<T: ?Sized> Algorithm<T> for RoundRobin {
 
     /// The position after the last one, or the first when that is past the
     /// end (or before the start). Without options the index resets to `0`
-    /// and nothing is picked.
-    ///
-    /// PHP: an index at `PHP_INT_MAX` cannot be incremented (a `TypeError`
-    /// for the typed property); that is [`Error::Type`] here, with the index
-    /// left as it was.
+    /// and nothing is picked. See [`RoundRobin::pick_key`].
     fn pick(&mut self, options: &[&T]) -> Result<Option<usize>, Error> {
-        let Some(next) = self.index.checked_add(1) else {
-            return Err(Error::Type(
-                "Cannot increment property Utopia\\Balancer\\Algorithm\\RoundRobin::$index of type int past its maximal value"
-                    .to_owned(),
-            ));
-        };
-        if let Ok(position) = usize::try_from(next)
-            && position < options.len()
-        {
-            self.index = next;
-            return Ok(Some(position));
-        }
-        self.index = 0;
-        Ok(if options.is_empty() { None } else { Some(0) })
+        let len = options.len();
+        Ok(self.pick_key(|key| usize::try_from(key).is_ok_and(|position| position < len))?.map(|key| key as usize))
     }
 }

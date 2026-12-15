@@ -24,6 +24,8 @@ use super::leaf::{
     self, Method, NUMBER, PRIVATE, PUBLIC, TYPE_BOOLEAN, TYPE_FLOAT, TYPE_INTEGER, TYPE_MIXED, VALUE, VALUE_MIXED,
     build, is_array, set_bool, set_built, set_literal, set_str, stored, this, type_string, value_arg,
 };
+use crate::ffi::_is_numeric_string_ex;
+use crate::panic::guarded;
 
 /// The descriptions the classes return as they are.
 static BOOLEAN_DESCRIPTION: Literal = Literal::new("Value must be a valid boolean");
@@ -44,23 +46,27 @@ fn patch(class: &ClassEntry, methods: &[Method], tables: ArgInfoTables) {
     leaf::patch(class, methods, tables, UNPROMOTED);
 }
 
-// Boolean -------------------------------------------------------------------------------
-
 static BOOLEAN: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static BOOLEAN_LOOSE: Property = Property::new("loose");
 
 const BOOLEAN_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: boolean_construct,
+        handler: guarded!(boolean_construct),
         flags: PUBLIC,
         params: &[("loose", MAY_BE_BOOL, Some("false"))],
         returns: 0,
     },
-    Method { name: "getDescription", handler: boolean_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: boolean_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: boolean_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(boolean_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(boolean_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isValid", handler: guarded!(boolean_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
 ];
 
 fn boolean_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -91,23 +97,21 @@ fn loose(ex: &mut ExecuteData, scope: &ClassEntry, property: &Property) -> Optio
     get(scope, this(ex)?, property).map(|value| engine::truthy(&value))
 }
 
-extern "C" fn boolean_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn boolean_construct(ex: &mut ExecuteData, _: &mut Zval) {
     loose_construct(ex, stored(&BOOLEAN), &BOOLEAN_LOOSE);
 }
-extern "C" fn boolean_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn boolean_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &BOOLEAN_DESCRIPTION);
 }
-extern "C" fn boolean_type(_: &mut ExecuteData, retval: &mut Zval) {
+fn boolean_type(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_BOOLEAN);
 }
-extern "C" fn boolean_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn boolean_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Boolean::isValid") else { return };
     // `$this->loose && ...`: PHP reads the property first, for every value.
     let Some(loose) = loose(ex, stored(&BOOLEAN), &BOOLEAN_LOOSE) else { return };
     set_bool(retval, utopia_validators::boolean(loose, input(value)));
 }
-
-// FloatValidator ------------------------------------------------------------------------
 
 static FLOAT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static FLOAT_LOOSE: Property = Property::new("loose");
@@ -115,15 +119,27 @@ static FLOAT_LOOSE: Property = Property::new("loose");
 const FLOAT_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: float_construct,
+        handler: guarded!(float_construct),
         flags: PUBLIC,
         params: &[("loose", MAY_BE_BOOL, Some("false"))],
         returns: 0,
     },
-    Method { name: "getDescription", handler: float_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: float_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: float_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(float_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(float_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(float_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn float_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -132,22 +148,20 @@ fn float_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, FLOAT_METHODS, tables);
 }
 
-extern "C" fn float_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn float_construct(ex: &mut ExecuteData, _: &mut Zval) {
     loose_construct(ex, stored(&FLOAT), &FLOAT_LOOSE);
 }
-extern "C" fn float_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn float_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &FLOAT_DESCRIPTION);
 }
-extern "C" fn float_type(_: &mut ExecuteData, retval: &mut Zval) {
+fn float_type(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_FLOAT);
 }
-extern "C" fn float_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn float_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\FloatValidator::isValid") else { return };
     let Some(loose) = loose(ex, stored(&FLOAT), &FLOAT_LOOSE) else { return };
     set_bool(retval, utopia_validators::float(loose, input(value)));
 }
-
-// Integer -------------------------------------------------------------------------------
 
 static INTEGER: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static INTEGER_BITS: Property = Property::new("bits");
@@ -157,7 +171,7 @@ static INTEGER_LOOSE: Property = Property::new("loose");
 const INTEGER_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: integer_construct,
+        handler: guarded!(integer_construct),
         flags: PUBLIC,
         params: &[
             ("loose", MAY_BE_BOOL, Some("false")),
@@ -166,15 +180,33 @@ const INTEGER_METHODS: &[Method] = &[
         ],
         returns: 0,
     },
-    Method { name: "getDescription", handler: integer_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: integer_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getBits", handler: integer_bits, flags: PUBLIC, params: &[], returns: MAY_BE_LONG },
-    Method { name: "isUnsigned", handler: integer_unsigned, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getFormat", handler: integer_format, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getMin", handler: integer_min, flags: PRIVATE, params: &[], returns: MAY_BE_LONG },
-    Method { name: "getMax", handler: integer_max, flags: PRIVATE, params: &[], returns: MAY_BE_LONG },
-    Method { name: "isValid", handler: integer_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(integer_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(integer_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "getBits", handler: guarded!(integer_bits), flags: PUBLIC, params: &[], returns: MAY_BE_LONG },
+    Method {
+        name: "isUnsigned",
+        handler: guarded!(integer_unsigned),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "getFormat", handler: guarded!(integer_format), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "getMin", handler: guarded!(integer_min), flags: PRIVATE, params: &[], returns: MAY_BE_LONG },
+    Method { name: "getMax", handler: guarded!(integer_max), flags: PRIVATE, params: &[], returns: MAY_BE_LONG },
+    Method {
+        name: "isValid",
+        handler: guarded!(integer_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn integer_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -190,7 +222,7 @@ fn integer_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, INTEGER_METHODS, tables);
 }
 
-extern "C" fn integer_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn integer_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let scope = stored(&INTEGER);
     let mut parsed = [None, None, None];
     for (i, slot) in parsed.iter_mut().enumerate() {
@@ -235,7 +267,7 @@ fn integer_state(ex: &mut ExecuteData) -> Option<IntegerCheck> {
     Some(IntegerCheck { bits, unsigned })
 }
 
-extern "C" fn integer_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_description(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(state) = integer_state(ex) {
         set_built(retval, |out, _| {
             state.description(out);
@@ -243,20 +275,20 @@ extern "C" fn integer_description(ex: &mut ExecuteData, retval: &mut Zval) {
         });
     }
 }
-extern "C" fn integer_type(_: &mut ExecuteData, retval: &mut Zval) {
+fn integer_type(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_INTEGER);
 }
-extern "C" fn integer_bits(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_bits(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(state) = integer_state(ex) {
         retval.set_long(state.bits);
     }
 }
-extern "C" fn integer_unsigned(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_unsigned(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(state) = integer_state(ex) {
         set_bool(retval, state.unsigned);
     }
 }
-extern "C" fn integer_format(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_format(ex: &mut ExecuteData, retval: &mut Zval) {
     // `$this->isUnsigned()`: a subclass may override it.
     let Some(this) = this(ex) else { return };
     let Ok(unsigned) = this.try_call_method("isUnsigned", vec![]) else { return };
@@ -266,24 +298,22 @@ extern "C" fn integer_format(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(bits) = get(stored(&INTEGER), this, &INTEGER_BITS) else { return };
     set_str(retval, IntegerCheck::format(bits.long().unwrap_or(0), engine::truthy(&unsigned)).as_bytes());
 }
-extern "C" fn integer_min(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_min(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(state) = integer_state(ex) {
         retval.set_long(state.min());
     }
 }
-extern "C" fn integer_max(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_max(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(state) = integer_state(ex) {
         retval.set_long(state.max());
     }
 }
-extern "C" fn integer_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn integer_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Integer::isValid") else { return };
     let Some(loose) = loose(ex, stored(&INTEGER), &INTEGER_LOOSE) else { return };
     let Some(state) = integer_state(ex) else { return };
     set_bool(retval, state.accepts(loose, input(value)));
 }
-
-// Numeric and Range ---------------------------------------------------------------------
 
 static NUMERIC: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static RANGE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
@@ -292,10 +322,22 @@ static RANGE_MAX: Property = Property::new("max");
 static RANGE_FORMAT: Property = Property::new("format");
 
 const NUMERIC_METHODS: &[Method] = &[
-    Method { name: "getDescription", handler: numeric_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: numeric_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: numeric_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(numeric_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(numeric_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(numeric_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn numeric_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -307,28 +349,15 @@ fn numeric_class() -> &'static ClassEntry {
     stored(&NUMERIC)
 }
 
-extern "C" fn numeric_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn numeric_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &NUMERIC_DESCRIPTION);
 }
-extern "C" fn numeric_type(_: &mut ExecuteData, retval: &mut Zval) {
+fn numeric_type(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_MIXED);
 }
-extern "C" fn numeric_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn numeric_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Numeric::isValid") else { return };
     set_bool(retval, is_numeric(value));
-}
-
-unsafe extern "C" {
-    /// Zend/zend_operators.h: what `is_numeric()` asks of a string.
-    fn _is_numeric_string_ex(
-        str: *const std::ffi::c_char,
-        length: usize,
-        lval: *mut ext_php_rs::ffi::zend_long,
-        dval: *mut f64,
-        allow_errors: bool,
-        oflow_info: *mut std::ffi::c_int,
-        trailing_data: *mut bool,
-    ) -> u8;
 }
 
 /// `is_numeric($value)`, as ext/standard answers it: ints and floats, and the strings the
@@ -359,18 +388,30 @@ fn is_numeric(value: &Zval) -> bool {
 const RANGE_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: range_construct,
+        handler: guarded!(range_construct),
         flags: PUBLIC,
         params: &[("min", NUMBER, None), ("max", NUMBER, None), ("format", MAY_BE_STRING, Some("self::TYPE_INTEGER"))],
         returns: 0,
     },
-    Method { name: "getMin", handler: range_min, flags: PUBLIC, params: &[], returns: NUMBER },
-    Method { name: "getMax", handler: range_max, flags: PUBLIC, params: &[], returns: NUMBER },
-    Method { name: "getFormat", handler: range_format, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getDescription", handler: range_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: range_format, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: range_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "getMin", handler: guarded!(range_min), flags: PUBLIC, params: &[], returns: NUMBER },
+    Method { name: "getMax", handler: guarded!(range_max), flags: PUBLIC, params: &[], returns: NUMBER },
+    Method { name: "getFormat", handler: guarded!(range_format), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(range_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(range_format), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(range_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn range_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -381,7 +422,7 @@ fn range_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, RANGE_METHODS, tables);
 }
 
-extern "C" fn range_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn range_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let scope = stored(&RANGE);
     let passed = engine::args_count(ex);
     let (Some(min), Some(max)) = (engine::arg(ex, 0), engine::arg(ex, 1)) else {
@@ -411,17 +452,17 @@ fn range_property(ex: &mut ExecuteData, retval: &mut Zval, property: &Property) 
     }
 }
 
-extern "C" fn range_min(ex: &mut ExecuteData, retval: &mut Zval) {
+fn range_min(ex: &mut ExecuteData, retval: &mut Zval) {
     range_property(ex, retval, &RANGE_MIN);
 }
-extern "C" fn range_max(ex: &mut ExecuteData, retval: &mut Zval) {
+fn range_max(ex: &mut ExecuteData, retval: &mut Zval) {
     range_property(ex, retval, &RANGE_MAX);
 }
-extern "C" fn range_format(ex: &mut ExecuteData, retval: &mut Zval) {
+fn range_format(ex: &mut ExecuteData, retval: &mut Zval) {
     range_property(ex, retval, &RANGE_FORMAT);
 }
 
-extern "C" fn range_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn range_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let scope = stored(&RANGE);
     let Some(this) = this(ex) else { return };
     let Some(min) = get(scope, this, &RANGE_MIN) else { return };
@@ -431,7 +472,7 @@ extern "C" fn range_description(ex: &mut ExecuteData, retval: &mut Zval) {
         Some(())
     });
 }
-extern "C" fn range_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn range_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Range::isValid") else { return };
     // `parent::isValid()` first: the properties are read only for a number, `$this->format`
     // first, then `$this->min`, and `$this->max` only when the value is not below it.
@@ -456,23 +497,27 @@ extern "C" fn range_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, utopia_validators::number_le(number, engine::number(&max)));
 }
 
-// Port, HexColor and Wildcard -----------------------------------------------------------
-
 const PORT_METHODS: &[Method] = &[
-    Method { name: "getDescription", handler: port_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: port_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(port_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isValid", handler: guarded!(port_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
     Method {
         name: "isValidHost",
-        handler: port_is_valid_host,
+        handler: guarded!(port_is_valid_host),
         flags: PRIVATE,
         params: &[("host", MAY_BE_STRING, None)],
         returns: MAY_BE_BOOL,
     },
     Method {
         name: "isValidPort",
-        handler: port_is_valid_port,
+        handler: guarded!(port_is_valid_port),
         flags: PRIVATE,
         params: &[("port", MAY_BE_STRING, None)],
         returns: MAY_BE_BOOL,
@@ -483,10 +528,10 @@ fn port_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, PORT_METHODS, tables);
 }
 
-extern "C" fn port_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn port_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &PORT_DESCRIPTION);
 }
-extern "C" fn port_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn port_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Port::isValid") else { return };
     set_bool(retval, utopia_validators::port(input(value)));
 }
@@ -500,12 +545,12 @@ fn private_str(ex: &mut ExecuteData, function: &str) -> Option<Vec<u8>> {
     str_arg(ex, 1, arg)
 }
 
-extern "C" fn port_is_valid_host(ex: &mut ExecuteData, retval: &mut Zval) {
+fn port_is_valid_host(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(host) = private_str(ex, "Utopia\\Validator\\Port::isValidHost") {
         set_bool(retval, utopia_validators::port_host(&host));
     }
 }
-extern "C" fn port_is_valid_port(ex: &mut ExecuteData, retval: &mut Zval) {
+fn port_is_valid_port(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(port) = private_str(ex, "Utopia\\Validator\\Port::isValidPort") {
         set_bool(retval, utopia_validators::port_number(&port));
     }
@@ -514,24 +559,30 @@ extern "C" fn port_is_valid_port(ex: &mut ExecuteData, retval: &mut Zval) {
 const HEX_COLOR_METHODS: &[Method] = &[
     Method {
         name: "getDescription",
-        handler: hex_color_description,
+        handler: guarded!(hex_color_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: hex_color_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(hex_color_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn hex_color_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, HEX_COLOR_METHODS, tables);
 }
 
-extern "C" fn hex_color_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn hex_color_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &HEX_COLOR_DESCRIPTION);
 }
-extern "C" fn hex_color_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn hex_color_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\HexColor::isValid") else { return };
     set_bool(retval, utopia_validators::hex_color(input(value)));
 }
@@ -539,24 +590,30 @@ extern "C" fn hex_color_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
 const WILDCARD_METHODS: &[Method] = &[
     Method {
         name: "getDescription",
-        handler: wildcard_description,
+        handler: guarded!(wildcard_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isValid", handler: wildcard_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(wildcard_is_valid),
+        flags: PUBLIC,
+        params: VALUE,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn wildcard_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, WILDCARD_METHODS, tables);
 }
 
-extern "C" fn wildcard_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn wildcard_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &WILDCARD_DESCRIPTION);
 }
-extern "C" fn wildcard_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn wildcard_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     if value_arg(ex, "Utopia\\Validator\\Wildcard::isValid").is_some() {
         set_bool(retval, true);
     }

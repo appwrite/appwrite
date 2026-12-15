@@ -1,0 +1,7 @@
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+reason = "unsafe-libyaml is unmaintained, not vulnerable: the advisory has no fixed version and reports no flaw. It comes in through php-std's yaml module (PHP's yaml_parse()), which this worker never calls."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "curve25519-dalek AVX-512 backend bug: the AVX-512 backend is not enabled in our stable builds (requires explicit unstable_avx512 / avx512ifma flags). Pulled transitively via utopia-queue -> async-nats -> nkeys -> ed25519-dalek 2.x, which pins curve25519-dalek ^4 (same as root Cargo.lock and apps/worker-executions/Cargo.lock)."

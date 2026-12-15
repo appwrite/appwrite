@@ -295,7 +295,10 @@ export function View({ projectId, search }: ViewProps) {
               {planLimit.limit === 1
                 ? t('analytics property')
                 : t('analytics properties')}{' '}
-              {t('per project.')} <UpgradePlanLink orgId={planLimit.orgId} />{' '}
+              {t('per project.')} <UpgradePlanLink
+                orgId={planLimit.orgId}
+                analytics="analytics-property-limit-upgrade"
+              />{' '}
               {t('to create another.')}
             </p>
           )}

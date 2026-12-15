@@ -36,8 +36,12 @@ import { useCreateApiKey } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
+  DEFAULT_ONBOARDING_PROMPT_PLATFORM,
   fillOnboardingPrompt,
+  getOnboardingPromptLaunch,
   ONBOARDING_FIRST_PROMPTS,
+  ONBOARDING_OTHER_PROMPT_PLATFORM,
+  ONBOARDING_PROMPT_PLATFORMS,
   pickOnboardingFirstPrompt,
 } from '@/lib/onboarding/connect'
 import {
@@ -48,8 +52,14 @@ import {
   buildOnboardingFirstRequest,
   getOnboardingInstallOverride,
 } from '@/lib/onboarding/first-request'
+import {
+  ONBOARDING_ACTIVATION_REWARD_CREDITS,
+  type OnboardingRewardId,
+} from '@/lib/onboarding/rewards'
 import { createSimulatedApiKeySecret } from '@/lib/onboarding/simulation'
+import { PendingCreditTag, type ActivationCredits } from './Credits'
 import { ONBOARDING_MONO_LABEL_CLASS } from './OnboardingShell'
+import { PromptPlatformPicker } from './PromptPlatformPicker'
 
 /** The project the connect step targets (real, simulated, or none yet). */
 export type OnboardingConnectProject = {
@@ -104,38 +114,94 @@ function Section({
   )
 }
 
-function McpStatus({ connected }: { connected: boolean }) {
-  const t = useT()
+/** Waiting for something to happen, or done. */
+function LiveStatus({
+  done,
+  doneLabel,
+  waitingLabel,
+}: {
+  done: boolean
+  doneLabel: string
+  waitingLabel: string
+}) {
   return (
     <span
       role="status"
       className={cn(
         'inline-flex items-center gap-1.5 rounded-md border px-2 py-1',
         ONBOARDING_MONO_LABEL_CLASS,
-        connected
+        done
           ? 'border-emerald-500/30 text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-400'
           : 'border-border text-muted-foreground',
       )}
     >
-      {connected ? (
+      {done ? (
         <Check className="h-3 w-3" />
       ) : (
         <LoaderCircle className="h-3 w-3 animate-spin" />
       )}
-      {connected ? t('Connected') : t('Waiting for your agent')}
+      {done ? doneLabel : waitingLabel}
     </span>
   )
 }
 
+function McpStatus({ connected }: { connected: boolean }) {
+  const t = useT()
+  return (
+    <LiveStatus
+      done={connected}
+      doneLabel={t('Connected')}
+      waitingLabel={t('Waiting for your agent')}
+    />
+  )
+}
+
+function RequestStatus({ received }: { received: boolean }) {
+  const t = useT()
+  return (
+    <LiveStatus
+      done={received}
+      doneLabel={t('Request received')}
+      waitingLabel={t('Waiting for your first request')}
+    />
+  )
+}
+
+/** A section's status, with the credits it earns beside it when offered. */
+function SectionAside({
+  credits,
+  rewardId,
+  children,
+}: {
+  credits: ActivationCredits | null
+  rewardId: OnboardingRewardId
+  children?: ReactNode
+}) {
+  if (!credits) return children ?? null
+  return (
+    <div className="flex items-center gap-3">
+      <PendingCreditTag
+        amount={ONBOARDING_ACTIVATION_REWARD_CREDITS}
+        claimed={credits.claimed.includes(rewardId)}
+      />
+      {children}
+    </div>
+  )
+}
+
+/** Marks where the framework goes, so the picker can take its place. */
+const PROMPT_FRAMEWORK_SLOT = '\u0001'
+
 /**
  * Agent path: MCP install per client (with a live connected status), and a
- * first prompt per app idea.
+ * first prompt per app idea, for the platform picked in its text.
  */
 export function AgentPath({
   project,
   building,
   track,
   simulatedConnected,
+  credits,
 }: {
   project: OnboardingConnectProject
   /** "What are you building?" answers; the first prompt opens on a match. */
@@ -143,6 +209,7 @@ export function AgentPath({
   track: OnboardingTrack
   /** Debug simulation answer; live accounts poll their OAuth consents. */
   simulatedConnected: boolean | null
+  credits: ActivationCredits | null
 }) {
   const t = useT()
   // Analytics and Videos join the first prompts once they launch.
@@ -170,10 +237,46 @@ export function AgentPath({
     ONBOARDING_FIRST_PROMPTS.find((item) => item.id === promptId) ??
     ONBOARDING_FIRST_PROMPTS[0]!
   const projectName = project?.name ?? t('My first project')
+  const [platformId, setPlatformId] = useState<string>(
+    DEFAULT_ONBOARDING_PROMPT_PLATFORM,
+  )
+  const [otherFramework, setOtherFramework] = useState('')
+  const platform = ONBOARDING_PROMPT_PLATFORMS.find(
+    (item) => item.id === platformId,
+  )
+  const otherName = otherFramework.trim()
+  const promptTemplate = t(prompt.template)
+  const platformPhrase = t(
+    platform?.phrase ?? ONBOARDING_OTHER_PROMPT_PLATFORM.phrase,
+  )
+  const promptSentences = {
+    launch: t(getOnboardingPromptLaunch(prompt, platform?.kind ?? 'web')),
+    analytics: features.analytics ? t(prompt.analytics) : null,
+    videos: prompt.videos ? t(prompt.videos) : null,
+  }
+  // What Copy puts on the clipboard: the framework by name, or the agent's
+  // pick when "Other" was left empty.
+  const promptText = fillOnboardingPrompt(promptTemplate, projectName, {
+    ...promptSentences,
+    platform:
+      platform || otherName
+        ? platformPhrase.replace('{framework}', platform?.label ?? otherName)
+        : t(ONBOARDING_OTHER_PROMPT_PLATFORM.unnamedPhrase),
+  })
+  // What it shows: the same text, with the picker where the framework goes.
+  const [promptBefore = '', promptAfter = ''] = fillOnboardingPrompt(
+    promptTemplate,
+    projectName,
+    {
+      ...promptSentences,
+      platform: platformPhrase.replace('{framework}', PROMPT_FRAMEWORK_SLOT),
+    },
+  ).split(PROMPT_FRAMEWORK_SLOT)
 
   const consentsQuery = useQuery({
     ...accountConsentsQueryOptions(),
-    enabled: simulatedConnected === null,
+    // Consents are Cloud only, so profiles without the Agents page have no status.
+    enabled: features.agents && simulatedConnected === null,
     // Poll while waiting, so the status flips as soon as the agent signs in.
     refetchInterval: (query) =>
       hasAccountMcpAgentConnected(query.state.data) ? false : 5000,
@@ -204,7 +307,11 @@ export function AgentPath({
         description={t(
           'Connect your Appwrite account from your coding agent. It signs in with your browser, so there is no API key to manage.',
         )}
-        aside={<McpStatus connected={connected} />}
+        aside={
+          <SectionAside credits={credits} rewardId="mcp">
+            {features.agents ? <McpStatus connected={connected} /> : null}
+          </SectionAside>
+        }
       >
         <ConnectCodeExample
           code={tool.code}
@@ -251,12 +358,16 @@ export function AgentPath({
         description={t(
           'Paste one into your agent once it is connected. Each builds a complete app with Appwrite and puts it live.',
         )}
+        aside={
+          credits ? (
+            <SectionAside credits={credits} rewardId="api">
+              <RequestStatus received={credits.requestReceived} />
+            </SectionAside>
+          ) : null
+        }
       >
         <ConnectCodeExample
-          code={fillOnboardingPrompt(t(prompt.template), projectName, {
-            analytics: features.analytics ? t(prompt.analytics) : null,
-            videos: features.videos && prompt.videos ? t(prompt.videos) : null,
-          })}
+          code={promptText}
           language="plaintext"
           tabs={ONBOARDING_FIRST_PROMPTS.map((item) => ({
             id: item.id,
@@ -269,7 +380,26 @@ export function AgentPath({
           }}
           selectorAriaLabel={t('Select an idea')}
           wrapLines
-        />
+        >
+          <p
+            className="whitespace-pre-wrap p-4 font-mono text-[12px] leading-[22px] [overflow-wrap:anywhere]"
+            style={{ color: 'var(--code-plain)' }}
+          >
+            {promptBefore}
+            <PromptPlatformPicker
+              value={platformId}
+              other={otherFramework}
+              onChange={(id) => {
+                setPlatformId(id)
+                track(ONBOARDING_EVENTS.promptPlatformSelected, {
+                  platform: id,
+                })
+              }}
+              onOtherChange={setOtherFramework}
+            />
+            {promptAfter}
+          </p>
+        </ConnectCodeExample>
       </Section>
     </div>
   )
@@ -328,6 +458,7 @@ export function SdkPath({
   simulated,
   initialSdk,
   onSdkChange,
+  credits,
 }: {
   project: OnboardingConnectProject
   track: OnboardingTrack
@@ -335,6 +466,7 @@ export function SdkPath({
   /** Platform picked earlier in the flow. */
   initialSdk: string | null
   onSdkChange: (sdk: string) => void
+  credits: ActivationCredits | null
 }) {
   const t = useT()
   const sdk = useConnectSdkSelection(initialSdk ?? 'web')
@@ -441,7 +573,7 @@ export function SdkPath({
               <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
               <code
                 dir="ltr"
-                className="min-w-0 flex-1 truncate font-mono text-[13px] text-[var(--brand-cta)]"
+                className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground"
               >
                 {revealed ? secret : maskSecret(secret)}
               </code>
@@ -518,6 +650,13 @@ export function SdkPath({
           sdk.isServer
             ? t('Run this to create your first database.')
             : t('Run this in your app to check that it reaches Appwrite.')
+        }
+        aside={
+          credits ? (
+            <SectionAside credits={credits} rewardId="api">
+              <RequestStatus received={credits.requestReceived} />
+            </SectionAside>
+          ) : null
         }
       >
         <CodeBlock

@@ -3,6 +3,7 @@
 //! triggers `$queueForEvents`; hooks.json `events`).
 
 use bytes::Bytes;
+use php_std::json::Flags;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use utopia_database::value::to_text;
@@ -11,19 +12,8 @@ use utopia_database::{PermissionType, Query};
 use super::{Job, raw};
 use crate::database::Databases;
 use crate::database::documents::Attributes;
+use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
 use crate::event::{self, FunctionMessage, WebhookMessage};
-
-/// The membership payload fields the project's membership privacy policy
-/// governs: the field, the `auths` setting that makes it visible and that
-/// setting's default for older projects (as the read endpoints apply it).
-const MEMBERSHIP_PRIVACY: [(&str, &str, bool); 6] = [
-    ("userName", "membershipsUserName", true),
-    ("userEmail", "membershipsUserEmail", true),
-    ("userPhone", "membershipsUserPhone", true),
-    ("userId", "membershipsUserId", true),
-    ("mfa", "membershipsMfa", true),
-    ("userAccessedAt", "membershipsUserAccessedAt", false),
-];
 
 impl Job {
     pub(super) async fn realtime(&self, events: &[String], user_id: Option<&str>, payload: &RawValue) {
@@ -33,12 +23,25 @@ impl Job {
         let member = serde_json::from_slice::<Value>(&self.payload)
             .ok()
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
-        let Some(target) = event::realtime_target(first, member.as_deref()) else { return };
-        let message = event::realtime_message(&self.project.id, &target, user_id, events, payload);
-        let mut pubsub = self.state.pubsub.clone();
-        let sent: Result<i64, _> =
-            utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg(&message[..]).query_async(&mut pubsub).await;
-        if let Err(e) = sent {
+        let target = match &self.database {
+            Some(database) => {
+                // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
+                let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
+                event::database_realtime_target(
+                    first,
+                    &database.id,
+                    &payload,
+                    &database.collection_read,
+                    database.document_security,
+                )
+            }
+            None => event::realtime_target(first, member.as_deref()),
+        };
+        let Some(target) = target else { return };
+        let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
     }
@@ -58,8 +61,16 @@ impl Job {
                 // membership fields the project's privacy policy hides, left out.
                 let mut trimmed: serde_json::Map<String, Value> =
                     serde_json::from_slice(&self.payload).unwrap_or_default();
-                trimmed.retain(|k, _| !self.sensitive.contains(&k.as_str()) && !hidden.contains(&k.as_str()));
-                let bytes = Bytes::from(crate::json::to_vec(&Value::Object(trimmed)));
+                trimmed.retain(|k, _| !self.sensitive.iter().any(|s| s == k) && !hidden.contains(&k.as_str()));
+                // A payload left with no key is PHP's empty array.
+                let bytes = if trimmed.is_empty() {
+                    Bytes::new()
+                } else {
+                    Bytes::from(
+                        php_std::json::to_vec(&Value::Object(trimmed), Flags::UNESCAPED_UNICODE)
+                            .unwrap_or_else(|_| b"{}".to_vec()),
+                    )
+                };
                 self.realtime(events, user_id, &raw(&bytes)).await;
             }
         }
@@ -72,15 +83,7 @@ impl Job {
         let webhook_events: Vec<&String> =
             self.project.webhooks.iter().filter(|w| w.enabled).flat_map(|w| w.events.iter()).collect();
         if events.iter().any(|e| webhook_events.contains(&e)) {
-            let message = WebhookMessage {
-                project: trimmed,
-                user: &self.actor,
-                user_id: None,
-                payload: &payload,
-                context: [],
-                events,
-                event_id: crate::database::unique_id(),
-            };
+            let message = WebhookMessage::new(trimmed, &self.actor, &payload, events);
             self.publish(&self.state.config.queue_webhooks, &message).await;
         }
     }
@@ -107,6 +110,7 @@ impl Job {
             return None;
         }
         let db = self.state.databases.project(&self.project, Databases::unchecked()).ok()?;
+        Databases::scope(&db, &self.scope);
         Some(format!(
             "{}-cache-{}:{}:{}:project:{}:functions:events",
             db.cache_name(),
@@ -123,6 +127,7 @@ impl Job {
     async fn function_events(&self) -> Vec<String> {
         let Some(key) = self.function_events_key().await else { return Vec::new() };
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return Vec::new() };
+        Databases::scope(&db, &self.scope);
         // `v2` held a PHP array; `v3` is a native `Vec<String>`.
         const FIELD: &str = "rust:functions:events:v3";
         if let Ok(Some(cached)) = self.state.cache.load_native::<Vec<String>>(&key, 3600, FIELD).await {

@@ -228,6 +228,10 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Transport for 
 }
 
 impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Adapter for Redis<C, K> {
+    fn set_telemetry(&self, telemetry: std::sync::Arc<dyn utopia_telemetry::Telemetry>) {
+        self.envelope.codec().set_telemetry(telemetry);
+    }
+
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> Result<Option<Value>> {
         let hash = field(key, hash);
         if is_reserved(hash) {
@@ -378,6 +382,10 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Adapter for Re
 
     fn load_versioned(&self, key: &str) -> impl Future<Output = Result<Snapshot>> + Send {
         versioned::load_versioned(self, &self.envelope, key)
+    }
+
+    fn peek_versioned(&self, key: &str) -> impl Future<Output = Result<Option<Snapshot>>> + Send {
+        versioned::peek_versioned(self, &self.envelope, key)
     }
 
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {

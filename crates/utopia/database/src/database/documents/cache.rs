@@ -19,7 +19,7 @@ use crate::error::{Error, Result};
 use crate::event::{Domain, Event};
 use crate::permission::PermissionType;
 use crate::validator::authorization::Input;
-use crate::value::{Array, ArrayKey, Ext, Str, Value, from_plain, to_plain};
+use crate::value::{Array, ArrayKey, Ext, Str, Value, from_plain_ref, to_plain};
 
 /// Whether a loaded cache value is a miss (`false` or `null`).
 fn missing(value: &Option<php_std::Value>) -> bool {
@@ -565,7 +565,7 @@ impl Database {
         }
         let collection_id = match cached.get_str("collection") {
             Some(php_std::Value::Str(s)) if !s.is_empty() => String::from_utf8_lossy(s.as_bytes()).into_owned(),
-            _ => return Ok(Some(from_plain(value.clone()))),
+            _ => return Ok(Some(from_plain_ref(value))),
         };
         let Some(collection) = self.silent(self.find_collection(&collection_id)).await? else {
             return Ok(None);
@@ -592,9 +592,7 @@ impl Database {
             let php_std::Value::Array(item) = item else {
                 return Ok(None);
             };
-            let Value::Array(item) = from_plain(php_std::Value::Array(item.clone())) else {
-                return Ok(None);
-            };
+            let item = item.assign_map(from_plain_ref);
             let document = self.new_document(collection.id(), item)?;
             let document = self.casting(&collection, document)?;
             if self.is_ttl_expired(&collection, &document)? {

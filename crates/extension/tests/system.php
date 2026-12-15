@@ -1,22 +1,18 @@
 <?php
 
-// Parity corpus for utopia-php/system's System: diff its stdout on the extension (`system` switched
-// on) and on the PHP class in packages/system (off, the default), on the same host. What the machine
-// reports between two calls (free memory and disk, CPU, IO and network usage) is compared by type,
-// keys and range; everything else exactly.
+// Parity corpus for utopia-php/system's System. The PHP class is gone, so it runs on the utopia
+// extension's and its stdout is diffed against system.expected.jsonl, what it printed on the PHP class
+// (appwrite/appwrite main ef387da2b9) before it was removed: every line must match. What depends on
+// the machine is compared with what PHP's own functions read (the host name, memory, disk sizes, PATH
+// and HOME), or by type, keys and range (the CPU, and what changes between two calls); the rest,
+// x86_64 Linux's architecture included, exactly.
 
 require __DIR__ . '/../../../vendor/autoload.php';
 
 use Utopia\System\System;
 
-$internal = (new ReflectionClass(System::class))->isInternal();
-fwrite(STDERR, 'Utopia\\System\\System: ' . ($internal ? 'utopia extension' : 'PHP') . PHP_EOL);
-// A run meant for the extension that gets the PHP class would compare PHP with PHP and pass.
-$libraries = array_filter(array_map(trim(...), explode(',', (string) ini_get('utopia.libraries'))), fn (string $name): bool => $name !== '');
-$switched = array_map(trim(...), explode(',', (string) getenv('_APP_EXTENSION_LIBRARIES')));
-$requested = $libraries === [] ? in_array('system', $switched, true) : in_array('system', $libraries, true);
-if ($internal !== $requested) {
-    fwrite(STDERR, 'system is ' . ($requested ? '' : 'not ') . 'switched on, but the other implementation loaded' . PHP_EOL);
+if (!class_exists(System::class) || !(new ReflectionClass(System::class))->isInternal()) {
+    fwrite(STDERR, 'Utopia\\System\\System is not the utopia extension\'s: this corpus checks the extension against pinned PHP output' . PHP_EOL);
     exit(1);
 }
 
@@ -70,14 +66,62 @@ function outcome(callable $run): array
     return $result;
 }
 
+/** $line with this file's path as `(file)` and its line numbers as `(line)`, so the pinned output survives edits to it. */
+function unplaced(string $line): string
+{
+    $out = '';
+    $at = 0;
+    while (($found = strpos($line, __FILE__, $at)) !== false) {
+        $out .= substr($line, $at, $found - $at) . '(file)';
+        $at = $found + strlen(__FILE__);
+        foreach ([':', ' on line '] as $separator) {
+            $digits = strspn($line, '0123456789', $at + strlen($separator));
+            if (substr($line, $at, strlen($separator)) !== $separator || $digits === 0) {
+                continue;
+            }
+            $out .= $separator . '(line)';
+            $at += strlen($separator) + $digits;
+            while (substr($line, $at, 2) === '}:' && ($digits = strspn($line, '0123456789', $at + 2)) > 0) {
+                $out .= '}:(line)';
+                $at += 2 + $digits;
+            }
+            break;
+        }
+    }
+
+    return $out . substr($line, $at);
+}
+
 function emit(string $case, array $result): void
 {
-    echo json_encode([$case, $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), PHP_EOL;
+    echo unplaced((string) json_encode([$case, $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)), PHP_EOL;
 }
 
 function check(string $case, callable $run): void
 {
     emit($case, outcome($run));
+}
+
+/** A reading of this machine: its type, and whether it is what $php, PHP's own functions, read. */
+function reading(string $case, callable $run, callable $php): void
+{
+    check($case, function () use ($run, $php): array {
+        $value = $run();
+
+        return [get_debug_type($value), $value === $php()];
+    });
+}
+
+/** /proc/meminfo's $field in MiB, as PHP read it. */
+function meminfo(string $field): ?int
+{
+    foreach (explode("\n", (string) file_get_contents('/proc/meminfo')) as $line) {
+        if (str_starts_with($line, $field . ':')) {
+            return intval(intval(trim(substr($line, strlen($field) + 1))) / 1024);
+        }
+    }
+
+    return null;
 }
 
 /** What `php -r $code` prints and exits with, in a child process loading the same autoloader. */
@@ -117,21 +161,27 @@ function parameter(ReflectionParameter $p): array
     return $shown;
 }
 
-/** The shape of a usage array: its keys, each row's keys and value types, and whether every value is a non-negative number. */
+/**
+ * The shape of a usage array: whether `total` comes last, the distinct keys and value types of the
+ * rows (one per disk or interface of this machine, then the total), and whether every value is a
+ * non-negative number.
+ */
 function shape(array $usage): array
 {
     $rows = [];
     $sane = true;
-    foreach ($usage as $key => $row) {
+    foreach ($usage as $row) {
         $types = [];
         foreach ($row as $column => $value) {
             $types[$column] = in_array(get_debug_type($value), ['int', 'float'], true) ? 'number' : get_debug_type($value);
             $sane = $sane && is_numeric($value) && $value >= 0;
         }
-        $rows[] = [$key, $types];
+        if (!in_array($types, $rows, true)) {
+            $rows[] = $types;
+        }
     }
 
-    return ['rows' => $rows, 'non-negative numbers' => $sane];
+    return ['total last' => array_key_last($usage) === 'total', 'rows' => $rows, 'non-negative numbers' => $sane];
 }
 
 class Subsystem extends System
@@ -167,14 +217,15 @@ foreach ($methods as $method) {
 check('getOS', fn () => System::getOS());
 check('getArch', fn () => System::getArch());
 check('getArchEnum', fn () => System::getArchEnum());
-check('getHostname', fn () => System::getHostname());
-check('getCPUCores', fn () => System::getCPUCores());
-check('getCPU', fn () => System::getCPU());
-check('getMemoryTotal', fn () => System::getMemoryTotal());
-check('getMemory', fn () => System::getMemory());
-check('getDiskTotal()', fn () => System::getDiskTotal());
-check('getDiskTotal(/)', fn () => System::getDiskTotal('/'));
-check('getDiskTotal(packages)', fn () => System::getDiskTotal(__DIR__ . '/../../../packages/system/src'));
+reading('getHostname', fn () => System::getHostname(), fn () => php_uname('n'));
+reading('getCPUCores', fn () => System::getCPUCores(), fn () => count(array_filter(explode("\n", (string) file_get_contents('/proc/cpuinfo')), fn (string $line): bool => str_starts_with($line, 'processor'))));
+check('getCPU', fn () => [get_debug_type($cpu = System::getCPU()), $cpu > 0 && $cpu <= System::getCPUCores()]);
+reading('getMemoryTotal', fn () => System::getMemoryTotal(), fn () => meminfo('MemTotal'));
+check('getMemory', fn () => [get_debug_type($memory = System::getMemory()), $memory >= 0 && $memory <= System::getMemoryTotal()]);
+$packages = __DIR__ . '/../../../packages/system/src';
+reading('getDiskTotal()', fn () => System::getDiskTotal(), fn () => intval(disk_total_space($packages) / 1024 / 1024));
+reading('getDiskTotal(/)', fn () => System::getDiskTotal('/'), fn () => intval(disk_total_space('/') / 1024 / 1024));
+reading('getDiskTotal(packages)', fn () => System::getDiskTotal($packages), fn () => intval(disk_total_space($packages) / 1024 / 1024));
 check('getDiskTotal() is packages', fn () => System::getDiskTotal() === System::getDiskTotal(dirname((new ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName(), 3) . '/packages/system/src'));
 check('getDiskTotal(missing)', fn () => System::getDiskTotal('/no/such/directory'));
 check('getDiskTotal(NUL)', fn () => System::getDiskTotal("/tmp\0x"));
@@ -220,11 +271,15 @@ $names = ['UTOPIA_SYSTEM_SET', 'UTOPIA_SYSTEM_EMPTY', 'UTOPIA_SYSTEM_ZERO', 'UTO
     'UTOPIA_SYSTEM_EQUALS=a', 'UTOPIA_SYSTEM_SET=value', "UTOPIA_SYSTEM_SET\0junk", '', '123', 'PATH', 'HOME'];
 foreach ($names as $name) {
     $label = bin2hex($name);
-    check("getEnv($label)", fn () => System::getEnv($name));
-    check("getEnv($label, default)", fn () => System::getEnv($name, 'default'));
-    check("getEnv($label, null)", fn () => System::getEnv($name, null));
-    check("getEnv($label, '')", fn () => System::getEnv($name, ''));
-    check("getEnv($label, '0')", fn () => System::getEnv($name, '0'));
+    foreach (['' => [], ', default' => ['default'], ', null' => [null], ", ''" => [''], ", '0'" => ['0']] as $suffix => $default) {
+        $run = fn () => System::getEnv($name, ...$default);
+        // PATH and HOME differ between machines: compared with getenv().
+        if (in_array($name, ['PATH', 'HOME'], true)) {
+            reading("getEnv($label$suffix)", $run, fn () => getenv($name) ?: ($default[0] ?? null));
+        } else {
+            check("getEnv($label$suffix)", $run);
+        }
+    }
 }
 check('getEnv(int)', fn () => System::getEnv(123));
 check('getEnv(float)', fn () => System::getEnv(1.5));

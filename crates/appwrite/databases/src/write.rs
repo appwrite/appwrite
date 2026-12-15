@@ -1,0 +1,679 @@
+//! The steps every write of a document takes (`Http/Databases/Action.php` and
+//! `Http/Databases/Collections/Documents/Action.php`): its params, the permissions a caller may
+//! grant, the relationship values it nests, the operations it is metered for, how the database's
+//! refusals answer, and the event it fires.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use php_std::types::ArrayKey;
+use serde_json::Value as Json;
+use utopia_database::database::Hook;
+use utopia_database::event::{Domain, Event};
+use utopia_database::hook::{Lifecycle, Named, Selective};
+use utopia_database::validator::key::Key;
+use utopia_database::value::{Ext, Str, to_text};
+use utopia_database::{Array, Database, Document, Kind, Operator, Permission, PermissionType, Role, Value};
+use utopia_validators::object::{Input, Type, Validator, Verdict};
+
+use appwrite_core::database::list_cache::ListCache;
+use appwrite_core::event::DatabaseContext;
+use appwrite_core::platform::{Context, Limit, Part};
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::Api;
+use crate::api::Parents;
+
+/// `METRIC_DATABASES_OPERATIONS_WRITES`.
+pub(crate) const METRIC_WRITES: &str = "databases.operations.writes";
+
+/// `APP_LIMIT_ARRAY_PARAMS_SIZE`.
+const PERMISSIONS_LENGTH: i64 = 100;
+
+/// `[Limit::attempts(['ip', 'method', 'url', 'userId'], APP_LIMIT_WRITE_RATE_DEFAULT * 2,
+/// seconds: APP_LIMIT_WRITE_RATE_PERIOD_DEFAULT)]`: creates and updates.
+pub(crate) const WRITE_LIMITS: &[Limit] =
+    &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, Part::UserId], 120, 60)];
+
+/// `APP_LIMIT_WRITE_RATE_DEFAULT` of the same: deletes.
+pub(crate) const DELETE_LIMITS: &[Limit] =
+    &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, Part::UserId], 60, 60)];
+
+/// The permissions a write may set (`[Read, Update, Delete, Write]`); `Write` stands for the
+/// other two.
+const ALLOWED: [PermissionType; 4] =
+    [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write];
+
+/// What `Permission::aggregate()` expands `write` into, and keeps.
+const AGGREGATED: [PermissionType; 3] = [PermissionType::Read, PermissionType::Update, PermissionType::Delete];
+
+fn key(name: &str) -> ArrayKey {
+    ArrayKey::normalize(Str::from(name))
+}
+
+/// `new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [Read, Update, Delete, Write])`, as a param's
+/// validator.
+pub(crate) struct PermissionsParam(utopia_database::validator::permissions::Permissions);
+
+impl PermissionsParam {
+    pub(crate) fn new() -> Self {
+        PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &ALLOWED))
+    }
+}
+
+impl Validator for PermissionsParam {
+    fn description(&self) -> String {
+        self.0.description()
+    }
+
+    fn is_valid(&self, value: &Json) -> bool {
+        self.0.is_valid(&Value::from_json(value))
+    }
+
+    fn validate(&self, value: Input<'_>) -> std::result::Result<Verdict, utopia_validators::object::Error> {
+        Ok(Verdict::of(match value {
+            Input::Json(v) => self.is_valid(v),
+            Input::Value(z) => z.try_to_json().is_some_and(|v| self.is_valid(&v)),
+        }))
+    }
+
+    fn is_array(&self) -> bool {
+        true
+    }
+
+    fn kind(&self) -> Type {
+        Type::Array
+    }
+}
+
+/// `new CustomId(false, $maxLength)`: `unique()` or a key of at most `length` characters.
+pub(crate) struct CustomId(pub i64);
+
+impl Validator for CustomId {
+    fn description(&self) -> String {
+        Key::new(false, self.0).description()
+    }
+
+    fn is_valid(&self, value: &Json) -> bool {
+        match value {
+            Json::String(s) => s == "unique()" || Key::new(false, self.0).accepts(s.as_bytes()),
+            _ => false,
+        }
+    }
+
+    fn kind(&self) -> Type {
+        Type::String
+    }
+}
+
+/// `Http\Init\TransactionParam`: a write reads its params from the body alone, so a
+/// `transactionId` in its query string, without one in its body, would apply the write at once
+/// where the caller meant to stage it. It is refused before anything else of the request is read.
+pub(crate) fn transaction_param(context: &Context) -> Result<()> {
+    let request = &context.request;
+    if request.query("transactionId").is_none() || request.payload("transactionId").is_some() {
+        return Ok(());
+    }
+    Err(Error::with_message(
+        ErrorType::GeneralArgumentInvalid,
+        format!(
+            "Param \"transactionId\" must be sent in the request body for {} requests. It was sent in the query string, where it would be ignored and the operation applied immediately instead of being staged.",
+            request.method()
+        ),
+    ))
+}
+
+/// `normalizeData()`: the `data` param as the array a document is built from. A JSON object
+/// arrives as an array, a non-empty object nested in it too, an empty one as `stdClass`; a
+/// string is decoded the same way, `[]` when it holds no object or array.
+pub(crate) fn data(value: &Json) -> Array {
+    let value = match value {
+        Json::String(text) => {
+            match php_std::json::decode(text.as_bytes(), Some(false), php_std::json::DEFAULT_DEPTH, Default::default())
+            {
+                Ok(decoded @ (php_std::Value::Array(_) | php_std::Value::Object(_))) => {
+                    normalized(utopia_database::value::from_plain(decoded), true)
+                }
+                _ => return Array::new(),
+            }
+        }
+        other => Value::from_json(other),
+    };
+    match value {
+        Value::Array(array) => array,
+        Value::Object(object) => object,
+        _ => Array::new(),
+    }
+}
+
+/// `normalizeValue()` over a decoded value: each non-empty `stdClass` an array; `top` makes the
+/// value itself an array whatever it holds (`(array) $data`).
+fn normalized(value: Value, top: bool) -> Value {
+    match value {
+        Value::Object(properties) if top || !properties.is_empty() => {
+            Value::Array(properties.assign_map(|v| normalized(v.clone(), false)))
+        }
+        Value::Array(items) => Value::Array(items.assign_map(|v| normalized(v.clone(), false))),
+        other => other,
+    }
+}
+
+/// `array_is_list()` of an array value.
+fn is_list(value: &Value) -> bool {
+    matches!(value, Value::Array(items) if items.is_list())
+}
+
+/// `\is_array($value) && !\array_is_list($value)`, or a document: a related document a write
+/// nests.
+fn is_document(value: &Value) -> bool {
+    matches!(value, Value::Ext(Ext::Document(_))) || matches!(value, Value::Array(items) if !items.is_list())
+}
+
+/// The relationship attributes of `collection`, by key, in their order
+/// (`Attribute::relationships()`).
+pub(crate) fn relationships(collection: &Document) -> Vec<(String, Document)> {
+    collection
+        .documents("attributes")
+        .unwrap_or_default()
+        .into_iter()
+        .filter(
+            |attribute| matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship"),
+        )
+        .map(|attribute| (attribute.get("key").map(to_text).unwrap_or_default(), attribute))
+        .collect()
+}
+
+/// A relationship attribute's `relatedCollection` (flattened from its `options` by
+/// `subQueryAttributes`).
+pub(crate) fn related_collection(attribute: &Document) -> String {
+    if let Some(value) = attribute.get("relatedCollection") {
+        return to_text(value);
+    }
+    match attribute.get("options") {
+        Some(Value::Array(options) | Value::Object(options)) => options.get_str("relatedCollection").map(to_text),
+        Some(Value::Ext(Ext::Document(options))) => options.get("relatedCollection").map(to_text),
+        _ => None,
+    }
+    .unwrap_or_default()
+}
+
+/// What a write reads of the database's other collections: each read once.
+pub(crate) struct Catalog<'a> {
+    db: &'a Database,
+    catalog: String,
+    read: HashMap<String, Document>,
+}
+
+impl<'a> Catalog<'a> {
+    pub(crate) fn new(db: &'a Database, parents: &Parents) -> Self {
+        Catalog { db, catalog: format!("database_{}", parents.database_sequence()), read: HashMap::new() }
+    }
+
+    /// `getDocument('database_<sequence>', $id)` without authorization.
+    async fn collection(&mut self, id: &str) -> Result<Document> {
+        if let Some(document) = self.read.get(id) {
+            return Ok(document.clone());
+        }
+        let document = self.db.authorization().skip(self.db.get_document(&self.catalog, id, Vec::new(), false)).await?;
+        self.read.insert(id.to_owned(), document.clone());
+        Ok(document)
+    }
+}
+
+/// The write's attributes no caller sets (`removableAttributes`): `$sequence`, `$databaseId` and
+/// `$collectionId` (`$tableId`), and for a caller who is neither a key nor privileged
+/// `$createdAt` and `$updatedAt` (`removeReadonlyAttributes()`).
+pub(crate) fn remove_readonly(api: Api, document: &mut Array, privileged: bool) {
+    for attribute in ["$sequence", "$databaseId", api.context_attribute()] {
+        document.remove(&key(attribute));
+    }
+    if !privileged {
+        for attribute in ["$createdAt", "$updatedAt"] {
+            document.remove(&key(attribute));
+        }
+    }
+}
+
+/// `prepareRelationships()`: each relationship value of `document` is checked
+/// (`validateRelationship()`), and each related document it nests loses its readonly attributes
+/// and is prepared in turn.
+pub(crate) fn prepare<'x>(
+    api: Api,
+    document: &'x mut Array,
+    collection: Document,
+    catalog: &'x mut Catalog<'_>,
+    privileged: bool,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'x>> {
+    Box::pin(async move {
+        for (name, relationship) in relationships(&collection) {
+            let k = key(&name);
+            let Some(value) = document.get(&k) else { continue };
+            if !value.truthy() {
+                continue;
+            }
+            let list = is_list(value);
+            let mut relations: Vec<Value> = match value {
+                Value::Array(items) if list => items.values().cloned().collect(),
+                other => vec![other.clone()],
+            };
+            let mut related: Option<Document> = None;
+            for relation in &mut relations {
+                validate_relationship(relation)?;
+                if let Value::Array(nested) = relation
+                    && !nested.is_list()
+                {
+                    let related = match &related {
+                        Some(related) => related.clone(),
+                        None => {
+                            let read = catalog.collection(&related_collection(&relationship)).await?;
+                            related = Some(read.clone());
+                            read
+                        }
+                    };
+                    remove_readonly(api, nested, privileged);
+                    prepare(api, nested, related, catalog, privileged).await?;
+                }
+            }
+            let value = if list { Value::Array(Array::from_list(relations)) } else { relations.remove(0) };
+            document.set(k, value);
+        }
+        Ok(())
+    })
+}
+
+/// `validateRelationship()`: a document ID, or an associative array whose `$id`, if any, is one.
+fn validate_relationship(relation: &Value) -> Result<()> {
+    let id = match relation {
+        Value::Ext(Ext::Document(document)) => Some(Value::from(document.id())),
+        Value::Str(_) => Some(relation.clone()),
+        Value::Array(items) if !items.is_list() => {
+            items.get_str("$id").cloned().filter(|id| !matches!(id, Value::Null))
+        }
+        _ => {
+            return Err(Error::with_message(
+                ErrorType::RelationshipValueInvalid,
+                "Relationship value must be an object, document ID string, or associative array",
+            ));
+        }
+    };
+    if let Some(id) = id {
+        let Value::Str(id) = id else {
+            return Err(Error::with_message(ErrorType::RelationshipValueInvalid, "Relationship $id must be a string"));
+        };
+        let validator = Key::new(false, appwrite_core::validators::MAX_UID);
+        if id.as_bytes() != b"unique()" && !validator.accepts(id.as_bytes()) {
+            return Err(Error::with_message(ErrorType::RelationshipValueInvalid, validator.description()));
+        }
+    }
+    Ok(())
+}
+
+/// `Operations::writes()`: the operations the documents written are metered for: one each, and
+/// for each related document nested in one, one, or what it nests in turn when it nests any.
+pub(crate) async fn writes(collection: &Document, documents: &[&Array], catalog: &mut Catalog<'_>) -> Result<i64> {
+    let mut operations = 0;
+    for document in documents {
+        operations += written(collection.clone(), document, catalog).await?;
+    }
+    Ok(operations)
+}
+
+fn written<'x>(
+    collection: Document,
+    document: &'x Array,
+    catalog: &'x mut Catalog<'_>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<i64>> + Send + 'x>> {
+    Box::pin(async move {
+        let mut operations = 1;
+        for (name, relationship) in relationships(&collection) {
+            let Some(value) = document.get(&key(&name)) else { continue };
+            for relation in values(value) {
+                if !is_document(relation) {
+                    continue;
+                }
+                let fields = fields(relation);
+                if nests_documents(&fields) {
+                    let related = catalog.collection(&related_collection(&relationship)).await?;
+                    operations += written(related, &fields, catalog).await?;
+                } else {
+                    operations += 1;
+                }
+            }
+        }
+        Ok(operations)
+    })
+}
+
+/// `values()`: a list's items, anything else alone.
+fn values(value: &Value) -> Vec<&Value> {
+    match value {
+        Value::Array(items) if items.is_list() => items.values().collect(),
+        other => vec![other],
+    }
+}
+
+/// A related document's attributes.
+fn fields(relation: &Value) -> Array {
+    match relation {
+        Value::Ext(Ext::Document(document)) => document.as_array().clone(),
+        Value::Array(items) => items.clone(),
+        _ => Array::new(),
+    }
+}
+
+/// `nestsDocuments()`.
+fn nests_documents(document: &Array) -> bool {
+    document.values().any(|value| values(value).into_iter().any(is_document))
+}
+
+/// `parseOperators()`: each attribute value of the write that is an operator (its JSON, or its
+/// array form) made one; relationships and `$` attributes are left as they are.
+pub(crate) fn parse_operators(data: &mut Array, relationship_keys: &[String]) -> Result<()> {
+    let keys: Vec<ArrayKey> = data.keys().map(|key| key.to_owned()).collect();
+    for k in keys {
+        let name = match &k {
+            ArrayKey::Str(name) => Some(String::from_utf8_lossy(name.as_bytes()).into_owned()),
+            ArrayKey::Int(_) => None,
+        };
+        let Some(value) = data.get_mut(&k) else { continue };
+        let Some(name) = name else {
+            if let Value::Array(nested) = value {
+                parse_operators(nested, relationship_keys)?;
+            }
+            continue;
+        };
+        if name.starts_with('$') || relationship_keys.contains(&name) {
+            continue;
+        }
+        let invalid = |e: utopia_database::Error| {
+            Error::with_message(
+                ErrorType::GeneralBadRequest,
+                format!("Invalid operator for attribute \"{name}\": {}", e.message()),
+            )
+        };
+        match value {
+            Value::Str(text) => {
+                let decoded = php_std::json::decode(
+                    text.as_bytes(),
+                    Some(true),
+                    php_std::json::DEFAULT_DEPTH,
+                    Default::default(),
+                );
+                let is_operator = matches!(&decoded, Ok(php_std::Value::Array(a)) if matches!(a.get_str("method"), Some(php_std::Value::Str(m)) if m.as_str().is_some_and(Operator::is_method)));
+                if is_operator {
+                    let operator = Operator::parse(text.as_bytes()).map_err(invalid)?;
+                    *value = Value::Ext(Ext::Operator(Box::new(operator)));
+                }
+            }
+            Value::Array(items) => {
+                let is_operator = matches!(items.get_str("method"), Some(Value::Str(m)) if m.as_str().is_some_and(Operator::is_method));
+                if is_operator {
+                    let operator = Operator::parse_operator(items).map_err(invalid)?;
+                    *value = Value::Ext(Ext::Operator(Box::new(operator)));
+                } else {
+                    parse_operators(items, relationship_keys)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// `Permission::aggregate($permissions, [Read, Update, Delete])`, then the check that a caller
+/// who is neither a key nor privileged grants only roles it holds: `None` stays `None`.
+pub(crate) fn permissions(context: &Context, permissions: Option<Vec<String>>) -> Result<Option<Vec<String>>> {
+    let Some(permissions) = permissions else { return Ok(None) };
+    let permissions = Permission::aggregate(&permissions, &AGGREGATED)?;
+    check_grants(context, &permissions)?;
+    Ok(Some(permissions))
+}
+
+/// Users can only grant their own roles; keys and privileged users any.
+pub(crate) fn check_grants(context: &Context, permissions: &[String]) -> Result<()> {
+    if crate::api::trusted(context) {
+        return Ok(());
+    }
+    for kind in [PermissionType::Read, PermissionType::Create, PermissionType::Update, PermissionType::Delete] {
+        for permission in permissions {
+            let permission = Permission::parse(permission)?;
+            if permission.permission() != kind {
+                continue;
+            }
+            let role = permission.role();
+            let role = Role::new(role.name().clone(), role.identifier(), role.dimension()).to_string();
+            if !context.authorization.has_role(&role) {
+                let roles: Vec<String> = context.authorization.roles().iter().map(to_text).collect();
+                return Err(Error::with_message(
+                    ErrorType::UserUnauthorized,
+                    format!("Permissions must be one of: ({})", roles.join(", ")),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `validateTimestamps()`: a `$createdAt` or `$updatedAt` the write sets is a date within the
+/// database's range.
+pub(crate) fn validate_timestamps(api: Api, data: &Array, db: &Database) -> Result<()> {
+    let limits = db.profile();
+    let validator = utopia_database::validator::datetime::Datetime::between(
+        limits.limits.min_date_time.clone(),
+        limits.limits.max_date_time.clone(),
+    );
+    for attribute in ["$createdAt", "$updatedAt"] {
+        let value = match data.get_str(attribute) {
+            None | Some(Value::Null) => continue,
+            Some(Value::Str(text)) if text.is_empty() => continue,
+            Some(value) => value,
+        };
+        if !matches!(value, Value::Str(_)) || !validator.is_valid(value) {
+            return Err(Error::with_message(
+                structure(api),
+                format!(
+                    "Invalid document structure: Attribute \"{attribute}\" has invalid type. {}",
+                    validator.description()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `getStructureException()`.
+pub(crate) fn structure(api: Api) -> ErrorType {
+    match api {
+        Api::Collections => ErrorType::DocumentInvalidStructure,
+        Api::Tables => ErrorType::RowInvalidStructure,
+    }
+}
+
+/// What a write answers for what the database refused it with, as each action catches it. A
+/// refusal none of them catches answers as any error of the database does.
+pub(crate) struct Refusals<'a> {
+    pub api: Api,
+    pub db: &'a Database,
+    pub parents: &'a Parents,
+    pub collection_id: &'a str,
+    /// The ID a duplicate names.
+    pub document_id: &'a str,
+    /// `Create`'s refusal for permissions names the library's message; `Update`'s only a grant's.
+    pub any_authorization_message: bool,
+}
+
+impl Refusals<'_> {
+    pub(crate) async fn answer(&self, error: utopia_database::Error) -> Error {
+        let api = self.api;
+        let pick = |document: ErrorType, row: ErrorType| if api == Api::Collections { document } else { row };
+        if error.is_a(Kind::Conflict) {
+            return Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict));
+        }
+        if error.is_a(Kind::Unique) {
+            return Error::new(pick(
+                ErrorType::DocumentUniqueConstraintViolation,
+                ErrorType::RowUniqueConstraintViolation,
+            ));
+        }
+        if error.is_a(Kind::Duplicate) {
+            return Error::with_params(
+                pick(ErrorType::DocumentAlreadyExists, ErrorType::RowAlreadyExists),
+                &[self.document_id],
+            );
+        }
+        if error.is_a(Kind::NotFound) {
+            let catalog = format!("database_{}", self.parents.database_sequence());
+            let read = self
+                .db
+                .authorization()
+                .skip(self.db.get_document(&catalog, self.collection_id, Vec::new(), false))
+                .await;
+            if read.map(|collection| collection.is_empty()).unwrap_or(true) {
+                return api.parent_not_found(self.collection_id);
+            }
+            return Error::with_message(
+                pick(ErrorType::AttributeNotFound, ErrorType::ColumnNotFound),
+                "The schema changed while this request was running. Please try again.",
+            );
+        }
+        if error.is_a(Kind::Relationship) {
+            return Error::with_message(ErrorType::RelationshipValueInvalid, error.message().to_owned());
+        }
+        if error.is_a(Kind::Structure) {
+            return Error::with_message(structure(api), error.message().to_owned());
+        }
+        if error.is_a(Kind::Authorization) {
+            if self.any_authorization_message || error.message().starts_with("Permissions must be one of") {
+                return Error::with_message(ErrorType::UserUnauthorized, error.message().to_owned());
+            }
+            return Error::new(ErrorType::UserUnauthorized);
+        }
+        if error.is_a(Kind::Limit) {
+            return Error::with_message(
+                pick(ErrorType::AttributeLimitExceeded, ErrorType::ColumnLimitExceeded),
+                error.message().to_owned(),
+            );
+        }
+        error.into()
+    }
+}
+
+/// The event params and contexts every write of a document sets (`setParam('databaseId')`,
+/// `setContext('database')`, `setParam('collectionId')`, `setParam('tableId')`,
+/// `setContext('collection' | 'table')`), then the document's (`documentId`, `rowId`).
+pub(crate) fn event(context: &mut Context, parents: &Parents, database_id: &str, document_id: &str) {
+    let collection_id = parents.collection.id().to_owned();
+    context.event_param("databaseId", database_id);
+    context.event_param("collectionId", collection_id.clone());
+    context.event_param("tableId", collection_id);
+    context.event_param("documentId", document_id);
+    context.event_param("rowId", document_id);
+    context.events.database = Some(Box::new(database_context(parents)));
+}
+
+/// The realtime and event contexts of a collection of `parents`' database.
+pub(crate) fn database_context_of(parents: &Parents, collection: &Document) -> DatabaseContext {
+    DatabaseContext {
+        id: parents.database.id().to_owned(),
+        kind: parents.database.get("type").map(to_text).unwrap_or_default(),
+        collection_read: collection.permissions_by_type("read").unwrap_or_default(),
+        document_security: collection.get("documentSecurity").is_some_and(Value::truthy),
+    }
+}
+
+fn database_context(parents: &Parents) -> DatabaseContext {
+    database_context_of(parents, &parents.collection)
+}
+
+/// `withPermissionPurge()`'s first purge (`ListCache::purged()`): its failure refuses the write
+/// (`Unavailable`, answered as `general_cache_unavailable`).
+pub(crate) async fn purge_before(lists: &ListCache) -> Result<()> {
+    lists.purge().await.map(|_| ()).map_err(|_| {
+        Error::with_message(
+            ErrorType::GeneralCacheUnavailable,
+            format!("Failed to purge the cached list responses of {}", lists.key()),
+        )
+    })
+}
+
+/// `withPermissionPurge()`'s purge after the write: its failure is logged.
+pub(crate) async fn purge_after(lists: &ListCache) {
+    if let Err(error) = lists.purge().await {
+        tracing::warn!(
+            key = lists.key(),
+            %error,
+            "Failed to purge the cached list responses after a permission change"
+        );
+    }
+}
+
+/// The collection's cached list responses (`getListCache()`).
+pub(crate) async fn list_cache(db: &Database, database: &Document, collection_id: &str) -> ListCache {
+    ListCache::new(db.cache(), crate::list_cache::key(db, database, collection_id).await)
+}
+
+/// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
+/// without it.
+pub(crate) fn request_timestamp(context: &Context) -> Result<Option<php_std::datetime::DateTime>> {
+    let header = context.request.header_or_empty("x-appwrite-timestamp");
+    if header.is_empty() {
+        return Ok(None);
+    }
+    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc()).map(Some).map_err(
+        |_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"),
+    )
+}
+
+/// The keys of the collection's relationships: what realtime leaves out of the payload
+/// (`sensitive`).
+pub(crate) fn sensitive(collection: &Document) -> Vec<String> {
+    relationships(collection).into_iter().map(|(key, _)| key).collect()
+}
+
+/// `RelatedUpdates`: records the two-way related documents a delete changed, which the database
+/// reports as document updates.
+#[derive(Default)]
+pub(crate) struct RelatedUpdates {
+    documents: Mutex<Vec<Document>>,
+}
+
+impl RelatedUpdates {
+    pub(crate) fn hook(self: &Arc<Self>) -> Hook {
+        Hook::lifecycle(self.clone())
+    }
+
+    pub(crate) fn take(&self) -> Vec<Document> {
+        std::mem::take(&mut *self.documents.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+impl Named for RelatedUpdates {
+    fn name(&self) -> &str {
+        "relationship-delete"
+    }
+}
+
+impl Selective for RelatedUpdates {
+    fn handles(&self, event: Event) -> bool {
+        event == Event::DocumentUpdate
+    }
+}
+
+#[async_trait]
+impl Lifecycle for RelatedUpdates {
+    async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+        if let Domain::DocumentUpdated { document, .. } = event {
+            self.documents.lock().unwrap_or_else(|e| e.into_inner()).push(document.clone());
+        }
+        Ok(())
+    }
+
+    fn named(&self) -> Option<&dyn Named> {
+        Some(self)
+    }
+
+    fn selective(&self) -> Option<&dyn Selective> {
+        Some(self)
+    }
+}

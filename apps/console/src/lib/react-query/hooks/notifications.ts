@@ -30,7 +30,7 @@ export async function fetchConsoleNotifications(
   limit = CONSOLE_NOTIFICATIONS_LIMIT,
 ) {
   const response = await sdk.forConsole.notifications.list({
-    queries: [Query.orderDesc('$createdAt'), Query.limit(limit)],
+    queries: [Query.orderDesc('$updatedAt'), Query.limit(limit)],
   })
 
   return {

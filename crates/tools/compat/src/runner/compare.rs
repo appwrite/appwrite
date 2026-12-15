@@ -276,8 +276,8 @@ pub fn short(v: &Value) -> String {
     }
 }
 
-/// Resolves `{"$ref": name, "path": "/pointer"}` against earlier bindings and
-/// replaces `${ns}` in strings.
+/// Resolves `{"$ref": name, "path": "/pointer"}` against earlier bindings,
+/// joins `{"$concat": [parts]}` into a string, and replaces `${ns}` in strings.
 pub fn substitute(args: &Value, bindings: &HashMap<String, Value>, ns: &str) -> Result<Value, String> {
     Ok(match args {
         Value::String(s) => Value::String(s.replace("${ns}", ns)),
@@ -295,6 +295,17 @@ pub fn substitute(args: &Value, bindings: &HashMap<String, Value>, ns: &str) -> 
                     },
                     None => Ok(bound.clone()),
                 };
+            }
+            if let Some(Value::Array(parts)) = o.get("$concat") {
+                let mut joined = String::new();
+                for part in parts {
+                    match substitute(part, bindings, ns)? {
+                        Value::String(s) => joined.push_str(&s),
+                        Value::Number(n) => joined.push_str(&n.to_string()),
+                        other => return Err(format!("`$concat` of a non-string `{other}`")),
+                    }
+                }
+                return Ok(Value::String(joined));
             }
             Value::Object(
                 o.iter()
@@ -383,8 +394,13 @@ mod tests {
     #[test]
     fn substitutes_refs_and_ns() {
         let b = HashMap::from([("l".to_owned(), json!({"$handle": "h1", "x": [5]}))]);
-        let v = substitute(&json!({"a": {"$ref": "l"}, "k": "${ns}:1", "p": {"$ref": "l", "path": "/x/0"}}), &b, "n1")
-            .unwrap();
-        assert_eq!(v, json!({"a": {"$handle": "h1", "x": [5]}, "k": "n1:1", "p": 5}));
+        let v = substitute(
+            &json!({"a": {"$ref": "l"}, "k": "${ns}:1", "p": {"$ref": "l", "path": "/x/0"},
+                "c": {"$concat": ["_", {"$ref": "l", "path": "/$handle"}, "_", {"$ref": "l", "path": "/x/0"}]}}),
+            &b,
+            "n1",
+        )
+        .unwrap();
+        assert_eq!(v, json!({"a": {"$handle": "h1", "x": [5]}, "k": "n1:1", "p": 5, "c": "_h1_5"}));
     }
 }

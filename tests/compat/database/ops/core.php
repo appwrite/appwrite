@@ -1220,6 +1220,20 @@ $raw = [
 
         return;
     },
+    'db.mongo' => function (array $a, Session $s) {
+        // A raw command (JSON text) on the MongoDB adapter's client; its reply is not reported.
+        $adapter = Core::db($a, $s)->getAdapter();
+        if (!$adapter instanceof Mongo) {
+            throw new Fault('db.mongo: not a MongoDB adapter');
+        }
+        $command = json_decode((string) ($a['command'] ?? ''), true);
+        if (!\is_array($command) || $command === []) {
+            throw new Fault('db.mongo: `command` is a JSON object');
+        }
+        $adapter->getDriver()->query($command);
+
+        return;
+    },
     'db.cache' => fn (array $a, Session $s) => Core::cacheCall(Core::db($a, $s)->getCache(), (string) ($a['method'] ?? ''), (array) ($a['args'] ?? [])),
     // The database's Profiler (setProfiling(true) made it): a method of it.
     'db.profiler' => static function (array $a, Session $s) {
