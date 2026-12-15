@@ -307,31 +307,29 @@ class Redis implements Synchronous, Consumer
 
     /**
      * Drop failed jobs published more than $olderThan seconds ago, with their
-     * payloads. Rejects push on the left, so the oldest failures sit at the tail
-     * and the sweep stops at the first one still inside the window.
+     * payloads. The list is in rejection order, not publish order, so each of
+     * the oldest entries is checked rather than stopping at the first recent one.
      */
     private function trim(Queue $queue, int $olderThan): void
     {
         $failed = "{$queue->namespace}.failed.{$queue->name}";
         $cutoff = time() - $olderThan;
 
-        for ($i = 0; $i < self::REAP_LIMIT; $i++) {
-            $pid = $this->commands->listRange($failed, 1, -1)[0] ?? null;
+        foreach (\array_reverse($this->commands->listRange($failed, self::REAP_LIMIT, -self::REAP_LIMIT)) as $pid) {
             if (!\is_string($pid)) {
-                return;
+                continue;
             }
 
             $payload = "{$queue->namespace}.jobs.{$queue->name}.{$pid}";
             $job = $this->getJob($queue, $pid);
 
-            // Unreadable, so its age is unknown: parked the way retry() parks it.
+            // Unreadable, so its age is unknown: left for retry() to park.
             if ($job === false && \is_string($this->commands->get($payload))) {
-                $this->script($this->commands, 'retry', [$failed, "{$queue->namespace}.dead.{$queue->name}"], [$pid, $pid]);
                 continue;
             }
 
             if ($job !== false && $job->getTimestamp() >= $cutoff) {
-                return;
+                continue;
             }
 
             $this->script($this->commands, 'trim', [$failed, $payload], [$pid]);
