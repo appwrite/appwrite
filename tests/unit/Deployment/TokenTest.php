@@ -45,6 +45,8 @@ final class TokenTest extends TestCase
 
     public function testTokenSignedBeforeSigningKeyStillVerifies(): void
     {
+        // Tokens made before the signing key were signed with the encryption key's value
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-openssl-key');
         $token = Token::sign('deployment', Token::TYPE_SOURCE, 60);
 
         \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');

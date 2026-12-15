@@ -2,7 +2,6 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Entire\Authorize;
 
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -82,9 +81,6 @@ class Get extends Action
         }
 
         $signingKey = SigningKey::current();
-        if (empty($signingKey)) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Signing key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
-        }
 
         // The callback is public and Entire performs no token exchange, so it
         // verifies this signature and that the console user who started the
