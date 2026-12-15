@@ -931,6 +931,7 @@ export function View({ initialData }: ViewProps = {}) {
               </div>
             ) : registrantVerification ? (
               <RegistrantVerificationBanner
+                domainId={domain?.$id ?? ''}
                 verification={registrantVerification}
               />
             ) : activeTab === 'records' &&

@@ -77,6 +77,9 @@ mock.module(join(consoleRoot, 'src/lib/react-query/hooks/index.ts'), () => ({
   useOrganizations: () => ({ organizations: [], isLoading: false }),
 }))
 
+const { toast } = await import('sonner')
+const { sdk } = await import('../../src/lib/appwrite/sdk.ts')
+
 const { View } = await import(
   join(
     consoleRoot,
@@ -158,6 +161,45 @@ describe('organization domain registrant verification', () => {
       expect(view.queryByText(banner) !== null).toBe(banner === title)
     }
     expect(view.queryByText(/owner@example\.com/) !== null).toBe(title !== null)
+  })
+
+  test('sends the email again, and shows why the API refused', async () => {
+    const { client } = sdk.forConsole.domains
+    let answer = () => Promise.resolve({})
+    const call = spyOn(client, 'call').mockImplementation(() => answer())
+    const success = spyOn(toast, 'success')
+    const error = spyOn(toast, 'error')
+    const view = renderView(
+      'Appwrite',
+      new Date(Date.now() + DAY).toISOString(),
+    )
+    const button = view.getByRole('button', {
+      name: 'Resend verification email',
+    }) as HTMLButtonElement
+
+    let finish = () => {}
+    answer = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({})
+      })
+    fireEvent.click(button)
+    await waitFor(() => expect(button.disabled).toBe(true))
+    fireEvent.click(button)
+    finish()
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith('Verification email sent'),
+    )
+    expect(call).toHaveBeenCalledTimes(1)
+    const [method, url] = call.mock.calls[0]
+    expect(method).toBe('post')
+    expect(url.pathname).toEndWith('/domains/domain1/registrant/verification')
+
+    answer = () => Promise.reject(new Error('Please try again in 15 minutes.'))
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith('Please try again in 15 minutes.'),
+    )
   })
 })
 
