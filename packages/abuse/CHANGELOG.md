@@ -10,6 +10,9 @@
 - `Challenge\Clearance`: issued after a challenge is passed. `withParams([...])->issue($difficulty)` and `->verify($token, $difficulty, $maxAge)`.
 - `Challenge\Nonce`: the single-use nonce store, with a key pattern filled by `withParams()`. Backends: `Nonce\Redis`, `Nonce\RedisCluster`, `Nonce\RedisPool` and `Nonce\None`.
 - `Challenge\Issuer`: issues the signed, purpose-bound tokens everything is built on, and checks them. `Challenge\Identity`: a coarse IP prefix (configurable, /24 and /48 by default) and a User-Agent hash to bind to.
+- `Turnstile`: `new Turnstile($secret)->verify($response, $ip, $hostname)` checks a Cloudflare Turnstile token with siteverify. When `$hostname` is given, the token must have been solved on it.
+- `ReCaptcha::verify()` takes an optional `$hostname`, checked the same way.
+- `PlayIntegrity`: `new PlayIntegrity($serviceAccountJson)->verify($token, $package, $certificates, $maxAge)` has Google decode a Play Integrity token and accepts it when the app is Play-recognized, the device meets device integrity, the token was requested by `$package` within `$maxAge` seconds (300 by default) and, when SHA-256 certificate digests are given, the app is signed with one of them.
 - Requires `adhocore/jwt` `^1.1`, `utopia-php/auth` `^0.13` and the `utopia` extension (auth's password hashes live in it).
 - `Challenge\Password`: asks for a password the caller set, keeping only a hash checked with `utopia-php/auth`'s password proof (Argon2 by default, as Appwrite stores user passwords). It does not limit guesses; callers rate-limit verify. `version()` identifies the stored hash so a clearance can end when the password changes.
 
