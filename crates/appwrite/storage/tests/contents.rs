@@ -384,8 +384,29 @@ async fn resource_tokens() {
         claims.insert("tokenId".into(), id.into());
         appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900)
     };
-    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let closed = "/v1/storage/buckets/closed/files/shut";
+    // A failed access timestamp must leave the token's file grant intact.
+    struct ReadOnly;
+    impl appwrite_core::platform::Hooks for ReadOnly {
+        fn project_handle(&self, _: &appwrite_core::database::Project, db: &Database) -> appwrite_core::Result<()> {
+            db.set_read_only(Some(Arc::new(|_| {})));
+            Ok(())
+        }
+    }
+    let readonly = support::platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(ReadOnly),
+    )
+    .await;
+    let download = format!("{closed}/download?token={}", jwt("t1"));
+    assert_eq!(get(&readonly, &download, &[]).await.status, 200);
+    let token = db.get_document("resourceTokens", "t1", Vec::new(), false).await.unwrap();
+    assert!(token.get("accessedAt").is_none_or(|value| matches!(value, Value::Null)));
+
+    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let answer = get(&platform, &format!("{closed}/download?token={}", jwt("t1")), &[]).await;
     assert_eq!((answer.status, answer.body.len()), (200, 100_000), "{}", answer.kind());
     assert_eq!(get(&platform, &format!("{closed}/view?token={}", jwt("t1")), &[]).await.status, 200);

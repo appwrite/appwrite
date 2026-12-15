@@ -65,20 +65,18 @@ pub(super) async fn track_access(context: &mut Context) {
         let updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &user_id, updates)).await;
         if let Err(e) = updated {
             tracing::warn!(error = %e, "user access update failed");
+            return false;
         }
+        true
     };
     // A dry run takes no lock: the lock is a write to Redis.
-    if dry_run {
-        stamp.await;
-    } else {
-        let _ = state.lock.try_with_key(&lock_key, stamp).await;
-    }
+    let saved = if dry_run { stamp.await } else { state.lock.try_with_key(&lock_key, stamp).await.unwrap_or(false) };
     // Outside the user's lock, as in PHP, and before the action: the write
     // moves the teams' `$updatedAt`, which the Teams routes answer with.
     if let Some(db) = teams_db {
         stamp_teams(&db, team_ids, now, threshold).await;
     }
-    if let Some(user) = context.user.as_mut() {
+    if saved && let Some(user) = context.user.as_mut() {
         user.accessed_at = Some(now);
     }
 }
