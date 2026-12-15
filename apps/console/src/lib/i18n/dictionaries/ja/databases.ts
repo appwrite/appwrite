@@ -1152,6 +1152,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': '続行するにはコンピュートティアを選択してください。',
   'Select a deletion method': '削除方法を選択',
   'Select a relation': 'リレーションを選択',
+  'Child side: this column was added by the relationship created on the related table.':
+    '子側: この列は関連テーブルで作成されたリレーションによって追加されました。',
+  'Parent side: the relationship was created on this table.':
+    '親側: このリレーションはこのテーブルで作成されました。',
   'Select a schema first': 'まずスキーマを選択',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'サイドバーでスキーマを選択し、テーブル、ビュー、リレーションを探索してください。',
   'Select a schema in the sidebar to manage enum types.': 'サイドバーでスキーマを選択し、enum 型を管理してください。',
@@ -1509,7 +1513,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to update comment': 'コメントの更新に失敗しました',
   'Select a schema to visualize': '可視化するスキーマを選択',
   'Run': '実行',
-  'Explain': '説明',
+  'Explain': 'Explain',
   'Analyze': 'Analyze',
   'Analyzing query…': 'クエリを分析中…',
   'Analyze failed': '分析に失敗しました',
@@ -2157,8 +2161,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'used': '使用中',
   'Write IOPS latest': '最新の書き込み IOPS',
   'Restore to a point in time': '特定時点への復元',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'リカバリウィンドウ内の時点を選びます。復元中は対象データベースを利用できず、その時点より後のデータは破棄されます。',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'リカバリウィンドウ内の時点を選びます。復元中はこのデータベースを利用できず、その時点より後のデータは破棄されます。',
   'Recovery window': 'リカバリウィンドウ',
   'Earliest': '最も早い時点',
   'Latest': '最も遅い時点',
@@ -2302,4 +2306,9 @@ export const jaDatabasesDictionary: Record<string, string> = {
     '一部の専用データベースが十分に保護されていません',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
+  'Permanently delete this database and all its data. This action cannot be undone.': 'このデータベースとすべてのデータを完全に削除します。この操作は元に戻せません。',
+  'Create a backup policy to automate regular and secure data protection.': 'バックアップポリシーを作成して、定期的で安全なデータ保護を自動化します。',
+  'Create a manual backup or set up a policy to get started.': '手動バックアップを作成するか、ポリシーを設定して始めましょう。',
+  'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': '手動バックアップは、手動で削除しない限り無期限に保持されます。大きなデータ変更の前や、ロールバックの備えとして使用してください。',
+  'I understand that all current database data will be permanently replaced by this backup.': '現在のデータベースデータがこのバックアップで完全に置き換えられることを理解しています。',
 }

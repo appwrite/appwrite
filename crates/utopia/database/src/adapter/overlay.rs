@@ -23,6 +23,11 @@
 //!   documents themselves. `$sequence` of a created document is the one
 //!   the adapter under it stores for that id when it has one (a write
 //!   replayed after it was applied), else a number no row has.
+//! * Operators: applied to the document as the overlay reads it, by the
+//!   Memory adapter's rules, with a modulo that keeps fractions and a
+//!   fraction rounded for an integer attribute as the engines' columns
+//!   round it. A date set to now is the dry run's now, not the engine's.
+//!   Array items compare exactly, where MySQL's collation ignores case.
 //! * `find` and `count` over a collection the buffer holds documents of:
 //!   the rows of the adapter under it, without those the buffer holds,
 //!   then the buffer's that match, filtered, ordered and paged by the
@@ -34,7 +39,9 @@
 //!   state as the engines count theirs; no isolation from other
 //!   connections, and no locks.
 //! * `sum` over a collection the buffer holds documents of, schema
-//!   changes, raw statements, relationships and upserts are refused.
+//!   changes, raw statements and relationships are refused.
+//! * Upserts: when the adapter under it has them. A new document is
+//!   created and a stored one updated, by the rules above.
 //! * Tenants: a buffer holds the documents of one tenant. Over shared
 //!   tables it belongs to the tenant of its first read or write, and a
 //!   read or write under another tenant is refused.
@@ -56,22 +63,26 @@ use utopia_query::schema::{ColumnType, IndexType};
 use utopia_query::{CursorDirection, Method};
 
 use super::memory::documents::selections;
+use super::memory::operators::apply_operator;
 use super::memory::query::{apply_cursor, apply_ordering, matches_all, slice};
-use super::memory::store::k;
+use super::memory::store::{k, key_text};
 use super::{
     Adapter, Casting, Connection, Find, Limits, QueryBuilder, RawQuery, Relationships, Schemaless, Spatial, State,
     Timeouts, Upserts,
 };
 use crate::attribute::Attribute;
+use crate::capability::Capability;
+use crate::change::Change;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
 use crate::index::Index;
+use crate::operator::{Operator, OperatorType};
 use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::schema;
 use crate::storage;
-use crate::value::{Array, Value};
+use crate::value::{Array, Value, as_operator};
 
 /// The first `$sequence` given to a created document the adapter under the
 /// overlay has no row for: far above any row's.
@@ -290,6 +301,35 @@ fn project(document: Document, selections: &[Vec<u8>]) -> Document {
     projected
 }
 
+/// The value `operator` makes of the attribute `key` of `stored`, as its
+/// column would hold it.
+fn operated(collection: &Collection, stored: &Document, key: &str, operator: &Operator) -> Result<Value> {
+    let current = stored.get(key).unwrap_or(&Value::Null);
+    let divisor = operator.value().map_or(1.0, |value| value.to_double());
+    // Memory takes the modulo of whole numbers only, as PHP's does.
+    let base = current.to_double();
+    let fraction = base.fract() != 0.0 || divisor.fract() != 0.0;
+    let value = if operator.method() == OperatorType::Modulo && fraction && divisor != 0.0 {
+        Value::Float(base % divisor)
+    } else {
+        apply_operator(current, operator)?
+    };
+    let whole = collection.attributes()?.iter().any(|attribute| {
+        attribute.key == key && matches!(attribute.kind, ColumnType::Integer | ColumnType::BigInteger)
+    });
+    Ok(match value {
+        Value::Float(number) if whole && number.is_finite() => Value::Int(number.round() as i64),
+        value => value,
+    })
+}
+
+fn sum(a: &Value, b: &Value) -> Value {
+    match (a, b) {
+        (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_add(*b)),
+        _ => Value::Float(number(a).unwrap_or(0.0) + number(b).unwrap_or(0.0)),
+    }
+}
+
 fn same_sequence(a: &Value, b: &Value) -> bool {
     crate::value::to_text(a) == crate::value::to_text(b)
 }
@@ -311,6 +351,58 @@ impl Overlay {
             return Err(refused("serve two tenants from one buffer"));
         }
         Ok(())
+    }
+
+    /// Buffers the stored document with `document` put over it and the fields
+    /// named in `removed` taken out.
+    async fn update(
+        &self,
+        collection: &Collection,
+        id: &str,
+        mut document: Document,
+        removed: &[String],
+    ) -> Result<Document> {
+        self.scope()?;
+        let old = self.stored(collection, id).await?;
+        let changes: Vec<(String, Value)> =
+            document.as_array().iter().map(|(key, value)| (key_text(key), value.clone())).collect();
+        for (key, value) in changes {
+            if let Some(operator) = as_operator(&value) {
+                document.put(key.as_str(), operated(collection, &old, &key, operator)?);
+            }
+        }
+        if document.sequence().is_none()
+            && let Some(sequence) = old.sequence()
+        {
+            document.put(document::SEQUENCE, sequence.clone());
+        }
+        self.check_unique(collection, &document).await?;
+        // A field the update leaves out keeps its value, as in an `UPDATE`.
+        let mut row = old.clone();
+        for (key, value) in document.as_array().iter() {
+            row.put(key_text(key), value.clone());
+        }
+        for key in removed {
+            row.remove(key);
+        }
+        let new_id = document.id().to_owned();
+        if new_id != id {
+            let target = self.stored(collection, &new_id).await?;
+            let same = !target.is_empty()
+                && matches!((target.sequence(), old.sequence()), (Some(a), Some(b)) if same_sequence(a, b));
+            if same {
+                // The adapter under the overlay resolves both spellings to the one row.
+                self.buffer.write(Op::Update, collection.id(), id, Some(row));
+                self.buffer.alias(collection.id(), &new_id, id);
+                return Ok(document);
+            }
+            if !target.is_empty() {
+                return Err(Error::new(Kind::Duplicate, "Document already exists"));
+            }
+            self.buffer.seed(collection.id(), id, None);
+        }
+        self.buffer.write(Op::Update, collection.id(), &new_id, Some(row));
+        Ok(document)
     }
 
     /// Buffers the create of `document`, unless `ignoreDuplicates()` skips it as the engines do:
@@ -415,7 +507,7 @@ impl Adapter for Overlay {
     fn capabilities(&self) -> crate::capability::Capabilities {
         self.inner.capabilities()
     }
-    fn supports(&self, capability: crate::capability::Capability) -> bool {
+    fn supports(&self, capability: Capability) -> bool {
         self.inner.supports(capability)
     }
     fn limits(&self) -> Arc<Limits> {
@@ -447,7 +539,7 @@ impl Adapter for Overlay {
         self.inner.timeouts()
     }
     fn upserts(&self) -> Option<&dyn Upserts> {
-        None
+        self.inner.upserts().is_some().then_some(self as &dyn Upserts)
     }
     fn set_authorization(&self, authorization: Arc<crate::validator::authorization::Authorization>) {
         self.inner.set_authorization(authorization)
@@ -471,8 +563,6 @@ impl Adapter for Overlay {
         self.inner.tenant_per_document()
     }
 
-    // ---- Transactions: savepoints of the buffer -------------------------
-
     async fn start_transaction(&self) -> Result<bool> {
         let copy = self.buffer.lock().clone();
         self.buffer.savepoints().push(copy);
@@ -495,8 +585,6 @@ impl Adapter for Overlay {
     fn is_retryable(&self, _failure: &Error) -> bool {
         false
     }
-
-    // ---- Databases, collections, attributes, indexes: read only ---------
 
     async fn create(&self, _name: &str) -> Result<bool> {
         Err(refused("create a database"))
@@ -588,8 +676,9 @@ impl Adapter for Overlay {
     async fn rename_index(&self, _: &str, _: &str, _: &str) -> Result<bool> {
         Err(refused("rename an index"))
     }
-
-    // ---- Documents -------------------------------------------------------
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.inner.shared_indexes(collection, owner).await
+    }
 
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {
         Ok(self.insert(collection, document).await?.1)
@@ -624,35 +713,10 @@ impl Adapter for Overlay {
         &self,
         collection: &Collection,
         id: &str,
-        mut document: Document,
+        document: Document,
         _skip_permissions: bool,
     ) -> Result<Document> {
-        self.scope()?;
-        let old = self.stored(collection, id).await?;
-        if document.sequence().is_none()
-            && let Some(sequence) = old.sequence()
-        {
-            document.put(document::SEQUENCE, sequence.clone());
-        }
-        self.check_unique(collection, &document).await?;
-        let new_id = document.id().to_owned();
-        if new_id != id {
-            let target = self.stored(collection, &new_id).await?;
-            let same = !target.is_empty()
-                && matches!((target.sequence(), old.sequence()), (Some(a), Some(b)) if same_sequence(a, b));
-            if same {
-                // The adapter under the overlay resolves both spellings to the one row.
-                self.buffer.write(Op::Update, collection.id(), id, Some(document.clone()));
-                self.buffer.alias(collection.id(), &new_id, id);
-                return Ok(document);
-            }
-            if !target.is_empty() {
-                return Err(Error::new(Kind::Duplicate, "Document already exists"));
-            }
-            self.buffer.seed(collection.id(), id, None);
-        }
-        self.buffer.write(Op::Update, collection.id(), &new_id, Some(document.clone()));
-        Ok(document)
+        self.update(collection, id, document, &[]).await
     }
 
     async fn update_documents(
@@ -670,7 +734,12 @@ impl Adapter for Overlay {
                 continue;
             }
             for (key, value) in updates.as_array().iter() {
-                stored.put(super::memory::store::key_text(key), value.clone());
+                let key = key_text(key);
+                let value = match as_operator(value) {
+                    Some(operator) => operated(collection, &stored, &key, operator)?,
+                    None => value.clone(),
+                };
+                stored.put(key, value);
             }
             self.check_unique(collection, &stored).await?;
             self.buffer.write(Op::Update, collection.id(), document.id(), Some(stored));
@@ -716,11 +785,7 @@ impl Adapter for Overlay {
         if !within(&max, true) || !within(&min, false) {
             return Ok(false);
         }
-        let sum = match (&current, &value) {
-            (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_add(*b)),
-            _ => Value::Float(number(&current).unwrap_or(0.0) + number(&value).unwrap_or(0.0)),
-        };
-        stored.put(attribute, sum);
+        stored.put(attribute, sum(&current, &value));
         stored.put(document::UPDATED_AT, Value::from(updated_at));
         self.buffer.write(Op::Update, collection.id(), id, Some(stored));
         Ok(true)
@@ -891,6 +956,66 @@ fn number(value: &Value) -> Option<f64> {
     }
 }
 
+#[async_trait]
+impl Upserts for Overlay {
+    async fn upsert_document(&self, collection: &Collection, change: Change) -> Result<Document> {
+        let mut documents = self.upsert_documents(collection, vec![change], None).await?;
+        Ok(documents.remove(0))
+    }
+
+    async fn upsert_documents(
+        &self,
+        collection: &Collection,
+        changes: Vec<Change>,
+        increase: Option<&str>,
+    ) -> Result<Vec<Document>> {
+        self.scope()?;
+        let mut upserted = Vec::with_capacity(changes.len());
+        for change in changes {
+            let document = change.new;
+            let stored = self.stored(collection, document.id()).await?;
+            let mut row = document.clone();
+            if stored.is_empty() {
+                // An operator of a new document is applied to its attribute's default.
+                for attribute in collection.attributes()? {
+                    if let Some(operator) = document.get(&attribute.key).and_then(as_operator) {
+                        let mut defaults = Document::default();
+                        defaults.put(attribute.key.as_str(), attribute.default.clone());
+                        row.put(attribute.key.as_str(), operated(collection, &defaults, &attribute.key, operator)?);
+                    }
+                }
+                self.insert(collection, row).await?;
+            } else {
+                if let Some(attribute) = increase.filter(|attribute| !attribute.is_empty()) {
+                    // As in SQL, nothing plus a number is nothing.
+                    let total = match (stored.get(attribute), document.get(attribute)) {
+                        (None | Some(Value::Null), _) | (_, None | Some(Value::Null)) => Value::Null,
+                        (Some(held), Some(added)) => sum(held, added),
+                    };
+                    row = Document::default();
+                    row.put(attribute, total);
+                    row.put(document::UPDATED_AT, document.get_or(document::UPDATED_AT, &Value::Null).clone());
+                }
+                // A stored document keeps its id, sequence and creation date.
+                for key in [document::ID, document::SEQUENCE, document::CREATED_AT] {
+                    row.put(key, stored.get_or(key, &Value::Null).clone());
+                }
+                // Without declared attributes, an upsert drops the fields it leaves out.
+                let mut removed = Vec::new();
+                if !self.supports(Capability::DefinedAttributes) {
+                    removed.extend(stored.attributes().keys().map(key_text).filter(|key| !document.has(key)));
+                }
+                self.update(collection, stored.id(), row, &removed).await?;
+                if document.id() != stored.id() {
+                    self.buffer.alias(collection.id(), document.id(), stored.id());
+                }
+            }
+            upserted.push(document);
+        }
+        Ok(upserted)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use utopia_cache::{Cache, Memory as MemoryCache};
@@ -898,9 +1023,13 @@ mod tests {
     use super::*;
     use crate::adapter::memory::Memory;
     use crate::database::Database;
+    use crate::database::testing_memory::Tweaked;
 
     async fn databases() -> (Database, Database, Arc<Buffer>) {
-        let adapter: Arc<dyn Adapter> = Arc::new(Memory::new());
+        databases_over(Arc::new(Memory::new())).await
+    }
+
+    async fn databases_over(adapter: Arc<dyn Adapter>) -> (Database, Database, Arc<Buffer>) {
         let cache = || Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
         let live = Database::new(adapter.clone(), cache());
         live.set_database("app");
@@ -993,8 +1122,53 @@ mod tests {
         assert!(skip.skip(leave(1)).await.unwrap_err().is_a(crate::error::Kind::Limit));
 
         assert_eq!(buffer.writes().len(), 3);
+
+        // An operator of a bulk update is applied to each row's own value.
+        assert_eq!(skip.skip(visits(5, 9)).await.unwrap().get("visits"), Some(&Value::Int(5)));
+        let mut updates = Document::default();
+        updates.put("visits", Value::from(Operator::increment(2, None)));
+        let queries = vec![Query::equal("$id", ["ada", "bob"])];
+        assert_eq!(skip.skip(dry.update_documents("people", updates, queries, 10, None)).await.unwrap(), 2);
+        for (id, visits) in [("ada", 7), ("bob", 2)] {
+            let person = skip.skip(dry.get_document("people", id, vec![], false)).await.unwrap();
+            assert_eq!(person.get("visits"), Some(&Value::Int(visits)), "{id}");
+            let written = buffer.writes().into_iter().rfind(|write| write.id == id).unwrap();
+            assert_eq!(written.document.unwrap().get("visits"), Some(&Value::Int(visits)), "{id}");
+        }
+
+        // An upsert that increases adds to the stored value, and to nothing gives nothing.
+        let collection = dry.get_collection("people").await.unwrap();
+        let overlay = Overlay::new(live.adapter().clone(), buffer.clone());
+        for (id, visits) in [("ada", Value::Int(10)), ("cy", Value::Null)] {
+            let old = overlay.get_document(&collection, id, vec![], false).await.unwrap();
+            assert!(!old.is_empty(), "{id}");
+            let mut new = old.clone();
+            new.put("visits", Value::Int(3));
+            overlay.upsert_documents(&collection, vec![Change::new(old, new)], Some("visits")).await.unwrap();
+            let person = overlay.get_document(&collection, id, vec![], false).await.unwrap();
+            assert_eq!(person.get("visits").unwrap_or(&Value::Null), &visits, "{id}");
+        }
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
+    }
+
+    #[utopia_async::test]
+    async fn an_upsert_drops_what_it_leaves_out_only_without_declared_attributes() {
+        for declared in [true, false] {
+            let adapter = Tweaked::new();
+            adapter.set_supports(Capability::DefinedAttributes, declared);
+            let (live, dry, buffer) = databases_over(Arc::new(adapter)).await;
+            let collection = dry.get_collection("people").await.unwrap();
+            let overlay = Overlay::new(live.adapter().clone(), buffer);
+            let old = overlay.get_document(&collection, "ada", vec![], false).await.unwrap();
+            assert_eq!(old.get("name"), Some(&Value::from("Ada")));
+            let mut new = old.clone();
+            new.remove("name");
+            overlay.upsert_documents(&collection, vec![Change::new(old, new)], None).await.unwrap();
+            let person = overlay.get_document(&collection, "ada", vec![], false).await.unwrap();
+            assert_eq!(person.has("name"), declared);
+            assert_eq!(person.get("email"), Some(&Value::from("ada@example.com")));
+        }
     }
 
     #[utopia_async::test]

@@ -609,7 +609,7 @@ export function View() {
                   </TableHeader>
                   <TableBody>
                     {activeTab === 'messages' &&
-                      (currentData.items ?? []).map(
+                      (messages ?? []).map(
                         (message: Models.Message) => {
                           if (!message?.$id) return null
                           const TypeIcon = getMessageTypeIcon(
@@ -748,7 +748,7 @@ export function View() {
                         },
                       )}
                     {activeTab === 'topics' &&
-                      (currentData.items ?? []).map((topic: Models.Topic) => {
+                      (topics ?? []).map((topic: Models.Topic) => {
                         if (!topic?.$id) return null
                         const totalSubscribers =
                           (topic.emailTotal || 0) +
@@ -860,7 +860,7 @@ export function View() {
                         )
                       })}
                     {activeTab === 'providers' &&
-                      (currentData.items ?? []).map(
+                      (providers ?? []).map(
                         (provider: Models.Provider) => {
                           if (!provider?.$id) return null
                           const TypeIcon = getMessageTypeIcon(provider.type)

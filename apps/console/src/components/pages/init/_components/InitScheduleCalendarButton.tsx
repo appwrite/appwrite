@@ -1,4 +1,7 @@
-import type { LaunchEvent, LaunchEventScheduleItem } from '@/lib/init/types'
+import type {
+  InitDisplayEvent,
+  LaunchEventScheduleItem,
+} from '@/lib/init/types'
 import {
   buildGoogleCalendarScheduleItemEventUrl,
   downloadInitScheduleItemCalendar,
@@ -16,7 +19,7 @@ export function InitScheduleCalendarButton({
   event,
   item,
 }: {
-  event: LaunchEvent
+  event: InitDisplayEvent
   item: LaunchEventScheduleItem
 }) {
   return (

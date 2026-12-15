@@ -164,3 +164,46 @@ fn a_read_hook_reading_the_same_document_does_not_wait_on_the_fill_when_the_save
         assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
     });
 }
+
+/// A follower must finish while the leader's refused save is still held open.
+#[test]
+fn a_reader_during_lease_grace_does_not_wait_for_a_fill() {
+    block_on(async {
+        use utopia_async::sync::oneshot;
+        let (db, spy, reads) = movies("fills-grace", false).await;
+        spy.delay(Duration::ZERO);
+        let (adapter, cache) = crate::cache::testing::leasable();
+        db.set_cache(cache.clone());
+        db.get_collection(MOVIES).await.unwrap();
+        let (_, key, field) = db.cache_keys(MOVIES, Some("m1"), &[]).await.unwrap();
+        adapter.set_lease_grace_window(10000);
+        cache.purge(&key, "").await.unwrap();
+
+        let (entered, waiting) = oneshot::channel();
+        let (release, held) = oneshot::channel();
+        adapter.before_next_save(":movies:m1", async move {
+            entered.send(()).unwrap();
+            held.await.unwrap();
+        });
+        let read = || db.get_document(MOVIES, "m1", Vec::new(), false);
+        let follower = async {
+            waiting.await.unwrap();
+            let document = read().await.unwrap();
+            release.send(()).unwrap();
+            document
+        };
+        let (first, second) =
+            utopia_async::timeout(Duration::from_secs(2), futures_util::future::join(read(), follower))
+                .await
+                .expect("the follower waited for a save Redis will refuse");
+        assert_eq!(first.unwrap().id(), "m1");
+        assert_eq!(second.id(), "m1");
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        assert!(cache.load(&key, 60, &field).await.unwrap().is_none());
+        adapter.expire_tombstones();
+        for result in burst(&db, "m1").await {
+            assert_eq!(result.unwrap().id(), "m1");
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 3);
+    });
+}

@@ -607,16 +607,21 @@ test.describe('runtime logs', () => {
     // Another deployment from the picker
     await page.getByPlaceholder('Search logs...').fill('')
     const picker = page.getByRole('combobox', { name: 'Deployment' })
-    // Deployments without a commit message are named by how they were made
-    await expect(picker).toContainText('Manual deployment')
+    // Deployments are named by their ID, badged like the deployments list:
+    // the live one as Active, the rest by status
+    await expect(picker).toHaveText(`${ACTIVE}Active`)
     await picker.click()
     await expect(page.getByRole('option')).toHaveCount(2)
+    await expect(
+      page.getByRole('option').filter({ hasText: ACTIVE }),
+    ).toHaveText(new RegExp(`^${ACTIVE}.+ agoActive$`))
+    // The commit message is searchable, but not shown
     await page.getByPlaceholder('Search deployments').fill('checkout totals')
     await expect(page.getByRole('option')).toHaveCount(1)
-    // Only the commit's first line is shown
     await expect(page.getByRole('option')).toHaveText(
-      new RegExp(`^${OLDER_COMMIT}${OLDER}`),
+      new RegExp(`^${OLDER}.+ agoReady$`),
     )
+    await expect(page.getByRole('option')).not.toContainText(OLDER_COMMIT)
     await page.getByRole('option').filter({ hasText: OLDER }).click()
     await expect(page.getByRole('log')).toContainText(OTHER_DEPLOYMENT)
     await expect(page).toHaveURL(new RegExp(`deploymentId=${OLDER}`))

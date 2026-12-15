@@ -136,6 +136,28 @@ final class RedisRejectTest extends RedisTestCase
         $this->assertSame(1, $broker->getQueueSize($queue), 'the operator sweep can still recover it');
     }
 
+    public function testMaintenanceDropsFailuresOlderThanTheRetention(): void
+    {
+        $connection = $this->connection;
+        $broker = new Redis($connection, $connection, failedMaxAge: 3600);
+
+        $queue = new Queue('audits', $this->namespace);
+        $broker->publish($queue, ['task' => 'old']);
+        $broker->publish($queue, ['task' => 'new']);
+        $old = $broker->receive($queue, 0)[0];
+        $new = $broker->receive($queue, 0)[0];
+        // The newer job fails first, so it sits at the oldest end of the list.
+        $broker->reject($queue, $new);
+        $broker->reject($queue, $old);
+        $this->backdate($queue, $old->getPid(), 7200);
+
+        $broker->maintain();
+
+        $this->assertSame([$new->getPid()], $connection->listRange($this->namespace . '.failed.audits', 10, 0));
+        $this->assertNull($connection->get($this->namespace . '.jobs.audits.' . $old->getPid()));
+        $this->assertIsString($connection->get($this->namespace . '.jobs.audits.' . $new->getPid()));
+    }
+
     /**
      * Age a stored job out of the sweep's own second.
      *

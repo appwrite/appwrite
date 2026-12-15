@@ -17,13 +17,6 @@ export const Route = createFileRoute(
   '/_public/organizations/$orgId/domains/$domainId/',
 )({
   validateSearch: listSearchSchema,
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
-      },
-    ],
-  }),
   loaderDeps: ({ search }) => search,
   loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return undefined
@@ -70,6 +63,13 @@ export const Route = createFileRoute(
       records,
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
+      },
+    ],
+  }),
   component: DomainDetailPage,
 })
 

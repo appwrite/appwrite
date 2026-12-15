@@ -7,7 +7,7 @@
  * Self-hosted: no network picker; suffix is `_APP_DOMAIN_FUNCTIONS`.
  */
 
-import { useEffect } from 'react'
+import { useRef, useEffect } from 'react'
 import { DomainInput } from '@/components/global/shared/DomainInput'
 import { useFunctionWizard } from '../WizardContext'
 import { Network, Building2 } from 'lucide-react'
@@ -55,10 +55,13 @@ export function FunctionDomainCard({
     region,
   } = useFunctionWizard()
 
+  const previousBase = useRef<string | undefined>(undefined)
   useEffect(() => {
+    if (previousBase.current === baseDomain) return
+    previousBase.current = baseDomain
     const sub = extractSubdomain(domain)
     if (sub && baseDomain) setDomain(`${sub}.${baseDomain}`)
-  }, [baseDomain, setDomain])
+  }, [baseDomain, domain, setDomain])
 
   const sub = extractSubdomain(domain)
   const edgeUrl = `https://${sub || '[name]'}.${edgeBaseDomain}`

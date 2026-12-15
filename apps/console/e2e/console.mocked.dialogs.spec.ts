@@ -34,6 +34,7 @@ const IDENTITY: Models.Identity = {
   providerAccessToken: '',
   providerAccessTokenExpiry: '',
   providerRefreshToken: '',
+  providerIdToken: '',
 }
 
 function corsHeaders(route: Route) {

@@ -15,13 +15,6 @@ export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/export-import',
 )({
   validateSearch: listSearchSchema,
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -53,6 +46,13 @@ export const Route = createFileRoute(
     )
     return { database }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
+      },
+    ],
+  }),
   component: ExportImportPage,
 })
 

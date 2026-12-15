@@ -172,9 +172,9 @@ function getModelExamples(
   schema: OpenApiSchema,
 ): ApiReferenceModelData['examples'] {
   const examples: ApiReferenceModelData['examples'] = []
-  const example = schema.example as
-    | { rest?: unknown; graphql?: unknown }
-    | undefined
+  const example = schema.example
+  if (!example || typeof example !== 'object' || Array.isArray(example))
+    return examples
 
   if (example?.rest !== undefined) {
     examples.push({ type: 'REST', example: example.rest })
