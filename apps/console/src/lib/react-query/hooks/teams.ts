@@ -44,11 +44,9 @@ export async function fetchOrganizationMemberships(
     return { memberships: [], total: 0 }
   }
 
-  // Try to use organizations.listMemberships if available
   try {
-    const response = await (
-      sdk.forConsole.organizations as unknown
-    ).listMemberships(organizationId, {
+    return await sdk.forConsole.teams.listMemberships({
+      teamId: organizationId,
       queries: [
         Query.orderAsc('$createdAt'),
         Query.limit(limit),
@@ -57,30 +55,8 @@ export async function fetchOrganizationMemberships(
       search: search?.trim() || undefined,
       total: true,
     })
-
-    return {
-      memberships: response.memberships || response || [],
-      total: response.total || 0,
-    }
   } catch {
-    // Fallback: try teams.listMemberships if organizations method doesn't exist
-    try {
-      const response = await sdk.forConsole.teams.listMemberships(
-        organizationId,
-        [
-          Query.orderAsc('$createdAt'),
-          Query.limit(limit),
-          Query.offset(page * limit),
-        ],
-      )
-
-      return {
-        memberships: response.memberships || [],
-        total: response.total || 0,
-      }
-    } catch {
-      return { memberships: [], total: 0 }
-    }
+    return { memberships: [], total: 0 }
   }
 }
 
@@ -431,7 +407,9 @@ export function useOrganizationMemberships(
   limit: number = DEFAULT_PAGE_SIZE,
   search?: string,
   initialData?: Awaited<ReturnType<typeof fetchOrganizationMemberships>>,
-  options?: { placeholderData?: unknown },
+  options?: {
+    placeholderData?: Awaited<ReturnType<typeof fetchOrganizationMemberships>>
+  },
 ) {
   const {
     data: membershipsData,

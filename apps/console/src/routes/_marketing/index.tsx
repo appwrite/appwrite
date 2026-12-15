@@ -97,11 +97,12 @@ export const Route = createFileRoute('/_marketing/')({
       urlParams.has('key') ||
       location.pathname.includes('callback')
     if (isOAuthCallback) {
-      const oauthIdentity = account.identities?.find((identity) =>
-        isOAuthLoginMethod(identity.provider),
-      )
-      if (oauthIdentity) {
-        setLastLoginMethod(oauthIdentity.provider)
+      const { sdk } = await import('@/lib/appwrite/sdk')
+      const session = await sdk.forConsole.account
+        .getSession({ sessionId: 'current' })
+        .catch(() => null)
+      if (session && isOAuthLoginMethod(session.provider)) {
+        setLastLoginMethod(session.provider)
       }
     }
 

@@ -1,6 +1,7 @@
 import type { DateRange } from 'react-day-picker'
 import {
   fetchProjectUsageMetricsOverview,
+  USAGE_RESOURCE_BREAKDOWN_DIMENSIONS,
   type FetchUsageOverviewOptions,
   type UsageChartInterval,
   type UsageChartPoint,
@@ -45,8 +46,6 @@ export const VIDEO_GB_HOURS_MB_SECONDS_METRICS = [
 
 /** Usage `service` tag the videos worker sets on its encode compute. */
 export const VIDEO_USAGE_SERVICE = 'videos' as const
-
-const GB_HOURS_BREAKDOWN_DIMENSIONS = ['resourceId', 'resourceType'] as const
 
 export type GbHoursChartPoint = UsageChartPoint
 export type GbHoursTopConsumer = UsageTopEndpoint
@@ -95,7 +94,7 @@ async function fetchGbHoursOverviewForMetrics(
     dateRange,
     metrics,
     interval,
-    GB_HOURS_BREAKDOWN_DIMENSIONS,
+    USAGE_RESOURCE_BREAKDOWN_DIMENSIONS,
     COMPUTE_BREAKDOWN_RESOURCE_LIMIT,
     options,
   )
