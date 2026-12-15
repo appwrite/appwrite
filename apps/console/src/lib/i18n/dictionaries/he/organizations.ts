@@ -475,6 +475,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Email is required': 'אימייל הוא שדה חובה',
   'Enable auto renewal': 'הפעלת חידוש אוטומטי',
   'Enable budget cap': 'הפעלת תקרת תקציב',
+  'Enable WHOIS privacy': 'הפעלת פרטיות WHOIS',
   'Enable budget cap to configure billing alerts.':
     'הפעילו תקרת תקציב כדי להגדיר התראות חיוב.',
   'Enable budget cap to prevent unexpected charges from additional usage beyond your plan limits.':
@@ -573,6 +574,14 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to start transfer out': 'התחלת ההעברה החוצה נכשלה',
   'Failed to transfer domain': 'העברת הדומיין נכשלה',
   'Failed to update auto renewal': 'עדכון החידוש האוטומטי נכשל',
+  'Failed to update WHOIS privacy': 'עדכון פרטיות WHOIS נכשל',
+  'Could not load this setting. Try again later.':
+    'לא ניתן לטעון את ההגדרה. נסו שוב מאוחר יותר.',
+  'WHOIS privacy': 'פרטיות WHOIS',
+  'WHOIS privacy has been disabled': 'פרטיות WHOIS הושבתה',
+  'WHOIS privacy has been enabled': 'פרטיות WHOIS הופעלה',
+  "Hide the registrant's contact details from public WHOIS lookups. Free, for domain extensions that support it.":
+    'הסתרת פרטי הקשר של בעל הדומיין מחיפושי WHOIS ציבוריים. ללא תשלום, בסיומות דומיין שתומכות בכך.',
   'Failed to update backup payment method': 'עדכון אמצעי התשלום לגיבוי נכשל',
   'Failed to update billing address': 'עדכון כתובת החיוב נכשל',
   'Failed to update budget cap': 'עדכון תקרת התקציב נכשל',

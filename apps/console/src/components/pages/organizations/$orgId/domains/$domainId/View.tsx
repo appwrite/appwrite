@@ -116,6 +116,7 @@ import {
 } from './AddPresetDialog'
 import { RetryVerification } from '../RetryVerification'
 import { DnsRecordContextMenu } from '../_components/DnsRecordContextMenu'
+import { DomainPrivacyCard } from '../_components/DomainPrivacyCard'
 import type { Models } from '@appwrite.io/console'
 import {
   useCreateDnsRecord,
@@ -1738,6 +1739,10 @@ export function View({ initialData }: ViewProps = {}) {
                     </Button>
                   </div>
                 </div>
+              )}
+
+              {canManageAutoRenewal && !transferInProgress && (
+                <DomainPrivacyCard key={domainId} domainId={domainId} />
               )}
 
               {/* Transfer Domain Section (cloud multi-tenancy only) */}

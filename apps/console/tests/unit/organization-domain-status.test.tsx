@@ -1,4 +1,12 @@
-import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import * as actualRouter from '@tanstack/react-router'
@@ -6,10 +14,13 @@ import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
 import type { Models } from '@appwrite.io/console'
 import * as actualConsoleProfile from '../../src/hooks/use-console-profile.ts'
+import { sdk } from '../../src/lib/appwrite/sdk.ts'
 import * as actualHooks from '../../src/lib/react-query/hooks/index.ts'
 
 GlobalRegistrator.register({ url: 'http://localhost/' })
-const { cleanup, render } = await import('@testing-library/react')
+const { cleanup, fireEvent, render, waitFor } = await import(
+  '@testing-library/react'
+)
 
 const consoleRoot = join(import.meta.dir, '../..')
 const children = ({ children }: { children?: ReactNode }) =>
@@ -70,6 +81,13 @@ const { View } = await import(
   join(
     consoleRoot,
     'src/components/pages/organizations/$orgId/domains/$domainId/View.tsx',
+  )
+)
+
+const { DomainPrivacyCard } = await import(
+  join(
+    consoleRoot,
+    'src/components/pages/organizations/$orgId/domains/_components/DomainPrivacyCard.tsx',
   )
 )
 
@@ -140,5 +158,71 @@ describe('organization domain registrant verification', () => {
       expect(view.queryByText(banner) !== null).toBe(banner === title)
     }
     expect(view.queryByText(/owner@example\.com/) !== null).toBe(title !== null)
+  })
+})
+
+describe('organization domain WHOIS privacy', () => {
+  function renderCard() {
+    return render(
+      createElement(
+        QueryClientProvider,
+        {
+          client: new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+          }),
+        },
+        createElement(DomainPrivacyCard, { domainId: 'domain1' }),
+      ),
+    )
+  }
+
+  test('turns privacy off, and keeps it when the API refuses', async () => {
+    let refuse = false
+    let enabled = true
+    const call = spyOn(
+      sdk.forConsole.domains.client,
+      'call',
+    ).mockImplementation(async (method, _url, _headers, payload) => {
+      if (method === 'patch') {
+        if (refuse) throw new Error('Not supported')
+        enabled = payload?.enabled
+      }
+      return { enabled }
+    })
+    const view = renderCard()
+    const toggle = view.getByRole('switch') as HTMLButtonElement
+    const update = view.getByRole('button', {
+      name: 'Update',
+    }) as HTMLButtonElement
+
+    await waitFor(() => expect(view.getByText('Enabled')).toBeTruthy())
+    expect(update.disabled).toBe(true)
+
+    fireEvent.click(toggle)
+    fireEvent.click(update)
+    await waitFor(() => expect(enabled).toBe(false))
+    await waitFor(() => expect(view.getByText('Disabled')).toBeTruthy())
+    const [method, url] = call.mock.calls.at(-1)!
+    expect(method).toBe('patch')
+    expect(url.pathname).toEndWith('/domains/domain1/privacy')
+
+    refuse = true
+    await waitFor(() => expect(toggle.disabled).toBe(false))
+    fireEvent.click(toggle)
+    fireEvent.click(update)
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(view.getByText('Disabled')).toBeTruthy())
+  })
+
+  test('cannot be changed while the setting is unknown', async () => {
+    spyOn(sdk.forConsole.domains.client, 'call').mockRejectedValue(
+      new Error('Route not found'),
+    )
+    const view = renderCard()
+
+    await waitFor(() =>
+      expect(view.getByText(/Could not load this setting/)).toBeTruthy(),
+    )
+    expect((view.getByRole('switch') as HTMLButtonElement).disabled).toBe(true)
   })
 })
