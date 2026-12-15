@@ -25,3 +25,20 @@ async fn notify(webhook: &str) -> Result<usize, utopia_messaging::Error> {
 Use the default client for public endpoints. When injecting a client, disable
 redirects and automatic retries. Keep request tracing and body logging off.
 Run `cargo test -p utopia-messaging` to replay the local fixtures.
+
+## SMS
+
+Build a `sms::Sender` from a `sms::Provider` and pass it to `send` or `deliver`.
+Twilio, Vonage and Telnyx take one recipient. Bird, Msg91 and Inforu take 100.
+TextMagic, Telesign, Fast2SMS and the request catcher take 1000.
+`sms::GeoSms` groups by adapter instance and splits at the underlying limit.
+Use canonical E.164 destinations so formatting variants cannot defeat deduplication.
+
+```rust,no_run
+use utopia_messaging::{send, Sms, Response, Error, sms::{Provider, Sender}};
+
+async fn send_sms(provider: Provider, number: String, content: String) -> Result<Response, Error> {
+    let sender = Sender::new(provider)?;
+    send(&sender, &Sms { content, ..Default::default() }, &[number]).await
+}
+```
