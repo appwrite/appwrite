@@ -198,6 +198,10 @@ class XList extends Action
                 '$id' => 'account-devices',
                 'enabled' => $auths['accountDevices'] ?? true,
             ]),
+            new Document([
+                '$id' => 'integrity',
+                'mode' => $auths['integrity'] ?? Mode::Disabled->value,
+            ]),
         ];
     }
 }
