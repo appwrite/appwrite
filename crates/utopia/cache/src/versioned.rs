@@ -10,7 +10,7 @@
 //! purge (the tombstone). Every script touches one key, so they stay correct
 //! on Redis Cluster.
 //!
-//! PHP: `Utopia\Cache\Adapter\Redis\Versioned`. The scripts are PHP's, byte
+//! PHP: `Utopia\Cache\Adapter\Redis\Versioned`. The four shared scripts are PHP's, byte
 //! for byte, so both runtimes share Redis' script cache and each other's keys.
 
 use std::future::Future;
@@ -79,6 +79,24 @@ end
 redis.call('HSET', KEYS[1], ARGV[2], ARGV[3], '__utopia_version__', ARGV[4])
 return 1";
 
+/// A follower only needs to know whether waiting can help. Use Redis time
+/// and the same window bounds as LUA_COMPARE_AND_SWAP without changing the key.
+const LUA_REFILL_BLOCKED: &str = "local deadline = tonumber(redis.call('HGET', KEYS[1], '__utopia_tomb__'))
+if deadline == nil then return 0 end
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000000 + tonumber(t[2])
+if now < deadline and deadline - now <= tonumber(ARGV[1]) * 1000 then return 1 end
+return 0";
+
+#[cfg(feature = "redis")]
+pub(crate) async fn refill_blocked<T: Transport>(transport: &T, grace_ms: i64, key: &str) -> Result<bool> {
+    if grace_ms <= 0 {
+        return Ok(false);
+    }
+    let window = grace_ms.to_string();
+    Ok(run(transport, LUA_REFILL_BLOCKED, key, &[window.as_bytes()]).await?.truthy())
+}
+
 /// Whether `field` is one of the reserved fields.
 pub fn is_reserved(field: &str) -> bool {
     field == TOMBSTONE_FIELD || field == VERSION_FIELD
@@ -96,8 +114,8 @@ pub fn fresh() -> String {
 /// The SHA-1 digest Redis identifies a script by (memoized for the scripts above).
 pub fn script_sha(script: &str) -> std::borrow::Cow<'static, str> {
     use std::sync::OnceLock;
-    static SHAS: OnceLock<[String; 3]> = OnceLock::new();
-    let scripts = [LUA_PURGE, LUA_VERSION, LUA_COMPARE_AND_SWAP];
+    static SHAS: OnceLock<[String; 4]> = OnceLock::new();
+    let scripts = [LUA_PURGE, LUA_VERSION, LUA_COMPARE_AND_SWAP, LUA_REFILL_BLOCKED];
     let shas = SHAS.get_or_init(|| scripts.map(sha1_hex));
     match scripts.iter().position(|s| std::ptr::eq(*s, script) || *s == script) {
         Some(i) => std::borrow::Cow::Borrowed(shas[i].as_str()),

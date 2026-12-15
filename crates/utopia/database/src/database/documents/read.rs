@@ -414,7 +414,11 @@ impl Database {
             match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
                 super::fills::Turn::Fill(fill) => filling = Some(fill),
                 super::fills::Turn::Wait(waiting) => {
-                    if waiting.done().await {
+                    // A leader cannot fill a recently purged slot during lease grace.
+                    // On a failed probe keep the ordinary wait and lease checks.
+                    if self.cache().refill_blocked(&document_key).await.unwrap_or(false) {
+                        fill_epoch = None;
+                    } else if waiting.done().await {
                         match self.load_cached_document(&document_key, &field, epoch).await {
                             Ok(c) => cached = c.map(Cached::Document),
                             Err(e) if !e.is_engine_error() => {

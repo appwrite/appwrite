@@ -134,13 +134,16 @@ impl State {
         let console = console.ok_or("no database configured")?;
         pools.insert("console".to_owned(), console);
 
+        let mut dedicated = None;
         let backends = Backends {
             cache: match redis.cache {
-                Some(connection) => redis_cache(
-                    connection,
-                    utopia_cache::AnyCodec::named(&config.cache_codec)?,
-                    config.cache_lease_grace_ms,
-                ),
+                Some(connection) => {
+                    let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
+                    if shadow.is_none() {
+                        dedicated = dedicated_cache(connection.clone(), writer, &config);
+                    }
+                    redis_cache(connection, writer, 0)
+                }
                 None => Arc::new(utopia_cache::None),
             },
             abuse: redis.abuse,
@@ -149,7 +152,9 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
+        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
+        state.databases.dedicated_cache = dedicated;
+        let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         Ok(state)
@@ -159,6 +164,9 @@ impl State {
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
+        if let Some(cache) = &self.databases.dedicated_cache {
+            cache.set_telemetry(telemetry.clone());
+        }
         self.http = HttpInstruments::new(&*telemetry);
         if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
             self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
@@ -362,6 +370,16 @@ where
         utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
             .with_lease_grace_window(grace_ms),
     )
+}
+
+/// Dedicated databases can serve point reads from replicas. Reuse the cache
+/// connection pool without delaying refills on the shared database servers.
+fn dedicated_cache<C>(connection: C, writer: utopia_cache::AnyCodec, config: &Config) -> Option<Arc<Cache>>
+where
+    C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
+{
+    let ms = config.dedicated_cache_lease_grace_ms;
+    (ms > 0).then(|| Arc::new(shared_cache(redis_cache(connection, writer, ms), &config.cache_namespace)))
 }
 
 /// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
@@ -727,40 +745,45 @@ mod tests {
 
         let Ok(url) = std::env::var("UTOPIA_CACHE_REDIS") else { return };
         let mut connection = redis::Client::open(url).unwrap().get_connection_manager().await.unwrap();
+        let mut config = Config::from_env();
+        config.cache_namespace = "v2:".into();
         let peer = shared_cache(
             Arc::new(Redis::with_codec(connection.clone(), utopia_cache::Igbinary).with_lease_grace_window(1000)),
-            "",
+            &config.cache_namespace,
         );
-        let mut config = Config::from_env();
-        assert_eq!(config.cache_lease_grace_ms, 0);
-        let build = |ms| shared_cache(redis_cache(connection.clone(), AnyCodec::Igbinary, ms), "");
-        let default = build(config.cache_lease_grace_ms);
-        config.cache_lease_grace_ms = 1000;
-        let guarded = build(config.cache_lease_grace_ms);
+        assert_eq!(config.dedicated_cache_lease_grace_ms, 0);
+        assert!(dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).is_none());
+        config.dedicated_cache_lease_grace_ms = 1000;
+        let guarded = dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).unwrap();
+        let default = shared_cache(redis_cache(connection.clone(), AnyCodec::Igbinary, 0), &config.cache_namespace);
         let mut pending = Vec::new();
-        for (api, accepts_old) in [(&default, true), (&guarded, false)] {
+        for (api, accepts_old) in [(&default, true), (guarded.as_ref(), false)] {
             for (clear, refill) in [(&peer, api), (api, &peer)] {
-                let key = format!("grace:{}:collection:movies:m1", utopia_cache::versioned::fresh());
-                assert!(clear.save(&key, &Value::from("before"), "row", 60).await.unwrap());
-                assert!(clear.purge(&key, "").await.unwrap());
-                let lease = refill.lease(&key).await.unwrap();
-                let old = Value::from("old");
-                assert_eq!(refill.save_with_lease(&key, &old, "row", &lease).await.unwrap(), accepts_old);
-                assert_eq!(clear.load(&key, 60, "row").await.unwrap(), accepts_old.then_some(old));
-                if accepts_old {
-                    redis::cmd("DEL").arg(&key).query_async::<()>(&mut connection).await.unwrap();
-                } else {
-                    pending.push((key, refill));
+                for slot in ["movies:m1", "_metadata:movies"] {
+                    let key = format!("grace:{}:collection:{slot}", utopia_cache::versioned::fresh());
+                    assert!(clear.save(&key, &Value::from("before"), "row", 60).await.unwrap());
+                    assert!(clear.purge(&key, "").await.unwrap());
+                    assert_eq!(refill.refill_blocked(&key).await.unwrap(), !accepts_old);
+                    let lease = refill.lease(&key).await.unwrap();
+                    let old = Value::from("old");
+                    assert_eq!(refill.save_with_lease(&key, &old, "row", &lease).await.unwrap(), accepts_old);
+                    assert_eq!(clear.load(&key, 60, "row").await.unwrap(), accepts_old.then_some(old));
+                    if accepts_old {
+                        redis::cmd("DEL").arg(format!("v2:{key}")).query_async::<()>(&mut connection).await.unwrap();
+                    } else {
+                        pending.push((key, refill));
+                    }
                 }
             }
         }
         utopia_async::sleep(Duration::from_millis(1050)).await;
         for (key, refill) in pending {
+            assert!(!refill.refill_blocked(&key).await.unwrap());
             let lease = refill.lease(&key).await.unwrap();
             let fresh = Value::from("fresh");
             assert!(refill.save_with_lease(&key, &fresh, "row", &lease).await.unwrap());
             assert_eq!(refill.load(&key, 60, "row").await.unwrap(), Some(fresh));
-            redis::cmd("DEL").arg(&key).query_async::<()>(&mut connection).await.unwrap();
+            redis::cmd("DEL").arg(format!("v2:{key}")).query_async::<()>(&mut connection).await.unwrap();
         }
     }
 
