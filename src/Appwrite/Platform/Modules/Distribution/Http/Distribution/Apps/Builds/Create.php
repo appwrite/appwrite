@@ -25,6 +25,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Id;
 use Utopia\Database\Validator\UID;
+use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
@@ -192,17 +193,11 @@ class Create extends Action
             ...($release->isEmpty() ? [] : ['releaseId' => $release->getId(), 'releaseInternalId' => (string) $release->getSequence()]),
         ]);
 
+        $checks = new Checks($dbForProject, $distributionStores);
+        $create = fn (?int $latest): Document => $distributionBuilds->create($app, $target, $build, $vcs, $owner, $repository, $latest, $checks);
+
         try {
-            $build = $distributionBuilds->create(
-                $app,
-                $target,
-                $build,
-                $vcs,
-                $owner,
-                $repository,
-                $manual ? null : $this->latest($locks, $distributionStores, $dbForProject, $target),
-                new Checks($dbForProject, $distributionStores),
-            );
+            $build = $manual ? $create(null) : $this->create($locks, $distributionStores, $dbForProject, $target, $create);
         } catch (Duplicate) {
             $queueForEvents->reset();
             $response->dynamic($this->getExisting($dbForProject, $app, $buildId), Response::MODEL_DISTRIBUTION_BUILD);
@@ -263,12 +258,7 @@ class Create extends Action
         } catch (RepositoryNotFound) {
             $commit = [];
         } catch (\Exception $error) {
-            // Most providers answer a missing commit with a plain exception, not RepositoryNotFound.
-            if ($type !== ReferenceType::Commit) {
-                throw $error;
-            }
-
-            $commit = [];
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'VCS provider failed to process the request: ' . $error->getMessage(), previous: $error);
         }
 
         $hash = (string) ($commit['commitHash'] ?? '');
@@ -290,31 +280,37 @@ class Create extends Action
     }
 
     /**
-     * The store's latest version code, so an automatic code never repeats one the store already has.
-     * The lock is the one submissions take, because opening a Google edit invalidates the others.
+     * Holds the lock submissions take until the build has its version code, so no upload lands a code above the store's latest before the counter passes it.
+     * Opening a Google edit invalidates the others, so a contended store is not read.
+     *
+     * @param callable(?int): Document $create
      */
-    private function latest(callable $locks, Stores $stores, Database $dbForProject, Document $target): ?int
+    private function create(callable $locks, Stores $stores, Database $dbForProject, Document $target, callable $create): Document
     {
         $connectionId = (string) $target->getAttribute('connectionId', '');
+        $connection = $connectionId === '' ? new Document() : $dbForProject->getDocument('distributionConnections', $connectionId);
+        $identifier = (string) $target->getAttribute('identifier', '');
 
-        if ($connectionId === '') {
-            return null;
+        if ($connection->isEmpty() || Submissions::isContended($dbForProject, $connection, $identifier)) {
+            return $create(null);
         }
 
         try {
-            $connection = $dbForProject->getDocument('distributionConnections', $connectionId);
-            $identifier = (string) $target->getAttribute('identifier', '');
-
-            if ($connection->isEmpty() || Submissions::isContended($dbForProject, $connection, $identifier)) {
-                return null;
-            }
-
             return $locks(
                 Submissions::storeLock($connection, $identifier),
                 self::LOCK_TTL,
-                fn (): int => $stores->connection($connection)->latestVersionCode($identifier),
+                fn (): Document => $create($this->latest($stores, $connection, $identifier)),
                 self::LOCK_TIMEOUT,
             );
+        } catch (Contention) {
+            return $create(null);
+        }
+    }
+
+    private function latest(Stores $stores, Document $connection, string $identifier): ?int
+    {
+        try {
+            return $stores->connection($connection)->latestVersionCode($identifier);
         } catch (\Throwable) {
             return null;
         }
