@@ -1,0 +1,267 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\E2E\Services\Databases;
+
+use Appwrite\Auth\EncryptionKey;
+use Appwrite\OpenSSL\OpenSSL;
+use PDO;
+use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\E2E\Client;
+use Tests\E2E\Scopes\ProjectCustom;
+use Tests\E2E\Scopes\Scope;
+use Tests\E2E\Scopes\SideServer;
+use Utopia\Database\Id;
+use Utopia\Database\Permission;
+use Utopia\System\System;
+
+final class WriteReadbackRustCustomServerTest extends Scope
+{
+    use ProjectCustom;
+    use SideServer;
+
+    private array $headers;
+
+    public static function apis(): array
+    {
+        $cases = [];
+        foreach ([true, false] as $security) {
+            $mode = $security ? 'on' : 'off';
+            $cases["documents, security $mode"] = ['databases', 'collections', 'documents', 'document', $security];
+            $cases["rows, security $mode"] = ['tablesdb', 'tables', 'rows', 'row', $security];
+        }
+        return $cases;
+    }
+
+    private function writer(): PDO
+    {
+        $host = System::getEnv('_APP_DB_HOST');
+        $port = System::getEnv('_APP_DB_PORT', '3306');
+        $schema = System::getEnv('_APP_DB_SCHEMA', 'appwrite');
+        return new PDO("mysql:host=$host;port=$port;dbname=$schema;charset=utf8mb4", System::getEnv('_APP_DB_USER'), System::getEnv('_APP_DB_PASS'), [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_EMULATE_PREPARES => false,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+    }
+
+    private function sequence(PDO $db, string $table, string $id): int
+    {
+        $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ?");
+        $query->execute([$id]);
+        $sequence = $query->fetchColumn();
+        $this->assertIsInt($sequence, $table);
+        return $sequence;
+    }
+
+    private function fixture(Client $php, string $api, string $containers, string $items, string $kind, bool $security): array
+    {
+        $id = Id::unique();
+        $database = $php->call('POST', "/$api", $this->headers, ['databaseId' => $id, 'name' => 'Readback']);
+        $this->assertSame(201, $database['headers']['status-code'], $database['body']['message'] ?? '');
+        $legacy = $api === 'databases';
+        $path = "/$api/$id/$containers";
+        $table = $php->call('POST', $path, $this->headers, [
+            $legacy ? 'collectionId' : 'tableId' => 'records',
+            'name' => 'Records',
+            $kind . 'Security' => $security,
+            $legacy ? 'attributes' : 'columns' => [
+                ['key' => 'serialNumber', 'type' => 'integer'],
+                ['key' => 'label', 'type' => 'varchar', 'size' => 8],
+                ['key' => 'count32', 'type' => 'integer', 'min' => -2147483648, 'max' => 2147483647],
+                ['key' => 'wide', 'type' => 'bigint'],
+                ['key' => 'amount', 'type' => 'double'],
+                ['key' => 'rounded', 'type' => 'double'],
+                ['key' => 'fraction', 'type' => 'datetime', 'filters' => ['datetime']],
+                ['key' => 'instant', 'type' => 'datetime', 'filters' => ['datetime']],
+                ['key' => 'location', 'type' => 'point'],
+                ['key' => 'secret', 'type' => 'string', 'size' => 512, 'filters' => ['encrypt']],
+            ],
+            'indexes' => [['key' => 'serialIndex', 'type' => 'unique', 'attributes' => ['serialNumber']]],
+        ]);
+        $this->assertSame(201, $table['headers']['status-code'], $table['body']['message'] ?? '');
+
+        $sql = $this->writer();
+        $project = $this->sequence($sql, '_console_projects', $this->headers['x-appwrite-project']);
+        $database = $this->sequence($sql, "_{$project}_databases", $id);
+        $prefix = "_{$project}_database_$database";
+        $collection = $this->sequence($sql, $prefix, 'records');
+        $name = "{$prefix}_collection_$collection";
+        // Keep the normal DOUBLE and DATETIME(3) too. Force the engine to handle
+        // ties that schema validation and millisecond conversion otherwise hide.
+        $sql->exec("ALTER TABLE $name MODIFY rounded DECIMAL(8,2), MODIFY fraction DATETIME(2)");
+        return ["$path/records/$items", $name];
+    }
+
+    #[DataProvider('apis')]
+    public function testCommittedWrites(string $api, string $containers, string $items, string $kind, bool $security): void
+    {
+        $endpoint = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($endpoint === '' || !in_array(System::getEnv('_APP_DB_ADAPTER'), ['mysql', 'mariadb'], true)) {
+            $this->markTestSkipped('Requires the Rust API and a MySQL or MariaDB writer');
+        }
+
+        $this->headers = [
+            'host' => parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            ...$this->getHeaders(),
+        ];
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $rust = (new Client())->setEndpoint($endpoint);
+        [$left, $a] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+        [$right, $b] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+
+        // The loop marker prevents the Rust server from forwarding a decline to PHP.
+        $write = function (string $method, string $suffix, array $body, int $status) use ($php, $rust, $left, $right): void {
+            foreach ([[$php, $left, []], [$rust, $right, ['x-appwrite-fallback' => '1']]] as [$client, $path, $extra]) {
+                $result = $client->call($method, $path . $suffix, $this->headers + $extra, $body);
+                $this->assertSame($status, $result['headers']['status-code'], "$method $path$suffix " . ($result['body']['message'] ?? ''));
+            }
+        };
+
+        $initial = ['read("any")', 'update("users")'];
+        $changed = ['read("users")', 'delete("users")'];
+        $secrets = [];
+        for ($i = 0; $i < 100; $i++) {
+            $id = "r$i";
+            $data = ['serialNumber' => $i] + $this->values($i);
+            if ($i !== 0) {
+                $data['secret'] = match ($i) {
+                    1 => null,
+                    2 => '',
+                    default => "before\0🙂$i",
+                };
+            }
+            $secrets[$id] = $data['secret'] ?? null;
+            $write('POST', '', [$kind . 'Id' => $id, 'data' => $data, 'permissions' => $initial], 201);
+        }
+        $this->compare($a, $b, $secrets, $initial);
+
+        $before = [$this->raw($a), $this->raw($b)];
+        foreach ([
+            ['label' => '123456789'],
+            ['label' => str_repeat('🙂', 9)],
+            ['count32' => -2147483648],
+            ['count32' => 2147483648],
+            ['instant' => 'not-a-date'],
+            ['location' => [0, 0, 0]],
+        ] as $i => $invalid) {
+            $write('POST', '', [$kind . 'Id' => "invalid$i", 'data' => $invalid, 'permissions' => $changed], 400);
+            $write('PATCH', '/r3', ['data' => $invalid, 'permissions' => $changed], 400);
+        }
+        // The unique index rejects both operations after validation.
+        $duplicate = ['data' => ['serialNumber' => 1], 'permissions' => $changed];
+        $write('POST', '', [$kind . 'Id' => 'duplicate'] + $duplicate, 409);
+        $write('PATCH', '/r3', $duplicate, 409);
+        $this->assertSame($before, [$this->raw($a), $this->raw($b)], 'Rejected writes changed the database');
+
+        foreach (array_keys($secrets) as $id) {
+            $write('PATCH', "/$id", ['data' => $this->values((int) substr($id, 1) + 1), 'permissions' => $changed], 200);
+        }
+        $this->compare($a, $b, $secrets, $changed);
+        $this->checkCorruption($a, $b, $secrets, $changed);
+
+        foreach (array_keys($secrets) as $id) {
+            $secrets[$id] = "after\0é$id";
+            $write('PATCH', "/$id", ['data' => ['secret' => $secrets[$id]], 'permissions' => []], 200);
+        }
+        $this->compare($a, $b, $secrets, []);
+    }
+
+    private function checkCorruption(string $a, string $b, array $secrets, array $changed): void
+    {
+        // A committed loss of an untouched encrypted field must trip the same check.
+        $sql = $this->writer();
+        $original = $sql->query("SELECT secret FROM $b WHERE _uid = 'r3'")->fetchColumn();
+        $this->assertSame(1, $sql->exec("UPDATE $b SET secret = NULL WHERE _uid = 'r3'"));
+        try {
+            $this->compare($a, $b, $secrets, $changed);
+        } catch (AssertionFailedError $failure) {
+            $this->assertStringContainsString("$b/r3 secret", $failure->getMessage());
+            return;
+        } finally {
+            $sql->prepare("UPDATE $b SET secret = ? WHERE _uid = 'r3'")->execute([$original]);
+        }
+        $this->fail('Undetected corruption');
+    }
+
+    private function raw(string $table): array
+    {
+        $db = $this->writer();
+        return [
+            $db->query("SELECT * FROM $table ORDER BY _id")->fetchAll(),
+            $db->query("SELECT * FROM {$table}_perms ORDER BY _id")->fetchAll(),
+        ];
+    }
+
+    private function values(int $i): array
+    {
+        return [
+            'label' => str_repeat($i % 3 === 0 ? 'a' : '🙂', 7 + $i % 2),
+            'count32' => [-2147483647, 2147483647, 0][$i % 3],
+            'wide' => [PHP_INT_MIN, PHP_INT_MAX, 9007199254740991, 9007199254740992, 9007199254740993, -9007199254740993][$i % 6],
+            'rounded' => [1.125, -1.125, 1.124, -1.126][$i % 4],
+            'fraction' => ['2024-02-29T23:59:59.999Z', '2020-01-01T00:00:00.125Z', '2020-01-01T00:00:00.124Z'][$i % 3],
+            'amount' => [0.125, -0.125, 1.005, -1.005, 0.0000001][$i % 5],
+            'instant' => ['2024-02-29T23:59:59.999999Z', '2020-01-01T00:00:00.123499+05:30', '2020-01-01T00:00:00.123500-07:00'][$i % 3],
+            'location' => [[-180, -90], [180, 90], [0.125, -0.125], [0, 0]][$i % 4],
+        ];
+    }
+
+    private function plaintext(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $box = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(OpenSSL::CIPHER_AES_128_GCM, $box['method']);
+        $plain = OpenSSL::decrypt($box['data'], $box['method'], EncryptionKey::get((string) $box['version']), 0, hex2bin($box['iv']), hex2bin($box['tag']));
+        $this->assertIsString($plain);
+        return $plain;
+    }
+
+    private function compare(string $a, string $b, array $secrets, array $permissions): void
+    {
+        $db = $this->writer();
+        $expected = [];
+        foreach (array_keys($secrets) as $id) {
+            foreach ($permissions as $permission) {
+                $parsed = Permission::parse($permission);
+                $expected[] = [$id, $parsed->getPermission(), $parsed->getRole()];
+            }
+        }
+        sort($expected);
+        sort($permissions);
+        $snapshots = [];
+        foreach ([$a, $b] as $table) {
+            $perms = $db->query("SELECT _document, _type, _permission FROM {$table}_perms")->fetchAll(PDO::FETCH_NUM);
+            sort($perms);
+            $this->assertSame($expected, $perms, $table);
+            // Native prepared results preserve binary64 precision. Exclude only the
+            // generated sequence and wall clock values from cross-server equality.
+            $query = $db->prepare("SELECT _uid, _permissions, serialNumber, HEX(label) AS label,
+                count32, wide, amount, rounded, fraction, instant, ST_SRID(location) AS srid,
+                HEX(ST_AsBinary(location)) AS pointBytes, secret FROM $table ORDER BY _uid");
+            $query->execute();
+            $rows = $query->fetchAll();
+            $this->assertCount(count($secrets), $rows);
+            foreach ($rows as $index => $row) {
+                $id = $row['_uid'];
+                $this->assertArrayHasKey($id, $secrets);
+                // Keep plaintext out of assertion diffs, including the negative control.
+                $matches = $secrets[$id] === $this->plaintext($row['secret']);
+                $this->assertTrue($matches, "$table/$id secret");
+                unset($rows[$index]['secret']);
+                $stored = json_decode($row['_permissions'], true, flags: JSON_THROW_ON_ERROR);
+                sort($stored);
+                $this->assertSame($permissions, $stored);
+                unset($rows[$index]['_permissions']);
+            }
+            $snapshots[] = $rows;
+        }
+        $this->assertSame($snapshots[0], $snapshots[1]);
+    }
+}
