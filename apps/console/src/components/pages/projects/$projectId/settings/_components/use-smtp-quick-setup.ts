@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useRef, useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { projectQueryOptions, useUpdateSMTP } from '@/lib/react-query/hooks'
@@ -116,12 +116,11 @@ export function useSmtpQuickSetup({
     }
   }, [callProvider, failWith, project, provider])
 
+  const wasActive = useRef(false)
   useEffect(() => {
-    if (!active) return
-    void loadDomains()
-    // Reload only when the flow opens; edits in between must not reset the form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active])
+    if (active && !wasActive.current) void loadDomains()
+    wasActive.current = active
+  }, [active, loadDomains])
 
   const changeDomain = useCallback(
     (nextId: string) => {

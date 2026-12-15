@@ -31,5 +31,5 @@ export async function respondWithClientStaticFile(
   }
 
   const body = await readFile(filepath)
-  return new Response(body, { headers })
+  return new Response(new Uint8Array(body), { headers })
 }

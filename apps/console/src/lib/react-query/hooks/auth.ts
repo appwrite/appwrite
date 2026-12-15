@@ -463,16 +463,20 @@ function invalidateProjectAuthQueries(
   ]).then(() => undefined)
 }
 
-/**
- * Appwrite project policies with `total`: 1–5000, or null (disabled/unlimited).
- * UI represents unlimited/disabled as 0.
- */
-export const MAX_AUTH_POLICY_TOTAL = 5000
+// Match the limits in Project/Policies. Only users and password history can be disabled.
+export const MAX_AUTH_USERS = 10_000
+export const MAX_AUTH_SESSIONS = 100
+export const MAX_PASSWORD_HISTORY = 20
 
-function assertAuthPolicyTotal(limit: number, featureLabel: string): void {
-  if (limit !== 0 && (limit < 1 || limit > MAX_AUTH_POLICY_TOTAL)) {
+function assertAuthPolicyTotal(
+  limit: number,
+  label: string,
+  min: number,
+  max: number,
+) {
+  if (!Number.isInteger(limit) || limit < min || limit > max) {
     throw new Error(
-      `${featureLabel} must be disabled/unlimited or between 1 and ${MAX_AUTH_POLICY_TOTAL.toLocaleString()}`,
+      `${label} must be between ${min} and ${max.toLocaleString()}`,
     )
   }
 }
@@ -489,10 +493,10 @@ export function useUpdateAuthLimit(projectId: string | null | undefined) {
       if (!projectId) {
         throw new Error('Project ID is required')
       }
-      assertAuthPolicyTotal(limit, 'Users limit')
+      assertAuthPolicyTotal(limit, 'Users limit', 0, MAX_AUTH_USERS)
 
       return await sdk.forProject(projectId).project.updateUserLimitPolicy({
-        total: authPolicyTotalForApi(limit) as unknown as number,
+        total: authPolicyTotalForApi(limit),
       })
     },
     onSuccess: () => {
@@ -554,10 +558,10 @@ export function useUpdateAuthSessionsLimit(
       if (!projectId) {
         throw new Error('Project ID is required')
       }
-      assertAuthPolicyTotal(limit, 'Sessions limit')
+      assertAuthPolicyTotal(limit, 'Sessions limit', 1, MAX_AUTH_SESSIONS)
 
       return await sdk.forProject(projectId).project.updateSessionLimitPolicy({
-        total: authPolicyTotalForApi(limit) as unknown as number,
+        total: limit,
       })
     },
     onSuccess: () => {
@@ -581,12 +585,12 @@ export function useUpdateAuthPasswordHistory(
       if (!projectId) {
         throw new Error('Project ID is required')
       }
-      assertAuthPolicyTotal(limit, 'Password history')
+      assertAuthPolicyTotal(limit, 'Password history', 0, MAX_PASSWORD_HISTORY)
 
       return await sdk
         .forProject(projectId)
         .project.updatePasswordHistoryPolicy({
-          total: authPolicyTotalForApi(limit) as unknown as number,
+          total: authPolicyTotalForApi(limit),
         })
     },
     onSuccess: () => {
