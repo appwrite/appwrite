@@ -269,6 +269,9 @@ impl Sql {
                 Some(k) if k != storage::UID && k != "PRIMARY" => found(Kind::Unique, UNIQUE_MESSAGE),
                 _ => found(Kind::Duplicate, "Document already exists"),
             }
+        } else if is("21000", 1242) {
+            // Raised by `conflict_guard_expression()`.
+            found(Kind::Unique, UNIQUE_MESSAGE)
         } else if is("22001", 1406) || is("01000", 1265) {
             found(Kind::Truncate, "Resize would result in data truncation")
         } else if is("22003", 1264) || is("22003", 1690) {

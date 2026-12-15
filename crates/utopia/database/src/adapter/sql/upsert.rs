@@ -72,6 +72,23 @@ impl Sql {
         }
     }
 
+    /// `getConflictGuardExpression()`: ON DUPLICATE KEY UPDATE matches a row
+    /// by any unique key, not only by its ID. A subquery of two rows is an
+    /// error in every SQL mode, and is only evaluated for a row that is not
+    /// the upserted document.
+    fn conflict_guard_expression(&self) -> Option<String> {
+        if !matches!(self.engine, Engine::MariaDb | Engine::MySql) {
+            return None;
+        }
+        let uid = self.quote(storage::UID);
+        let mut same = format!("{uid} = VALUES({uid})");
+        if self.shared_tables() {
+            let tenant = self.quote(storage::TENANT);
+            same.push_str(&format!(" AND {tenant} <=> VALUES({tenant})"));
+        }
+        Some(format!("IF({same}, {uid}, (SELECT 1 UNION ALL SELECT 2))"))
+    }
+
     /// `getConflictTenantIncrementExpression()`.
     pub(crate) fn conflict_tenant_increment_expression(&self, column: &str) -> String {
         let quoted = self.quote(&self.filter(column));
@@ -344,12 +361,20 @@ impl Sql {
         let skip = [storage::UID, storage::SEQUENCE, storage::CREATED_AT, storage::TENANT];
         let skipped = |column: &Value| skip.iter().any(|s| column.loose_eq(&Value::Str(Str::from_static(s))));
         let increment = !empty_value(&Value::Str(Str::from(attribute)));
-        let update_columns: Vec<String> = if increment {
+        let mut update_columns: Vec<String> = if increment {
             vec![self.filter(attribute), storage::UPDATED_AT.to_owned()]
         } else {
             columns.iter().filter(|c| !skipped(c)).map(key_text).collect()
         };
+        let guard = self.conflict_guard_expression();
+        if guard.is_some() {
+            // Assigned first, so the row is checked before any column changes.
+            update_columns.insert(0, storage::UID.to_owned());
+        }
         builder.on_conflict(conflict_keys, update_columns.clone());
+        if let Some(expression) = guard {
+            conflict_set_raw(&mut builder, storage::UID, expression, Vec::new())?;
+        }
 
         if increment {
             let column = self.filter(attribute);
@@ -377,7 +402,7 @@ impl Sql {
                 }
             }
         } else if self.shared_tables() {
-            for column in &update_columns {
+            for column in update_columns.iter().filter(|column| *column != storage::UID) {
                 let expression = self.conflict_tenant_expression(column);
                 conflict_set_raw(&mut builder, column, expression, Vec::new())?;
             }
