@@ -78,12 +78,17 @@ function readStage(node: EJson | undefined): MongoPlanStage | null {
     const child = readStage(node[key])
     if (child) children.push(child)
   }
+  const implied = impliedIndex(stage)
   return {
     stage,
-    indexName: typeof node.indexName === 'string' ? node.indexName : null,
+    indexName:
+      typeof node.indexName === 'string' ? node.indexName : implied.indexName,
+    // Express stages (8.0) give the key pattern as text.
     keyPattern: isEJsonObject(node.keyPattern)
       ? formatShell(node.keyPattern, 0)
-      : null,
+      : typeof node.keyPattern === 'string'
+        ? node.keyPattern
+        : implied.keyPattern,
     direction: typeof node.direction === 'string' ? node.direction : null,
     nReturned: numberValue(node.nReturned),
     docsExamined: numberValue(node.docsExamined),
@@ -92,6 +97,28 @@ function readStage(node: EJson | undefined): MongoPlanStage | null {
     filter: isEJsonObject(node.filter) ? formatShell(node.filter, 0) : null,
     children,
   }
+}
+
+/** Name of the clustered index in a plan, which does not report its name. */
+export const MONGO_CLUSTERED_INDEX_LABEL = '_id (clustered)'
+
+/**
+ * The index a stage uses without naming it: `IDHACK` and the 8.0 express
+ * stages (`EXPRESS_IXSCAN`, `EXPRESS_UPDATE`, `EXPRESS_DELETE`) look up `_id`
+ * on the `_id_` index, and `CLUSTERED_IXSCAN` /
+ * `EXPRESS_CLUSTERED_IXSCAN` read a clustered collection in `_id` order.
+ */
+function impliedIndex(stage: string): {
+  indexName: string | null
+  keyPattern: string | null
+} {
+  if (stage.includes('CLUSTERED_IXSCAN')) {
+    return { indexName: MONGO_CLUSTERED_INDEX_LABEL, keyPattern: '{ _id: 1 }' }
+  }
+  if (stage === 'IDHACK' || stage.startsWith('EXPRESS_')) {
+    return { indexName: '_id_', keyPattern: '{ _id: 1 }' }
+  }
+  return { indexName: null, keyPattern: null }
 }
 
 function walk(

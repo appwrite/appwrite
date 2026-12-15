@@ -154,9 +154,17 @@ export function MongoExplainSummaryView({
         <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <p className="text-[12px] leading-relaxed">
-            {t(
-              'This query reads every document in the collection. An index on the filtered fields lets MongoDB read only the matching ones.',
-            )}
+            {summary.totalDocsExamined === null
+              ? t(
+                  'This query scans the collection without an index. An index on the filtered fields lets MongoDB read only the matching documents.',
+                )
+              : summary.totalDocsExamined === 1
+                ? t(
+                    'Scanned 1 document without an index. An index on the filtered fields lets MongoDB read only the matching documents.',
+                  )
+                : t(
+                    'Scanned {count} documents without an index. An index on the filtered fields lets MongoDB read only the matching documents.',
+                  ).replace('{count}', formatCount(summary.totalDocsExamined))}
           </p>
         </div>
       ) : null}
@@ -304,7 +312,7 @@ export function MongoExplainDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(90dvh,860px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="shrink-0 px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-4 text-start">
           <DialogTitle>{t('Explain plan')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(

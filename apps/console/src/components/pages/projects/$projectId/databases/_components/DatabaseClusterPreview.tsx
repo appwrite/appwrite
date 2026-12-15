@@ -722,6 +722,11 @@ type DatabaseClusterPreviewProps = {
    * and connection usage for the database tier.
    */
   proxy?: DatabaseClusterProxy | null
+  /**
+   * What the engine calls a non-primary member: MongoDB replica sets call
+   * them secondaries.
+   */
+  replicaNoun?: 'replica' | 'secondary'
   className?: string
   /** When true, wrap with the same card section divider as project request charts. */
   withSectionDivider?: boolean
@@ -820,6 +825,7 @@ export function DatabaseClusterPreview({
   nodeStatuses,
   nodeMetrics,
   proxy,
+  replicaNoun = 'replica',
   className,
   withSectionDivider = true,
   interactive = false,
@@ -831,13 +837,17 @@ export function DatabaseClusterPreview({
   const safeReplicaCount = Math.max(0, Math.floor(replicaCount))
   const primaryLabel = t('Primary')
   const proxyLabel = proxy?.label?.trim() || null
+  const replicaLabel =
+    replicaNoun === 'secondary' ? t('Secondary') : t('Replica')
+  const replicasLabel =
+    replicaNoun === 'secondary' ? t('Secondaries') : t('Replicas')
   const replicaLabels = useMemo(
     () =>
       Array.from(
         { length: safeReplicaCount },
-        (_, index) => `${t('Replica')} ${index + 1}`,
+        (_, index) => `${replicaLabel} ${index + 1}`,
       ),
-    [safeReplicaCount, t],
+    [safeReplicaCount, replicaLabel],
   )
   const layout = useMemo(
     () => buildCompactLayout(primaryLabel, replicaLabels, proxyLabel),
@@ -861,12 +871,12 @@ export function DatabaseClusterPreview({
     if (safeReplicaCount > 0) {
       parts.push(
         `${safeReplicaCount} ${
-          safeReplicaCount === 1 ? t('Replica') : t('Replicas')
+          safeReplicaCount === 1 ? replicaLabel : replicasLabel
         }`,
       )
     }
     return parts.join(' + ')
-  }, [proxyLabel, safeReplicaCount, t])
+  }, [proxyLabel, safeReplicaCount, replicaLabel, replicasLabel, t])
 
   const hasAutoFocusedRef = useRef(false)
   const lastReplicaCountRef = useRef(replicaCount)

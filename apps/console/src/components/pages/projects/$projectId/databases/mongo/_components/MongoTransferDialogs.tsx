@@ -19,8 +19,8 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { downloadAsFile } from '@/lib/utils/database-schema-export'
 import { invalidateMongoCollection } from '@/lib/react-query/hooks'
 import {
+  executeMongoCommand,
   runMongoCommand,
-  runMongoCursor,
 } from '@/lib/react-query/hooks/mongo-databases'
 import {
   findCommand,
@@ -109,36 +109,51 @@ export function MongoExportDialog({
   )
   const exporting = progress !== null
 
-  const readAll = async (): Promise<EJsonObject[] | null> => {
+  const readAll = async (): Promise<{
+    documents: EJsonObject[]
+    incomplete: boolean
+  } | null> => {
     const documents: EJsonObject[] = []
     const cap = Math.min(
       query.limit ?? MONGO_EXPORT_MAX_DOCUMENTS,
       MONGO_EXPORT_MAX_DOCUMENTS,
     )
+    // Batches page with skip, so they need a stable order.
+    const sort =
+      query.sort && Object.keys(query.sort).length > 0 ? query.sort : { _id: 1 }
     while (documents.length < cap) {
       if (cancelled.current) return null
-      const batch = await runMongoCursor(
+      const execution = await executeMongoCommand(
         projectId,
         databaseId,
         findCommand(collection, {
           ...query,
+          sort,
           skip: (query.skip ?? 0) + documents.length || undefined,
           limit: Math.min(MONGO_TRANSFER_BATCH_SIZE, cap - documents.length),
         }),
       )
-      documents.push(...batch)
+      // A batch the server cut short is fine: the next one skips past what
+      // arrived. Only an empty batch ends the read, and an empty batch that
+      // was cut short means documents remain that could not be read.
+      if (execution.rows.length === 0)
+        return { documents, incomplete: execution.truncated }
+      documents.push(...execution.rows)
       setProgress(documents.length)
-      if (batch.length < MONGO_TRANSFER_BATCH_SIZE) break
     }
-    return documents
+    return { documents, incomplete: false }
   }
 
   const handleExport = async () => {
     cancelled.current = false
     setProgress(0)
     try {
-      const documents = scope === 'page' ? pageDocuments : await readAll()
-      if (!documents) return
+      const read =
+        scope === 'page'
+          ? { documents: pageDocuments, incomplete: false }
+          : await readAll()
+      if (!read) return
+      const { documents, incomplete } = read
       const content =
         format === 'csv'
           ? documentsToCsv(documents)
@@ -148,11 +163,22 @@ export function MongoExportDialog({
         fileName(collection, format),
         format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json',
       )
-      toast.success(
-        documents.length === 1
-          ? t('1 document exported')
-          : `${documents.length.toLocaleString()} ${t('documents exported')}`,
-      )
+      if (incomplete) {
+        toast.warning(
+          t(
+            '{count} documents exported. The export stopped early because the server cut a result short.',
+          ).replace('{count}', documents.length.toLocaleString()),
+        )
+      } else {
+        toast.success(
+          documents.length === 1
+            ? t('1 document exported')
+            : t('{count} documents exported').replace(
+                '{count}',
+                documents.length.toLocaleString(),
+              ),
+        )
+      }
       onOpenChange(false)
     } catch (error) {
       toast.error(getErrorMessage(error, t('Failed to export documents')))
@@ -170,7 +196,7 @@ export function MongoExportDialog({
       }}
     >
       <DialogContent className="p-0 sm:max-w-lg">
-        <DialogHeader className="px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>{t('Export documents')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(
@@ -202,8 +228,14 @@ export function MongoExportDialog({
                 <span className="text-[13px]">
                   {t('Every result of the query')}
                   <span className="ms-1 text-muted-foreground">
-                    ({total === null ? t('up to') : ''}{' '}
-                    {allCount.toLocaleString()})
+                    (
+                    {total === null
+                      ? t('up to {count}').replace(
+                          '{count}',
+                          allCount.toLocaleString(),
+                        )
+                      : allCount.toLocaleString()}
+                    )
                   </span>
                   {total !== null && total > MONGO_EXPORT_MAX_DOCUMENTS ? (
                     <span className="mt-0.5 block text-[12px] text-muted-foreground">
@@ -248,8 +280,9 @@ export function MongoExportDialog({
                 }
               />
               <p className="text-[12px] text-muted-foreground tabular-nums">
-                {t('Read')} {progress.toLocaleString()} {t('of')}{' '}
-                {allCount.toLocaleString()}
+                {t('Read {count} of {total}')
+                  .replace('{count}', progress.toLocaleString())
+                  .replace('{total}', allCount.toLocaleString())}
               </p>
             </div>
           ) : null}
@@ -369,7 +402,7 @@ export function MongoImportDialog({
         for (const error of write.writeErrors) {
           if (summary.messages.length < 5) {
             summary.messages.push(
-              `${t('Document')} ${start + error.index + 1}: ${error.message}`,
+              `${t('Document {number}').replace('{number}', String(start + error.index + 1))}: ${error.message}`,
             )
           }
         }
@@ -381,7 +414,10 @@ export function MongoImportDialog({
         toast.success(
           summary.inserted === 1
             ? t('1 document imported')
-            : `${summary.inserted.toLocaleString()} ${t('documents imported')}`,
+            : t('{count} documents imported').replace(
+                '{count}',
+                summary.inserted.toLocaleString(),
+              ),
         )
       }
     } catch (error) {
@@ -406,7 +442,7 @@ export function MongoImportDialog({
       }}
     >
       <DialogContent className="p-0 sm:max-w-lg">
-        <DialogHeader className="px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>{t('Import documents')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(
@@ -455,7 +491,10 @@ export function MongoImportDialog({
               <p className="text-[13px]">
                 {documents.length === 1
                   ? t('1 document ready to import.')
-                  : `${documents.length.toLocaleString()} ${t('documents ready to import.')}`}
+                  : t('{count} documents ready to import.').replace(
+                      '{count}',
+                      documents.length.toLocaleString(),
+                    )}
               </p>
               {documents[0] ? (
                 <div className="max-h-44 overflow-auto rounded-lg border border-border bg-card/50 px-3 py-2">
@@ -509,8 +548,9 @@ export function MongoImportDialog({
                 }
               />
               <p className="text-[12px] text-muted-foreground tabular-nums">
-                {t('Sent')} {progress.toLocaleString()} {t('of')}{' '}
-                {documents.length.toLocaleString()}
+                {t('Sent {count} of {total}')
+                  .replace('{count}', progress.toLocaleString())
+                  .replace('{total}', documents.length.toLocaleString())}
               </p>
             </div>
           ) : null}
@@ -518,8 +558,9 @@ export function MongoImportDialog({
           {result && result.failed > 0 ? (
             <div className="space-y-1 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
               <p className="text-[12px] font-medium">
-                {result.inserted.toLocaleString()} {t('imported')},{' '}
-                {result.failed.toLocaleString()} {t('failed')}
+                {t('{inserted} imported, {failed} failed')
+                  .replace('{inserted}', result.inserted.toLocaleString())
+                  .replace('{failed}', result.failed.toLocaleString())}
               </p>
               {result.messages.map((message) => (
                 <p

@@ -95,6 +95,6 @@ export const MONGO_DATABASE_SETTINGS_CARD_INDEX: SettingsCardIndexEntry[] = [
   {
     sectionId: 'maintenance',
     title: 'Maintenance window',
-    keywords: ['window', 'utc', 'day', 'hour', 'upgrade', 'weekly'],
+    keywords: ['window', 'utc', 'day', 'hour', 'upgrade', 'weekly', 'am', 'pm'],
   },
 ]

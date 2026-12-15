@@ -58,10 +58,14 @@ export function MongoCollectionLayout() {
       collectionId: collectionName,
     })
     return MONGO_COLLECTION_TABS.filter(
-      // Views have no indexes or validation of their own.
+      // Views have no indexes or validation of their own, and MongoDB
+      // rejects validation rules on a time series collection.
       (tab) =>
-        collection?.type !== 'view' ||
-        (tab !== 'indexes' && tab !== 'validation'),
+        !(
+          (collection?.type === 'view' &&
+            (tab === 'indexes' || tab === 'validation')) ||
+          (collection?.type === 'timeseries' && tab === 'validation')
+        ),
     ).map((tab) => ({
       id: tab,
       label: t(MONGO_COLLECTION_TAB_LABELS[tab]),

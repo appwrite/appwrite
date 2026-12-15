@@ -7,6 +7,7 @@
 import {
   aggregateCommand,
   collModCommand,
+  currentOpCommand,
   deleteCommand,
   explainCommand,
   findCommand,
@@ -104,7 +105,8 @@ Shell
   it    show the next page of the last result
   cls   clear the output
 
-Values use shell syntax: ObjectId("…"), ISODate("…"), NumberLong(…), NumberDecimal("…"), /regex/i.`
+Values use shell syntax: ObjectId("…"), ISODate("…"), Long("…"), Double(…), Decimal128("…"), /regex/i.
+Numbers are typed as in mongosh: a whole number in the Int32 range is an Int32, any other number a Double.`
 
 const CURSOR_COMMANDS = new Set([
   'find',
@@ -495,15 +497,21 @@ function planDatabase(
     case 'isMaster':
       return run({ hello: 1 }, (rows) => value(rows[0] ?? {}))
     case 'currentOp': {
-      const filter = argDocument(call, 0, 'a filter')
-      const pipeline: EJson[] = [
-        { $currentOp: { allUsers: false, idleConnections: false } },
-      ]
-      if (filter && Object.keys(filter).length)
-        pipeline.push({ $match: filter })
+      // Like mongosh: `currentOp(true)` is `{ $all: true }`, which adds idle
+      // connections and sessions; other fields filter the operations.
+      // `$ownOps` changes nothing here: the app user only sees its own.
+      const input = call.args?.[0]
+      const options =
+        typeof input === 'boolean'
+          ? { $all: input }
+          : (argDocument(call, 0, 'a filter') ?? {})
+      const filter: EJsonObject = { ...options }
+      delete filter.$all
+      delete filter.$ownOps
+      const idle = options.$all === true || (numberArg(options.$all) ?? 0) !== 0
       return run(
-        aggregateCommand(1, pipeline, { $db: MONGO_ADMIN_DATABASE }),
-        (rows) => value({ inprog: rows }),
+        currentOpCommand({ idle, idleSessions: idle, filter }),
+        (rows) => value({ inprog: rows, ok: 1 }),
       )
     }
     case 'killOp': {
@@ -604,8 +612,14 @@ function planCollection(
       const command: MongoCommand = { distinct: collection, key: field }
       const filter = argDocument(method, 1, 'a filter')
       if (filter && Object.keys(filter).length) command.query = filter
-      const collation = objectArg(argDocument(method, 2, 'options')?.collation)
+      const options = argDocument(method, 2, 'options') ?? {}
+      const collation = objectArg(options.collation)
       if (collation) command.collation = collation
+      if (typeof options.hint === 'string' || isEJsonObject(options.hint))
+        command.hint = options.hint
+      const maxTimeMS = numberArg(options.maxTimeMS)
+      if (maxTimeMS) command.maxTimeMS = maxTimeMS
+      if (options.comment !== undefined) command.comment = options.comment
       return explainOr(chain, verbosity, method, command, (rows) =>
         value(rows[0]?.values ?? []),
       )
@@ -635,7 +649,14 @@ function planCollection(
       const ordered = objectArg(method.args[1])?.ordered
       if (ordered === false) command.ordered = false
       return run(command, (rows) => {
-        writeErrors(rows, method)
+        // Like mongosh's MongoBulkWriteError, say how many went in: an
+        // unordered insert goes on past a failed document, an ordered one
+        // keeps the documents before it.
+        writeErrors(rows, method, (inserted) =>
+          many || documents.length > 1
+            ? `Inserted ${inserted} of ${documents.length} documents.`
+            : null,
+        )
         const insertedIds: EJsonObject = {}
         documents.forEach((document, index) => {
           insertedIds[String(index)] = document._id
@@ -668,6 +689,10 @@ function planCollection(
         },
       ])
       addHint(command.updates, options.hint)
+      const variables = objectArg(options.let)
+      if (variables) command.let = variables
+      if (options.bypassDocumentValidation === true)
+        command.bypassDocumentValidation = true
       return explainOr(chain, verbosity, method, command, (rows) => {
         writeErrors(rows, method)
         const reply = rows[0] ?? {}
@@ -741,6 +766,13 @@ function planCollection(
       const collation = objectArg(options.collation)
       if (collation) command.collation = collation
       if (options.hint !== undefined) command.hint = options.hint
+      const maxTimeMS = numberArg(options.maxTimeMS)
+      if (maxTimeMS) command.maxTimeMS = maxTimeMS
+      const variables = objectArg(options.let)
+      if (variables) command.let = variables
+      if (options.comment !== undefined) command.comment = options.comment
+      if (!remove && options.bypassDocumentValidation === true)
+        command.bypassDocumentValidation = true
       return explainOr(chain, verbosity, method, command, (rows) =>
         value(rows[0]?.value ?? null),
       )
@@ -835,16 +867,24 @@ function planCollection(
     case 'totalSize': {
       noChain(method, chain)
       const name = method.name
+      // stats(1024) or stats({ scale: 1024 }), as in mongosh.
+      const input = method.args[0]
+      const scale =
+        name === 'stats'
+          ? (numberArg(input) ?? numberArg(objectArg(input)?.scale))
+          : null
+      if (scale !== null && (!Number.isInteger(scale) || scale < 1))
+        fail('stats() expects a scale of 1 or more', method)
       return run(
         aggregateCommand(collection, [
-          { $collStats: { storageStats: {}, count: {}, latencyStats: {} } },
+          { $collStats: { storageStats: scale ? { scale } : {} } },
         ]),
         (rows) => {
           const stats = rows[0] ?? {}
-          if (name === 'stats') return value(stats)
           const storage = isEJsonObject(stats.storageStats)
             ? stats.storageStats
             : {}
+          if (name === 'stats') return value(collectionStats(stats, storage))
           const size = (field: string) => numberValue(storage[field]) ?? 0
           if (name === 'dataSize') return value(size('size'))
           if (name === 'storageSize') return value(size('storageSize'))
@@ -867,11 +907,16 @@ function planCollection(
       )
     case 'validate': {
       noChain(method, chain)
+      // Like mongosh: validate(true) is a full check, and an options
+      // document goes as is, so a background check is one only when asked.
       const options = method.args[0]
       const full = options === true || objectArg(options)?.full === true
-      return run(validateCollectionCommand(collection, full), (rows) =>
-        value(rows[0] ?? {}),
-      )
+      const command: MongoCommand = {
+        ...validateCollectionCommand(collection, full, false),
+        ...objectArg(options),
+      }
+      command.validate = collection
+      return run(command, (rows) => value(rows[0] ?? {}))
     }
     case 'isCapped':
       noChain(method, chain)
@@ -1264,6 +1309,11 @@ function aggregateArgs(call: ShellCall): {
   return { pipeline: args, options: {} }
 }
 
+/**
+ * Options mongosh passes on to `aggregate` (and so to `countDocuments`).
+ * `batchSize` is taken but not sent: the shell reads one page per batch, so
+ * its own batch size decides what a page holds, as `it` does in mongosh.
+ */
 function aggregateOptions(
   options: EJsonObject,
 ): Parameters<typeof aggregateCommand>[2] {
@@ -1271,6 +1321,13 @@ function aggregateOptions(
     allowDiskUse: options.allowDiskUse === true,
     collation: objectArg(options.collation),
     maxTimeMS: numberArg(options.maxTimeMS) ?? undefined,
+    hint:
+      typeof options.hint === 'string' || isEJsonObject(options.hint)
+        ? options.hint
+        : undefined,
+    let: objectArg(options.let),
+    comment: options.comment,
+    bypassDocumentValidation: options.bypassDocumentValidation === true,
   }
 }
 
@@ -1328,9 +1385,59 @@ function addHint(statements: unknown, hint: EJson | undefined): void {
   }
 }
 
-function writeErrors(rows: EJsonObject[], call: ShellCall): void {
-  const { writeErrors: errors } = parseWriteResult(rows[0])
-  if (errors.length) fail(errors.map((error) => error.message).join('\n'), call)
+/**
+ * Fail on write errors. `summary` adds a line from the count of documents
+ * the server did write (`n`), for writes that apply part of their batch.
+ */
+function writeErrors(
+  rows: EJsonObject[],
+  call: ShellCall,
+  summary?: (written: number) => string | null,
+): void {
+  const { n, writeErrors: errors } = parseWriteResult(rows[0])
+  if (!errors.length) return
+  const lines = errors.map((error) => error.message)
+  const extra = summary?.(n)
+  if (extra) lines.push(extra)
+  fail(lines.join('\n'), call)
+}
+
+/**
+ * `db.<collection>.stats()` the way mongosh shows it: the storage statistics
+ * of `$collStats` flattened into one document, in the order of the
+ * `collStats` command.
+ */
+function collectionStats(
+  stats: EJsonObject,
+  storage: EJsonObject,
+): EJsonObject {
+  const out: EJsonObject = {
+    ns: typeof stats.ns === 'string' ? stats.ns : '',
+  }
+  const copy = (field: string) => {
+    if (storage[field] !== undefined) out[field] = storage[field]
+  }
+  for (const field of [
+    'size',
+    'count',
+    'avgObjSize',
+    'numOrphanDocs',
+    'storageSize',
+    'freeStorageSize',
+    'capped',
+    'max',
+    'maxSize',
+    'timeseries',
+    'nindexes',
+    'indexBuilds',
+    'totalIndexSize',
+    'totalSize',
+    'indexSizes',
+    'scaleFactor',
+  ])
+    copy(field)
+  out.ok = 1
+  return out
 }
 
 function indexName(key: EJsonObject): string {

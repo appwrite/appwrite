@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { CheckCircle2, XCircle } from 'lucide-react'
+import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -102,7 +102,7 @@ function Detail({ label, value }: { label: string; value: ReactNode }) {
       <p className="text-[12px] font-semibold tracking-wider text-muted-foreground uppercase">
         {label}
       </p>
-      <div className="mt-1 truncate text-[13px]">{value}</div>
+      <div className="mt-1 text-[13px] break-words">{value}</div>
     </div>
   )
 }
@@ -152,7 +152,7 @@ function operations(
     micros >= 1000
       ? `${(micros / 1000).toFixed(1)} ms`
       : `${Math.round(micros)} µs`
-  return `${count} · ${latency} ${t('average')}`
+  return `${count} · ${t('{latency} average').replace('{latency}', latency)}`
 }
 
 function typeLabel(
@@ -265,7 +265,11 @@ export function MongoCollectionSettingsView({
       : 'seconds'
   const savedExpire = numberValue(options.expireAfterSeconds)
   const savedCappedSize = numberValue(options.size)
-  const savedCappedMax = numberValue(options.max)
+  // MongoDB reports a capped collection without a document limit as the
+  // int32 maximum (what collMod leaves after `cappedMax: 0`).
+  const rawCappedMax = numberValue(options.max)
+  const savedCappedMax =
+    rawCappedMax === null || rawCappedMax >= 2147483647 ? null : rawCappedMax
   const savedViewOn = typeof options.viewOn === 'string' ? options.viewOn : ''
   const savedPipeline = Array.isArray(options.pipeline)
     ? formatShell(options.pipeline)
@@ -473,10 +477,14 @@ export function MongoCollectionSettingsView({
                   label={t('Collation')}
                   value={
                     <code className="font-mono text-[12px]">
-                      {String(collation.locale ?? '')}
                       {numberValue(collation.strength) !== null
-                        ? `, strength ${numberValue(collation.strength)}`
-                        : ''}
+                        ? t('{locale}, strength {strength}')
+                            .replace('{locale}', String(collation.locale ?? ''))
+                            .replace(
+                              '{strength}',
+                              String(numberValue(collation.strength)),
+                            )
+                        : String(collation.locale ?? '')}
                     </code>
                   }
                 />
@@ -576,7 +584,7 @@ export function MongoCollectionSettingsView({
                     {t('Source')}
                   </Label>
                   <Select value={viewOn} onValueChange={setViewOn}>
-                    <SelectTrigger className="h-9 text-[13px]">
+                    <SelectTrigger className="h-9 w-full text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -651,7 +659,7 @@ export function MongoCollectionSettingsView({
                     {t('Granularity')}
                   </Label>
                   <Select value={granularity} onValueChange={setGranularity}>
-                    <SelectTrigger className="h-9 text-[13px]">
+                    <SelectTrigger className="h-9 w-full text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -864,7 +872,7 @@ export function MongoCollectionSettingsView({
             <Card
               title={t('Check collection')}
               description={t(
-                'Scan the collection and its indexes for corruption and inconsistencies. A full check is slower and blocks writes while it runs.',
+                'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.',
               )}
               footer={
                 <>
@@ -873,9 +881,10 @@ export function MongoCollectionSettingsView({
                     disabled={validateCollection.isPending}
                     onClick={() => void handleValidate()}
                   >
-                    {validateCollection.isPending
-                      ? t('Checking…')
-                      : t('Check collection')}
+                    {validateCollection.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    {t('Check collection')}
                   </ActionButton>
                   <div className="ms-2 flex items-center gap-2">
                     <Switch

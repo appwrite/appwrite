@@ -263,6 +263,7 @@ export function MongoShellTabBar({
   const [dragTabId, setDragTabId] = useState<string | null>(null)
   const tabListRef = useRef<HTMLDivElement>(null)
   const canClose = tabs.length > 1
+  const atTabLimit = tabs.length >= MAX_MONGO_SHELL_TABS
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -337,17 +338,34 @@ export function MongoShellTabBar({
               ) : null}
             </DragOverlay>
           </DndContext>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="mb-1.5 h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-            onClick={() => createTab()}
-            disabled={tabs.length >= MAX_MONGO_SHELL_TABS}
-            aria-label={t('New script tab')}
-          >
-            <Plus className="h-3 w-3" />
-          </Button>
+          <Tooltip>
+            {/* A disabled button gets no pointer events, so the tooltip
+                listens on a wrapper. */}
+            <TooltipTrigger asChild>
+              <span className="mb-1.5 inline-flex shrink-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  onClick={() => createTab()}
+                  disabled={atTabLimit}
+                  aria-label={t('New script tab')}
+                >
+                  <Plus className="h-3 w-3" />
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <p>
+                {atTabLimit
+                  ? t(
+                      'You can have up to {count} tabs open. Close one to open another.',
+                    ).replace('{count}', String(MAX_MONGO_SHELL_TABS))
+                  : t('New script tab')}
+              </p>
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
       <div className="relative z-[1] flex shrink-0 items-center bg-background">

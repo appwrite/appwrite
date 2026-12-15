@@ -23,6 +23,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { DisabledReason } from '../mongo/settings/_components/DisabledReason'
 
 type DedicatedDatabaseVersionCardProps = {
   /** Engine display name, e.g. `PostgreSQL`. */
@@ -35,6 +36,13 @@ type DedicatedDatabaseVersionCardProps = {
   upgrade: UseMutationResult<Models.DedicatedDatabase, Error, string>
   /** Engine-specific lines (translation keys) added to the confirm dialog. */
   notes?: string[]
+  /**
+   * Why writes are off when `canWrite` is false, such as the operations lock;
+   * `null` while writes are on. Passing it, `null` included, explains a
+   * disabled Upgrade button in a tooltip. Without it the button keeps the
+   * permission message in a native title.
+   */
+  disabledReason?: string | null
 }
 
 /**
@@ -49,6 +57,7 @@ export function DedicatedDatabaseVersionCard({
   canWrite,
   upgrade,
   notes = [],
+  disabledReason,
 }: DedicatedDatabaseVersionCardProps) {
   const t = useT()
   const [targetVersion, setTargetVersion] = useState<string | null>(null)
@@ -63,7 +72,8 @@ export function DedicatedDatabaseVersionCard({
   const ready = database.status === 'ready'
   const upgradeDisabled = !canWrite || !ready || upgrade.isPending
   const upgradeTooltip = !canWrite
-    ? t("You don't have permission to change database settings.")
+    ? disabledReason ||
+      t("You don't have permission to change database settings.")
     : !ready
       ? t(DEDICATED_DATABASE_PROVISIONING_RESTRICTED_MESSAGE)
       : undefined
@@ -148,7 +158,22 @@ export function DedicatedDatabaseVersionCard({
                   </span>
                 </TableCell>
                 <TableCell className="px-6 py-3 text-end w-[140px]">
-                  {!isCurrent ? (
+                  {!isCurrent && disabledReason !== undefined ? (
+                    <DisabledReason
+                      reason={upgrade.isPending ? undefined : upgradeTooltip}
+                    >
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-[12px]"
+                        disabled={upgradeDisabled}
+                        onClick={() => setTargetVersion(version)}
+                      >
+                        {t('Upgrade')}
+                      </Button>
+                    </DisabledReason>
+                  ) : !isCurrent ? (
                     <Button
                       type="button"
                       variant="outline"

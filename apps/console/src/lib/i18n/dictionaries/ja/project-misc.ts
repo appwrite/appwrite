@@ -5099,4 +5099,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   Outage: '障害',
   'Down for': 'ダウン時間',
   'Endpoints affected': '影響を受けたエンドポイント',
+  'The operation already finished.': 'この操作はすでに完了しています。',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'コレクションとそのインデックスをスキャンし、破損や不整合がないかを検査します。標準の検査はバックグラウンドで実行され、読み取りと書き込みを妨げません。完全検査は時間がかかり、実行中はコレクションをロックします。',
 }

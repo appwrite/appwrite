@@ -4994,4 +4994,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Outage: 'השבתה',
   'Down for': 'לא זמין במשך',
   'Endpoints affected': 'נקודות קצה שנפגעו',
+  'The operation already finished.': 'הפעולה כבר הסתיימה.',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. הבדיקה הרגילה רצה ברקע בלי לחסום קריאות וכתיבות. הבדיקה המלאה איטית יותר ונועלת את האוסף בזמן שהיא רצה.',
 }

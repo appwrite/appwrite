@@ -9,9 +9,12 @@
  * - `parseShell` reads what people type: the mongosh syntax (unquoted keys,
  *   single quotes, comments, trailing commas, `ObjectId('…')`, `ISODate('…')`,
  *   `/regex/i`, `Long('…')`, …) and Extended JSON, without evaluating code.
- * - `formatShell` prints values the way mongosh does, so a document that is
- *   read, edited and saved again keeps every type: integral doubles print as
- *   `30.0`, Int64 as `Long('…')`, Decimal128 as `Decimal128('…')`.
+ * - `formatShell` prints values in mongosh syntax that reads back with the
+ *   same types, so a document that is read, edited and saved again keeps
+ *   every type. Number literals are typed as in mongosh (an integral value in
+ *   the Int32 range is an Int32, any other a Double), so a whole-number Double
+ *   prints as `Double(30)`, Int64 as `Long('…')`, Decimal128 as
+ *   `Decimal128('…')`.
  * - `toCanonical` turns a value built in code (plain numbers, `Date`) into
  *   canonical Extended JSON before it is sent.
  */
@@ -158,7 +161,27 @@ function wrapperType(value: EJsonObject): BsonType | null {
     }
   }
   if (onlyKeys(value, '$code', '$scope')) return 'javascriptWithScope'
+  // Legacy Extended JSON binary: `{ $binary: '<base64>', $type: '<hex>' }`.
+  if (
+    onlyKeys(value, '$binary', '$type') &&
+    typeof value.$binary === 'string' &&
+    (typeof value.$type === 'string' || typeof value.$type === 'number')
+  ) {
+    return normalizeSubType(value.$type) === '04' ? 'uuid' : 'binData'
+  }
   return null
+}
+
+/** Base64 and hex subtype of a binary wrapper, canonical or legacy. */
+function binaryParts(value: EJsonObject): { base64: string; subType: string } {
+  const inner = value.$binary
+  if (isEJsonObject(inner)) {
+    return {
+      base64: String(inner.base64),
+      subType: normalizeSubType(inner.subType),
+    }
+  }
+  return { base64: String(inner), subType: normalizeSubType(value.$type) }
 }
 
 /** True for an Extended JSON wrapper (`{ $oid }`, `{ $date }`, ...). */
@@ -291,8 +314,14 @@ export function toCanonical(value: unknown): EJson {
   return null
 }
 
-/** Rewrite a relaxed or loosely typed wrapper into its canonical form. */
-function canonicalWrapper(value: EJsonObject): EJsonObject {
+/**
+ * Rewrite a relaxed or loosely typed wrapper into its canonical form. `at` is
+ * where the wrapper starts in parsed text, for errors.
+ */
+function canonicalWrapper(
+  value: EJsonObject,
+  at?: { text: string; offset: number },
+): EJsonObject {
   const type = wrapperType(value)
   switch (type) {
     case 'int':
@@ -320,7 +349,14 @@ function canonicalWrapper(value: EJsonObject): EJsonObject {
       const inner = value.$date
       if (typeof inner === 'string') {
         const ms = Date.parse(inner)
-        return { $date: { $numberLong: String(Number.isNaN(ms) ? 0 : ms) } }
+        if (Number.isNaN(ms)) {
+          throw new ShellParseError(
+            `Invalid date "${inner}" in $date`,
+            at?.text ?? JSON.stringify(value),
+            at?.offset ?? 0,
+          )
+        }
+        return { $date: { $numberLong: String(ms) } }
       }
       return {
         $date: { $numberLong: String(Math.trunc(Number(numberText(inner)))) },
@@ -336,13 +372,7 @@ function canonicalWrapper(value: EJsonObject): EJsonObject {
           },
         }
       }
-      const inner = value.$binary as EJsonObject
-      return {
-        $binary: {
-          base64: String(inner.base64),
-          subType: normalizeSubType(inner.subType),
-        },
-      }
+      return { $binary: binaryParts(value) }
     }
     case 'regex': {
       const inner = value.$regularExpression as EJsonObject
@@ -578,6 +608,17 @@ export function formatShellScalar(value: EJson | undefined): string | null {
     case 'double': {
       const raw = String(value.$numberDouble)
       if (raw === 'Infinity' || raw === '-Infinity' || raw === 'NaN') return raw
+      // A whole number in the Int32 range reads back as an Int32, as in
+      // mongosh, so it keeps its type only when written as Double(…).
+      const number = Number(raw)
+      if (
+        Number.isInteger(number) &&
+        number >= INT32_MIN &&
+        number <= INT32_MAX &&
+        !Object.is(number, -0)
+      ) {
+        return `Double(${number})`
+      }
       return /[.eE]/.test(raw) || !/^-?\d+$/.test(raw) ? raw : `${raw}.0`
     }
     case 'decimal':
@@ -592,16 +633,15 @@ export function formatShellScalar(value: EJson | undefined): string | null {
     case 'uuid': {
       if ('$uuid' in value)
         return `UUID(${quoteShellString(String(value.$uuid))})`
-      const inner = value.$binary as EJsonObject
-      const uuid = uuidFromBase64(String(inner.base64))
+      const { base64 } = binaryParts(value)
+      const uuid = uuidFromBase64(base64)
       return uuid
         ? `UUID(${quoteShellString(uuid)})`
-        : `Binary.createFromBase64(${quoteShellString(String(inner.base64))}, 4)`
+        : `Binary.createFromBase64(${quoteShellString(base64)}, 4)`
     }
     case 'binData': {
-      const inner = value.$binary as EJsonObject
-      const subType = Number.parseInt(normalizeSubType(inner.subType), 16)
-      return `Binary.createFromBase64(${quoteShellString(String(inner.base64))}, ${subType})`
+      const { base64, subType } = binaryParts(value)
+      return `Binary.createFromBase64(${quoteShellString(base64)}, ${Number.parseInt(subType, 16)})`
     }
     case 'regex': {
       const inner = value.$regularExpression as EJsonObject
@@ -722,6 +762,8 @@ export function formatInline(
       text = date ? date.toISOString() : scalar
     } else if (type === 'long')
       text = String((value as EJsonObject).$numberLong)
+    else if (type === 'double')
+      text = formatDoubleString(numberValue(value) ?? Number.NaN)
     else if (type === 'decimal')
       text = String((value as EJsonObject).$numberDecimal)
     else text = scalar
@@ -1091,7 +1133,9 @@ function parseObject(parser: Parser): EJsonObject {
     }
     fail(parser, 'Expected "," or "}"')
   }
-  return isBsonWrapper(out) ? canonicalWrapper(out) : out
+  return isBsonWrapper(out)
+    ? canonicalWrapper(out, { text: parser.text, offset: start })
+    : out
 }
 
 function parseKey(parser: Parser): string {
@@ -1224,7 +1268,14 @@ function parseNumberLiteral(parser: Parser): { text: string; value: number } {
     )
   if (!match) fail(parser, 'Expected a number')
   parser.offset += match[0].length
-  return { text: match[0], value: Number(match[0]) }
+  const text = match[0]
+  // `Number()` reads `0x10` but not `-0x10`, which JavaScript reads as -16.
+  const signed = text[0] === '-' || text[0] === '+'
+  const value =
+    signed && (text[2] === 'x' || text[2] === 'X')
+      ? (text[0] === '-' ? -1 : 1) * Number(text.slice(1))
+      : Number(text)
+  return { text, value }
 }
 
 function parseNumber(parser: Parser): EJson {
@@ -1242,29 +1293,127 @@ function parseNumber(parser: Parser): EJson {
     return fail(parser, `Unexpected "${word}"`)
   }
   const literal = parseNumberLiteral(parser)
-  return numberFromLiteral(literal.text, literal.value)
+  return numberFromLiteral(literal.value)
 }
 
-function numberFromLiteral(text: string, value: number): EJson {
-  const isHex = /^[+-]?0[xX]/.test(text)
-  const isIntegerLiteral = isHex || !/[.eE]/.test(text)
-  if (isIntegerLiteral) {
-    let big: bigint
-    try {
-      const unsigned = text.replace(/^[+-]/, '')
-      big = BigInt(unsigned) * (text.startsWith('-') ? BigInt(-1) : BigInt(1))
-    } catch {
-      return { $numberDouble: formatDoubleString(value) }
-    }
-    if (big >= BigInt(INT32_MIN) && big <= BigInt(INT32_MAX)) {
-      return { $numberInt: big.toString() }
-    }
-    if (big >= INT64_MIN && big <= INT64_MAX) {
-      return { $numberLong: big.toString() }
-    }
-    return { $numberDouble: formatDoubleString(value) }
+/**
+ * A number literal typed the way mongosh and the Node driver type a
+ * JavaScript number: an integral value in the Int32 range is an Int32 (so
+ * `1.0` and `1e3` are Int32 too), anything else is a Double (so
+ * `3000000000` is a Double). Int64 and Decimal128 come only from `Long('…')`
+ * and `Decimal128('…')`, and an integral Double from `Double(…)`.
+ */
+function numberFromLiteral(value: number): EJson {
+  if (
+    Number.isInteger(value) &&
+    value >= INT32_MIN &&
+    value <= INT32_MAX &&
+    !Object.is(value, -0)
+  ) {
+    return { $numberInt: String(value) }
   }
   return { $numberDouble: formatDoubleString(value) }
+}
+
+/** First and last instants `ISODate()` takes in mongosh (years 0000 to 9999). */
+const ISO_DATE_MIN_MS = -62167219200000
+const ISO_DATE_MAX_MS = 253402300799999
+
+/**
+ * Milliseconds of an `ISODate('…')` text, or null when it is not one. This
+ * follows mongosh's grammar,
+ * `YYYY-?MM-?DD([T ]HH(:?mm(:?ss(.f+)?)?)?(Z|±HH(:?mm)?)?)?`: text without an
+ * offset is UTC (unlike `new Date('…')`, which is local time), and so is a
+ * date alone such as `20240110`. Fields roll over the way JavaScript dates
+ * do (`2024-02-31` is March 2), which is what mongosh returns.
+ */
+export function parseIsoDate(text: string): number | null {
+  let at = 0
+  const digits = (count: number): number | null => {
+    const part = text.slice(at, at + count)
+    if (part.length !== count) return null
+    for (const char of part) if (char < '0' || char > '9') return null
+    at += count
+    return Number(part)
+  }
+  const optional = (char: string) => {
+    if (text[at] === char) at += 1
+  }
+  const year = digits(4)
+  optional('-')
+  const month = digits(2)
+  optional('-')
+  const day = digits(2)
+  if (year === null || month === null || day === null) return null
+  let hours = 0
+  let minutes = 0
+  let seconds = 0
+  let millis = 0
+  let offset = 0
+  if (at < text.length) {
+    if (text[at] !== 'T' && text[at] !== ' ') return null
+    at += 1
+    const hour = digits(2)
+    if (hour === null) return null
+    hours = hour
+    const field = (): number | null | undefined => {
+      const colon = text[at] === ':'
+      const next = text[at + (colon ? 1 : 0)]
+      if (next === undefined || next < '0' || next > '9') {
+        return colon ? null : undefined
+      }
+      if (colon) at += 1
+      return digits(2)
+    }
+    const minute = field()
+    if (minute === null) return null
+    if (minute !== undefined) {
+      minutes = minute
+      const second = field()
+      if (second === null) return null
+      if (second !== undefined) {
+        seconds = second
+        if (text[at] === '.') {
+          at += 1
+          const from = at
+          while (text[at] >= '0' && text[at] <= '9') at += 1
+          if (at === from) return null
+          // Milliseconds are the first three digits; JavaScript drops the rest.
+          millis = Number(
+            text.slice(from, Math.min(at, from + 3)).padEnd(3, '0'),
+          )
+        }
+      }
+    }
+    if (text[at] === 'Z') at += 1
+    else if (text[at] === '+' || text[at] === '-') {
+      const sign = text[at] === '-' ? -1 : 1
+      at += 1
+      const offsetHours = digits(2)
+      if (offsetHours === null || offsetHours > 23) return null
+      let offsetMinutes = 0
+      if (at < text.length) {
+        optional(':')
+        const value = digits(2)
+        if (value === null || value > 59) return null
+        offsetMinutes = value
+      }
+      offset = sign * (offsetHours * 60 + offsetMinutes)
+    }
+  }
+  if (at !== text.length) return null
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  if (minutes > 59 || seconds > 59) return null
+  // 24:00 is midnight at the end of the day, as in JavaScript.
+  if (hours > 24 || (hours === 24 && (minutes || seconds || millis))) {
+    return null
+  }
+  // `Date.UTC` reads years 0 to 99 as 1900 to 1999, so set the year itself.
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  date.setUTCHours(hours, minutes, seconds, millis)
+  const ms = date.getTime() - offset * 60_000
+  return ms >= ISO_DATE_MIN_MS && ms <= ISO_DATE_MAX_MS ? ms : null
 }
 
 function readIdentifier(parser: Parser): string {
@@ -1364,7 +1513,8 @@ function argNumber(
 function parseIdentifierValue(parser: Parser): EJson {
   const start = parser.offset
   let name = readIdentifier(parser)
-  if (name === 'new') {
+  const constructed = name === 'new'
+  if (constructed) {
     skipTrivia(parser)
     name = readIdentifier(parser)
   }
@@ -1413,12 +1563,25 @@ function parseIdentifierValue(parser: Parser): EJson {
         fail(parser, 'ObjectId expects 24 hexadecimal characters', start)
       return objectId(hex)
     }
-    case 'ISODate':
+    case 'ISODate': {
+      // mongosh: no argument (or an empty string) is now; otherwise only
+      // ISO-8601 text, read as UTC unless it names an offset.
+      const arg = args[0]
+      if (arg === undefined || arg === '') return dateValueOf(new Date())
+      if (typeof arg !== 'string')
+        fail(parser, 'ISODate expects a string', start)
+      const ms = parseIsoDate(arg)
+      if (ms === null) fail(parser, `"${arg}" is not a valid ISODate`, start)
+      return dateValueOf(ms)
+    }
     case 'Date': {
+      // Without `new`, Date() is the current time as text, as in JavaScript.
+      if (!constructed) return new Date().toString()
       if (args.length === 0) return dateValueOf(new Date())
       if (args.length === 1) {
         const arg = args[0]
         if (typeof arg === 'string') {
+          // `new Date('…')` follows JavaScript: text without an offset is local time.
           const ms = Date.parse(arg)
           if (Number.isNaN(ms)) fail(parser, `Invalid date "${arg}"`, start)
           return dateValueOf(ms)

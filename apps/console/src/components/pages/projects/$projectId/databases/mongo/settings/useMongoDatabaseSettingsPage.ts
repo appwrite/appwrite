@@ -16,7 +16,10 @@ export function useMongoDatabaseSettingsPage() {
   const { features } = useConsoleProfile()
   const { project } = useProject(projectId)
   const { access } = useOrganizationScopes(project?.teamId)
-  const { database, isLoading } = useMongoDatabase(projectId, databaseId)
+  const { database, isLoading, error, isFetching, refetch } = useMongoDatabase(
+    projectId,
+    databaseId,
+  )
   const { canWrite, writeTooltip } = useDatabaseAdminOperationsAccess()
 
   return {
@@ -27,6 +30,10 @@ export function useMongoDatabaseSettingsPage() {
     /** Why settings are read-only: no permission, or the operations lock. */
     writeReason: writeTooltip,
     isLoading,
+    /** Why the database failed to load, for the section's error state. */
+    loadError: error,
+    retrying: isFetching,
+    retry: () => void refetch(),
     permissionCanWrite: canCreateDatabase(access, features),
   }
 }

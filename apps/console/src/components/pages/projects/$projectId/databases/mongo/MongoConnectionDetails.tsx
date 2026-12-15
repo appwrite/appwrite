@@ -513,6 +513,7 @@ export function MongoConnectionDetails({
                             {operation.active ? (
                               <>
                                 <span
+                                  dir="ltr"
                                   className="block truncate font-mono text-[13px] text-foreground"
                                   title={operation.ns || undefined}
                                 >
@@ -522,6 +523,7 @@ export function MongoConnectionDetails({
                                 </span>
                                 {commandText ? (
                                   <span
+                                    dir="ltr"
                                     className="mt-0.5 block truncate font-mono text-[12px] text-muted-foreground"
                                     title={commandText}
                                   >

@@ -1843,7 +1843,9 @@ export const heDatabasesDictionary: Record<string, string> = {
   Proxy: 'פרוקסי',
   'Primary instance': 'מופע primary',
   'Read replica': 'Read replica',
-  Replica: 'Replica',
+  Replica: 'רפליקה',
+  Secondary: 'Secondary',
+  Secondaries: 'Secondaries',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':
     'מופע primary יחיד מטפל בקריאות וכתיבות. הוסיפו replicas כדי להגדיל את תעבורת הקריאה ולשפר failover.',
   'The primary accepts writes and replicates changes to read replicas for query scaling and faster recovery.':
@@ -2381,4 +2383,16 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Create a manual backup or set up a policy to get started.': 'כדי להתחיל, צרו גיבוי ידני או הגדירו מדיניות גיבוי.',
   'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': 'גיבויים ידניים נשמרים לתמיד, אלא אם מוחקים אותם ידנית. השתמשו בהם לפני שינויים גדולים בנתונים או כרשת ביטחון לחזרה לאחור.',
   'I understand that all current database data will be permanently replaced by this backup.': 'ברור לי שכל הנתונים הנוכחיים במסד הנתונים יוחלפו לצמיתות בגיבוי הזה.',
+  'Close a tab to open another script.': 'סגרו כרטיסייה כדי לפתוח סקריפט נוסף.',
+  '{operation} on {collection}': '{operation} באוסף {collection}',
+  '{language} example': 'דוגמה ב-{language}',
+  'Recorded operations appear here.': 'פעולות שנרשמו יופיעו כאן.',
+  'The threshold and sample rate apply to every database on the server, and to its slow query log.': 'הסף וקצב הדגימה חלים על כל מסדי הנתונים בשרת, וגם על לוג השאילתות האיטיות שלו.',
+  'Profiler level': 'רמת Profiler',
+  'Open in tab': 'פתוח בכרטיסייה',
+  'Operations from client connections that have been running for more than {seconds} seconds.': 'פעולות מחיבורי לקוח שרצות כבר יותר מ-{seconds} שניות.',
+  'Operations per second': 'פעולות לשנייה',
+  'Operations per second handled by this database instance.': 'פעולות לשנייה שמטופלות על ידי מופע מסד נתונים זה.',
+  'No operation metrics for this date range': 'אין מדדי פעולות לטווח תאריכים זה',
+  'You can have up to {count} tabs open. Close one to open another.': 'אפשר לפתוח עד {count} כרטיסיות. סגרו אחת כדי לפתוח כרטיסייה נוספת.',
 }

@@ -10,6 +10,7 @@ import {
   MONGO_BACKUPS_PAGE_SIZE,
   mongoBackupPoliciesQueryOptions,
   mongoBackupsQueryOptions,
+  mongoLatestPolicyBackupsQueryOptions,
 } from '@/lib/react-query/hooks'
 
 export const Route = createFileRoute(
@@ -36,9 +37,17 @@ export const Route = createFileRoute(
     const { projectId, databaseId } = params
     const { queryClient } = context
     await Promise.all([
-      queryClient.ensureQueryData(
-        mongoBackupPoliciesQueryOptions(projectId, databaseId),
-      ),
+      queryClient
+        .ensureQueryData(mongoBackupPoliciesQueryOptions(projectId, databaseId))
+        .then(({ policies }) =>
+          queryClient.ensureQueryData(
+            mongoLatestPolicyBackupsQueryOptions(
+              projectId,
+              databaseId,
+              policies,
+            ),
+          ),
+        ),
       queryClient.ensureQueryData(
         mongoBackupsQueryOptions(
           projectId,

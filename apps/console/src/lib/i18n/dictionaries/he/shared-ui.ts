@@ -1475,4 +1475,87 @@ export const heSharedUiDictionary: Record<string, string> = {
     'מבקשים רק פעם אחת, מבטיחים. שה-builds שלכם יהיו תמיד ירוקים.',
   'Settings · Identity servers': 'הגדרות · שרתי זהויות',
   'LDAP directory sign-in': 'התחברות דרך ספריית LDAP',
+  // MongoDB collection tools (documents, indexes, aggregations, transfer)
+  'Matched {matched}, updated {modified}, inserted {inserted}':
+    'תאמו {matched}, עודכנו {modified}, נוספו {inserted}',
+  'Matched {matched}, updated {modified}': 'תאמו {matched}, עודכנו {modified}',
+  '{count} documents deleted': '{count} מסמכים נמחקו',
+  '{count} documents match this filter.': '{count} מסמכים תואמים למסנן הזה.',
+  'The filter is empty, so every document is updated. Type the collection name to confirm.':
+    'המסנן ריק, ולכן כל המסמכים יעודכנו. הקלידו את שם האוסף לאישור.',
+  '1 existing document fails these rules.':
+    'מסמך קיים אחד לא עומד בכללים האלה.',
+  '{count} existing documents fail these rules.':
+    '{count} מסמכים קיימים לא עומדים בכללים האלה.',
+  '{locale}, strength {strength}': '{locale}, עוצמה {strength}',
+  'Scan the collection and its indexes for corruption and inconsistencies. Both checks lock the collection while they run, so reads and writes wait. A full check takes longer.':
+    'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. שתי הבדיקות נועלות את האוסף בזמן שהן רצות, ולכן קריאות וכתיבות ממתינות. בדיקה מלאה נמשכת זמן רב יותר.',
+  'An index can use only one of the text, 2dsphere, 2d, hashed and wildcard types.':
+    'אינדקס יכול להשתמש רק בסוג אחד מבין: טקסט, 2dsphere, 2d, Hashed ו-Wildcard.',
+  'An index can have only one hashed field.':
+    'לאינדקס יכול להיות רק שדה Hashed אחד.',
+  'An index can have only one wildcard field.':
+    'לאינדקס יכול להיות רק שדה Wildcard אחד.',
+  'A 2d field must come first in the index.':
+    'שדה 2d חייב להופיע ראשון באינדקס.',
+  'A TTL index cannot be on the _id field.':
+    'אי אפשר ליצור אינדקס TTL על השדה _id.',
+  'Wildcard indexes cannot be sparse.':
+    'אינדקסים מסוג Wildcard לא יכולים להיות דלילים.',
+  'Text and 2d indexes compare strings by binary value and do not support collation.':
+    'אינדקסים מסוג טקסט ו-2d משווים מחרוזות לפי ערך בינארי ואינם תומכים ב-Collation.',
+  'A unique index checks every document, which adds time on large collections.':
+    'אינדקס ייחודי בודק כל מסמך, מה שמוסיף זמן באוספים גדולים.',
+  'MongoDB builds the index while reads and writes continue, and locks the collection only briefly at the start and end. The build scans every document and adds load until it finishes.':
+    'MongoDB בונה את האינדקס בזמן שקריאות וכתיבות ממשיכות, ונועל את האוסף רק לרגע בתחילת הבנייה ובסופה. הבנייה סורקת כל מסמך ומוסיפה עומס עד שהיא מסתיימת.',
+  '{count} documents exported. The export stopped early because the server cut a result short.':
+    '{count} מסמכים יוצאו. הייצוא נעצר מוקדם כי השרת קיצר את אחת התוצאות.',
+  '{count} documents exported': '{count} מסמכים יוצאו',
+  'up to {count}': 'עד {count}',
+  'Read {count} of {total}': 'נקראו {count} מתוך {total}',
+  'Document {number}': 'מסמך {number}',
+  '{count} documents imported': '{count} מסמכים יובאו',
+  '{count} documents ready to import.': '{count} מסמכים מוכנים לייבוא.',
+  'Sent {count} of {total}': 'נשלחו {count} מתוך {total}',
+  '{inserted} imported, {failed} failed': '{inserted} יובאו, {failed} נכשלו',
+  'Stage {number}: each stage is an object with one operator, such as { $match: {} }.':
+    'שלב {number}: כל שלב הוא אובייקט עם אופרטור אחד, למשל { $match: {} }.',
+  '{count} documents (sample)': '{count} מסמכים (דגימה)',
+  'Stage {number}': 'שלב {number}',
+  '{operator} must be the last stage.': '{operator} חייב להיות השלב האחרון.',
+  'Pipeline ran. Results were written to {name}.':
+    'ה-pipeline הורץ. התוצאות נכתבו אל {name}.',
+  '{operator} writes its input to a collection. It runs only when you run the pipeline.':
+    '{operator} כותב את הקלט שלו לאוסף. הוא רץ רק כשמריצים את ה-pipeline.',
+  'Run the whole pipeline ({shortcut} in an editor)':
+    'הרצת ה-pipeline כולו ({shortcut} בעורך)',
+  'First {count} documents': '{count} המסמכים הראשונים',
+  'This pipeline ends with {operator} and writes its results to {name}.':
+    'ה-pipeline הזה מסתיים בשלב {operator} וכותב את התוצאות שלו אל {name}.',
+  '{percent} of documents': '{percent} מהמסמכים',
+  'Create an index to speed up queries on this collection.':
+    'צרו אינדקס כדי להאיץ שאילתות על האוסף הזה.',
+  'Item {index} is not a document.': 'פריט {index} אינו מסמך.',
+  '{count} documents inserted': '{count} מסמכים נוספו',
+  'This query scans the collection without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'השאילתה הזו סורקת את האוסף בלי אינדקס. אינדקס על השדות שמסננים לפיהם יאפשר ל-MongoDB לקרוא רק את המסמכים התואמים.',
+  'Scanned 1 document without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'מסמך אחד נסרק בלי אינדקס. אינדקס על השדות שמסננים לפיהם יאפשר ל-MongoDB לקרוא רק את המסמכים התואמים.',
+  'Scanned {count} documents without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    '{count} מסמכים נסרקו בלי אינדקס. אינדקס על השדות שמסננים לפיהם יאפשר ל-MongoDB לקרוא רק את המסמכים התואמים.',
+  '{count} documents selected': '{count} מסמכים נבחרו',
+  'MongoDB cannot replace a single document in a time series collection.':
+    'MongoDB לא יכול להחליף מסמך בודד באוסף של סדרת זמן.',
+  "{ field: -1 } or 'index_name'": "{ field: -1 } או 'index_name'",
+  'Mixed': 'מעורב',
+  'Index build may take a few minutes on this collection':
+    'בניית אינדקס על האוסף הזה עשויה לקחת מספר דקות',
+  'Index build may take considerable time on this collection':
+    'בניית אינדקס על האוסף הזה עשויה לקחת זמן משמעותי',
+  'Index build may take a long time on this collection':
+    'בניית אינדקס על האוסף הזה עשויה לקחת זמן רב',
+  '4: also punctuation that levels 1 to 3 ignore':
+    '4: גם סימני פיסוק שרמות 1 עד 3 מתעלמות מהם',
+  '5: identical, ties broken by code point':
+    '5: זהות מלאה, הכרעה לפי נקודת קוד',
 }

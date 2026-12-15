@@ -321,6 +321,7 @@ export function MongoDatabaseVersionCard({
   databaseId,
   database,
   canWrite,
+  writeReason,
 }: MongoDatabaseSettingsCardProps) {
   const upgrade = useCreateMongoDatabaseUpgrade(projectId, databaseId)
   return (
@@ -329,6 +330,7 @@ export function MongoDatabaseVersionCard({
       versions={MONGO_ENGINE_VERSIONS}
       database={database}
       canWrite={canWrite}
+      disabledReason={canWrite ? null : (writeReason ?? null)}
       upgrade={upgrade}
       notes={[
         'At cutover, open connections are closed. MongoDB drivers reconnect on their own and retry eligible reads and writes.',
@@ -392,7 +394,7 @@ export function MongoDatabaseComputeTierCard({
         </h3>
         <p className="mt-2 text-[13px] text-muted-foreground">
           {t(
-            'Change the compute tier for every member of the replica set. Changes apply with zero downtime, and the connection string stays the same.',
+            'Change the compute tier for every member of the replica set. Members are resized one at a time. The primary steps down once, so open connections close and drivers reconnect and retry eligible operations. The connection string stays the same.',
           )}
         </p>
       </div>

@@ -923,4 +923,45 @@ export const heMongoDictionary: Record<string, string> = {
   Decimal128: 'Decimal128',
   MinKey: 'MinKey',
   MaxKey: 'MaxKey',
+  // Backups and settings
+  'Add a secondary to use this write concern.':
+    'הוסיפו secondary כדי להשתמש ב-write concern הזה.',
+  'Keeps a live copy of your data. A two-member replica set cannot elect a new primary on its own, so add another secondary for automatic failover.':
+    'שומר עותק עדכני של הנתונים שלכם. Replica set של שני חברים לא יכול לבחור primary חדש בעצמו, ולכן הוסיפו secondary נוסף כדי לקבל failover אוטומטי.',
+  'Add secondaries to the replica set. Each secondary copies writes from the primary, and one is elected primary if the primary fails while a voting majority of members remains. Your connection string stays the same.':
+    'הוסיפו secondaries ל-replica set. כל secondary מעתיק את הכתיבות מה-primary, ואם ה-primary נופל, אחד מהם נבחר במקומו כל עוד נשאר רוב מצביע של החברים. מחרוזת החיבור שלכם נשארת זהה.',
+  'Enter a value between {min} and {max}.': 'הזינו ערך בין {min} ל-{max}.',
+  'Enabling PITR will incur an additional charge of {amount} per month ({percent}% of your database price).':
+    'הפעלת PITR תגרור חיוב נוסף של {amount} לחודש ({percent}% ממחיר מסד הנתונים שלכם).',
+  '/ {size} available': '/ {size} זמינים',
+  'Storage usage is unavailable right now.':
+    'נתוני השימוש באחסון אינם זמינים כרגע.',
+  'Change the compute tier for every member of the replica set. Members are resized one at a time. The primary steps down once, so open connections close and drivers reconnect and retry eligible operations. The connection string stays the same.':
+    'שנו את רמת המחשוב של כל החברים ב-replica set. גודל החברים משתנה אחד בכל פעם. ה-primary מפנה את תפקידו פעם אחת, ולכן חיבורים פתוחים נסגרים והדרייברים מתחברים מחדש ומנסים שוב פעולות מתאימות. מחרוזת החיבור נשארת זהה.',
+  'At cutover, open connections are closed. MongoDB drivers reconnect on their own and retry eligible reads and writes.':
+    'במעבר לגרסה החדשה, חיבורים פתוחים נסגרים. דרייברי MongoDB מתחברים מחדש בעצמם ומנסים שוב קריאות וכתיבות מתאימות.',
+  'The feature compatibility version is raised to the new version once the upgrade completes.':
+    'בסיום השדרוג, ה-feature compatibility version עולה לגרסה החדשה.',
+  'Check that your MongoDB drivers support the target version.':
+    'ודאו שדרייברי MongoDB שלכם תומכים בגרסת היעד.',
+  'Secondary {number}': 'Secondary {number}',
+  'Retained for {count} days': 'נשמר למשך {count} ימים',
+  '{count} backups selected': '{count} גיבויים נבחרו',
+  '1 backup selected': 'גיבוי אחד נבחר',
+  'Custom policy {number}': 'מדיניות מותאמת אישית {number}',
+  'Preset policies': 'כללי מדיניות מוגדרים מראש',
+  'Custom policies': 'כללי מדיניות מותאמים אישית',
+  'Policy name': 'שם המדיניות',
+  'Day of week': 'יום בשבוע',
+  'Day of month': 'יום בחודש',
+  'Unnamed policy': 'מדיניות ללא שם',
+  'Hourly backup': 'גיבוי שעתי',
+  'Daily backup': 'גיבוי יומי',
+  'Weekly backup': 'גיבוי שבועי',
+  'Monthly backup': 'גיבוי חודשי',
+  'Backup policies could not be loaded':
+    'לא ניתן היה לטעון את כללי מדיניות הגיבוי',
+  'Backups could not be loaded': 'לא ניתן היה לטעון את הגיבויים',
+  'Database settings could not be loaded':
+    'לא ניתן היה לטעון את הגדרות מסד הנתונים',
 }

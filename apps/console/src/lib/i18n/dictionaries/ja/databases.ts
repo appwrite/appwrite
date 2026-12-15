@@ -1782,6 +1782,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Primary instance': 'プライマリインスタンス',
   'Read replica': '読み取りレプリカ',
   Replica: 'レプリカ',
+  Secondary: 'セカンダリ',
+  Secondaries: 'セカンダリ',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':
     '単一のプライマリが読み書きを処理します。レプリカを追加すると読み取りトラフィックをスケールし、フェイルオーバーを改善できます。',
   'The primary accepts writes and replicates changes to read replicas for query scaling and faster recovery.':
@@ -2317,4 +2319,16 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Create a manual backup or set up a policy to get started.': '手動バックアップを作成するか、ポリシーを設定して始めましょう。',
   'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': '手動バックアップは、手動で削除しない限り無期限に保持されます。大きなデータ変更の前や、ロールバックの備えとして使用してください。',
   'I understand that all current database data will be permanently replaced by this backup.': '現在のデータベースデータがこのバックアップで完全に置き換えられることを理解しています。',
+  'Close a tab to open another script.': '別のスクリプトを開くには、タブを閉じてください。',
+  '{operation} on {collection}': '{collection} の {operation}',
+  '{language} example': '{language} の例',
+  'Recorded operations appear here.': '記録された操作がここに表示されます。',
+  'The threshold and sample rate apply to every database on the server, and to its slow query log.': 'しきい値とサンプルレートは、サーバー上のすべてのデータベースと、そのスロークエリログに適用されます。',
+  'Profiler level': 'プロファイラーのレベル',
+  'Open in tab': 'タブで開いています',
+  'Operations from client connections that have been running for more than {seconds} seconds.': '{seconds} 秒を超えて実行されているクライアント接続の操作です。',
+  'Operations per second': '1秒あたりの操作数',
+  'Operations per second handled by this database instance.': 'このデータベースインスタンスが処理する1秒あたりの操作数。',
+  'No operation metrics for this date range': 'この期間の操作メトリクスはありません',
+  'You can have up to {count} tabs open. Close one to open another.': 'タブは最大 {count} 個まで開けます。別のタブを開くには、いずれかを閉じてください。',
 }

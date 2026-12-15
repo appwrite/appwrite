@@ -955,4 +955,41 @@ export const jaMongoDictionary: Record<string, string> = {
   Decimal128: 'Decimal128',
   MinKey: 'MinKey',
   MaxKey: 'MaxKey',
+  // Backups and settings
+  'Add a secondary to use this write concern.': 'この書き込み保証を使うには、セカンダリを追加してください。',
+  'Keeps a live copy of your data. A two-member replica set cannot elect a new primary on its own, so add another secondary for automatic failover.':
+    'データの最新コピーを常に保持します。2 台構成のレプリカセットは単独で新しいプライマリを選出できないため、自動フェイルオーバーにはセカンダリをもう 1 台追加してください。',
+  'Add secondaries to the replica set. Each secondary copies writes from the primary, and one is elected primary if the primary fails while a voting majority of members remains. Your connection string stays the same.':
+    'レプリカセットにセカンダリを追加します。各セカンダリはプライマリの書き込みを複製し、プライマリに障害が発生した場合は、投票メンバーの過半数が残っていればいずれかが新しいプライマリに選出されます。接続文字列は変わりません。',
+  'Enter a value between {min} and {max}.': '{min} から {max} までの値を入力してください。',
+  'Enabling PITR will incur an additional charge of {amount} per month ({percent}% of your database price).':
+    'PITR を有効にすると、月額 {amount} の追加料金が発生します (データベース料金の {percent}%)。',
+  '/ {size} available': '/ {size} 利用可能',
+  'Storage usage is unavailable right now.': 'ストレージ使用量は現在取得できません。',
+  'Change the compute tier for every member of the replica set. Members are resized one at a time. The primary steps down once, so open connections close and drivers reconnect and retry eligible operations. The connection string stays the same.':
+    'レプリカセットの全メンバーのコンピュートティアを変更します。メンバーは 1 台ずつリサイズされます。プライマリが一度だけステップダウンするため、開いている接続は閉じられ、ドライバーが再接続して対象の操作を再試行します。接続文字列は変わりません。',
+  'At cutover, open connections are closed. MongoDB drivers reconnect on their own and retry eligible reads and writes.':
+    '切り替え時に、開いている接続は閉じられます。MongoDB ドライバーは自動で再接続し、対象の読み取りと書き込みを再試行します。',
+  'The feature compatibility version is raised to the new version once the upgrade completes.':
+    'アップグレードが完了すると、機能互換性バージョン (FCV) が新しいバージョンに引き上げられます。',
+  'Check that your MongoDB drivers support the target version.':
+    'お使いの MongoDB ドライバーが対象バージョンに対応していることを確認してください。',
+  'Secondary {number}': 'セカンダリ {number}',
+  'Retained for {count} days': '{count} 日間保持',
+  '{count} backups selected': '{count} 件のバックアップを選択中',
+  '1 backup selected': '1 件のバックアップを選択中',
+  'Custom policy {number}': 'カスタムポリシー {number}',
+  'Preset policies': 'プリセットポリシー',
+  'Custom policies': 'カスタムポリシー',
+  'Policy name': 'ポリシー名',
+  'Day of week': '曜日',
+  'Day of month': '毎月の実行日',
+  'Unnamed policy': '名前未設定のポリシー',
+  'Hourly backup': '毎時バックアップ',
+  'Daily backup': '日次バックアップ',
+  'Weekly backup': '週次バックアップ',
+  'Monthly backup': '月次バックアップ',
+  'Backup policies could not be loaded': 'バックアップポリシーを読み込めませんでした',
+  'Backups could not be loaded': 'バックアップを読み込めませんでした',
+  'Database settings could not be loaded': 'データベース設定を読み込めませんでした',
 }

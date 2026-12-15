@@ -138,10 +138,15 @@ export function MongoShellPage({
   )
   const hasScript = activeTab.script.trim().length > 0
 
-  // "Open in shell" on a collection starts a tab on it.
+  // "Open in shell" on a collection starts a tab on it. Leaving the
+  // collection's shell link clears the guard, so opening it again works.
   const openedRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!collection || openedRef.current === collection) return
+    if (!collection) {
+      openedRef.current = null
+      return
+    }
+    if (openedRef.current === collection) return
     openedRef.current = collection
     openScript({
       script: `${shellCollection(collection)}.find({})\n`,

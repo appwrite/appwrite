@@ -199,21 +199,37 @@ function TreeRow({
     (Array.isArray(value)
       ? value.length === 0
       : Object.keys(value).length === 0)
+  const expandable = container && !empty
+  const toggle = () => setExpanded((open) => !open)
 
   return (
     <div>
+      {/* Not a <button>: the value can hold its own tooltip triggers. */}
       <div
         className={cn(
           'group/row flex min-w-0 items-start gap-1 rounded px-1 py-[1px] font-mono text-[13px] leading-5',
-          container && !empty && 'cursor-pointer hover:bg-accent/40',
+          expandable &&
+            'cursor-pointer outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/50',
         )}
         style={{ paddingInlineStart: depth * 16 + 4 }}
-        onClick={
-          container && !empty ? () => setExpanded((open) => !open) : undefined
+        role={expandable ? 'button' : undefined}
+        tabIndex={expandable ? 0 : undefined}
+        aria-expanded={expandable ? expanded : undefined}
+        onClick={expandable ? toggle : undefined}
+        onKeyDown={
+          expandable
+            ? (event) => {
+                if (event.target !== event.currentTarget) return
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  toggle()
+                }
+              }
+            : undefined
         }
       >
         <span className="mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-          {container && !empty ? (
+          {expandable ? (
             // The tree reads left to right in every language, so its
             // chevron is never mirrored.
             <ChevronRight
@@ -232,7 +248,7 @@ function TreeRow({
           <MongoScalar value={value} />
         </span>
       </div>
-      {container && expanded && !empty ? (
+      {expandable && expanded ? (
         <MongoTreeChildren
           value={value}
           depth={depth + 1}

@@ -74,7 +74,9 @@ export function MongoCollationLocalePicker({
   }
 
   return (
-    <div ref={rootRef} className="contents">
+    // A block wrapper, not `contents`: the form's `space-y-*` spacing
+    // applies to this element, and a `contents` box has no margin.
+    <div ref={rootRef}>
       <Popover
         open={open}
         modal={modal}

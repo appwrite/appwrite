@@ -15,6 +15,7 @@ import {
   Eraser,
   FileJson,
   Layers,
+  Loader2,
   MoreHorizontal,
   Play,
   Plus,
@@ -49,6 +50,7 @@ import {
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { cn } from '@/lib/utils'
+import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
@@ -165,7 +167,9 @@ function stagesFromPipeline(
     const operator = stageOperator(item)
     if (!operator || !isEJsonObject(item)) {
       throw new Error(
-        `${t('Stage')} ${index + 1}: ${t('each stage is an object with one operator, such as { $match: {} }.')}`,
+        t(
+          'Stage {number}: each stage is an object with one operator, such as { $match: {} }.',
+        ).replace('{number}', String(index + 1)),
       )
     }
     return newStage(operator, formatShell(item[operator]))
@@ -272,10 +276,19 @@ function StagePreview({
         {preview.data && !blockedReason ? (
           <span className="tabular-nums">
             {' '}
-            · {documents.length.toLocaleString()}{' '}
-            {documents.length === 1 ? t('document') : t('documents')}
-            {documents.length >= limit ? ` (${t('sample')})` : ''} ·{' '}
-            {preview.data.durationMs.toLocaleString()} ms
+            ·{' '}
+            {documents.length === 1
+              ? t('1 document')
+              : documents.length >= limit
+                ? t('{count} documents (sample)').replace(
+                    '{count}',
+                    documents.length.toLocaleString(),
+                  )
+                : t('{count} documents').replace(
+                    '{count}',
+                    documents.length.toLocaleString(),
+                  )}{' '}
+            · {preview.data.durationMs.toLocaleString()} ms
           </span>
         ) : null}
       </p>
@@ -330,6 +343,7 @@ export function MongoAggregationsView({
 }) {
   const t = useT()
   const navigate = useNavigate()
+  const { isMac } = usePlatform()
   const key = storageKey(projectId, databaseId, collection)
   const [stages, setStages] = useState<Stage[]>(() => loadStages(key))
   const [mode, setMode] = useState<'stages' | 'text'>('stages')
@@ -400,7 +414,7 @@ export function MongoAggregationsView({
     if (broken) {
       return {
         value: null,
-        error: `${t('Stage')} ${stages.indexOf(broken.stage) + 1}: ${broken.error}`,
+        error: `${t('Stage {number}').replace('{number}', String(stages.indexOf(broken.stage) + 1))}: ${broken.error}`,
       }
     }
     return { value: enabled.map((item) => item.value as EJson), error: null }
@@ -432,7 +446,10 @@ export function MongoAggregationsView({
       ? t('Add a stage to run the pipeline.')
       : null) ??
     (writeStage && !writeStage.last
-      ? `${writeStage.operator} ${t('must be the last stage.')}`
+      ? t('{operator} must be the last stage.').replace(
+          '{operator}',
+          writeStage.operator,
+        )
       : null)
 
   // Previews follow the stages a moment after typing stops.
@@ -449,7 +466,10 @@ export function MongoAggregationsView({
       setResults(result)
       if (result.writes && writeStage) {
         toast.success(
-          `${t('Pipeline ran. Results were written to')} ${writeStage.name}`,
+          t('Pipeline ran. Results were written to {name}.').replace(
+            '{name}',
+            writeStage.name,
+          ),
         )
       }
     } catch (error) {
@@ -512,8 +532,10 @@ export function MongoAggregationsView({
     })
 
   const copyText = (value: string) => {
-    void navigator.clipboard.writeText(value)
-    toast.success(t('Copied to clipboard'))
+    void navigator.clipboard
+      .writeText(value)
+      .then(() => toast.success(t('Copied to clipboard')))
+      .catch(() => toast.error(t('Failed to copy')))
   }
 
   const clearPipeline = () => {
@@ -556,7 +578,9 @@ export function MongoAggregationsView({
     if (isWriteOperator(item.stage.operator)) {
       return {
         pipeline: null,
-        blocked: `${item.stage.operator} ${t('writes its input to a collection. It runs only when you run the pipeline.')}`,
+        blocked: t(
+          '{operator} writes its input to a collection. It runs only when you run the pipeline.',
+        ).replace('{operator}', item.stage.operator),
       }
     }
     const upTo = debouncedParsed
@@ -650,7 +674,10 @@ export function MongoAggregationsView({
                     value={String(item)}
                     className="text-[13px]"
                   >
-                    {item} {t('documents')}
+                    {t('{count} documents').replace(
+                      '{count}',
+                      item.toLocaleString(),
+                    )}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -742,13 +769,21 @@ export function MongoAggregationsView({
                     disabled={Boolean(runError) || running}
                     onClick={requestRun}
                   >
-                    <Play className="h-3.5 w-3.5" />
-                    {running ? t('Running…') : t('Run')}
+                    {running ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    {t('Run')}
                   </Button>
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs text-xs">
-                {runError ?? t('Run the whole pipeline (⌘↵ in an editor)')}
+                {runError ??
+                  t('Run the whole pipeline ({shortcut} in an editor)').replace(
+                    '{shortcut}',
+                    isMac ? '⌘↵' : 'Ctrl+↵',
+                  )}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -829,7 +864,10 @@ export function MongoAggregationsView({
                     >
                       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
                         <span className="w-14 text-[12px] font-medium text-muted-foreground tabular-nums">
-                          {t('Stage')} {index + 1}
+                          {t('Stage {number}').replace(
+                            '{number}',
+                            String(index + 1),
+                          )}
                         </span>
                         <Select
                           value={stage.operator}
@@ -926,7 +964,10 @@ export function MongoAggregationsView({
                             fields={fields}
                             collections={collectionNames}
                             height={180}
-                            ariaLabel={`${t('Stage')} ${index + 1}`}
+                            ariaLabel={t('Stage {number}').replace(
+                              '{number}',
+                              String(index + 1),
+                            )}
                             onSubmit={requestRun}
                           />
                           {error ? (
@@ -991,13 +1032,17 @@ export function MongoAggregationsView({
               <div className="flex items-center gap-2 border-b border-border px-4 py-3">
                 <p className="text-[13px] font-medium">{t('Results')}</p>
                 <p className="text-[12px] text-muted-foreground tabular-nums">
-                  {results.documents.length.toLocaleString()}{' '}
                   {results.documents.length === 1
-                    ? t('document')
-                    : t('documents')}
-                  {results.documents.length >= RUN_BATCH_SIZE
-                    ? ` (${t('first {count}').replace('{count}', RUN_BATCH_SIZE.toLocaleString())})`
-                    : ''}{' '}
+                    ? t('1 document')
+                    : results.documents.length >= RUN_BATCH_SIZE
+                      ? t('First {count} documents').replace(
+                          '{count}',
+                          RUN_BATCH_SIZE.toLocaleString(),
+                        )
+                      : t('{count} documents').replace(
+                          '{count}',
+                          results.documents.length.toLocaleString(),
+                        )}{' '}
                   · {results.durationMs.toLocaleString()} ms
                 </p>
                 <Button
@@ -1059,10 +1104,11 @@ export function MongoAggregationsView({
         title={t('Run a pipeline that writes data')}
         description={
           <>
-            {t('This pipeline ends with')}{' '}
-            <code className="font-mono">{writeStage?.operator}</code>{' '}
-            {t('and writes its results to')} <strong>{writeStage?.name}</strong>
-            .{' '}
+            {t(
+              'This pipeline ends with {operator} and writes its results to {name}.',
+            )
+              .replace('{operator}', writeStage?.operator ?? '')
+              .replace('{name}', writeStage?.name ?? '')}{' '}
             {writeStage?.operator === '$out'
               ? t('$out replaces every document in that collection.')
               : t('$merge inserts and updates documents in that collection.')}

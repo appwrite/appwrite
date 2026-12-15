@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Plus, X } from 'lucide-react'
+import { AlertCircle, Clock, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
@@ -16,8 +16,18 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-import { useCreateMongoIndex } from '@/lib/react-query/hooks'
+import { formatBinaryBytes } from '@/lib/utils/byte-display-unit'
+import {
+  getNativeIndexBuildEstimate,
+  type NativeIndexBuildSeverity,
+} from '@/lib/databases/native-index-build-estimate'
+import {
+  useCreateMongoIndex,
+  useMongoCollection,
+  useMongoCollectionStats,
+} from '@/lib/react-query/hooks'
 import {
   createIndexesCommand,
   defaultIndexName,
@@ -62,6 +72,29 @@ const TEXT_LANGUAGES = [
   'hungarian',
   'romanian',
 ] as const
+
+/** Key types MongoDB builds with a special access method. One index can use one of them. */
+const SPECIAL_KINDS: KeyKind[] = [
+  'text',
+  '2dsphere',
+  '2d',
+  'hashed',
+  'wildcard',
+]
+
+const COLLATION_STRENGTHS: { value: string; label: string }[] = [
+  { value: '1', label: '1: base letters only' },
+  { value: '2', label: '2: ignore case' },
+  { value: '3', label: '3: case and accents' },
+  { value: '4', label: '4: also punctuation that levels 1 to 3 ignore' },
+  { value: '5', label: '5: identical, ties broken by code point' },
+]
+
+const BUILD_TITLES: Record<NativeIndexBuildSeverity, string> = {
+  moderate: 'Index build may take a few minutes on this collection',
+  significant: 'Index build may take considerable time on this collection',
+  major: 'Index build may take a long time on this collection',
+}
 
 type KeyRow = { id: number; field: string; kind: KeyKind }
 
@@ -157,6 +190,12 @@ export function MongoIndexDrawer({
   const hasHashed = kinds.includes('hashed')
   const singleOrdered =
     keys.length === 1 && (kinds[0] === '1' || kinds[0] === '-1')
+  // Text and 2d indexes compare strings by binary value only.
+  const collationUnsupported = hasText || kinds.includes('2d')
+  // wildcardProjection is only allowed with a key of exactly { $**: 1 }.
+  const allFieldsWildcard =
+    hasWildcard &&
+    keys.some((row) => row.kind === 'wildcard' && keyPart(row).field === '$**')
 
   const { input, error } = useMemo((): {
     input: CreateIndexInput | null
@@ -173,6 +212,36 @@ export function MongoIndexDrawer({
       return {
         input: null,
         error: t('Each field can appear once in an index.'),
+      }
+    }
+    const filledKinds = filled.map((row) => row.kind)
+    const special = new Set(
+      filledKinds.filter((kind) => SPECIAL_KINDS.includes(kind)),
+    )
+    if (special.size > 1) {
+      return {
+        input: null,
+        error: t(
+          'An index can use only one of the text, 2dsphere, 2d, hashed and wildcard types.',
+        ),
+      }
+    }
+    if (filledKinds.filter((kind) => kind === 'hashed').length > 1) {
+      return {
+        input: null,
+        error: t('An index can have only one hashed field.'),
+      }
+    }
+    if (filledKinds.filter((kind) => kind === 'wildcard').length > 1) {
+      return {
+        input: null,
+        error: t('An index can have only one wildcard field.'),
+      }
+    }
+    if (filledKinds.includes('2d') && filledKinds[0] !== '2d') {
+      return {
+        input: null,
+        error: t('A 2d field must come first in the index.'),
       }
     }
     if (
@@ -195,7 +264,13 @@ export function MongoIndexDrawer({
         ),
       }
     }
-    if (sparse && partial.trim() && partial.trim() !== '{}') {
+    if (ttlEnabled && parts[0]?.field === '_id') {
+      return {
+        input: null,
+        error: t('A TTL index cannot be on the _id field.'),
+      }
+    }
+    if (sparse && !hasWildcard && partial.trim() && partial.trim() !== '{}') {
       return {
         input: null,
         error: t('Use either a partial filter or sparse, not both.'),
@@ -204,7 +279,7 @@ export function MongoIndexDrawer({
     const next: CreateIndexInput = { key: parts }
     if (name.trim()) next.name = name.trim()
     if (unique && !hasText && !hasHashed && !hasWildcard) next.unique = true
-    if (sparse) next.sparse = true
+    if (sparse && !hasWildcard) next.sparse = true
     if (hidden) next.hidden = true
     if (ttlEnabled) {
       const seconds = Number(ttl)
@@ -225,13 +300,13 @@ export function MongoIndexDrawer({
         error: `${t('Partial filter')}: ${getErrorMessage(parseError)}`,
       }
     }
-    if (collationLocale.trim()) {
+    if (collationLocale.trim() && !collationUnsupported) {
       next.collation = {
         locale: collationLocale.trim(),
         strength: Number(collationStrength),
       }
     }
-    if (hasWildcard) {
+    if (allFieldsWildcard) {
       try {
         const projection = parseOptionalDocument(wildcardProjection)
         if (projection) next.wildcardProjection = projection
@@ -256,8 +331,10 @@ export function MongoIndexDrawer({
     }
     return { input: next, error: null }
   }, [
+    allFieldsWildcard,
     collationLocale,
     collationStrength,
+    collationUnsupported,
     hasHashed,
     hasText,
     hasWildcard,
@@ -302,6 +379,7 @@ export function MongoIndexDrawer({
   }
 
   const uniqueUnsupported = hasText || hasHashed || hasWildcard
+  const hasPartial = Boolean(partial.trim()) && partial.trim() !== '{}'
 
   return (
     <BaseDrawer
@@ -445,11 +523,16 @@ export function MongoIndexDrawer({
               <OptionRow
                 id="mongo-index-sparse"
                 label={t('Sparse')}
-                description={t(
-                  'Leave out documents that do not have the indexed fields.',
-                )}
-                checked={sparse}
+                description={
+                  hasWildcard
+                    ? t('Wildcard indexes cannot be sparse.')
+                    : t(
+                        'Leave out documents that do not have the indexed fields.',
+                      )
+                }
+                checked={sparse && !hasWildcard}
                 onCheckedChange={setSparse}
+                disabled={hasWildcard}
               />
               <OptionRow
                 id="mongo-index-hidden"
@@ -518,8 +601,9 @@ export function MongoIndexDrawer({
                 </Label>
                 <MongoCollationLocalePicker
                   id="mongo-index-collation"
-                  value={collationLocale}
+                  value={collationUnsupported ? '' : collationLocale}
                   onChange={setCollationLocale}
+                  disabled={collationUnsupported}
                 />
               </div>
               <div className="space-y-2">
@@ -529,24 +613,31 @@ export function MongoIndexDrawer({
                 <Select
                   value={collationStrength}
                   onValueChange={setCollationStrength}
-                  disabled={!collationLocale.trim()}
+                  disabled={collationUnsupported || !collationLocale.trim()}
                 >
-                  <SelectTrigger className="h-9 text-[13px]">
+                  <SelectTrigger className="h-9 w-full text-[13px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1" className="text-[13px]">
-                      {t('1: base letters only')}
-                    </SelectItem>
-                    <SelectItem value="2" className="text-[13px]">
-                      {t('2: ignore case')}
-                    </SelectItem>
-                    <SelectItem value="3" className="text-[13px]">
-                      {t('3: case and accents')}
-                    </SelectItem>
+                    {COLLATION_STRENGTHS.map((item) => (
+                      <SelectItem
+                        key={item.value}
+                        value={item.value}
+                        className="text-[13px]"
+                      >
+                        {t(item.label)}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
+              {collationUnsupported ? (
+                <p className="text-[11px] text-muted-foreground sm:col-span-2">
+                  {t(
+                    'Text and 2d indexes compare strings by binary value and do not support collation.',
+                  )}
+                </p>
+              ) : null}
             </div>
 
             {hasText ? (
@@ -556,7 +647,7 @@ export function MongoIndexDrawer({
                     {t('Default language')}
                   </Label>
                   <Select value={language} onValueChange={setLanguage}>
-                    <SelectTrigger className="h-9 text-[13px]">
+                    <SelectTrigger className="h-9 w-full text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -589,7 +680,7 @@ export function MongoIndexDrawer({
               </div>
             ) : null}
 
-            {hasWildcard ? (
+            {allFieldsWildcard ? (
               <div className="space-y-2">
                 <Label className="text-[12px] font-medium">
                   {t('Wildcard projection')}
@@ -626,6 +717,14 @@ export function MongoIndexDrawer({
             ) : null}
           </div>
           <div className="shrink-0 border-t border-border bg-muted/30">
+            <MongoIndexBuildNotice
+              projectId={projectId}
+              databaseId={databaseId}
+              collection={collection}
+              enabled={open}
+              unique={unique && !uniqueUnsupported}
+              partial={hasPartial}
+            />
             {error ? (
               <p className="px-6 pt-3 text-[12px] text-destructive">{error}</p>
             ) : null}
@@ -646,6 +745,110 @@ export function MongoIndexDrawer({
         </form>
       </>
     </BaseDrawer>
+  )
+}
+
+/**
+ * How long the build may take, from the collection's size. MongoDB builds
+ * indexes while reads and writes continue, and locks the collection
+ * exclusively only at the start and end, so the notice is about duration and
+ * load rather than blocking.
+ */
+function MongoIndexBuildNotice({
+  projectId,
+  databaseId,
+  collection,
+  enabled,
+  unique,
+  partial,
+}: {
+  projectId: string
+  databaseId: string
+  collection: string
+  enabled: boolean
+  unique: boolean
+  partial: boolean
+}) {
+  const t = useT()
+  const { collection: info } = useMongoCollection(
+    enabled ? projectId : null,
+    databaseId,
+    collection,
+  )
+  const stats = useMongoCollectionStats(
+    enabled ? projectId : null,
+    databaseId,
+    collection,
+    info?.type,
+  )
+  const estimate = getNativeIndexBuildEstimate({
+    estimatedRows: stats.data?.count,
+    totalBytes: stats.data?.size,
+    unique,
+    hasCondition: partial,
+  })
+  if (!estimate) return null
+
+  const Icon = estimate.severity === 'moderate' ? Clock : AlertCircle
+  const statParts: string[] = []
+  if (estimate.estimatedRows !== null) {
+    statParts.push(
+      `${t('Documents')}: ${Math.round(estimate.estimatedRows).toLocaleString()}`,
+    )
+  }
+  if (estimate.totalBytes !== null) {
+    statParts.push(
+      `${t('Data size')}: ${formatBinaryBytes(estimate.totalBytes)}`,
+    )
+  }
+  const factors: string[] = []
+  if (partial) {
+    factors.push(t('A partial index may reduce the amount of data scanned.'))
+  }
+  if (unique) {
+    factors.push(
+      t(
+        'A unique index checks every document, which adds time on large collections.',
+      ),
+    )
+  }
+
+  return (
+    <div
+      role="status"
+      className={cn(
+        'border-b px-6 py-3',
+        estimate.severity === 'major'
+          ? 'border-amber-500/30 bg-amber-500/[0.08]'
+          : estimate.severity === 'significant'
+            ? 'border-amber-500/25 bg-amber-500/[0.06]'
+            : 'border-amber-500/20 bg-amber-500/[0.04]',
+      )}
+    >
+      <div className="flex gap-2.5">
+        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="min-w-0 space-y-1">
+          <p className="text-[12px] font-medium text-amber-950 dark:text-amber-50">
+            {t(BUILD_TITLES[estimate.severity])}
+          </p>
+          <p className="text-[11px] leading-relaxed text-amber-900/80 dark:text-amber-100/75">
+            {t(
+              'MongoDB builds the index while reads and writes continue, and locks the collection only briefly at the start and end. The build scans every document and adds load until it finishes.',
+            )}
+          </p>
+          {statParts.length > 0 ? (
+            <p className="text-[11px] text-amber-800/80 tabular-nums dark:text-amber-100/70">
+              {statParts.join(' · ')}
+            </p>
+          ) : null}
+          {factors.length > 0 ? (
+            <p className="text-[11px] leading-relaxed text-amber-800/75 dark:text-amber-100/65">
+              {factors.join(' · ')}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
   )
 }
 
