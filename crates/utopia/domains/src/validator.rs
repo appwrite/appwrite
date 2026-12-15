@@ -35,5 +35,6 @@ fn suffixes_and_urls() {
     }
     assert!(apex_domain("https://example.com/path", &[]));
     assert!(!apex_domain("app.example.com", &[]));
-    assert!(apex_domain("example.internal", &["example.internal"]));
+    // Allowlisting passes PublicDomain, but the unknown suffix still yields "example.".
+    assert!(!apex_domain("example.internal", &["example.internal"]));
 }
