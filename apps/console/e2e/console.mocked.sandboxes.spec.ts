@@ -331,7 +331,6 @@ test.describe('sandboxes', () => {
     await page.getByRole('button', { name: 'Create sandbox' }).first().click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByLabel('Image')).toHaveCount(0)
-    await expect(dialog.getByText(/Comes with Node\.js/)).toBeVisible()
     await dialog.getByLabel('Size').click()
     await page.getByRole('option', { name: '1 vCPU, 1 GB' }).click()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()

@@ -2676,7 +2676,7 @@ export function mergeSidebarCollapsedIntoPrefs(
   prefs: UserPrefs,
   collapsed: boolean,
 ): UserPrefs {
-  const next = {
+  const next: UserPrefs = {
     ...prefs,
     [USER_PREFS_KEY_SIDEBAR_COLLAPSED]: collapsed,
   }

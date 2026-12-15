@@ -1,7 +1,7 @@
 [package]
 name = "utopia-storage"
 description = "File storage devices: the local disk and S3-compatible object stores (AWS, DigitalOcean Spaces, Backblaze, Linode, Wasabi), with chunked uploads, conditional writes, telemetry and upload validators."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -49,3 +49,6 @@ workspace = true
 [package.metadata.utopia]
 category = "data"
 php-sync = "03d27ac67d2b849c994f4129ea4bfc5a072df74c"
+
+[lints]
+workspace = true

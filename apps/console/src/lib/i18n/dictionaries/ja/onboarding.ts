@@ -22,6 +22,20 @@ export const jaOnboardingDictionary: Record<string, string> = {
     '{total} 中 {earned} のクレジットを獲得しました。',
   'Credits are added to your organization and apply when you upgrade to Pro. They stay valid for 6 months.':
     'クレジットは組織に追加され、Pro にアップグレードすると適用されます。有効期間は 6 か月です。',
+  '{amount} added': '{amount} 追加済み',
+  '{amount} pending': '{amount} 保留中',
+  '{amount} in credits added': '{amount} のクレジットを追加しました',
+  '{amount} in credits pending': '{amount} のクレジットが保留中',
+  'They are in your organization, ready for when you upgrade.':
+    '組織に追加済みで、アップグレード時に使えます。',
+  '{done} of {total} done': '{total} 件中 {done} 件完了',
+  'Sign in to Appwrite from your agent over MCP.':
+    'エージェントから MCP で Appwrite にサインインします。',
+  'Make your first API request': '最初の API リクエストを送信',
+  'From your app with an SDK, or from your agent with a prompt.':
+    'アプリから SDK で、またはエージェントからプロンプトで送信します。',
+  'Added to your organization as soon as each step happens.':
+    '各ステップが完了するとすぐに組織に追加されます。',
   'Join {count} developers who starred the open source code.':
     'オープンソースのコードにスターを付けた {count} 人の開発者に加わりましょう。',
   Star: 'スターする',
@@ -138,6 +152,8 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Connect your Appwrite account from your coding agent. It signs in with your browser, so there is no API key to manage.':
     'コーディングエージェントから Appwrite アカウントに接続します。ブラウザでサインインするため、API キーを管理する必要はありません。',
   'Waiting for your agent': 'エージェントの接続を待機中',
+  'Waiting for your first request': '最初のリクエストを待機中',
+  'Request received': 'リクエストを受信しました',
   'Install in {app}': '{app} にインストール',
   'Your first prompt': '最初のプロンプト',
   'Your project': 'プロジェクト情報',

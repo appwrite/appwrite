@@ -322,7 +322,7 @@ function navigateToHref(
 ) {
   // Use TanStack Router's navigate when possible to keep history nice. We pass
   // raw paths; hash-only changes still trigger `hashchange` for our scroll hook.
-  navigate({ to: href as never, replace: false }).catch(() => {
+  navigate({ to: href, replace: false }).catch(() => {
     if (typeof window !== 'undefined') window.location.assign(href)
   })
 }
@@ -432,7 +432,7 @@ export function CommandCenter({
       }
 
       if (!slug) {
-        navigate({ to: '/docs/' })
+        navigate({ to: '/docs' })
         return
       }
       const route = docsHrefToRoute(`/docs/${slug}`)
@@ -614,7 +614,6 @@ export function CommandCenter({
     return commands
   }, [
     isProjectContext,
-    isMobile,
     features.activity,
     navigate,
     projectId,

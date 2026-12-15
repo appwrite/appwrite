@@ -62,20 +62,14 @@ export const enCatalog = {
       },
       accountMenu: {
         user: 'User',
-        account: 'Account',
-        projects: 'Projects',
-        domains: 'Domains',
+        goToConsole: 'Go to console',
         memberSince: 'Member since',
-        accountStatus: 'Account status',
         accountId: 'Account ID',
         copyAccountId: 'Copy account ID',
         copied: 'Copied!',
-        active: 'Active',
-        inactive: 'Inactive',
         twoFactorEnabled: '2FA enabled',
         twoFactorDisabled: '2FA disabled',
         passwordBreached: 'Password breached',
-        console: 'Console',
         home: 'Home',
         docs: 'Docs',
         changelog: 'Changelog',
@@ -293,8 +287,6 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
       // The homepage hero title test (`HOME_HERO_TEST`); the lines above are its control.
