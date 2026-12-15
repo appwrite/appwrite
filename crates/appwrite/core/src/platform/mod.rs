@@ -66,6 +66,8 @@ pub struct ReadAhead<'a> {
     pub authorization: &'a Arc<Authorization>,
     /// The route's path parameters.
     pub params: &'a [(String, Value)],
+    /// The request's `scope` ([`crate::database::Databases::scope`]), for a database the route opens.
+    pub scope: &'a str,
 }
 
 impl ReadAhead<'_> {

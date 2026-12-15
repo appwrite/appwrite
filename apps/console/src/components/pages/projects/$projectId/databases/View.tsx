@@ -131,18 +131,15 @@ export function View() {
       limit: parsed.limit,
       filterMap: parsed.filterMap,
     }
-  }, [
-    isDatabasesIndex,
-    search?.search,
-    search?.query,
-    search?.page,
-    search?.limit,
-  ])
+  }, [isDatabasesIndex, search])
 
   const urlPage = databaseListParams?.page ?? 1
   const urlLimit = databaseListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
   const urlSearch = databaseListParams?.search
-  const filterMap = databaseListParams?.filterMap ?? new Map()
+  const filterMap = useMemo(
+    () => databaseListParams?.filterMap ?? new Map(),
+    [databaseListParams],
+  )
   const filterQueries =
     filterMap.size > 0 ? Array.from(filterMap.values()) : undefined
   const filterQueryString = filterMap.size > 0 ? mapToQueryParam(filterMap) : ''
@@ -156,7 +153,7 @@ export function View() {
   )
   const selectedDatabaseTypes = useMemo(
     () => getSelectedDatabaseTypesFromFilterMap(filterMap),
-    [filterQueryString],
+    [filterMap],
   )
   const [searchInput, setSearchInput] = useState('')
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)

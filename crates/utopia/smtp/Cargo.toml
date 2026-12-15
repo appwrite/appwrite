@@ -1,7 +1,7 @@
 [package]
 name = "utopia-smtp"
 description = "An async RFC 5321/5322 SMTP client and MIME message builder with TLS peer-name verification, AUTH PLAIN/LOGIN, and structured refusal classification."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

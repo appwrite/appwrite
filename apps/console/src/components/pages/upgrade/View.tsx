@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch, Link } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ID, type Models } from '@appwrite.io/console'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -21,6 +21,7 @@ import {
 } from '@/hooks/use-upgrade-page-analytics'
 import {
   fetchPaymentMethods,
+  organizationBillingAddressQueryOptions,
   useCouponAccount,
   useCreateOrganization,
   useEstimationCreateOrganization,
@@ -37,6 +38,7 @@ import {
   refreshOrganizationBilling,
   seedCreatedOrganization,
 } from '@/lib/billing/organization-plan-cache'
+import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { isPaymentAuthentication } from '@/lib/billing/addons'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
 import {
@@ -307,11 +309,24 @@ function Checkout({
     savedMethods.find((method) => !method.expired)?.$id
   const cardFormRef = useRef<PaymentMethodFormHandle | null>(null)
 
+  const { data: billingAddress } = useQuery(
+    organizationBillingAddressQueryOptions(
+      orgId,
+      organization?.billingAddressId,
+    ),
+  )
+  // A new card becomes the organization's primary, so its address wins.
+  const [cardCountry, setCardCountry] = useState('')
+  const gstin =
+    ((source === 'new' && cardCountry) || billingAddress?.country) === 'IN'
+
   const [organizationName, setOrganizationName] = useState('')
   // A tax ID already on the organization opens the business section filled.
   const [business, setBusiness] = useState(() => !!organization?.billingTaxId)
   const [taxId, setTaxId] = useState(() => organization?.billingTaxId ?? '')
-  const businessTaxId = business ? taxId.trim() : ''
+  // GSTINs are upper case, and a saved one may not be.
+  const taxIdValue = gstin ? taxId.toUpperCase() : taxId
+  const businessTaxId = business ? taxIdValue.trim() : ''
   const [budget, setBudget] = useState<number | undefined>(undefined)
   /** A card this visit saved, charged again on a retry. */
   const savedCardIdRef = useRef<string | null>(null)
@@ -367,6 +382,10 @@ function Checkout({
         message: t('Pick a card, or add a new one.'),
       }
     }
+    // BusinessPurchase shows the error under the field.
+    if (isPaidPlan && business && gstin && !GSTIN_PATTERN.test(businessTaxId)) {
+      return { code: 'invalid_gstin', message: '' }
+    }
     return null
   }, [
     selectedPlan,
@@ -375,6 +394,9 @@ function Checkout({
     isPaidPlan,
     source,
     selectedMethodId,
+    business,
+    gstin,
+    businessTaxId,
     t,
   ])
 
@@ -501,7 +523,6 @@ function Checkout({
           organizationId: targetOrgId,
           billingPlan: checkoutPlanId as BillingPlanTier,
           paymentMethodId: method!.$id,
-          billingAddressId: undefined,
           couponId,
           invites: [],
           budget,
@@ -725,8 +746,9 @@ function Checkout({
       onCouponRemove={() => setCoupon(null)}
       business={business}
       onBusinessChange={setBusiness}
-      taxId={taxId}
+      taxId={taxIdValue}
       onTaxIdChange={setTaxId}
+      gstin={gstin}
       budget={budget}
       onBudgetChange={setBudget}
       onChangePlan={showPlans}
@@ -769,6 +791,7 @@ function Checkout({
                   onSelectMethod={setPickedMethodId}
                   organizationId={orgId}
                   formRef={cardFormRef}
+                  onAddressCountryChange={setCardCountry}
                   onCardError={(error) => {
                     // The card form loads behind the saved cards too; count
                     // its failures only when it is the one being used.

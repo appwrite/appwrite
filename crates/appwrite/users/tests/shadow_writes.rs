@@ -863,6 +863,23 @@ fn job<'a>(envelope: &'a Json, queue: &str) -> &'a Json {
 }
 
 #[utopia_async::test]
+async fn a_jwt_fills_the_users_cache_entry_as_php_s_read_does() {
+    let rig = Rig::new("jwt_cache").await;
+    let body = r#"{"sessionId":"recent()","duration":600}"#;
+    let hit = |rig: &Rig| rig.cache.hits.lock().unwrap().iter().any(|key| key.contains("u2"));
+
+    // Test for SUCCESS
+    let (status, answer, _, purges) = rig.live("POST", "/v1/users/u2/jwts", body).await;
+    assert_eq!(status, 201, "{answer}");
+    assert!(!purges.iter().any(|key| key.contains("u2")), "{purges:?}");
+    assert!(!hit(&rig), "the first JWT found the user cached");
+    let (status, answer, _, _) = rig.live("POST", "/v1/users/u2/jwts", body).await;
+    assert_eq!(status, 201, "{answer}");
+    assert!(hit(&rig), "the second JWT read the user from the database again");
+    rig.done();
+}
+
+#[utopia_async::test]
 async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
     let rig = Rig::new("update").await;
     let before = json!({ "users": { "u1": stored(&rig.project_db, "users", "u1").await } });

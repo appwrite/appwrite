@@ -813,15 +813,16 @@ function BlockAndResolveDialog({
  * Asks for care before blocking organizations that pay: a block stops a
  * customer's projects, and a wrong one costs their trust and revenue.
  */
-function PayingCustomers({
+export function PayingCustomers({
   organizations,
   of,
   findings,
 }: {
   organizations: { name: string; plan: string }[]
-  /** Organizations the threats are in, paying or not. */
+  /** Organizations being blocked, paying or not. */
   of: number
-  findings: number
+  /** Threat findings behind the block; without them, the abuse in general. */
+  findings?: number
 }) {
   const [first] = organizations
   const alone = organizations.length === 1
@@ -840,7 +841,9 @@ function PayingCustomers({
           <p>{shown.join(', ') + (more > 0 ? `, and ${more} more` : '')}.</p>
         )}
         <p>
-          {`Blocking stops a paying customer. Make sure the ${findings === 1 ? 'finding is' : 'findings are'} real before you go on.`}
+          {findings === undefined
+            ? 'Blocking stops a paying customer. Make sure the abuse is real before you go on.'
+            : `Blocking stops a paying customer. Make sure the ${findings === 1 ? 'finding is' : 'findings are'} real before you go on.`}
         </p>
       </AlertDescription>
     </Alert>

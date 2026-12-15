@@ -177,9 +177,9 @@ export function TemplateConfigView({
 
   useEffect(() => {
     if (template) {
-      if (!functionName) setFunctionName(template.name)
+      setFunctionName((current) => current || template.name)
       // Pre-fill template variables and auto-replace placeholders
-      if (template.variables?.length && variables.length === 0) {
+      if (template.variables?.length) {
         const apiEndpoint = getApiEndpoint(project?.region)
         const context = {
           apiEndpoint,
@@ -191,12 +191,12 @@ export function TemplateConfigView({
           value: resolveTemplatePlaceholder(v.value || '', context),
           secret: isTemplateVariableSecret(v),
         }))
-        setVariables(templateVars)
+        setVariables((current) => (current.length ? current : templateVars))
       }
       const firstRuntime = template.runtimes?.[0]
       const defaultRuntimeName =
         firstRuntime?.name ?? (template.runtimes?.[0] as { key?: string })?.key
-      if (defaultRuntimeName && !runtime) {
+      if (defaultRuntimeName) {
         const resolved =
           runtimeFromSearch &&
           (() => {
@@ -238,17 +238,15 @@ export function TemplateConfigView({
               (latest as { key?: string }).key
             )
           })()
-        setRuntime(resolved ?? defaultRuntimeName)
+        setRuntime((current) => current || (resolved ?? defaultRuntimeName))
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template, runtimeFromSearch])
+  }, [template, runtimeFromSearch, projectId, project?.name, project?.region])
 
   useEffect(() => {
-    if (functionName && !domain) {
-      setDomain(generateDomain(functionName))
+    if (functionName) {
+      setDomain((current) => current || generateDomain(functionName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {

@@ -45,11 +45,11 @@ fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'s
 }
 
 /// The Traefik matcher of the [`Routing::Live`] routes: a `Method` group per method, each route
-/// a `Path`, or a `PathRegexp` with `[^/]+` for each param. Compose files escape its `$` as `$$`.
+/// a `Path`, or a `PathRegexp` with `[^/]+` for each param, one per line. Compose files escape its `$` as `$$`.
 fn traefik() -> String {
     let live = MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module);
     let routes = routes(live);
-    let mut groups = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
     for method in ["GET", "PATCH", "POST", "PUT", "DELETE"] {
         let mut matchers: Vec<String> = Vec::new();
         for (_, path) in routes.iter().filter(|(m, _)| m == method) {
@@ -64,11 +64,17 @@ fn traefik() -> String {
                 matchers.push(matcher);
             }
         }
-        if !matchers.is_empty() {
-            groups.push(format!("(Method(`{method}`) && ({}))", matchers.join(" || ")));
+        if matchers.is_empty() {
+            continue;
         }
+        let or = if lines.is_empty() { "" } else { "|| " };
+        lines.push(format!("{or}(Method(`{method}`) && ("));
+        for (i, matcher) in matchers.iter().enumerate() {
+            lines.push(if i == 0 { matcher.clone() } else { format!("|| {matcher}") });
+        }
+        lines.push("))".to_owned());
     }
-    groups.join(" || ")
+    lines.join("\n")
 }
 
 fn serve() {
@@ -154,17 +160,57 @@ mod tests {
             })
     }
 
+    /// `rule` as Traefik reads it: whitespace collapsed, none inside parentheses.
+    fn normalised(rule: &str) -> String {
+        let mut rule = rule.split_whitespace().collect::<Vec<_>>().join(" ");
+        loop {
+            let tightened = rule.replace("( ", "(").replace(" )", ")");
+            if tightened == rule {
+                return rule;
+            }
+            rule = tightened;
+        }
+    }
+
+    /// The `rule` label of `router` as Compose reads it, through a `*alias` and a `>-` block.
+    fn compose_rule(compose: &str, router: &str) -> String {
+        let lines: Vec<&str> = compose.lines().collect();
+        let key = format!("traefik.http.routers.{router}.rule:");
+        let at = lines
+            .iter()
+            .position(|line| line.trim_start().starts_with(&key))
+            .unwrap_or_else(|| panic!("the {router} router (labels as a map, `{key} ...`)"));
+        let value = lines[at].trim_start()[key.len()..].trim();
+        let at = match value.strip_prefix('*') {
+            Some(anchor) => {
+                let anchored = format!("&{anchor} ");
+                lines
+                    .iter()
+                    .position(|line| line.contains(&anchored))
+                    .unwrap_or_else(|| panic!("the anchor &{anchor} the {router} router names"))
+            }
+            None => at,
+        };
+        let indent = |line: &str| line.len() - line.trim_start().len();
+        let head = lines[at];
+        let value = head.split_once(':').map_or("", |(_, value)| value).trim();
+        let value =
+            value.strip_prefix('&').map_or(value, |anchored| anchored.split_once(' ').map_or("", |(_, rest)| rest));
+        if value != ">-" {
+            return value.to_owned();
+        }
+        lines[at + 1..]
+            .iter()
+            .take_while(|line| !line.trim().is_empty() && indent(line) > indent(head))
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn traefik_rule() -> Rule {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let rule_of = |router: &str| -> String {
-            let label = format!("traefik.http.routers.{router}.rule=");
-            compose
-                .lines()
-                .find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule))
-                .unwrap_or_else(|| panic!("the {router} router"))
-                // Compose's escape of a literal `$`.
-                .replace("$$", "$")
-        };
+        // Compose's escape of a literal `$`.
+        let rule_of = |router: &str| normalised(&compose_rule(&compose, router)).replace("$$", "$");
         let rule = rule_of("appwrite_rust_http");
         assert_eq!(rule, rule_of("appwrite_rust_https"), "the HTTP and HTTPS routers match different requests");
         let values = |rule: &str, matcher: &str| -> Vec<String> {
@@ -239,11 +285,16 @@ mod tests {
     #[test]
     fn the_traefik_rule_is_generated_from_the_live_modules() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let generated = super::traefik().replace('$', "$$");
+        let printed = super::traefik().replace('$', "$$");
+        let lines: Vec<&str> = compose.lines().map(str::trim).collect();
+        let printed_lines: Vec<&str> = printed.lines().collect();
+        assert!(
+            lines.windows(printed_lines.len()).any(|window| window == printed_lines.as_slice()),
+            "replace the rule's matcher lines with the output of `appwrite-rust traefik`, each `$` doubled"
+        );
+        let generated = normalised(&printed);
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
-            let label = format!("traefik.http.routers.{router}.rule=");
-            let rule = compose.lines().find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule));
-            let rule = rule.unwrap_or_else(|| panic!("the {router} router"));
+            let rule = normalised(&compose_rule(&compose, router));
             assert!(
                 rule.contains(&format!(" && ({generated}) && ")),
                 "{router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"

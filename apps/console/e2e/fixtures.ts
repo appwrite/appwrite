@@ -37,15 +37,15 @@ async function blockAdPixels(context: BrowserContext) {
  */
 export const test = base.extend<Options>({
   liveApi: [false, { option: true }],
-  context: async ({ context, liveApi }, use) => {
+  context: async ({ context, liveApi }, provide) => {
     if (liveApi) await proxyConsoleOrigin(context)
-    await use(context)
+    await provide(context)
   },
-  page: async ({ page, context }, use) => {
+  page: async ({ page, context }, provide) => {
     await seedAcceptedCookieConsent(context)
     await blockAdPixels(context)
     await installCommunitySupportWizardHandler(page)
-    await use(page)
+    await provide(page)
   },
 })
 
