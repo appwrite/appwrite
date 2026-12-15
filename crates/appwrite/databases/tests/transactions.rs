@@ -870,6 +870,40 @@ async fn operations_are_staged_in_order() {
     remove_databases("tx-operations");
 }
 
+/// A create of `unique()` is staged under its generated ID, the one answered: PHP's commit stores
+/// the ID the operation names.
+#[utopia_async::test]
+async fn a_create_of_unique_is_staged_under_its_generated_id() {
+    let stack = serving("tx-unique").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+
+    let body = json!({"documentId": "unique()", "data": {"title": "Route"}, "transactionId": "t1"});
+    let created = write(&stack, "POST", BOOKS, &keyed, body).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let answered = created.body["$id"].as_str().unwrap();
+    let read = stack.get(&format!("{BOOKS}/{answered}?transactionId=t1"), &keyed).await;
+    assert_eq!((read.status, &read.body["title"]), (200, &json!("Route")), "{}", read.raw);
+
+    let of = |data: serde_json::Value| json!({"action": "create", "databaseId": "legacy", "collectionId": "books", "documentId": "unique()", "data": data});
+    let operations =
+        json!({"operations": [of(json!({"title": "One"})), of(json!({"$id": "unique()", "title": "Two"}))]});
+    let answer = write(&stack, "POST", &format!("{}/t1/operations", TRANSACTIONS[0]), &keyed, operations).await;
+    assert_eq!((answer.status, &answer.body["operations"]), (201, &json!(3)), "{}", answer.raw);
+
+    let logs =
+        stack.seeded.db.find("transactionLogs", Vec::new(), utopia_database::PermissionType::Read).await.unwrap();
+    let named: std::collections::HashSet<String> =
+        logs.iter().map(|log| utopia_database::value::to_text(log.get("documentId").unwrap())).collect();
+    assert_eq!(named.len(), 3, "{named:?}");
+    assert!(named.contains(answered) && !named.contains("unique()"), "{named:?}");
+    let listed = stack.get(&format!("{BOOKS}?transactionId=t1"), &keyed).await;
+    let (listed, _) = ids(&listed);
+    assert!(named.iter().all(|id| listed.contains(id)), "{listed:?} {named:?}");
+    remove_databases("tx-unique");
+}
+
 /// The transaction's checks before a write is staged, and the `Operation` validator's.
 #[utopia_async::test]
 async fn refused_stagings_stage_nothing() {
