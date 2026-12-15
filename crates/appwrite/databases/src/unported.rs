@@ -26,10 +26,16 @@ pub enum Unported {
     ProjectLists,
     /// A list while a caller has waited long for a connection of its database's pool.
     PoolWait,
+    /// Cloud's database response includes replica details resolved by PHP.
+    DatabaseReplicas,
+    /// A schema type without a Rust response model.
+    SchemaModel,
+    /// A transaction list shares the database get path.
+    TransactionList,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 7] = [
+pub const ALL: [Unported; 10] = [
     Unported::Transaction,
     Unported::DedicatedDatabase,
     Unported::Join,
@@ -37,6 +43,9 @@ pub const ALL: [Unported; 7] = [
     Unported::UpsertAdapter,
     Unported::ProjectLists,
     Unported::PoolWait,
+    Unported::DatabaseReplicas,
+    Unported::SchemaModel,
+    Unported::TransactionList,
 ];
 
 impl Reason for Unported {
@@ -49,6 +58,9 @@ impl Reason for Unported {
             Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
             Unported::PoolWait => "poolWait",
+            Unported::DatabaseReplicas => "databaseReplicas",
+            Unported::SchemaModel => "schemaModel",
+            Unported::TransactionList => "transactionList",
         }
     }
 
@@ -61,6 +73,9 @@ impl Reason for Unported {
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
+            Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
+            Unported::SchemaModel => "This schema model is served by PHP.",
+            Unported::TransactionList => "Transaction lists are served by PHP.",
         }
     }
 }
@@ -92,7 +107,18 @@ mod tests {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
         assert_eq!(
             names,
-            ["transaction", "dedicatedDatabase", "join", "bulk", "upsertAdapter", "projectLists", "poolWait"]
+            [
+                "transaction",
+                "dedicatedDatabase",
+                "join",
+                "bulk",
+                "upsertAdapter",
+                "projectLists",
+                "poolWait",
+                "databaseReplicas",
+                "schemaModel",
+                "transactionList"
+            ]
         );
     }
 }

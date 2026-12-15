@@ -1382,7 +1382,23 @@ jobs:
             docker compose exec -T appwrite curl -s -o /dev/null -D - -X "${2:-GET}" -H 'Host: appwrite.test' "http://appwrite.test$1" \
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
+          schema_paths=(
+            /v1/databases /v1/databases/unknown
+            /v1/databases/unknown/collections /v1/databases/unknown/collections/unknown
+            /v1/databases/unknown/collections/unknown/attributes
+            /v1/databases/unknown/collections/unknown/attributes/unknown
+            /v1/databases/unknown/collections/unknown/indexes
+            /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/tablesdb /v1/tablesdb/unknown
+            /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
+            /v1/tablesdb/unknown/tables/unknown/columns
+            /v1/tablesdb/unknown/tables/unknown/columns/unknown
+            /v1/tablesdb/unknown/tables/unknown/indexes
+            /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+          )
+          printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1437,13 +1453,32 @@ jobs:
         timeout-minutes: 20
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
-          filter='/(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test(?:.*Upsert|.*Increment|.*Decrement)/'
+          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
+          schema='UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
+          numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
+          filter="/$writes|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
               --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
           done
+
+          docker compose logs --no-log-prefix traefik \
+            | awk -F'"' '/"appwrite_rust_http@docker"/ && $2 ~ /^GET / && $3 ~ /^ 200 / {
+                split($2, request, " ")
+                sub(/[?].*/, "", request[2])
+                if (request[2] !~ /^\/v1\/(databases|tablesdb)\/transactions$/) print request[2]
+              }' > "$RUNNER_TEMP/rust-gets"
+          while read -r path; do
+            pattern=${path//unknown/[^\/]+}
+            if ! grep -Exq "$pattern" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust GET for $path"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/schema-paths"
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1534,6 +1569,8 @@ jobs:
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/databases/:databaseId transactionList
+            /v1/tablesdb/:databaseId transactionList
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec

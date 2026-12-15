@@ -125,7 +125,14 @@ fn every_route_is_its_php_action() {
         let at = action.file.display();
         assert_eq!(action.method, route.method.as_str(), "{at}");
         assert_eq!(action.name, route.name, "{at}");
-        assert_eq!(action.name, route.sdk_method, "{at}");
+        let sdk = match action.name.as_str() {
+            "listDatabases" | "listTablesDatabases" => "list",
+            "getDatabase" | "getTablesDatabase" => "get",
+            "listColumnIndexes" => "listIndexes",
+            "getColumnIndex" => "getIndex",
+            name => name,
+        };
+        assert_eq!(sdk, route.sdk_method, "{at}");
         assert_eq!(action.namespace, route.namespace, "{at}");
         assert_eq!(action.scopes, route.scopes, "{at}");
         let groups: Vec<String> = route.groups.iter().map(|g| format!("{g:?}").to_lowercase()).collect();
@@ -136,6 +143,16 @@ fn every_route_is_its_php_action() {
         let api = if route.namespace == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
         let params: Vec<&str> = match route.method.as_str() {
+            "GET" if route.sdk_method == "list" => vec!["queries", "search", "total"],
+            "GET" if route.sdk_method == "get" => vec!["databaseId"],
+            "GET" if matches!(route.name, "listCollections" | "listTables") => {
+                vec!["databaseId", "queries", "search", "total"]
+            }
+            "GET" if matches!(route.name, "getCollection" | "getTable") => vec!["databaseId", group],
+            "GET" if matches!(sdk, "listAttributes" | "listColumns" | "listIndexes") => {
+                vec!["databaseId", group, "queries", "total"]
+            }
+            "GET" if matches!(sdk, "getAttribute" | "getColumn" | "getIndex") => vec!["databaseId", group, "key"],
             "GET" if route.name.starts_with("list") => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
