@@ -47,7 +47,13 @@ mock.module(
     consoleRoot,
     'src/components/pages/projects/$projectId/shared/ServiceHeader.tsx',
   ),
-  () => ({ ServiceHeader: () => null }),
+  () => ({
+    ServiceHeader: ({
+      contentAfterBorder,
+    }: {
+      contentAfterBorder?: ReactNode
+    }) => createElement('div', null, contentAfterBorder),
+  }),
 )
 
 const query = { data: undefined, isLoading: false, refetch: async () => ({}) }
@@ -67,13 +73,15 @@ const { View } = await import(
   )
 )
 
-function renderView(nameservers: string) {
+function renderView(nameservers: string, deadline?: string | null) {
   const domain = {
     $id: 'domain1',
     domain: 'example.com',
     nameservers,
     registrar: '',
     autoRenewal: false,
+    registrantVerificationEmail: 'owner@example.com',
+    registrantVerificationDeadline: deadline,
   } as unknown as Models.Domain
   return render(
     createElement(
@@ -111,5 +119,26 @@ describe('organization domain nameservers', () => {
     expect(view.queryByText('Verify')).toBeNull()
     expect(view.queryByText('Status')).toBeNull()
     expect(view.queryByText('Pending')).toBeNull()
+  })
+})
+
+describe('organization domain registrant verification', () => {
+  const DAY = 86_400_000
+  const pending = "Verify the registrant's email address"
+  const overdue = 'Registrant verification overdue'
+
+  test.each([
+    ['a future deadline', new Date(Date.now() + DAY).toISOString(), pending],
+    ['a past deadline', new Date(Date.now() - DAY).toISOString(), overdue],
+    ['no deadline', null, null],
+    ['a field the server does not send', undefined, null],
+    ['a malformed deadline', 'soon', null],
+  ])('%s', (_, deadline, title) => {
+    const view = renderView('Appwrite', deadline)
+
+    for (const banner of [pending, overdue]) {
+      expect(view.queryByText(banner) !== null).toBe(banner === title)
+    }
+    expect(view.queryByText(/owner@example\.com/) !== null).toBe(title !== null)
   })
 })

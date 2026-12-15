@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import { AppwriteMarkIcon } from '@/components/global/shared/AppwriteMarkIcon'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { HostnameFaviconIcon } from '@/components/global/shared/HostnameFaviconIcon'
+import { useNow } from '@/hooks/use-now'
 import { getRegistrantVerification } from '@/lib/domains/registrant-verification'
 import {
   getDomainTransferStatusLabel,
@@ -56,7 +56,7 @@ export function DomainsList({
   domains: Models.Domain[]
 }) {
   const t = useT()
-  const [now] = useState(() => Date.now())
+  const now = useNow(60_000)
 
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card/50">

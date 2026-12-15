@@ -31,6 +31,7 @@ import {
   DNS_RECORDS_DEFAULT_SORT_BY,
   DNS_RECORDS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
+import { useNow } from '@/hooks/use-now'
 import { getRegistrantVerification } from '@/lib/domains/registrant-verification'
 import {
   DOMAIN_TRANSFER_IN_PROGRESS_DESCRIPTION,
@@ -330,7 +331,7 @@ export function View({ initialData }: ViewProps = {}) {
         : 'text-yellow-600 dark:text-yellow-500',
     }
   }, [domain])
-  const [now] = useState(() => Date.now())
+  const now = useNow(60_000)
   const registrantVerification = domain
     ? getRegistrantVerification(domain, now)
     : null
