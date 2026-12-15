@@ -2,7 +2,10 @@
 //!
 //! PHP: `Trait\Indexes`.
 
-use utopia_query::schema::ColumnType;
+use std::collections::{HashMap, HashSet};
+
+use utopia_query::OrderDirection;
+use utopia_query::schema::{ColumnType, IndexType};
 
 use super::Database;
 use super::attributes::write_indexes;
@@ -176,7 +179,7 @@ impl Database {
 
         let mut created: Vec<String> = Vec::new();
         for index in &prepared {
-            match self.create_index_in_schema(&id, index, &attributes).await {
+            match self.create_index_in_schema(&id, index, &attributes, true).await {
                 Ok(true) => created.push(index.key.clone()),
                 Ok(false) => {}
                 Err(error) => {
@@ -263,13 +266,21 @@ impl Database {
     }
 
     /// Creates an index in the schema (`createIndexInSchema()`): whether
-    /// this call created it, `false` when the schema already held it.
+    /// this call created it, `false` when the schema already held it. Only
+    /// when `adopt` is an index the schema already holds kept as this one.
     ///
     /// Fails ([`crate::Kind::Unique`]) when the stored documents violate a
-    /// unique index, and ([`crate::Kind::Refused`]) when the adapter does
-    /// not create it.
-    async fn create_index_in_schema(&self, collection: &str, index: &Index, attributes: &[Attribute]) -> Result<bool> {
-        if self.reconcile_schema_only_index(collection, index).await? {
+    /// unique index, ([`crate::Kind::Duplicate`]) when the schema holds the
+    /// key and `adopt` is not set, and ([`crate::Kind::Refused`]) when the
+    /// adapter does not create it.
+    async fn create_index_in_schema(
+        &self,
+        collection: &str,
+        index: &Index,
+        attributes: &[Attribute],
+        adopt: bool,
+    ) -> Result<bool> {
+        if adopt && self.reconcile_schema_only_index(collection, index).await? {
             return Ok(false);
         }
 
@@ -280,9 +291,199 @@ impl Database {
             // The metadata holds no index under this key, so the schema's
             // copy is an orphan of a partial failure: it is kept and the
             // metadata written for it.
-            Err(error) if error.is_a(Kind::Duplicate) => Ok(false),
+            Err(error) if error.is_a(Kind::Duplicate) && adopt => Ok(false),
             Err(error) => Err(error),
         }
+    }
+
+    /// Takes the attributes `removals` names out of the indexes of each of
+    /// its collections, by collection, and applies the result to the engine
+    /// (`shrinkIndexes()`); see [`Database::without_attributes`] and
+    /// [`Database::apply_indexes`]. Returns each collection's index list
+    /// and what [`Database::restore_indexes`] puts back.
+    ///
+    /// Fails as the step that failed does, after restoring what it changed,
+    /// and ([`crate::Kind::Database`]) when that restore fails too.
+    pub(crate) async fn shrink_indexes(
+        &self,
+        removals: &[(String, Vec<String>)],
+        shrink: Shrink<'_>,
+    ) -> Result<Shrunk> {
+        let mut shrunk = Shrunk { store: shrink.store, retained: shrink.retained, ..Shrunk::default() };
+        if let Err(error) = self.shrink_each(removals, shrink, &mut shrunk).await {
+            self.restore_indexes(&shrunk, Some(&error)).await?;
+            return Err(error);
+        }
+        Ok(shrunk)
+    }
+
+    async fn shrink_each(
+        &self,
+        removals: &[(String, Vec<String>)],
+        shrink: Shrink<'_>,
+        shrunk: &mut Shrunk,
+    ) -> Result<()> {
+        let apply = Apply { adopt: false, store: shrink.store, retained: shrink.retained };
+        for (collection, keys) in removals {
+            let definition = self.silent(self.get_collection(collection)).await?;
+            let id = definition.id().to_owned();
+            let original = definition.indexes()?.to_vec();
+            let indexes = self.without_attributes(
+                &definition,
+                &original,
+                keys,
+                shrink.deleting == Some(id.as_str()),
+                shrink.keep,
+            )?;
+            shrunk.indexes.insert(id.clone(), indexes.clone());
+            if indexes == original {
+                continue;
+            }
+            shrunk.changed.push(Changed { collection: id.clone(), original: original.clone(), applied: original });
+            if let Some(changed) = shrunk.changed.last_mut() {
+                self.apply_indexes(&id, &mut changed.applied, &indexes, apply).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts back the indexes [`Database::shrink_indexes`] changed, the last
+    /// collection first, as the engine held them before
+    /// (`shrinkIndexes()`'s restore step).
+    ///
+    /// Fails ([`crate::Kind::Database`]) with `Failed to restore the indexes
+    /// of '<collection>', ... (rollback incomplete): <message>`, followed by
+    /// ` | Cause: <message>` of `cause` when there is one, with `cause` (or
+    /// else the first failure) as its previous error.
+    pub(crate) async fn restore_indexes(&self, shrunk: &Shrunk, cause: Option<&Error>) -> Result<()> {
+        let apply = Apply { adopt: true, store: shrunk.store, retained: shrunk.retained };
+        let mut failed: Vec<&str> = Vec::new();
+        let mut failure: Option<Error> = None;
+        for changed in shrunk.changed.iter().rev() {
+            let mut applied = changed.applied.clone();
+            if let Err(error) = self.apply_indexes(&changed.collection, &mut applied, &changed.original, apply).await {
+                failed.push(&changed.collection);
+                failure.get_or_insert(error);
+            }
+        }
+
+        let Some(failure) = failure else {
+            return Ok(());
+        };
+
+        let cause_message = cause.map(|cause| format!(" | Cause: {}", cause.message())).unwrap_or_default();
+        Err(Error::database(format!(
+            "Failed to restore the indexes of '{}' (rollback incomplete): {}{cause_message}",
+            failed.join("', '"),
+            failure.message()
+        ))
+        .with_previous(cause.cloned().unwrap_or(failure)))
+    }
+
+    /// `indexes` without the attributes `keys` names, or a path under one of
+    /// them that is a declared object attribute, whatever their case
+    /// (`withoutAttributes()`). An index that is unique, left on no
+    /// attribute, or of the collection being `deleted` is dropped; any other
+    /// keeps the lengths and orders of the rest, fitted to the attributes,
+    /// and is dropped when it is then identical to another. An index whose
+    /// key `keep` lists stays as it is.
+    ///
+    /// Fails ([`crate::Kind::Index`]) as [`Index::with_orders`] does.
+    pub(crate) fn without_attributes(
+        &self,
+        definition: &Collection,
+        indexes: &[Index],
+        keys: &[String],
+        deleted: bool,
+        keep: &[String],
+    ) -> Result<Vec<Index>> {
+        let removed: HashSet<String> = keys.iter().map(|key| key.to_ascii_lowercase()).collect();
+        let attributes = definition.attributes()?;
+        let declared: HashMap<String, ColumnType> =
+            attributes.iter().map(|attribute| (attribute.key.to_ascii_lowercase(), attribute.kind)).collect();
+        let compares_lengths = self.inner.adapter.supports(Capability::IndexIdentical);
+
+        let mut shrunk: Vec<Option<Index>> = indexes.iter().cloned().map(Some).collect();
+        for (position, index) in indexes.iter().enumerate() {
+            let kept: Vec<usize> = (0..index.attributes.len())
+                .filter(|&at| !is_removed(&index.attributes[at].to_ascii_lowercase(), &removed, &declared))
+                .collect();
+            if kept.len() == index.attributes.len() || keep.contains(&index.key) {
+                continue;
+            }
+
+            let rebuilt = if deleted || kept.is_empty() || index.kind == IndexType::Unique {
+                None
+            } else {
+                let narrowed = index
+                    .with_attributes(kept.iter().map(|&at| index.attributes[at].clone()))
+                    .with_lengths(at_positions(&index.lengths, &kept))?
+                    .with_orders(at_positions(&index.orders, &kept))?;
+                Some(self.fit_index_to_attributes(&narrowed, attributes)?)
+            };
+
+            shrunk[position] =
+                rebuilt.filter(|rebuilt| !has_identical_index(shrunk.iter().flatten(), rebuilt, compares_lengths));
+        }
+
+        Ok(shrunk.into_iter().flatten().collect())
+    }
+
+    /// Turns the indexes the engine holds, `indexes`, into `target`,
+    /// keeping `indexes` current with each change: every index is dropped
+    /// before any is created, so a dropped index never takes an engine
+    /// object its replacement shares (`applyIndexes()`). When `retained`,
+    /// the columns stay in the engine, so the engine index of a key another
+    /// tenant's definition lists serves that tenant too, and is neither
+    /// dropped nor replaced. When `store`, `target` is written as the
+    /// collection's index list.
+    ///
+    /// Fails as [`Database::delete_index_from_schema`],
+    /// [`Database::create_index_in_schema`] and the metadata write do.
+    pub(crate) async fn apply_indexes(
+        &self,
+        collection: &str,
+        indexes: &mut Vec<Index>,
+        target: &[Index],
+        apply: Apply,
+    ) -> Result<()> {
+        let mut definition = self.silent(self.get_collection(collection)).await?;
+        let shared = if apply.retained {
+            self.inner.adapter.shared_indexes(collection, definition.tenant()).await?
+        } else {
+            Vec::new()
+        };
+        let attributes = definition.attributes()?.to_vec();
+
+        let mut position = 0;
+        while position < indexes.len() {
+            if target.contains(&indexes[position]) {
+                position += 1;
+                continue;
+            }
+            if !shared.contains(&indexes[position].key.to_ascii_lowercase()) {
+                self.delete_index_from_schema(collection, &indexes[position].key).await?;
+            }
+            indexes.remove(position);
+        }
+
+        for index in target {
+            if indexes.contains(index) {
+                continue;
+            }
+            if !shared.contains(&index.key.to_ascii_lowercase()) {
+                self.create_index_in_schema(collection, index, &attributes, apply.adopt).await?;
+            }
+            indexes.push(index.clone());
+        }
+
+        if apply.store {
+            write_indexes(&mut definition, target)?;
+            self.update_metadata(&definition, Rollback::None, false, &format!("index list of '{collection}'")).await?;
+            self.purge_committed_collection(collection).await?;
+        }
+
+        Ok(())
     }
 
     /// Drops an index from the schema (`deleteIndexFromSchema()`): whether
@@ -430,6 +631,113 @@ impl Database {
         }
         failure.map_or(Ok(()), Err)
     }
+}
+
+/// What [`Database::shrink_indexes`] removes and how.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Shrink<'a> {
+    /// The collection being deleted, whose indexes are dropped and none
+    /// rebuilt.
+    pub(crate) deleting: Option<&'a str>,
+    /// Keys of indexes left as they are.
+    pub(crate) keep: &'a [String],
+    /// Whether the index lists are stored here, for a caller whose adapter
+    /// reads them before it writes its definition.
+    pub(crate) store: bool,
+    /// Whether the removed columns stay in the engine, so an index another
+    /// tenant's definition lists in a shared table still serves that
+    /// tenant.
+    pub(crate) retained: bool,
+}
+
+/// How [`Database::apply_indexes`] changes the engine's indexes.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Apply {
+    /// Whether an index the schema already holds is kept as the one asked
+    /// for.
+    pub(crate) adopt: bool,
+    /// Whether the target is written as the collection's index list.
+    pub(crate) store: bool,
+    /// Whether the engine index of a key another tenant's definition lists
+    /// is left as it is.
+    pub(crate) retained: bool,
+}
+
+/// The index lists [`Database::shrink_indexes`] left, and what
+/// [`Database::restore_indexes`] puts back.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Shrunk {
+    indexes: HashMap<String, Vec<Index>>,
+    changed: Vec<Changed>,
+    store: bool,
+    retained: bool,
+}
+
+impl Shrunk {
+    /// The index list of `collection`, one of the shrunk collections by its
+    /// id; empty for any other.
+    pub(crate) fn indexes(&self, collection: &str) -> &[Index] {
+        self.indexes.get(collection).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// A collection whose engine indexes a shrink changed: the ones it held
+/// before, and the ones it holds now.
+#[derive(Debug, Clone)]
+struct Changed {
+    collection: String,
+    original: Vec<Index>,
+    applied: Vec<Index>,
+}
+
+/// Whether the lowercased index attribute `indexed` is removed: named by
+/// `removed`, or not itself declared and a path under a declared object
+/// attribute `removed` names (`isRemoved()`).
+fn is_removed(indexed: &str, removed: &HashSet<String>, declared: &HashMap<String, ColumnType>) -> bool {
+    if removed.contains(indexed) {
+        return true;
+    }
+    if declared.contains_key(indexed) {
+        return false;
+    }
+    let base = indexed.split('.').next().unwrap_or(indexed);
+    base != indexed && declared.get(base) == Some(&ColumnType::Object) && removed.contains(base)
+}
+
+/// The entries of `values` at `positions`, those past its end skipped.
+fn at_positions<T: Copy>(values: &[T], positions: &[usize]) -> Vec<T> {
+    positions.iter().filter_map(|&position| values.get(position).copied()).collect()
+}
+
+/// Whether another index of the same type covers the same attributes in
+/// the same orders (a missing order is ascending) and, when
+/// `compares_lengths`, the same prefix lengths (`hasIdenticalIndex()`).
+fn has_identical_index<'a>(
+    indexes: impl IntoIterator<Item = &'a Index>,
+    index: &Index,
+    compares_lengths: bool,
+) -> bool {
+    let orders = |index: &Index| -> Vec<OrderDirection> {
+        (0..index.attributes.len())
+            .map(|position| index.orders.get(position).copied().flatten().unwrap_or(OrderDirection::Asc))
+            .collect()
+    };
+    let prefixes = |index: &Index| -> Vec<Option<i64>> {
+        if !compares_lengths {
+            return Vec::new();
+        }
+        (0..index.attributes.len())
+            .map(|position| index.lengths.get(position).copied().flatten().filter(|&length| length != 0))
+            .collect()
+    };
+
+    indexes.into_iter().any(|other| {
+        other.key != index.key
+            && other.kind == index.kind
+            && other.attributes == index.attributes
+            && orders(other) == orders(index)
+            && prefixes(other) == prefixes(index)
+    })
 }
 
 /// The position of the index stored under `key` (`indexPosition()`).
