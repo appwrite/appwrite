@@ -444,7 +444,7 @@ async fn a_custom_domain_receives_invalid_form_text_despite_api_retirement() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("form-domain", &*telemetry).await;
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Duration::ZERO);
     let db = databases.platform(Databases::unchecked()).unwrap();
     let attributes = vec![Attribute::string("domain", 256), Attribute::string("type", 64)];
     let rules = Collection::create("rules", "rules", attributes, vec![], None, false, Default::default()).unwrap();
@@ -554,7 +554,7 @@ async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
 async fn a_committed_request_is_never_sent_to_php() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("commits", &*telemetry).await;
-    let php = fake_php();
+    let (php, _) = fake_php();
     let platform =
         platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| config.fallback = Some(php)).await;
     let platform = platform.module(&Commits);
