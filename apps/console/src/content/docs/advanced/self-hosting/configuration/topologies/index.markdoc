@@ -47,7 +47,7 @@ The separate topology replaces `appwrite-worker` with one container per queue, a
 | `appwrite-worker-databases` | `appwrite-task-scheduler-messages` |
 | `appwrite-worker-builds` | `appwrite-task-scheduler-alerts` |
 | `appwrite-worker-jobs` | `appwrite-task-scheduler-maintenance` |
-| `appwrite-worker-screenshots` | `appwrite-task-stats-resources` |
+| `appwrite-worker-screenshots` | |
 | `appwrite-worker-videos` | |
 | `appwrite-worker-certificates` | |
 | `appwrite-worker-functions` | |
