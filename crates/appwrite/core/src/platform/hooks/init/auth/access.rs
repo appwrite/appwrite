@@ -70,7 +70,7 @@ pub(super) async fn track_access(context: &mut Context) {
         true
     };
     // A dry run takes no lock: the lock is a write to Redis.
-    let saved = if dry_run { stamp.await } else { state.lock.try_with_key(&lock_key, stamp).await.unwrap_or(false) };
+    let saved = if dry_run { stamp.await } else { state.lock.try_with_key(&lock_key, stamp).await.unwrap_or(true) };
     // Outside the user's lock, as in PHP, and before the action: the write
     // moves the teams' `$updatedAt`, which the Teams routes answer with.
     if let Some(db) = teams_db {
