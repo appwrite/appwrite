@@ -11,6 +11,7 @@ mod indexes;
 mod memory;
 mod permissions;
 mod relationships;
+mod shrink;
 mod types;
 
 use std::sync::{Arc, Mutex};
