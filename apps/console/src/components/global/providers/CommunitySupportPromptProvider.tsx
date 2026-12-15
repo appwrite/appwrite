@@ -12,6 +12,7 @@ import { isOptionalAuthPage } from '@/components/global/auth/RequireAuth'
 import { isMarketingPagePath } from '@/lib/marketing/is-marketing-page'
 import { useAnalytics } from '@/hooks/use-analytics'
 import type { CommunitySupportActionId } from '@/lib/community/support-prompt'
+import { ONBOARDING_PATH } from '@/lib/onboarding/flow'
 
 const SURFACE = 'community_support_wizard'
 
@@ -34,6 +35,8 @@ function shouldSuppressOnPath(pathname: string): boolean {
   if (isMarketingPagePath(pathname)) return true
   if (pathname.startsWith('/debug/')) return true
   if (pathname.startsWith('/git/')) return true
+  // New accounts finish the onboarding flow without another fullscreen prompt.
+  if (pathname === ONBOARDING_PATH) return true
   return false
 }
 

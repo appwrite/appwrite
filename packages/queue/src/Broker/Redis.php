@@ -18,6 +18,8 @@ class Redis implements Synchronous, Consumer
     /** Heartbeat lifetime; handlers refresh it every third of this interval. */
     private const int CLAIM_TTL = 90;
 
+    private const int RESERVATION_GRACE = 10;
+
     /** Lock expiry schedules the next fleet sweep; never release it early. */
     private const int REAP_INTERVAL = 60;
 
@@ -63,6 +65,9 @@ class Redis implements Synchronous, Consumer
         // Claims published longer ago than this many seconds are parked on the
         // dead queue instead of re-run; null requeues them at any age.
         private readonly ?int $reapMaxAge = null,
+        // Failed jobs published longer ago than this many seconds are dropped by
+        // maintain(), payload included; null keeps them until retry() sweeps.
+        private readonly ?int $failedMaxAge = null,
     ) {
         if ($this->reapMaxAttempts !== null && $this->reapMaxAttempts < 1) {
             throw new \InvalidArgumentException('reapMaxAttempts must be at least 1, or null to requeue unbounded');
@@ -72,6 +77,10 @@ class Redis implements Synchronous, Consumer
         // or below it would park all of them and recover none.
         if ($this->reapMaxAge !== null && $this->reapMaxAge <= $this->reapAfter) {
             throw new \InvalidArgumentException(\sprintf('reapMaxAge (%d) must exceed reapAfter (%d), or be null to requeue at any age', $this->reapMaxAge, $this->reapAfter));
+        }
+
+        if ($this->failedMaxAge !== null && $this->failedMaxAge < 1) {
+            throw new \InvalidArgumentException('failedMaxAge must be at least 1, or null to keep failed jobs until retried');
         }
     }
 
@@ -108,18 +117,14 @@ class Redis implements Synchronous, Consumer
                 "{$queue->namespace}.processing.{$queue->name}",
                 "{$queue->namespace}.stats.{$queue->name}.total",
                 "{$queue->namespace}.stats.{$queue->name}.processing"];
-            $count = min(self::REAP_LIMIT, max(1, $n));
-            $batch = $this->script($this->receive, 'reserve', $keys, [$count, self::CLAIM_TTL, max(0, $timeout), 0]);
+            $incoming = "{$queue->namespace}.incoming.{$queue->name}";
+            $keys[] = $incoming;
+            $args = [min(self::REAP_LIMIT, max(1, $n)), self::RESERVATION_GRACE];
+            $batch = $this->script($this->receive, 'reserve', $keys, $args);
             if ($batch === [] && $timeout > 0) {
-                // The script registered this reservation before blocking. A crash
-                // after the move is recoverable even before PHP sees the reply.
-                $raw = $this->receive->rightPopLeftPush($key, $reservation, $timeout);
-                if (\is_string($raw)) {
-                    $batch = [$raw];
-                    if ($count > 1) {
-                        $batch = [...$batch, ...$this->script($this->receive, 'reserve', $keys, [$count - 1, self::CLAIM_TTL, 0, 1])];
-                    }
-                }
+                // Any receiver can drain this queue-scoped list after a lost pop reply.
+                $this->receive->rightPopLeftPush($key, $incoming, $timeout);
+                $batch = $this->script($this->receive, 'reserve', $keys, $args);
             }
 
             if ($this->reconnectAttempt > 0) {
@@ -163,7 +168,8 @@ class Redis implements Synchronous, Consumer
             "{$queue->namespace}.processing.{$queue->name}",
             "{$queue->namespace}.stats.{$queue->name}.total",
             "{$queue->namespace}.stats.{$queue->name}.processing",
-            "{$queue->namespace}.poison.{$queue->name}"];
+            "{$queue->namespace}.poison.{$queue->name}",
+            "{$queue->namespace}.queue.{$queue->name}"];
         $messages = $args = $poison = [];
         foreach ($batch as $raw) {
             $size = \is_string($raw) ? \strlen($raw) : 0;
@@ -188,7 +194,9 @@ class Redis implements Synchronous, Consumer
             $args[] = $raw;
             $args[] = $pid;
         }
-        $this->script($this->receive, 'claim', $keys, [self::CLAIM_TTL, $token, \count($messages), ...$args, ...$poison]);
+        if ($this->script($this->receive, 'claim', $keys, [self::CLAIM_TTL, $token, \count($messages), ...$args, ...$poison]) === -1) {
+            throw new \RuntimeException('Queue reservation expired before it was claimed; its messages were requeued');
+        }
         return $messages;
     }
 
@@ -291,6 +299,40 @@ class Redis implements Synchronous, Consumer
                 $this->script($this->commands, 'recover', [$registry, "{$queue->namespace}.queue.{$queue->name}", ...$expired], [self::REAP_LIMIT]);
             }
             $this->reap($queue, $this->reapAfter, limit: self::REAP_LIMIT, maxAttempts: $this->reapMaxAttempts, newerThan: $this->reapMaxAge, scan: self::REAP_LIMIT * 2);
+            if ($this->failedMaxAge !== null) {
+                $this->trim($queue, $this->failedMaxAge);
+            }
+        }
+    }
+
+    /**
+     * Drop failed jobs published more than $olderThan seconds ago, with their
+     * payloads. The list is in rejection order, not publish order, so each of
+     * the oldest entries is checked rather than stopping at the first recent one.
+     */
+    private function trim(Queue $queue, int $olderThan): void
+    {
+        $failed = "{$queue->namespace}.failed.{$queue->name}";
+        $cutoff = time() - $olderThan;
+
+        foreach (\array_reverse($this->commands->listRange($failed, self::REAP_LIMIT, -self::REAP_LIMIT)) as $pid) {
+            if (!\is_string($pid)) {
+                continue;
+            }
+
+            $payload = "{$queue->namespace}.jobs.{$queue->name}.{$pid}";
+            $job = $this->getJob($queue, $pid);
+
+            // Unreadable, so its age is unknown: left for retry() to park.
+            if ($job === false && \is_string($this->commands->get($payload))) {
+                continue;
+            }
+
+            if ($job !== false && $job->getTimestamp() >= $cutoff) {
+                continue;
+            }
+
+            $this->script($this->commands, 'trim', [$failed, $payload], [$pid]);
         }
     }
 

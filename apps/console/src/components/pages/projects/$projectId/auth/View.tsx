@@ -71,7 +71,7 @@ import { TeamsEmptyState } from './_components/TeamsEmptyState'
 import { UsersEmptyState } from './_components/UsersEmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { CopyableId } from '@/components/global/shared/CopyableId'
-import { InitialsAvatar, PhotoAvatar } from '@/components/global/shared/Avatar'
+import { PhotoAvatar, TeamAvatar } from '@/components/global/shared/Avatar'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -187,13 +187,7 @@ export function View({
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [
-    isAuthUsersIndex,
-    usersListSearch,
-    location.pathname,
-    location.search,
-    projectId,
-  ])
+  }, [isAuthUsersIndex, usersListSearch, location])
 
   const isAuthTeamsList =
     location.pathname.includes('/auth/teams') &&
@@ -208,13 +202,7 @@ export function View({
       limit: search.teamsLimit ?? GRID_DEFAULT_PAGE_SIZE,
       filterMap: queryParamToMap(search.teamsQuery ?? null),
     }
-  }, [
-    isAuthTeamsList,
-    search?.teamsSearch,
-    search?.teamsQuery,
-    search?.teamsPage,
-    search?.teamsLimit,
-  ])
+  }, [isAuthTeamsList, search])
 
   const isUserDetailRoute = useMemo(
     () => isAuthUserDetailPath(location.pathname),
@@ -639,10 +627,6 @@ export function View({
       return {
         ...user,
         provider,
-        phone: (user as unknown).phone || '',
-        mfaEnabled: (user as unknown).mfaEnabled || false,
-        emailVerification: (user as unknown).emailVerification || false,
-        phoneVerification: (user as unknown).phoneVerification || false,
       }
     })
   }, [apiUsers])
@@ -665,7 +649,7 @@ export function View({
         }
 
   const getUserVerificationStatus = (user: (typeof paginatedUsers)[number]) => {
-    if (user.status === 'verified') {
+    if (user.emailVerification || user.phoneVerification) {
       return { label: 'Verified', tone: 'success' as const }
     }
 
@@ -1570,7 +1554,7 @@ export function View({
                                 phone: user.phone,
                                 emailVerification: user.emailVerification,
                                 phoneVerification: user.phoneVerification,
-                                status: user.status as boolean | null,
+                                status: user.status,
                               }}
                             >
                               <TableRow
@@ -1908,7 +1892,7 @@ export function View({
                           phone: user.phone,
                           emailVerification: user.emailVerification,
                           phoneVerification: user.phoneVerification,
-                          status: user.status as boolean | null,
+                          status: user.status,
                         }}
                       >
                         <Link
@@ -2109,7 +2093,9 @@ export function View({
                                   className="block group"
                                 >
                                   <div className="flex items-center gap-3 min-w-0">
-                                    <InitialsAvatar
+                                    <TeamAvatar
+                                      teamId={team.id}
+                                      projectId={projectId}
                                       name={team.name || ''}
                                       size="sm"
                                       className="shrink-0"

@@ -15,6 +15,24 @@ trait WebhooksBase
 {
     use Async;
 
+    /**
+     * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
+     * signature over "deliveryId.timestamp.body".
+     */
+    protected function assertSignature256(array $webhook, string $signatureKey): void
+    {
+        $deliveryId = $webhook['headers']['X-Appwrite-Webhook-Delivery-Id'] ?? '';
+        $timestamp = $webhook['headers']['X-Appwrite-Webhook-Timestamp'] ?? '';
+
+        $this->assertNotEmpty($deliveryId);
+        $this->assertTrue(\ctype_digit($timestamp));
+        $this->assertLessThanOrEqual(300, \abs(\time() - (int) $timestamp));
+        $this->assertSame(
+            'sha256=' . \hash_hmac('sha256', $deliveryId . '.' . $timestamp . '.' . $webhook['body'], $signatureKey),
+            $webhook['headers']['X-Appwrite-Webhook-Signature-256'] ?? ''
+        );
+    }
+
     public function testTablesDBRows(): void
     {
         // Test for SUCCESS: row writes deliver TablesDB events and legacy aliases.
@@ -604,6 +622,21 @@ trait WebhooksBase
         $this->assertEquals(true, $updated['body']['tls']);
         $this->assertIsBool($updated['body']['tls']);
 
+        // An update that omits tls keeps certificate verification on
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertTrue($updated['body']['tls']);
+
         // Cleanup
         $this->deleteWebhook($webhookId);
     }
@@ -646,6 +679,21 @@ trait WebhooksBase
         $get = $this->getWebhook($webhookId);
         $this->assertEquals(200, $get['headers']['status-code']);
         $this->assertEquals('newuser', $get['body']['authUsername']);
+
+        // An update that omits the user keeps it
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('newuser', $updated['body']['authUsername']);
+        $this->assertTrue($updated['body']['tls']);
 
         // 4-byte characters are the worst case for the encrypted size of the longest accepted password.
         $longest = $this->updateWebhook(
@@ -723,6 +771,21 @@ trait WebhooksBase
         $this->assertEquals(200, $updated['headers']['status-code']);
         $this->assertEquals(false, $updated['body']['enabled']);
         $this->assertIsBool($updated['body']['enabled']);
+
+        // An update that omits enabled keeps the webhook disabled
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertFalse($updated['body']['enabled']);
 
         // Re-enable the webhook (should reset attempts to 0)
         $updated = $this->updateWebhook(
@@ -1062,6 +1125,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $originalSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
+            $this->assertSignature256($delivery, $originalSecret);
         }, 15000, 500);
 
         // Step 2: Rotate the secret to a known custom value
@@ -1101,6 +1165,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $newSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
+            $this->assertSignature256($delivery, $newSecret);
         }, 15000, 500);
 
         // Cleanup
@@ -1157,6 +1222,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $customSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
+            $this->assertSignature256($delivery, $customSecret);
         }, 15000, 500);
 
         // Cleanup

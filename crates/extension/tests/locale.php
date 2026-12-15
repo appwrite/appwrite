@@ -297,6 +297,24 @@ emit('constant', outcome(fn () => [Locale::DEFAULT_DYNAMIC_KEY, (new ReflectionC
 $methods = (new ReflectionClass(Locale::class))->getMethods(ReflectionMethod::IS_PUBLIC);
 usort($methods, fn (ReflectionMethod $a, ReflectionMethod $b) => strcmp($a->getName(), $b->getName()));
 emit('methods', outcome(fn () => array_map(fn (ReflectionMethod $method) => [$method->getName(), $method->isStatic(), $method->getNumberOfParameters(), $method->getNumberOfRequiredParameters()], $methods)));
+// Return types as Locale.php declares them: getText() declares none. The extension once left
+// it an empty type, on which reflection crashed (Rector, PHPStan) and which no override passed.
+emit('return types', outcome(fn () => array_map(fn (ReflectionMethod $method) => [$method->getName(), $method->hasReturnType() ? (string) $method->getReturnType() : null], $methods)));
+final class UntypedGetText extends Locale
+{
+    public function getText(string $key, ?string $default = null, array $placeholders = [])
+    {
+        return 'untyped';
+    }
+}
+final class StringGetText extends Locale
+{
+    public function getText(string $key, ?string $default = null, array $placeholders = []): string
+    {
+        return 'string';
+    }
+}
+emit('overridden getText', outcome(fn () => [(new UntypedGetText('en-US'))->getText('k'), (new StringGetText('en-US'))->getText('k')]));
 emit('static exceptions', outcome(fn () => [(new ReflectionProperty(Locale::class, 'exceptions'))->isStatic(), (new ReflectionProperty(Locale::class, 'exceptions'))->isPublic()]));
 
 // Known differences of the extension, each a waiver in crates/extension/README.md.

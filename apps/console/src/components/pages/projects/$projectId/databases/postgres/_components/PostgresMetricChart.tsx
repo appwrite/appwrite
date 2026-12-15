@@ -29,6 +29,13 @@ import { useT } from '@/lib/i18n/translate'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { UsageChartBrushReferenceArea } from '@/components/pages/projects/$projectId/usage/_components/UsageChartBrushReferenceArea'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
+import {
+  UsageChartThresholdHandle,
+  UsageChartThresholdLine,
+  useUsageChartThreshold,
+  type MonitorResource,
+} from '@/components/pages/projects/$projectId/usage/_components/UsageChartThreshold'
 
 export type PostgresMetricSeriesPoint = {
   timestamp: number
@@ -67,6 +74,14 @@ type PostgresMetricChartProps = {
   chartInterval?: UsageChartInterval
   onDateRangeChange?: (dateRange: DateRange | undefined) => void
   className?: string
+  /**
+   * Monitor metric the primary series plots, and what that monitor watches;
+   * draws a threshold that opens Create monitor where the page allows it.
+   */
+  monitorMetric?: AlertMetric
+  /** The secondary series' metric, which the draft can watch instead. */
+  monitorAlternatives?: readonly AlertMetric[]
+  monitorResource?: MonitorResource
 }
 
 const CHART_COLOR = 'var(--chart-brand)'
@@ -175,6 +190,9 @@ export function PostgresMetricChart({
   chartInterval = '1m',
   onDateRangeChange,
   className,
+  monitorMetric,
+  monitorAlternatives,
+  monitorResource,
 }: PostgresMetricChartProps) {
   const t = useT()
   const gradientId = `postgres-metric-gradient-${id}`
@@ -217,15 +235,35 @@ export function PostgresMetricChart({
     [formatY],
   )
 
+  // The threshold's axis reaches the secondary series and the quota line too.
+  const reach = useMemo(
+    () =>
+      data.reduce(
+        (max, point) => Math.max(max, point.secondaryValue ?? 0),
+        usageQuota != null && usageQuota > 0 ? usageQuota : 0,
+      ),
+    [data, usageQuota],
+  )
+  const threshold = useUsageChartThreshold({
+    metric: monitorMetric,
+    alternatives: monitorAlternatives,
+    resource: monitorResource,
+    points: data,
+    chartInterval,
+    margin: AREA_MARGIN,
+    reach,
+  })
+
   const yAxisWidth = useMemo(() => {
     const vals = data.flatMap((d) => [
       d.value,
       ...(d.secondaryValue != null ? [d.secondaryValue] : []),
       ...(usageQuota != null && usageQuota > 0 ? [usageQuota] : []),
+      ...(threshold.axisMax !== undefined ? [threshold.axisMax] : []),
     ])
     const samples = collectYAxisTickSamples(vals, formatY)
     return measureYAxisWidth(samples, (v) => formatYAxisTickCompact(v, formatY))
-  }, [data, formatY, usageQuota])
+  }, [data, formatY, usageQuota, threshold.axisMax])
 
   const yAxisDomain = useMemo(() => {
     if (usageQuota == null || usageQuota <= 0) {
@@ -404,7 +442,7 @@ export function PostgresMetricChart({
         ) : (
           <div
             className={cn(
-              'shrink-0 text-muted-foreground',
+              'relative shrink-0 text-muted-foreground',
               surfaceClassName,
               USAGE_CHART_FADE_IN_CLASS_NAME,
             )}
@@ -416,7 +454,7 @@ export function PostgresMetricChart({
             }
           >
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ ...AREA_MARGIN }} {...chartProps}>
+              <AreaChart data={chartData} margin={{ ...threshold.margin }} {...chartProps}>
                 <defs>
                   <linearGradient
                     id={gradientId}
@@ -459,7 +497,7 @@ export function PostgresMetricChart({
                 </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="hsl(var(--border))"
+                  stroke="var(--border)"
                   vertical={false}
                 />
                 <SeriesChartXAxis
@@ -483,12 +521,14 @@ export function PostgresMetricChart({
                   tickFormatter={yAxisTickFormatter}
                   dx={0}
                   width={yAxisWidth}
-                  domain={yAxisDomain}
+                  domain={threshold.yAxis?.domain ?? yAxisDomain}
+                  ticks={threshold.yAxis?.ticks}
                 />
                 {showUsageQuotaSummary ? (
                   <ReferenceLine
                     y={usageQuota!}
-                    stroke="hsl(var(--muted-foreground) / 0.45)"
+                    stroke="var(--muted-foreground)"
+                    strokeOpacity={0.45}
                     strokeDasharray="4 4"
                     ifOverflow="extendDomain"
                   />
@@ -570,8 +610,12 @@ export function PostgresMetricChart({
                   left={brushLeft}
                   right={brushRight}
                 />
+                {threshold.enabled ? (
+                  <UsageChartThresholdLine threshold={threshold} />
+                ) : null}
               </AreaChart>
             </ResponsiveContainer>
+            <UsageChartThresholdHandle threshold={threshold} />
           </div>
         )}
       </div>

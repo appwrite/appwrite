@@ -1,5 +1,32 @@
 # Change Log
 
+## 29.0.0
+
+* Breaking: Replaced `userId` with `tokenId` on `createSession` and `updateRecoveryOTP`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`
+* Migrate: pass `token.$id` as `tokenId`; magic URL and OAuth2 redirects add a `tokenId` query parameter
+* Note: the server still accepts `userId`, so older SDK versions keep working
+
+## 28.6.1
+
+* Fixed: file and video examples no longer render non-image responses with `Image.memory`
+
+## 28.6.0
+
+* Added: `videos` service to create, list, get, update and delete videos from files in Storage
+* Added: `videos.listRenditions`, `getRendition` and `deleteRendition`; renditions are created from a server SDK or the Console
+* Added: `videos.createCaption`, `listCaptions`, `updateCaption` and `deleteCaption` for subtitle tracks
+* Added: `getHlsManifest`, `getDashManifest`, `getCmafHlsManifest`, `getCmafDashManifest`, `getCaptionManifest`, `getThumbnail` and `getTimeline` playback URLs, and `listCodecs`
+* Added: `Video`, `VideoCodec`, `VideoRendition` and `VideoCaption` models, their list models, and the `VideoCodecId`, `VideoOutput`, `VideoRenditionStatus`, `VideoCaptionStatus` and `VideoTimelineStatus` enums
+
+## 28.5.0
+
+* Added: Atlassian, Instagram, LINE, Linear, Netlify, Patreon, Railway, Reddit, Roblox, Strava, Vercel and VK to `OAuthProvider`
+
+## 28.4.1
+
+* Added: `OAuthProvider.workos`
+* Fixed: creating a `Client` no longer calls platform channels; the cookie jar, package info and device info load on the first request, so a client built before the Flutter engine is ready no longer fails with "No JNI instance is available" in Android release builds
+
 ## 28.4.0
 
 * Added: `Tracking.start()` sends `first_open` once per install and `app_updated` (`previousVersion`, `version`) on the first start after the app's version changes

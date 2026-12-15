@@ -7,7 +7,7 @@
 
 import type { Models } from '@appwrite.io/console'
 import type { CanonicalPlanId } from '@/lib/utils/plan-filter'
-import { getRecordName } from '@/lib/utils/proxy-domains'
+import { getRecordName, isOwnershipPending } from '@/lib/utils/proxy-domains'
 
 /**
  * Status types for general use cases
@@ -94,6 +94,9 @@ export type InvoiceStatus =
   | 'cancelled'
   | 'abandoned'
   | 'requires_authentication'
+  | 'processing'
+  | 'refunded'
+  | 'disputed'
 
 /**
  * Map billing API invoice status strings to UI statuses.
@@ -120,6 +123,12 @@ export function mapInvoiceApiStatus(
       return 'due'
     case 'overdue':
       return 'overdue'
+    case 'processing':
+      return 'processing'
+    case 'refunded':
+      return 'refunded'
+    case 'disputed':
+      return 'disputed'
     case 'pending':
     default:
       return 'pending'
@@ -139,9 +148,12 @@ export function getInvoiceStatusColor(status: InvoiceStatus): string {
       return 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
     case 'overdue':
     case 'failed':
+    case 'disputed':
       return 'bg-red-500/10 text-red-600 dark:text-red-400'
     case 'cancelled':
     case 'abandoned':
+    case 'processing':
+    case 'refunded':
       return 'bg-muted text-muted-foreground'
     default:
       return 'bg-muted text-muted-foreground'
@@ -166,9 +178,12 @@ export function getInvoiceStatusBadgeVariant(
       return 'warning'
     case 'overdue':
     case 'failed':
+    case 'disputed':
       return 'error'
     case 'cancelled':
     case 'abandoned':
+    case 'processing':
+    case 'refunded':
       return 'info'
     default:
       return 'info'
@@ -312,18 +327,45 @@ export function isWaitingForDns(
 }
 
 /**
+ * The regions that do not see a record yet, when other regions already do.
+ * Empty when the regions agree, the record is not set anywhere, the only
+ * regions without it failed their lookup, or the server reports no regions.
+ */
+export function getLaggingRegions(
+  check: Pick<Models.ProxyRuleRecord, 'regions'>,
+): NonNullable<Models.ProxyRuleRecord['regions']> {
+  const regions = check.regions ?? []
+  // A region whose lookup failed says nothing about the record, so it is not behind
+  const lagging = regions.filter(
+    (region) => region.status === 'missing' || region.status === 'mismatch',
+  )
+  return lagging.length > 0 &&
+    regions.some((region) => region.status === 'verified')
+    ? lagging
+    : []
+}
+
+/**
  * Whether the last DNS check of a domain found a record with the wrong value:
  * a CAA record that blocks the certificate, or no pointing record verified
  * while one points elsewhere or sits at the wrong name ('misplaced': the full
  * domain entered as the host). A subdomain points with its CNAME. An apex
  * points with an ALIAS, which the A and AAAA checks verify, as they do for a
- * domain with no CNAME check.
+ * domain with no CNAME check. A record some regions already see is not wrong,
+ * it is still propagating.
  */
 export function hasWrongDnsRecord(
   domain: string,
-  records: Pick<Models.ProxyRuleRecord, 'type' | 'status'>[],
+  records: Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
 ): boolean {
-  if (records.some((r) => r.type === 'CAA' && r.status === 'mismatch'))
+  if (
+    records.some(
+      (r) =>
+        r.type === 'CAA' &&
+        r.status === 'mismatch' &&
+        getLaggingRegions(r).length === 0,
+    )
+  )
     return true
   const pointingTypes = ['CNAME', 'A', 'AAAA']
   if (
@@ -338,16 +380,50 @@ export function hasWrongDnsRecord(
   // place, such as a provider's URL redirect, so it is never just propagating.
   if (
     cname &&
-    records.some((r) => r.type === 'CNAME' && r.status === 'missing') &&
     records.some(
-      (r) => (r.type === 'A' || r.type === 'AAAA') && r.status === 'mismatch',
+      (r) =>
+        r.type === 'CNAME' &&
+        r.status === 'missing' &&
+        getLaggingRegions(r).length === 0,
+    ) &&
+    records.some(
+      (r) =>
+        (r.type === 'A' || r.type === 'AAAA') &&
+        r.status === 'mismatch' &&
+        getLaggingRegions(r).length === 0,
     )
   )
     return true
   return records.some(
     (r) =>
       (cname ? r.type === 'CNAME' : r.type === 'A' || r.type === 'AAAA') &&
-      (r.status === 'mismatch' || r.status === 'misplaced'),
+      (r.status === 'mismatch' || r.status === 'misplaced') &&
+      getLaggingRegions(r).length === 0,
+  )
+}
+
+/**
+ * Whether the pointing record of a domain is still propagating: some regions
+ * see it and others do not yet, and no pointing record is verified. The
+ * pointing record is chosen as in hasWrongDnsRecord.
+ */
+export function isDnsPropagating(
+  domain: string,
+  records: Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
+): boolean {
+  const pointingTypes = ['CNAME', 'A', 'AAAA']
+  if (
+    records.some(
+      (r) => pointingTypes.includes(r.type) && r.status === 'verified',
+    )
+  )
+    return false
+  const cname =
+    getRecordName(domain) !== '@' && records.some((r) => r.type === 'CNAME')
+  return records.some(
+    (r) =>
+      (cname ? r.type === 'CNAME' : r.type === 'A' || r.type === 'AAAA') &&
+      getLaggingRegions(r).length > 0,
   )
 }
 
@@ -417,8 +493,11 @@ export function getRuleStatusBadgeConfig(
     logs?: string
     $createdAt?: string
     domain?: string
-    /** The stored DNS checks, see Models.ProxyRuleRecord */
-    records?: Pick<Models.ProxyRuleRecord, 'type' | 'status'>[] | null
+    /** The stored DNS checks, see ProxyRuleRecord */
+    records?:
+      | (Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'> &
+          Partial<Pick<Models.ProxyRuleRecord, 'required'>>)[]
+      | null
   },
   now: Date = new Date(),
 ): {
@@ -450,6 +529,15 @@ export function getRuleStatusBadgeConfig(
       hint: 'The certificate is waiting on a DNS record. Add the record shown in View logs.',
     }
   }
+  if (isDnsUnverified(rule) && isOwnershipPending(rule)) {
+    return {
+      variant: 'error',
+      label: 'Action needed',
+      hint: isWaitingForDns(rule, now)
+        ? 'Another project tried to add this domain. Open Records to see the TXT record that proves it is yours.'
+        : 'Another project tried to add this domain. Open Records to see the TXT record that proves it is yours, then verify again.',
+    }
+  }
   // Not an error while Appwrite still checks the DNS on its own.
   if (isWaitingForDns(rule, now)) {
     if (hasWrongDnsRecord(rule.domain ?? '', rule.records ?? [])) {
@@ -457,6 +545,13 @@ export function getRuleStatusBadgeConfig(
         variant: 'error',
         label: 'Action needed',
         hint: 'A DNS record has the wrong value or name. Open Records to see which one and what to change it to.',
+      }
+    }
+    if (isDnsPropagating(rule.domain ?? '', rule.records ?? [])) {
+      return {
+        variant: 'warning',
+        label: 'Propagating',
+        hint: "Some regions don't see your new record yet. Appwrite keeps checking, and you don't need to change anything.",
       }
     }
     return {

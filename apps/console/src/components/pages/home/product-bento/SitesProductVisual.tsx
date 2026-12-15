@@ -252,7 +252,7 @@ export function SitesProductVisual() {
 
   return (
     <div ref={rootRef} className="absolute inset-0 flex flex-col overflow-hidden">
-      <div className="flex h-full min-h-0 w-full flex-col justify-end space-y-3.5 pt-3 transition-transform duration-500 group-hover:-translate-y-1 motion-reduce:group-hover:translate-y-0">
+      <div className="flex h-full min-h-0 w-full flex-col justify-end space-y-3.5 pt-3">
         <div className="mx-auto w-full max-w-[18.5rem] shrink-0 space-y-3.5">
           <div
             className={cn(

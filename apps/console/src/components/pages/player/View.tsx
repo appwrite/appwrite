@@ -8,6 +8,8 @@ import { VideoInspectorProvider } from '@/components/pages/projects/$projectId/v
 import {
   getVideoEncodingStatus,
   useProjectVideo,
+  usePublicHlsPlayback,
+  useUserPlayback,
   useVideoRenditions,
 } from '@/lib/react-query/hooks/videos'
 import {
@@ -16,7 +18,8 @@ import {
   videoEmbedErrorFromUnknown,
   type VideoEmbedError,
 } from '@/lib/videos/embed-player-errors'
-import { parseEmbedStartParam } from '@/lib/videos/embed-start-time'
+import { parseEmbedPlayerOptions } from '@/lib/videos/embed-player-options'
+import { useLongWait } from '@/hooks/use-long-wait'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -49,58 +52,98 @@ function EmbedErrorScreen({ error }: { error: VideoEmbedError }) {
 
 export function View({ videoId, initialData }: EmbedViewProps) {
   const t = useT()
-  const search = useSearch({ strict: false }) as {
+  const search = useSearch({ strict: false }) as Record<string, unknown> & {
     project?: string
-    start?: number | string
+    jwt?: string
   }
   const projectId = search.project?.trim() ?? ''
-  const initialStartSeconds = parseEmbedStartParam(search.start)
+  // An app passes its signed-in user's JWT, and the player reads and streams
+  // as that user. The Console's own session is then left out entirely.
+  const jwt = search.jwt?.trim() || null
+  const options = parseEmbedPlayerOptions(search)
 
   const {
     data: videoFromHook,
     error: videoError,
     isLoading: videoLoading,
     isFetched: videoFetched,
-  } = useProjectVideo(projectId || null, videoId)
+  } = useProjectVideo(jwt ? null : projectId || null, videoId)
   const {
     data: renditionsFromHook,
     error: renditionsError,
     isLoading: renditionsLoading,
     isFetched: renditionsFetched,
-  } = useVideoRenditions(projectId || null, videoId)
-
-  const video = videoFromHook ?? initialData?.video
-  const renditions =
-    renditionsFromHook?.renditions ?? initialData?.renditions ?? []
+  } = useVideoRenditions(jwt ? null : projectId || null, videoId)
+  const {
+    data: userPlayback,
+    error: userError,
+    isLoading: userLoading,
+    isFetched: userFetched,
+  } = useUserPlayback(projectId || null, videoId, jwt)
 
   const loadError = useMemo(() => {
     if (!projectId) return VIDEO_EMBED_MISSING_PROJECT
-    const err = videoError ?? renditionsError
+    const err = jwt ? userError : (videoError ?? renditionsError)
     if (err) return videoEmbedErrorFromUnknown(err)
     return null
-  }, [projectId, videoError, renditionsError])
+  }, [projectId, jwt, userError, videoError, renditionsError])
+
+  // Without a JWT these reads go out in admin mode. A Console session is
+  // refused by a project its account is not a member of, even for a public
+  // video, and this page plays in other people's apps. When refused, play it
+  // as a visitor. So too when a JWT is refused: an expired one still plays a
+  // public video. The API answers a bad JWT without CORS headers, so the
+  // browser reports a network error rather than a 401.
+  const refused = jwt
+    ? Boolean(userError)
+    : loadError?.kind === 'unauthorized' || loadError?.kind === 'forbidden'
+  const { data: publicPlayback, isLoading: publicPlaybackLoading } =
+    usePublicHlsPlayback(projectId || null, videoId, refused)
+
+  const video =
+    videoFromHook ??
+    initialData?.video ??
+    userPlayback?.video ??
+    publicPlayback?.video
+  const renditions =
+    renditionsFromHook?.renditions ??
+    initialData?.renditions ??
+    userPlayback?.renditions ??
+    publicPlayback?.renditions ??
+    []
+  const fetched = jwt ? userFetched : videoFetched && renditionsFetched
+
+  const loading =
+    Boolean(projectId) &&
+    ((((!video && videoLoading) ||
+      (!renditionsFromHook && renditionsLoading)) &&
+      !initialData?.video) ||
+      userLoading ||
+      (refused && publicPlaybackLoading))
+  // A quick load stays a black frame; the spinner is for a slow one.
+  const loadingLong = useLongWait(loading)
 
   if (!projectId) {
     return <EmbedErrorScreen error={VIDEO_EMBED_MISSING_PROJECT} />
   }
 
-  const stillLoading =
-    (!video && videoLoading) || (!renditionsFromHook && renditionsLoading)
-
-  if (stillLoading && !initialData?.video) {
+  if (loading) {
     return (
       <div
         className="flex h-[100dvh] w-full items-center justify-center bg-black"
         aria-busy
         aria-label={t('Loading video')}
       >
-        <Loader2 className="size-8 animate-spin text-white/60" />
+        {loadingLong ? (
+          <Loader2 className="size-8 animate-spin text-white/60" />
+        ) : null}
       </div>
     )
   }
 
-  if (loadError && videoFetched && renditionsFetched) {
-    if (loadError.kind === 'unauthorized') return <EmbedUnauthorized />
+  if (loadError && fetched && !publicPlayback) {
+    // Neither the JWT's user nor a visitor can read it.
+    if (jwt || loadError.kind === 'unauthorized') return <EmbedUnauthorized />
     return <EmbedErrorScreen error={loadError} />
   }
 
@@ -130,7 +173,18 @@ export function View({ videoId, initialData }: EmbedViewProps) {
           video={video}
           renditions={renditions}
           layout="embed"
-          initialStartSeconds={initialStartSeconds}
+          initialStartSeconds={options.start}
+          autoPlay={options.autoplay}
+          muted={options.muted}
+          loop={options.loop}
+          controls={options.controls}
+          accentColor={options.color}
+          // Members can read the timeline; visitors only get the stream.
+          seekPreviews={Boolean(videoFromHook)}
+          // Stream as the JWT's user only once the JWT was accepted. Given a
+          // JWT, the page is in an app: a refusal never turns to the Console.
+          jwt={userPlayback ? jwt : null}
+          memberAccess={!jwt}
         />
       </div>
     </VideoInspectorProvider>

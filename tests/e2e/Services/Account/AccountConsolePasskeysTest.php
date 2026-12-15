@@ -49,7 +49,7 @@ final class AccountConsolePasskeysTest extends Scope
         $this->assertSame(201, $token['headers']['status-code'], \json_encode($token['body']));
 
         $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', self::GUEST, [
-            'userId' => $token['body']['userId'],
+            'tokenId' => $token['body']['userId'],
             'secret' => $token['body']['secret'],
         ]);
         $this->assertSame(201, $signedIn['headers']['status-code']);

@@ -36,4 +36,22 @@ abstract class Adapter
 
     /** @param array<Query> $queries */
     abstract public function count(string $projectId, array $queries, int $max): int;
+
+    /**
+     * Count matching lines per time bucket, oldest first. Buckets without lines are left out.
+     *
+     * @param array<Query> $queries Filters only; order, limit and cursor queries are ignored
+     * @param int $interval Bucket width in seconds
+     * @return list<array{time: string, total: int, stderr: int}>
+     */
+    abstract public function histogram(string $projectId, array $queries, int $interval): array;
+
+    /**
+     * Count lines per project, resource, deployment, region and time bucket across every
+     * project, for timestamps in [from, to). Buckets without lines are left out.
+     *
+     * @param int $interval Bucket width in seconds
+     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, deploymentId: string, region: string, time: string, total: int, stderr: int}>
+     */
+    abstract public function volume(string $from, string $to, int $interval): array;
 }

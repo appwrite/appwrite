@@ -20,6 +20,8 @@ faqs:
     answer: "Yes. Set a required group DN, such as `cn=staff,ou=groups,dc=example,dc=com`, and only its members can sign in. Appwrite checks membership on every sign-in, and it works with `groupOfNames`, `groupOfUniqueNames`, POSIX groups, and Active Directory groups."
   - question: "What happens when someone leaves the directory or the required group?"
     answer: "Their next sign-in fails, because the directory no longer finds them or they are no longer in the group. Sessions they already have stay valid until they expire, so delete their sessions or block the user in the Appwrite Console to sign them out right away."
+  - question: "Is LDAP login available on self-hosted Appwrite?"
+    answer: "No. LDAP login is an Appwrite Cloud feature, alongside other enterprise sign-in features such as SSO."
   - question: "Can Appwrite reach an LDAP directory on a private network?"
     answer: "No. Appwrite Cloud connects to your directory over the internet and refuses hosts that resolve to private addresses. Expose the directory over LDAPS, which encrypts the connection. If you sign its certificate yourself, paste your certificate authority's root certificate, or the self-signed certificate, into the LDAP settings, and Appwrite checks that it is talking to your directory before it sends any password. Enterprise teams that need a private connection, such as a VPN, can [contact us](/enterprise)."
   - question: "Does LDAP login work with multi-factor authentication?"
@@ -180,7 +182,7 @@ LDAP login fits when a directory is the system of record for your users:
 
 If your users sign in through a cloud identity provider such as Microsoft Entra ID or Okta, an [OAuth2 provider](/docs/products/auth/oauth2) is usually the better fit. LDAP login is for when the directory itself is what you have.
 
-LDAP login is available on Appwrite Cloud today, and is coming to self-hosted Appwrite soon. Appwrite Cloud connects to your directory over the internet, so expose it over LDAPS. If you sign its certificate yourself, paste the certificate to trust into the LDAP settings. Enterprise teams that need a private connection, such as a VPN, can [contact us](/enterprise).
+LDAP login is available on Appwrite Cloud. Appwrite Cloud connects to your directory over the internet, so expose it over LDAPS. If you sign its certificate yourself, paste the certificate to trust into the LDAP settings. Enterprise teams that need a private connection, such as a VPN, can [contact us](/enterprise).
 
 # Getting started with LDAP login in Appwrite
 
@@ -190,3 +192,7 @@ Open your project, go to **Settings** > **Identity servers** > **LDAP**, connect
 - [Multi-factor authentication](/docs/products/auth/mfa)
 - [Identities](/docs/products/auth/identities)
 - [Sign up for Appwrite Cloud](/sign-in)
+
+{% info title="Updated November 30, 2026" %}
+An earlier version of this post said LDAP login was coming to self-hosted Appwrite. LDAP login is an Appwrite Cloud feature and isn't part of self-hosted Appwrite.
+{% /info %}

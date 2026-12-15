@@ -103,5 +103,13 @@ scripts/oauth2-shots.mjs
 # Static Open Graph cards (served at /images/og)
 !public/images/og/*.png
 
+# Favicon, Apple touch, and PWA manifest icons
+!public/apple-touch-icon.png
+!public/favicon-*.png
+!public/icon-*.png
+
 # TypeScript incremental build cache
 tsconfig.tsbuildinfo
+
+# Last-change dates for sitemap <lastmod>, written in CI by generate:content-dates
+src/lib/sitemap/generated/

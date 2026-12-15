@@ -81,7 +81,7 @@ export function usePosterCue(
   } | null>(null)
 
   useEffect(() => {
-    if (!key || !cues) return
+    if (!key || !cues || picked?.key === key) return
     let current = true
     if (!picks.has(key)) picks.set(key, pick(cues))
     void picks.get(key)!.then((cue) => {
@@ -91,8 +91,7 @@ export function usePosterCue(
       current = false
     }
     // `key` identifies the cues.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, cues, picked?.key])
 
   return picked?.key === key ? (picked.cue ?? first) : first
 }

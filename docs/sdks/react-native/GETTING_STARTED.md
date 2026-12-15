@@ -87,11 +87,11 @@ const result = await WebBrowser.openAuthSessionAsync(`${loginUrl}`, scheme);
 
 if (result.type === 'success') {
     const url = new URL(result.url);
-    const userId = url.searchParams.get('userId');
+    const tokenId = url.searchParams.get('tokenId');
     const secret = url.searchParams.get('secret');
 
-    if (userId && secret) {
-        await account.createSession({ userId, secret });
+    if (tokenId && secret) {
+        await account.createSession({ tokenId, secret });
     }
 }
 ```

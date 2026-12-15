@@ -2,7 +2,7 @@
 
 [![Discord](https://img.shields.io/discord/564160730845151244?label=discord)](https://discord.gg/GSeTUeA)
 
-Email addresses split, checked and made canonical per provider, and their domains classified as free or disposable.
+Email addresses parsed, validated and canonicalized per mail provider, optional embedded free/disposable domain lists, and async outgoing mail delivery with mandatory unsubscribe policy enforcement across SMTP, Resend, Mailgun, SendGrid, and Mock transports.
 
 This library is maintained by the [Appwrite team](https://appwrite.io).
 
@@ -10,7 +10,11 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 
 ```toml
 [dependencies]
+# Address parsing + free/disposable lists (default):
 utopia-emails = { git = "https://github.com/appwrite/appwrite" }
+
+# Sending only (without embedding free/disposable domain lists):
+# utopia-emails = { git = "https://github.com/appwrite/appwrite", default-features = false, features = ["mail", "telemetry"] }
 ```
 
 ## Split and check an address
@@ -43,9 +47,9 @@ assert_eq!(email.canonical_domain(), Some("gmail.com"));
 # Ok::<(), utopia_emails::Error>(())
 ```
 
-## Free and disposable domains
+## Free and disposable domains (`lists` feature)
 
-The lists are embedded. A disposable provider listed by its registrable domain owns its subdomains, so pass the registrable domain (from `utopia-domains`) too.
+The lists are embedded behind the `lists` feature (enabled by default). A disposable provider listed by its registrable domain owns its subdomains, so pass the registrable domain (from `utopia-domains`) too.
 
 ```rust
 use utopia_emails::Lists;
@@ -57,26 +61,40 @@ assert!(lists.is_disposable(b"x.mailinator.com", b"mailinator.com"));
 assert!(!lists.is_disposable(b"appwrite.io", b"appwrite.io"));
 ```
 
+## Sending mail with unsubscribe enforcement (`mail` feature)
+
+Every `Mailer<T, U>` pairs a `Transport` (`SmtpTransport` over [`utopia-smtp`](https://docs.rs/utopia-smtp), `ResendTransport`, `MailgunTransport`, `SendGridTransport`, or `MockTransport`) with an `Unsubscribe` policy (`NoUnsubscribe`, `ConditionalUnsubscribe`, or `OneClickPolicy`). Validation and unsubscribe enforcement always run before any transport is invoked.
+
+```rust
+use std::sync::Arc;
+use utopia_emails::{Mail, Mailer, MockTransport, NoUnsubscribe, Recipient};
+
+# tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+let mock = Arc::new(MockTransport::new());
+let mailer = Mailer::new(Arc::clone(&mock), NoUnsubscribe);
+
+let mail = Mail::single(
+    Recipient::named("sender@example.com", "Sender"),
+    Recipient::named("ada@example.com", "Ada"),
+    "Welcome",
+    "<p>Hello Ada</p>",
+);
+
+let outcome = mailer.send(&mail).await?;
+assert_eq!(outcome.delivered, 1);
+assert_eq!(mock.len(), 1);
+# Ok::<(), utopia_emails::SendError>(())
+# }).unwrap();
+```
+
 ## Contributing
 
 ### Test
 
 ```bash
-cargo test -p utopia-emails
-cargo clippy -p utopia-emails --all-targets -- -D warnings
+cargo test -p utopia-emails --all-features
+cargo clippy -p utopia-emails --all-targets --all-features -- -D warnings
 cargo fmt --all --check
-```
-
-### Compare with PHP
-
-The utopia PHP extension serves this crate as `Utopia\Emails\Email`, which no longer has a PHP implementation. `crates/extension/tests/run.sh` runs `packages/emails/tests` on it in the development image.
-
-### Domain lists
-
-`data/free-domains.txt` and `data/disposable-domains.txt` are `packages/emails/data/{free,disposable}-domains.php` in the crate's format. After refreshing the package's lists (`composer import:all` in `packages/emails`), regenerate them from the repository root:
-
-```bash
-php crates/utopia/emails/data/export.php
 ```
 
 ## License

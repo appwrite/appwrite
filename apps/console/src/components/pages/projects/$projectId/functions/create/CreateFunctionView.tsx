@@ -7,6 +7,8 @@
  */
 
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
+import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -343,6 +345,7 @@ export function CreateFunctionView() {
   const { vcsProviders } = useConsoleVariables()
   const vcsOAuthProviders = getVisibleVcsOAuthProviders(vcsProviders)
   const { projectId } = useParams({ strict: false })
+  const environmentId = useActiveEnvironmentId(projectId)
   const navigate = useNavigate()
   const { installations, updateFormData } = useFunctionWizard()
   const { project } = useProject(projectId)
@@ -535,17 +538,14 @@ export function CreateFunctionView() {
     ),
   })
 
-  const starterTemplates = starterPage?.templates ?? []
-  const browseTemplates = browsePage?.templates ?? []
-
   const quickStartTemplates = useMemo(
-    () => starterTemplates.slice(0, 6),
-    [starterTemplates],
+    () => starterPage?.templates.slice(0, 6) ?? [],
+    [starterPage?.templates],
   )
 
   const allTemplatesForHighlighted = useMemo(
-    () => browseTemplates.slice(0, 20),
-    [browseTemplates],
+    () => browsePage?.templates.slice(0, 20) ?? [],
+    [browsePage?.templates],
   )
 
   const { templateByLanguage, highlighted } = useMemo(() => {
@@ -580,19 +580,12 @@ export function CreateFunctionView() {
 
   const hasInstallations = installations.length > 0
 
-  const handleSelectRepository = (repo: {
-    id: string
-    organization?: string
-    name?: string
-    url?: string
-    pushedAt?: string
-  }) => {
+  const handleSelectRepository = (repo: Models.ProviderRepository) => {
     updateFormData({
       installationId: selectedInstallationId,
       providerRepositoryId: repo.id,
       repositoryOwner: repo.organization,
       repositoryName: repo.name,
-      repositoryUrl: repo.url,
       functionName: repo.name || '',
     })
     const repositoryParam = encodeURIComponent(
@@ -618,7 +611,9 @@ export function CreateFunctionView() {
     >
       <div className="grid items-stretch gap-12 lg:grid-cols-5">
         <CreateWizardLeftColumn title={t('Connect Git repository')}>
-          {!hasInstallations ? (
+          {environmentId ? (
+            <EnvironmentGitNotice />
+          ) : !hasInstallations ? (
             <div className="rounded-lg border border-border bg-card/50 p-6 text-center">
               <div className="mb-3 flex justify-center">
                 <AuthFlowHeaderIcon icon={GitIcon} />
@@ -738,15 +733,7 @@ export function CreateFunctionView() {
                     )}
                   >
                     {repositories.map(
-                      (repo: {
-                        id: string
-                        name?: string
-                        organization?: string
-                        url?: string
-                        pushedAt?: string
-                        private?: boolean
-                        runtime?: string
-                      }) => (
+                      (repo) => (
                         <div
                           key={repo.id}
                           className="flex w-full items-center gap-3 px-4 py-3.5 hover:bg-accent/50 transition-colors"

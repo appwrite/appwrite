@@ -16,9 +16,10 @@ use Utopia\Psr7\Request\Factory as RequestFactory;
 /**
  * Manages Fastly domains together with their TLS subscriptions.
  *
- * Fastly's domain-management API owns versionless domains. Domains on a classic
- * service version have to be removed by cloning and activating that version
- * before their TLS subscription can be deleted.
+ * Fastly's domain-management API owns versionless domains, and refuses to
+ * delete one while its TLS subscription exists, so the subscription is deleted
+ * first. Domains on a classic service version have to be removed by cloning and
+ * activating that version before their TLS subscription can be deleted.
  *
  * A domain record that names no service is left alone while a routing
  * configuration or the configured service's active version serves it. When
@@ -290,10 +291,13 @@ class Fastly implements Provider
             throw new \RuntimeException('Fastly domain response was missing its ID or FQDN.');
         }
 
+        // Fastly refuses to delete a versionless domain while a Fastly-managed TLS
+        // subscription still covers it, so the subscription goes first. A retry
+        // after a failed domain delete finds no subscription and goes on.
+        $this->tls->deleteCertificate($domain, $domainType);
+
         $result = $this->request('DELETE', '/domain-management/v1/domains/' . rawurlencode($domainId));
         $this->assertSuccess('delete Fastly domain', $result, [204]);
-
-        $this->tls->deleteCertificate($domain, $domainType);
     }
 
     private function deleteClassicDomain(string $domain, ?string $domainType): void

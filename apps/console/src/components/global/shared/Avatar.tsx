@@ -5,12 +5,12 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Ghost } from 'lucide-react'
-
+import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
 import {
+  isScreenshotModeActive,
   resolveScreenshotModeUserPhotoSrc,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
@@ -25,14 +25,8 @@ import {
   withUserPhotoVersion,
 } from '@/lib/user-photo'
 import { cn } from '@/lib/utils'
-
-type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
-
-interface InitialsAvatarProps {
-  name?: string
-  size?: AvatarSize
-  className?: string
-}
+import { InitialsAvatar, type AvatarSize } from './InitialsAvatar'
+export { InitialsAvatar }
 
 interface PhotoAvatarProps {
   /**
@@ -73,6 +67,11 @@ interface PhotoAvatarProps {
 
 interface TeamAvatarProps {
   teamId: string
+  /**
+   * Resolve `teamId` against this project's teams (`sdk.forProject`) instead
+   * of the console's organizations.
+   */
+  projectId?: string
   /** Used for the initials shown while the photo loads or when it fails. */
   name?: string
   placeholder?: 'initials' | 'blank'
@@ -108,55 +107,6 @@ const sizePixels: Record<AvatarSize, number> = {
 
 const loadedPhotoSrcs = new Set<string>()
 
-function getInitials(name?: string): string {
-  if (!name) return '?'
-
-  // Remove special characters, emojis, and keep only letters and spaces
-  const cleaned = name.replace(/[^\p{L}\s]/gu, '').trim()
-
-  if (!cleaned) return '?'
-
-  const parts = cleaned.split(/\s+/).filter((part) => part.length > 0)
-
-  if (parts.length === 0) return '?'
-
-  if (parts.length === 1) {
-    // Get first letter from the single part
-    const firstLetter = parts[0].match(/\p{L}/u)?.[0]
-    return firstLetter ? firstLetter.toUpperCase() : '?'
-  }
-
-  // Get first letter from first and last parts
-  const firstLetter = parts[0].match(/\p{L}/u)?.[0]
-  const lastLetter = parts[parts.length - 1].match(/\p{L}/u)?.[0]
-
-  if (!firstLetter || !lastLetter) return '?'
-
-  return (firstLetter + lastLetter).toUpperCase()
-}
-
-export function InitialsAvatar({
-  name,
-  size = 'md',
-  className,
-}: InitialsAvatarProps) {
-  const trimmedName = name?.trim() || ''
-  const initials = getInitials(trimmedName)
-  const isAnonymous = trimmedName.length === 0
-
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-200 font-medium leading-none text-zinc-600 dark:bg-accent dark:text-muted-foreground',
-        sizeClasses[size],
-        className,
-      )}
-    >
-      {isAnonymous ? <Ghost className="h-4 w-4" /> : initials}
-    </div>
-  )
-}
-
 /**
  * Profile photo via `avatars.getPhoto({ userId })`.
  *
@@ -179,17 +129,15 @@ export function PhotoAvatar({
   className,
 }: PhotoAvatarProps) {
   const [failed, setFailed] = useState(false)
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
   const [photoVersion, setPhotoVersion] = useState(getUserPhotoVersion)
   const trimmedUserId = userId?.trim() || ''
   const trimmedProjectId = projectId?.trim() || ''
   const pixels = sizePixels[size]
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
 
   useEffect(() => subscribeUserPhotoVersion(setPhotoVersion), [])
 
@@ -201,13 +149,15 @@ export function PhotoAvatar({
     const currentUserId = consoleScoped
       ? getConsoleAccountFromSingleton()?.$id
       : undefined
-    const screenshotSrc = resolveScreenshotModeUserPhotoSrc({
-      userId: trimmedUserId,
-      useCurrentUser: consoleScoped && useCurrentUser,
-      isCurrentUser: consoleScoped && isCurrentUser,
-      currentUserId,
-    })
-    if (screenshotSrc) return screenshotSrc
+    if (screenshotMode) {
+      const screenshotSrc = resolveScreenshotModeUserPhotoSrc({
+        userId: trimmedUserId,
+        useCurrentUser: consoleScoped && useCurrentUser,
+        isCurrentUser: consoleScoped && isCurrentUser,
+        currentUserId,
+      })
+      if (screenshotSrc) return screenshotSrc
+    }
 
     const isSelf =
       consoleScoped &&
@@ -224,7 +174,10 @@ export function PhotoAvatar({
         height: pixels,
         userId: trimmedUserId,
       })
-      return isSelf ? withUserPhotoVersion(url, photoVersion) : url
+      // Project users change through the project's user photo card, which bumps the same version
+      return isSelf || !consoleScoped
+        ? withUserPhotoVersion(url, photoVersion)
+        : url
     }
 
     if (useCurrentUser && consoleScoped) {
@@ -241,7 +194,7 @@ export function PhotoAvatar({
     trimmedProjectId,
     useCurrentUser,
     isCurrentUser,
-    screenshotModeEpoch,
+    screenshotMode,
     photoVersion,
   ])
 
@@ -318,11 +271,13 @@ export function PhotoAvatar({
 }
 
 /**
- * Organization photo via `avatars.getTeamPhoto`. The API falls back to the team's
- * initials, then a placeholder, when no photo was uploaded.
+ * Team photo via `avatars.getTeamPhoto`: an organization, or a project's team
+ * with `projectId`. The API falls back to the team's initials, then a
+ * placeholder, when no photo was uploaded.
  */
 export function TeamAvatar({
   teamId,
+  projectId,
   name,
   placeholder = 'initials',
   size = 'md',
@@ -334,14 +289,22 @@ export function TeamAvatar({
     getTeamPhotoVersion,
   )
   const pixels = sizePixels[size]
+  const trimmedProjectId = projectId?.trim() || ''
   const src = useMemo(() => {
-    const url = sdk.forConsole.avatars.getTeamPhoto({
+    const avatars = trimmedProjectId
+      ? sdk.forProject(trimmedProjectId).avatars
+      : sdk.forConsole.avatars
+    const url = avatars.getTeamPhoto({
       teamId,
       width: pixels,
       height: pixels,
     })
-    return withTeamPhotoVersion(url, version)
-  }, [teamId, pixels, version])
+    // A project's team photo needs `teams.read`, which the console session has only in admin mode
+    return withTeamPhotoVersion(
+      trimmedProjectId ? withAdminMode(url) : url,
+      version,
+    )
+  }, [teamId, trimmedProjectId, pixels, version])
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
   if (failedSrc === src) {

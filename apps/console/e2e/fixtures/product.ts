@@ -27,10 +27,10 @@ async function setupDatabaseSuite(
   browser: import('@playwright/test').Browser,
   kind: ProductDbKind,
   namePrefix: string,
-  use: (suite: DatabaseSuite) => Promise<void>,
+  provide: (suite: DatabaseSuite) => Promise<void>,
 ) {
   if (!env.E2E_ORG_ID) {
-    await use({
+    await provide({
       project: { projectId: '', projectName: '' },
       database: { kind, databaseId: '', databaseName: '' },
     })
@@ -55,7 +55,7 @@ async function setupDatabaseSuite(
       kind,
       { namePrefix },
     )
-    await use({ project, database })
+    await provide({ project, database })
   } finally {
     try {
       if (project?.projectId) {
@@ -68,36 +68,36 @@ async function setupDatabaseSuite(
 }
 
 export const tablesdbTest = base.extend<
-  Record<string, never>,
+  object,
   { tablesdbSuite: DatabaseSuite }
 >({
   tablesdbSuite: [
-    async ({ browser }, use) => {
-      await setupDatabaseSuite(browser, 'tablesdb', 'e2e-tdb', use)
+    async ({ browser }, provide) => {
+      await setupDatabaseSuite(browser, 'tablesdb', 'e2e-tdb', provide)
     },
     { scope: 'worker', timeout: DATABASE_SUITE_FIXTURE_TIMEOUT_MS },
   ],
 })
 
 export const documentsdbTest = base.extend<
-  Record<string, never>,
+  object,
   { documentsdbSuite: DatabaseSuite }
 >({
   documentsdbSuite: [
-    async ({ browser }, use) => {
-      await setupDatabaseSuite(browser, 'documentsdb', 'e2e-ddb', use)
+    async ({ browser }, provide) => {
+      await setupDatabaseSuite(browser, 'documentsdb', 'e2e-ddb', provide)
     },
     { scope: 'worker', timeout: DATABASE_SUITE_FIXTURE_TIMEOUT_MS },
   ],
 })
 
 export const vectorsdbTest = base.extend<
-  Record<string, never>,
+  object,
   { vectorsdbSuite: DatabaseSuite }
 >({
   vectorsdbSuite: [
-    async ({ browser }, use) => {
-      await setupDatabaseSuite(browser, 'vectorsdb', 'e2e-vdb', use)
+    async ({ browser }, provide) => {
+      await setupDatabaseSuite(browser, 'vectorsdb', 'e2e-vdb', provide)
     },
     { scope: 'worker', timeout: DATABASE_SUITE_FIXTURE_TIMEOUT_MS },
   ],

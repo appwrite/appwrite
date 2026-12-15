@@ -1,12 +1,20 @@
 import { Fragment, useState, useMemo, type ReactNode } from 'react'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
-import { isDnsUnverified, isWaitingForDns } from '@/lib/utils/status-badge'
 import {
+  getLaggingRegions,
+  isDnsUnverified,
+  isWaitingForDns,
+} from '@/lib/utils/status-badge'
+import {
+  getClaimRecord,
+  getOwnershipCheck,
+  getOwnershipHostname,
   getRecordName,
   getVerificationMethods,
   isCloud as isCloudEndpoint,
   isDomainClaimError,
+  isOwnershipPending,
   type VerificationMethod,
 } from '@/lib/utils/proxy-domains'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -18,6 +26,9 @@ import {
   AlertCircle,
   CheckCircle2,
   AlertTriangle,
+  Check,
+  Clock,
+  X,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
@@ -79,6 +90,7 @@ function getAliasCheck(
     checks?.filter((check) => check.type === 'A' || check.type === 'AAAA') ?? []
   const check =
     addresses.find((c) => c.status === 'verified') ??
+    addresses.find((c) => getLaggingRegions(c).length > 0) ??
     addresses.find((c) => c.status === 'mismatch') ??
     addresses.find((c) => c.status === 'failed') ??
     addresses[0]
@@ -89,6 +101,7 @@ function getAliasCheck(
     expected: value,
     current: [],
     message: '',
+    regions: check.regions?.map((region) => ({ ...region, current: [] })),
   }
 }
 
@@ -109,6 +122,46 @@ export function dnsPendingVerificationError(
       'DNS changes can take up to 48 hours to propagate. Confirm the records below at your DNS provider, wait a bit, then try again.',
     ),
     pending: true,
+  }
+}
+
+/**
+ * Toast for a verify call the DNS check did not pass. Appwrite checks a rule on
+ * its own only for 3 days after it is added, so an older one is not checked
+ * again until the next verify.
+ */
+export function notVerifiedYetMessage(
+  t: (text: string) => string,
+  rule: Models.ProxyRule,
+): string {
+  return isWaitingForDns(rule)
+    ? t('Not verified yet. Appwrite keeps checking.')
+    : t('Not verified yet. Verify again once the records are in place.')
+}
+
+/**
+ * The next step of a rule another project tried to add: its ownership TXT
+ * record, which the pointing records no longer replace. Past the automatic
+ * check window nothing verifies the rule until the developer does.
+ */
+function getOwnershipBanner(
+  t: (text: string) => string,
+  rule: Models.ProxyRule,
+  check: Models.ProxyRuleRecord,
+): DnsBanner {
+  const instruction = t(
+    'Another project tried to add this domain. Add a TXT record {name} with the value {value}, then verify the domain again.',
+  )
+    .replace('{name}', getOwnershipHostname(check.name || rule.domain))
+    .replace('{value}', check.expected)
+  return {
+    tone: 'error',
+    prefix: t('{type} record').replace('{type}', check.type),
+    text: isWaitingForDns(rule)
+      ? instruction
+      : `${instruction} ${t(
+          'This domain was added more than 3 days ago, so Appwrite no longer checks it automatically.',
+        )}`,
   }
 }
 
@@ -187,7 +240,7 @@ function getMisplacedName(name: string): string {
 }
 
 /** The zone a DNS provider appends to the host: the domain after its record name. */
-function getZone(name: string): string {
+export function getZone(name: string): string {
   const host = getRecordName(name)
   return host === '@' ? name : name.slice(host.length + 1)
 }
@@ -199,6 +252,95 @@ function RecordType({ type }: { type: string }) {
     <span className="whitespace-nowrap">
       {type === ALIAS_TYPE ? t('ALIAS or ANAME') : type}
     </span>
+  )
+}
+
+/**
+ * How a region's result reads in the region list. A region that is behind is
+ * amber, not red: it only needs time. Red is for a lookup that failed.
+ */
+const REGION_STATUS: Record<
+  string,
+  { Icon: typeof Check; className: string; label: string }
+> = {
+  verified: {
+    Icon: Check,
+    className: 'text-emerald-600 dark:text-emerald-400',
+    label: 'Sees your record',
+  },
+  missing: {
+    Icon: Clock,
+    className: 'text-amber-600 dark:text-amber-400',
+    label: 'Not there yet',
+  },
+  mismatch: {
+    Icon: Clock,
+    className: 'text-amber-600 dark:text-amber-400',
+    label: 'Not there yet',
+  },
+  failed: {
+    Icon: X,
+    className: 'text-red-600 dark:text-red-400',
+    label: 'Lookup failed',
+  },
+}
+
+/** Each region and what it sees, for a record that is still propagating. */
+function RegionList({ regions }: { regions: Models.ProxyRuleRecordRegion[] }) {
+  const t = useT()
+  const muted = 'text-muted-foreground'
+  const values = 'font-mono break-all text-foreground'
+  return (
+    <ul className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1.5 text-start">
+      {regions.map((region) => {
+        // A status a newer server adds reads as not there yet
+        const { Icon, className, label } =
+          REGION_STATUS[region.status] ?? REGION_STATUS.missing
+        let seen: ReactNode
+        if (region.status === 'failed') {
+          seen = <span className={muted}>{t('lookup failed')}</span>
+        } else if (region.current.length === 0) {
+          // An ALIAS keeps no values: they are addresses the developer never set.
+          seen = (
+            <span className={muted}>
+              {region.status === 'verified'
+                ? t('sees it')
+                : t('not visible yet')}
+            </span>
+          )
+        } else if (region.status === 'mismatch') {
+          // Split around the value so each language places it in its order.
+          const [before = '', after = ''] =
+            t('still sees {value}').split('{value}')
+          seen = (
+            <>
+              {before && <span className={muted}>{before}</span>}
+              <span className={values} dir="ltr">
+                {region.current.join(', ')}
+              </span>
+              {after && <span className={muted}>{after}</span>}
+            </>
+          )
+        } else {
+          seen = (
+            <span className={values} dir="ltr">
+              {region.current.join(', ')}
+            </span>
+          )
+        }
+        return (
+          <li key={region.id} className="contents">
+            <span className="text-foreground">{region.name}</span>
+            <Icon
+              className={`h-3.5 w-3.5 self-center ${className}`}
+              role="img"
+              aria-label={t(label)}
+            />
+            <span className="min-w-0">{seen}</span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -227,6 +369,42 @@ function RecordStatus({
       >
         {t('Not needed')}
       </Badge>
+    )
+  }
+  // Some regions already see the record: it only needs time, so the pill
+  // opens what each region sees instead of a status to act on.
+  // Past the check window the record needs fixing, whatever some regions see
+  if (
+    waiting &&
+    check.status !== 'verified' &&
+    getLaggingRegions(check).length > 0
+  ) {
+    const regions = check.regions ?? []
+    const seen = t('{n} of {total} regions see your record')
+      .replace(
+        '{n}',
+        String(regions.filter((r) => r.status === 'verified').length),
+      )
+      .replace('{total}', String(regions.length))
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            aria-label={`${t('Propagating')}: ${seen}`}
+          >
+            <Badge variant="warning" className={pill}>
+              {t('Propagating')}
+              <Info aria-hidden />
+            </Badge>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-auto max-w-xs p-3 text-xs">
+          <p className="mb-2 font-medium text-foreground">{seen}</p>
+          <RegionList regions={regions} />
+        </PopoverContent>
+      </Popover>
     )
   }
   const title = check.message || undefined
@@ -378,14 +556,20 @@ function RecordSection({
           <TableBody>
             {records.map((r) => {
               // A misplaced record is wrong where it is, not in its value.
-              const misplaced = r.check?.status === 'misplaced' && !r.notNeeded
+              const misplaced =
+                r.check?.status === 'misplaced' &&
+                !r.notNeeded &&
+                getLaggingRegions(r.check).length === 0
               // Another record type answers where this one is missing.
               const conflict =
                 r.check?.status === 'missing' && !r.notNeeded
                   ? r.conflict
                   : undefined
+              // A propagating record shows what each region sees in its pill.
+              const propagating =
+                !!r.check && getLaggingRegions(r.check).length > 0
               const found =
-                r.check?.status === 'mismatch' && !r.notNeeded
+                r.check?.status === 'mismatch' && !r.notNeeded && !propagating
                   ? r.check.current
                   : misplaced && r.check
                     ? [getMisplacedName(r.check.name)]
@@ -539,7 +723,8 @@ function getDnsBanners(
 ): DnsBanner[] {
   const verified = pointing.find((check) => check.status === 'verified')
   const banners: DnsBanner[] = []
-  if (caa?.status === 'mismatch') {
+  // A CAA record some regions already accept is still propagating, not wrong
+  if (caa?.status === 'mismatch' && getLaggingRegions(caa).length === 0) {
     banners.push({
       tone: 'error',
       prefix: t('CAA record'),
@@ -561,6 +746,8 @@ function getDnsBanners(
   }
   if (!verified) {
     for (const check of pointing) {
+      // A record some regions already see only needs time.
+      if (getLaggingRegions(check).length > 0) continue
       if (check.status === 'misplaced') {
         banners.push({
           tone: 'error',
@@ -600,6 +787,28 @@ function getDnsBanners(
   }
   if (banners.length > 0) return banners
 
+  // Some regions see the record and others do not yet: nothing to fix, and
+  // not a failure on Appwrite's side either.
+  // Only while Appwrite still checks on its own: past that window it needs fixing.
+  const propagating =
+    verified || !isWaitingForDns(rule)
+      ? undefined
+      : pointing.find((check) => getLaggingRegions(check).length > 0)
+  if (propagating) {
+    const regions = propagating.regions ?? []
+    const seen = regions.filter((r) => r.status === 'verified').length
+    return [
+      {
+        tone: 'warning',
+        prefix: t('DNS is still propagating'),
+        text: `${t('{n} of {total} regions see your new record.')
+          .replace('{n}', String(seen))
+          .replace('{total}', String(regions.length))} ${t(
+          "This usually finishes within an hour, and Appwrite keeps checking. You don't need to change anything.",
+        )}`,
+      },
+    ]
+  }
   if (!verified && pointing.some((check) => check.status === 'failed')) {
     return [
       {
@@ -708,9 +917,12 @@ function getDnsBanners(
 function DnsCheckMeta({
   rule,
   checkedAt,
+  regionCount,
 }: {
   rule: Models.ProxyRule
   checkedAt: string
+  /** How many regions checked DNS, 0 when the server does not say. */
+  regionCount: number
 }) {
   const t = useT()
   const label = 'text-[12px] text-muted-foreground'
@@ -734,6 +946,11 @@ function DnsCheckMeta({
         <dd className={value}>
           <DateTooltip date={checkedAt} live />
         </dd>
+        {regionCount > 1 && (
+          <dd className="mt-0.5 text-[12px] text-muted-foreground">
+            {t('Checked from {n} regions').replace('{n}', String(regionCount))}
+          </dd>
+        )}
       </div>
     </dl>
   )
@@ -744,12 +961,15 @@ export function DnsRecordsTable({
   showTtl,
   showPriority = false,
   compact = false,
+  fullValues = false,
 }: {
   records: DnsRecord[]
   showTtl: boolean
   showPriority?: boolean
   /** Hide the TTL column, e.g. in modals */
   compact?: boolean
+  /** Show name and value in full, wrapping long ones, instead of cutting them with an ellipsis. */
+  fullValues?: boolean
 }) {
   const t = useT()
   const ttl = showTtl && !compact
@@ -809,6 +1029,8 @@ export function DnsRecordsTable({
                     variant="inline"
                     size="md"
                     maxWidth={180}
+                    wrap={fullValues}
+                    dir="ltr"
                     showCopyOnHover={false}
                     className="-my-1.5 -ms-2.5"
                   />
@@ -822,6 +1044,8 @@ export function DnsRecordsTable({
                   variant="inline"
                   size="md"
                   maxWidth={200}
+                  wrap={fullValues}
+                  dir="ltr"
                   showCopyOnHover={false}
                   className="-my-1.5 -ms-2.5"
                 />
@@ -918,7 +1142,7 @@ export function VerifyDomainContent({
   } = useConsoleVariables(region)
   // The records the last DNS check saved. Older servers and rules nobody
   // checked have none, and the screen shows only the records to add.
-  const records = rule.records
+  const records: Models.ProxyRuleRecord[] | null | undefined = rule.records
   const checks = records?.length ? records : null
   // A subdomain points with its CNAME, so an A or AAAA record found where the
   // CNAME is missing answers in its place: a provider's URL redirect or parking
@@ -926,13 +1150,17 @@ export function VerifyDomainContent({
   const conflict =
     getRecordName(rule.domain) !== '@' &&
     checks?.some(
-      (check) => check.type === 'CNAME' && check.status === 'missing',
+      (check) =>
+        check.type === 'CNAME' &&
+        check.status === 'missing' &&
+        getLaggingRegions(check).length === 0,
     )
       ? checks.find(
           (check) =>
             (check.type === 'A' || check.type === 'AAAA') &&
             check.status === 'mismatch' &&
-            check.current.length > 0,
+            check.current.length > 0 &&
+            getLaggingRegions(check).length === 0,
         )
       : undefined
 
@@ -994,9 +1222,15 @@ export function VerifyDomainContent({
   )?.expected
 
   // Once one record points the domain at Appwrite, the others are not needed.
-  const verifiedType = checks?.find(
-    (check) => check.type in POINTING_METHODS && check.status === 'verified',
-  )?.type
+  // A record some regions already see counts too: it is only propagating.
+  const verifiedType =
+    checks?.find(
+      (check) => check.type in POINTING_METHODS && check.status === 'verified',
+    )?.type ??
+    checks?.find(
+      (check) =>
+        check.type in POINTING_METHODS && getLaggingRegions(check).length > 0,
+    )?.type
 
   const getRecord = (type: string, value: string): DnsRecord => {
     const check = findCheck(type, value)
@@ -1006,8 +1240,14 @@ export function VerifyDomainContent({
       value,
       ttl: 3600,
       check,
+      // The propagating record is the one that points the domain, so it is
+      // never an unused alternative of itself.
       notNeeded:
-        check && check.status !== 'verified' ? verifiedType : undefined,
+        check &&
+        check.status !== 'verified' &&
+        !(check.type === verifiedType && getLaggingRegions(check).length > 0)
+          ? verifiedType
+          : undefined,
     }
   }
 
@@ -1166,9 +1406,27 @@ export function VerifyDomainContent({
     ),
   ]
   const offersNameservers = tabOptions.some((tab) => tab.id === 'nameservers')
-  const banners = checks
+  const ownershipCheck = getOwnershipCheck(rule)
+  const ownershipRecord: DnsRecord | null = ownershipCheck
+    ? {
+        ...getClaimRecord(
+          ownershipCheck.name || rule.domain,
+          ownershipCheck.expected,
+        ),
+        check: ownershipCheck,
+      }
+    : null
+  const dnsBanners = checks
     ? getDnsBanners(t, rule, pointingChecks, caaCheck, conflict)
     : []
+  // While ownership is unproven, DNS being set up does not lead to a certificate.
+  const banners =
+    ownershipCheck && isOwnershipPending(rule)
+      ? [
+          getOwnershipBanner(t, rule, ownershipCheck),
+          ...dnsBanners.filter((banner) => !banner.dnsSetUp),
+        ]
+      : dnsBanners
   // The banners above the records already say what to do next, so they
   // replace the generic "wait and try again" alert. The rule updates live, so
   // that alert also goes once its DNS has passed.
@@ -1189,7 +1447,14 @@ export function VerifyDomainContent({
 
   const checkedRecords = checks ? (
     <div className="space-y-6">
-      <DnsCheckMeta rule={rule} checkedAt={checkedAt} />
+      <DnsCheckMeta
+        rule={rule}
+        checkedAt={checkedAt}
+        regionCount={Math.max(
+          0,
+          ...checks.map((check) => check.regions?.length ?? 0),
+        )}
+      />
       {/* Only the banners are live: the times above tick. */}
       <div role="status" aria-live="polite" className="space-y-3">
         {banners.map((banner) => (
@@ -1211,6 +1476,14 @@ export function VerifyDomainContent({
           {tabOptions.some((tab) => tab.id === 'alias') && aliasNote}
           {hostNote}
         </RecordSection>
+      )}
+      {ownershipRecord && (
+        <RecordSection
+          title={t('Prove you own the domain')}
+          badge={ownershipCheck?.required ? t('Required') : t('Recommended')}
+          records={[ownershipRecord]}
+          waiting={isWaitingForDns(rule)}
+        />
       )}
       {caaRecord && (
         <RecordSection

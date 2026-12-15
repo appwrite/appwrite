@@ -30,13 +30,13 @@ class RuleRecord extends Model
             ])
             ->addRule('type', [
                 'type' => self::TYPE_STRING,
-                'description' => 'DNS record type. Possible values are "CNAME", "A", "AAAA", or "CAA".',
+                'description' => 'DNS record type. Possible values are "CNAME", "A", "AAAA", "CAA", or "TXT". A TXT record is the domain\'s ownership proof: it lives at `_appwrite.<name>` and holds the ID of the project the domain belongs to.',
                 'default' => '',
                 'example' => 'CNAME',
             ])
             ->addRule('name', [
                 'type' => self::TYPE_STRING,
-                'description' => 'Hostname the record was looked up for. A CAA record that blocks the certificate names the parent it was found on.',
+                'description' => 'Hostname the record was looked up for. A CAA record that blocks the certificate names the parent it was found on. A TXT record names the domain, and is looked up at `_appwrite.<name>`.',
                 'default' => '',
                 'example' => 'appwrite.company.com',
             ])
@@ -51,6 +51,14 @@ class RuleRecord extends Model
                 'description' => 'Values DNS returned for the record type when last checked, at most 10. Empty when none were found.',
                 'default' => [],
                 'example' => ['appwrite.network'],
+                'array' => true,
+            ])
+            ->addRule('regions', [
+                'type' => Response::MODEL_PROXY_RULE_RECORD_REGION,
+                'description' => 'What each region saw, when the record was checked from several. A record some regions see and others do not yet is still propagating. Empty when it was checked from one region only.',
+                'required' => false,
+                'default' => [],
+                'example' => new \stdClass(),
                 'array' => true,
             ])
             ->addRule('status', [

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { navigateToUpgradeWizard } from '@/lib/open-upgrade-wizard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -13,12 +13,10 @@ import { PlanSummary } from './PlanSummary'
 import { PaymentHistory } from './PaymentHistory'
 import { PaymentMethods } from './PaymentMethods'
 import { PaymentModal } from './Payment'
-import { BillingAddressSection } from './BillingAddressSection'
 import { AddCreditsModal } from './AddCreditsModal'
 import { TaxIdSection } from './TaxIdSection'
 import { BudgetCapSection } from './BudgetCapSection'
 import { BillingAlertsSection } from './BillingAlertsSection'
-import { BudgetMonitors } from './BudgetMonitors'
 import { AvailableCreditsSection } from './AvailableCreditsSection'
 import {
   SettingsCardsList,
@@ -30,7 +28,6 @@ import {
   useOrganizationBillingInvoicePresence,
   isOrganizationBillingReadonlyStatus,
 } from '@/lib/react-query/hooks'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { RetryPayment } from './RetryPayment'
 
@@ -39,7 +36,6 @@ export function BillingTab() {
   const params = useParams({ strict: false })
   const navigate = useNavigate()
   const orgId = params.orgId as string | undefined
-  const alertsEnabled = useConsoleProfile().features.alerts
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [isBackupPaymentMethod, setIsBackupPaymentMethod] = useState(false)
@@ -75,9 +71,9 @@ export function BillingTab() {
     (organization as { status?: string } | null | undefined)?.status,
   )
 
-  const handleChangePlan = () => {
+  const handleChangePlan = useCallback(() => {
     navigateToUpgradeWizard(navigate, orgId)
-  }
+  }, [navigate, orgId])
 
   const handleAddPaymentMethod = (isBackup = false) => {
     setIsBackupPaymentMethod(isBackup)
@@ -267,14 +263,6 @@ export function BillingTab() {
         ),
       },
       {
-        id: 'billing-address',
-        search: {
-          title: 'Billing address',
-          keywords: ['address', 'country', 'city', 'postal', 'zip', 'street'],
-        },
-        node: <BillingAddressSection orgId={orgId} />,
-      },
-      {
         id: 'tax-id',
         search: {
           title: 'Tax ID',
@@ -302,25 +290,8 @@ export function BillingTab() {
           title: 'Billing alerts',
           keywords: ['alerts', 'threshold', 'notification', 'usage', 'email'],
         },
-        node: (
-          <BillingAlertsSection
-            orgId={orgId}
-            recipientsEnabled={alertsEnabled}
-          />
-        ),
+        node: <BillingAlertsSection orgId={orgId} />,
       },
-      ...(alertsEnabled
-        ? [
-            {
-              id: 'budget-monitors',
-              search: {
-                title: 'Budget monitors',
-                keywords: ['alerts', 'budget', 'webhook', 'monitors'],
-              },
-              node: <BudgetMonitors orgId={orgId} />,
-            },
-          ]
-        : []),
       {
         id: 'available-credits',
         search: {
@@ -353,7 +324,7 @@ export function BillingTab() {
     orgBillingReadonly,
     failedInvoice,
     orgId,
-    alertsEnabled,
+    handleChangePlan,
     t,
   ])
 

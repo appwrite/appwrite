@@ -1,15 +1,27 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Loader2, UserCheck } from 'lucide-react'
+import { Link2, Loader2, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { buildConsoleUrl, copyToClipboard } from '@/lib/utils/context-menu'
 import type { Alert } from '@/lib/appwrite/monitors'
 import { RESOURCE_TYPES, formatLength } from '@/lib/alerts/metrics'
 import { PROBE_TYPES } from '@/lib/alerts/probes'
 import { useT } from '@/lib/i18n/translate'
-import { useUpdateAlert } from '@/lib/react-query/hooks'
+import {
+  useEscalations,
+  useProject,
+  useUpdateAlert,
+} from '@/lib/react-query/hooks'
+import { escalationState } from '@/lib/alerts/escalation'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { StatusPill } from '../StatusPill'
@@ -127,9 +139,13 @@ function Acknowledgement({
               {t('Nobody has acknowledged this alert')}
             </p>
             <p className="text-[12px] text-muted-foreground">
-              {t(
-                'Let your team know someone is on it. It keeps firing until its monitor recovers.',
-              )}
+              {alert.escalatesAt
+                ? t(
+                    'Acknowledging stops the escalation. It keeps firing until its monitor recovers.',
+                  )
+                : t(
+                    'Let your team know someone is on it. It keeps firing until its monitor recovers.',
+                  )}
             </p>
           </>
         )}
@@ -145,6 +161,71 @@ function Acknowledgement({
         {acknowledged ? t('Undo') : t('Acknowledge')}
       </Button>
     </div>
+  )
+}
+
+/** Where an escalating alert's escalation has got to, and what happens next. */
+function Escalation({ projectId, alert }: { projectId: string; alert: Alert }) {
+  const t = useT()
+  const { project } = useProject(projectId)
+  const { escalations } = useEscalations(
+    alert.escalationId ? project?.teamId : null,
+  )
+  const state = escalationState(alert)
+  if (!state) return null
+  const escalation = escalations.find(
+    (entry) => entry.$id === alert.escalationId,
+  )
+  const total = escalation?.steps.length
+  const step =
+    alert.escalationStep === 0
+      ? t('No step notified yet')
+      : total
+        ? t('Step {step} of {total}')
+            .replace('{step}', String(Math.min(alert.escalationStep, total)))
+            .replace('{total}', String(total))
+        : t('Step {step}').replace('{step}', String(alert.escalationStep))
+  const round =
+    alert.escalationRound > 0
+      ? t('round {round}').replace('{round}', String(alert.escalationRound + 1))
+      : null
+
+  return (
+    <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-y-2 text-[13px]">
+      <dt className="text-muted-foreground">{t('Escalation')}</dt>
+      <dd className="min-w-0 truncate text-foreground">
+        {project?.teamId ? (
+          <Link
+            to="/organizations/$orgId/settings/escalations"
+            params={{ orgId: project.teamId }}
+            className="underline underline-offset-2"
+          >
+            {escalation?.name ?? t('Escalation')}
+          </Link>
+        ) : (
+          (escalation?.name ?? t('Escalation'))
+        )}
+      </dd>
+      <dt className="text-muted-foreground">{t('Notified')}</dt>
+      <dd className="text-foreground">
+        {step}
+        {round && (
+          <span className="text-muted-foreground">{` · ${round}`}</span>
+        )}
+      </dd>
+      <dt className="text-muted-foreground">{t('Next')}</dt>
+      <dd className="text-foreground">
+        {state === 'waiting' ? (
+          <DateTooltip date={alert.escalatesAt!} />
+        ) : state === 'acknowledged' ? (
+          t('Stopped, acknowledged')
+        ) : state === 'resolved' ? (
+          t('Stopped, resolved')
+        ) : (
+          t('All steps notified')
+        )}
+      </dd>
+    </dl>
   )
 }
 
@@ -206,7 +287,38 @@ export function AlertDrawer({
       onOpenChange={onOpenChange}
       title={alert?.name ?? t('Alert')}
       maxWidth="sm:max-w-2xl"
-      headerActions={alert ? <StatusPill status={alert.status} /> : null}
+      headerActions={
+        alert ? (
+          <div className="flex items-center gap-2">
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    // The feed's link opens this alert from anywhere, as alert emails do.
+                    onClick={() =>
+                      void copyToClipboard(
+                        'Link',
+                        buildConsoleUrl(
+                          `/projects/${projectId}/monitors/alerts?alert=${alert.$id}`,
+                        ),
+                      )
+                    }
+                  >
+                    <Link2 className="h-4 w-4" />
+                    <span className="sr-only">{t('Copy link')}</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t('Copy link')}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            <StatusPill status={alert.status} />
+          </div>
+        ) : null
+      }
     >
       <>
         <div className="border-t border-border shrink-0" />
@@ -253,6 +365,8 @@ export function AlertDrawer({
               alert={alert}
               onAlertChange={onAlertChange}
             />
+
+            <Escalation projectId={projectId} alert={alert} />
 
             <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-y-2 text-[13px]">
               <dt className="text-muted-foreground">
@@ -306,9 +420,8 @@ export function AlertDrawer({
 
             <Button asChild variant="outline" size="sm">
               <Link
-                to="/projects/$projectId/monitors"
-                params={{ projectId }}
-                search={{ monitor: alert.monitorId }}
+                to="/projects/$projectId/monitors/$monitorId"
+                params={{ projectId, monitorId: alert.monitorId }}
                 onClick={() => onOpenChange(false)}
               >
                 {t('View monitor')}

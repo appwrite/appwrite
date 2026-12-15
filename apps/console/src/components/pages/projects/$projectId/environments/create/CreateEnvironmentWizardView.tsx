@@ -3,10 +3,9 @@
  * addressed by in the X-Appwrite-Environment header, and whether to start
  * empty or as a copy. The ID follows the name until it is typed, and is
  * generated when left blank. A copy's progress card follows the environment,
- * so the wizard does not wait. Cloud only, behind the projectEnvironments
- * feature like the switcher that opens this. Environments are offered on Pro
- * and above: on Free and Start the page shows what an environment is and leads
- * to the upgrade instead of creating one.
+ * so the wizard does not wait. Cloud only, like the switcher that opens this.
+ * Environments are offered on Pro and above: on Free and Start the page shows
+ * what an environment is and leads to the upgrade instead of creating one.
  */
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -25,7 +24,10 @@ import {
 } from '@/lib/active-environment'
 import { isValidProjectId, PROJECT_ID_MAX_LENGTH } from '@/lib/project-id'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
 import {
   PROJECT_NAME_MAX_LENGTH,
   useCreateProjectEnvironment,
@@ -126,12 +128,10 @@ export function CreateEnvironmentWizardView({
   // Environments are created from production: opened inside an environment, this
   // page leaves it once, on entry. It does not react to the active environment
   // afterwards, so entering the environment just created here is not undone.
-  // Read the live profile (including the experiment override); useConsoleProfile's
-  // first paint is the canonical cloud default, which has this flag off and would
-  // bounce to overview.
+  // Self-hosted has no environments, so the page leads back to the overview.
   const leftEnvironmentOnEntry = useRef(false)
   useEffect(() => {
-    if (!getActiveProfileFeatures().projectEnvironments) {
+    if (!isCloudProfile()) {
       void navigate({ to: '/projects/$projectId', params: { projectId } })
       return
     }
@@ -474,7 +474,7 @@ function EnvironmentsPlanNotice({
   return (
     <Alert className="border-amber-500/30 bg-amber-500/5">
       <AlertCircle className="h-4 w-4 text-amber-500" />
-      <div className="flex flex-1 items-start justify-between gap-4">
+      <div className="flex flex-1 flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
         <div className="min-w-0 flex-1">
           <AlertTitle className="text-[13px] font-medium text-amber-600 dark:text-amber-400">
             {allowance.status === 'not-offered'
@@ -507,7 +507,7 @@ function EnvironmentsPlanNotice({
             <Link
               to="/upgrade"
               search={{ orgId }}
-              {...analyticsAttrs('upgrade-clicked')}
+              {...analyticsAttrs('environment-wizard-upgrade')}
             >
               {t('Upgrade')}
             </Link>

@@ -53,10 +53,8 @@ class Create extends Base
                 namespace: 'videos',
                 group: 'renditions',
                 name: 'createRendition',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/create-rendition.md',
-                auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
+                auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_ACCEPTED,
@@ -91,8 +89,13 @@ class Create extends Base
         Event $queueForEvents,
         VideoPublisher $publisherForVideos
     ): void {
+        // Each encode spends the project's compute, so only the console and API keys may start one.
+        $roles = $authorization->getRoles();
+        if (!$user->isKey($roles) && !$user->isPrivileged($roles)) {
+            throw new Exception(Exception::USER_UNAUTHORIZED, 'Renditions can only be created from the console or with an API key.');
+        }
+
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
-        $this->assertCanUpdateVideo($authorization, $user, $video);
 
         $profile = $authorization->skip(fn () => $dbForProject->getDocument('videosProfiles', $profileId));
 
@@ -104,13 +107,15 @@ class Create extends Base
         $this->assertCodecEnabled($codec);
         $this->assertCodecSupportsOutput($codec, $output);
 
-        $existing = $authorization->skip(fn () => $dbForProject->find('videosRenditions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('profileId', [$profile->getId()]),
-            Query::equal('output', [$output]),
-            Query::limit(1),
-        ]));
-        if (!empty($existing)) {
+        $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->findOne('videosRenditions', [
+                Query::equal('videoInternalId', [$video->getSequence()]),
+                Query::equal('profileId', [$profile->getId()]),
+                Query::equal('output', [$output]),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
+        if (!$existing->isEmpty()) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
 
@@ -165,6 +170,9 @@ class Create extends Base
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
+
+        // A pending create is not part of the ready list, so it does not purge
+        // the video's cached playback data.
 
         $publisherForVideos->enqueue(new VideoMessage(
             project: $project,

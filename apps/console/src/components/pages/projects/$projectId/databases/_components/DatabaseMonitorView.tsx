@@ -32,6 +32,7 @@ import { DedicatedDatabaseDebugMetricsSection } from './DedicatedDatabaseDebugMe
 import { UsageTimeSeriesChartCard } from '@/components/pages/projects/$projectId/usage/_components/UsageTimeSeriesChartCard'
 import { DatabaseOperationBentoCard } from '@/components/pages/projects/$projectId/usage/_components/DatabaseOperationBentoCard'
 import { UsageBreakdownDrawer } from '@/components/pages/projects/$projectId/usage/_components/UsageBreakdownDrawer'
+import type { MonitorResource } from '@/components/pages/projects/$projectId/usage/_components/UsageChartThreshold'
 import { shouldShowUsageChartSkeleton } from '@/lib/usage/usage-chart-loading'
 import {
   DATABASE_READS_AND_WRITES_DOCS_HREF,
@@ -57,6 +58,7 @@ import {
   formatDedicatedDatabasePercentValue,
   formatDedicatedDatabaseStorageTotal,
   formatDedicatedDatabaseStorageValue,
+  getDatabaseChartPoints,
   getDedicatedDatabaseGaugeHeadline,
   getDedicatedDatabaseRateHeadline,
   mergeDualUsageChartSeries,
@@ -169,6 +171,13 @@ export function DatabaseMonitorView({
     useState<BreakdownDrawerState | null>(null)
 
   const resolvedInterval = chartInterval
+  // Monitors on the operations watch this database; those on the instance
+  // metrics watch its dedicated compute, read on its busiest node.
+  const databaseResource: MonitorResource = { type: 'database', id: databaseId }
+  const instanceResource: MonitorResource = {
+    type: 'dedicatedDatabase',
+    id: databaseId,
+  }
 
   const { database } = useProjectDatabase(projectId, databaseId, dbKind)
   const { databases: dedicatedDatabases } = useProjectDedicatedDatabases(
@@ -298,46 +307,26 @@ export function DatabaseMonitorView({
     })
   }, [])
 
-  const readsPoints = readsQuery.isError
-    ? []
-    : (readsQuery.data?.chartPoints ?? [])
-  const writesPoints = writesQuery.isError
-    ? []
-    : (writesQuery.data?.chartPoints ?? [])
+  const readsPoints = getDatabaseChartPoints(readsQuery)
+  const writesPoints = getDatabaseChartPoints(writesQuery)
 
-  const cpuPoints = dedicatedMetrics.cpu.isError
-    ? []
-    : (dedicatedMetrics.cpu.data?.chartPoints ?? [])
-  const memoryPoints = dedicatedMetrics.memory.isError
-    ? []
-    : (dedicatedMetrics.memory.data?.chartPoints ?? [])
-  const storagePoints = dedicatedMetrics.storage.isError
-    ? []
-    : (dedicatedMetrics.storage.data?.chartPoints ?? [])
-  const connectionsPoints = dedicatedMetrics.connections.isError
-    ? []
-    : (dedicatedMetrics.connections.data?.chartPoints ?? [])
-  const qpsPoints = dedicatedMetrics.qps.isError
-    ? []
-    : (dedicatedMetrics.qps.data?.chartPoints ?? [])
-  const iopsReadPoints = dedicatedMetrics.iopsRead.isError
-    ? []
-    : (dedicatedMetrics.iopsRead.data?.chartPoints ?? [])
-  const iopsWritePoints = dedicatedMetrics.iopsWrite.isError
-    ? []
-    : (dedicatedMetrics.iopsWrite.data?.chartPoints ?? [])
-  const networkInboundPoints = dedicatedMetrics.networkInbound.isError
-    ? []
-    : (dedicatedMetrics.networkInbound.data?.chartPoints ?? [])
-  const networkOutboundPoints = dedicatedMetrics.networkOutbound.isError
-    ? []
-    : (dedicatedMetrics.networkOutbound.data?.chartPoints ?? [])
-  const networkComputePoints = dedicatedMetrics.networkCompute.isError
-    ? []
-    : (dedicatedMetrics.networkCompute.data?.chartPoints ?? [])
-  const coldStartsPoints = dedicatedMetrics.coldStarts.isError
-    ? []
-    : (dedicatedMetrics.coldStarts.data?.chartPoints ?? [])
+  const cpuPoints = getDatabaseChartPoints(dedicatedMetrics.cpu)
+  const memoryPoints = getDatabaseChartPoints(dedicatedMetrics.memory)
+  const storagePoints = getDatabaseChartPoints(dedicatedMetrics.storage)
+  const connectionsPoints = getDatabaseChartPoints(dedicatedMetrics.connections)
+  const qpsPoints = getDatabaseChartPoints(dedicatedMetrics.qps)
+  const iopsReadPoints = getDatabaseChartPoints(dedicatedMetrics.iopsRead)
+  const iopsWritePoints = getDatabaseChartPoints(dedicatedMetrics.iopsWrite)
+  const networkInboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkInbound,
+  )
+  const networkOutboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkOutbound,
+  )
+  const networkComputePoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkCompute,
+  )
+  const coldStartsPoints = getDatabaseChartPoints(dedicatedMetrics.coldStarts)
 
   const iopsDualPoints = useMemo(
     () => mergeDualUsageChartSeries(iopsReadPoints, iopsWritePoints),
@@ -383,6 +372,8 @@ export function DatabaseMonitorView({
                     projectId={projectId}
                     operation="reads"
                     title="Read operations"
+                    monitorMetric="databases.operations.reads"
+                    monitorResource={databaseResource}
                     description={DATABASE_READS_FOR_DATABASE_DESCRIPTION}
                     unitLabel="reads"
                     chartGradientId="monitor-database-reads-gradient"
@@ -417,6 +408,8 @@ export function DatabaseMonitorView({
                     projectId={projectId}
                     operation="writes"
                     title="Write operations"
+                    monitorMetric="databases.operations.writes"
+                    monitorResource={databaseResource}
                     description={DATABASE_WRITES_FOR_DATABASE_DESCRIPTION}
                     unitLabel="writes"
                     chartGradientId="monitor-database-writes-gradient"
@@ -451,6 +444,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="cpu">
                   <UsageTimeSeriesChartCard
                     title="CPU"
+                    monitorMetric="dedicatedDatabases.cpu"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_CPU_DESCRIPTION}
                     unitLabel="utilization"
                     chartGradientId="monitor-dedicated-cpu-gradient"
@@ -479,6 +474,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="memory">
                   <UsageTimeSeriesChartCard
                     title="Memory"
+                    monitorMetric="dedicatedDatabases.memory"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_MEMORY_DESCRIPTION}
                     unitLabel="utilization"
                     chartGradientId="monitor-dedicated-memory-gradient"
@@ -509,6 +506,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="storage">
                   <UsageTimeSeriesChartCard
                     title="Storage"
+                    monitorMetric="dedicatedDatabases.storage"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_STORAGE_DESCRIPTION}
                     unitLabel="used"
                     chartGradientId="monitor-dedicated-storage-gradient"
@@ -540,6 +539,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="connections">
                   <UsageTimeSeriesChartCard
                     title="Connections"
+                    monitorMetric="dedicatedDatabases.connections"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_CONNECTIONS_DESCRIPTION}
                     unitLabel="connections"
                     chartGradientId="monitor-dedicated-connections-gradient"
@@ -570,6 +571,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="qps">
                   <UsageTimeSeriesChartCard
                     title="Queries per second"
+                    monitorMetric="dedicatedDatabases.qps"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_QPS_DESCRIPTION}
                     unitLabel="qps"
                     chartGradientId="monitor-dedicated-qps-gradient"
@@ -598,6 +601,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="iops">
                   <UsageTimeSeriesChartCard
                     title="Disk IOPS"
+                    monitorMetric="dedicatedDatabases.iopsRead"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_IOPS_DESCRIPTION}
                     unitLabel="read iops"
                     chartGradientId="monitor-dedicated-iops-gradient"

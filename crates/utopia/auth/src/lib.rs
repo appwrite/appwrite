@@ -6,10 +6,43 @@
 //! Every function here returns what PHP returns for the same input, byte for byte, including
 //! where PHP fails: [`scrypt::scrypt`] fails as `scrypt()` does, with its `Error`s, its
 //! warnings and its `false`.
+#![forbid(unsafe_code)]
 
 pub mod firebase;
 pub mod phpass;
 pub mod scrypt;
+
+// Pure-Rust HS256 JWTs (`jwt`) and full Rust services types (`service`).
+// The PHP extension leaves both features off and builds the checks above alone.
+#[cfg(any(feature = "jwt", feature = "service"))]
+mod error;
+#[cfg(feature = "service")]
+mod hash;
+#[cfg(feature = "service")]
+pub mod hashes;
+#[cfg(any(feature = "jwt", feature = "service"))]
+pub mod jwt;
+#[cfg(feature = "service")]
+pub mod oauth2;
+#[cfg(feature = "service")]
+mod options;
+#[cfg(feature = "service")]
+pub mod passkeys;
+#[cfg(feature = "service")]
+pub mod proofs;
+#[cfg(feature = "service")]
+pub mod random;
+#[cfg(feature = "service")]
+mod store;
+
+#[cfg(any(feature = "jwt", feature = "service"))]
+pub use error::Error;
+#[cfg(feature = "service")]
+pub use hash::Hash;
+#[cfg(feature = "service")]
+pub use options::{OptionValue, Options};
+#[cfg(feature = "service")]
+pub use store::Store;
 
 /// PHP `random_bytes($length)`: bytes from the operating system's CSPRNG.
 ///

@@ -4,8 +4,8 @@ import { expect, test } from './fixtures'
 
 /**
  * Identity servers holds the project's LDAP directory, and LDAP shows up as an
- * auth method next to it. The Appwrite API is mocked at the network layer
- * and the real console pages are asserted.
+ * auth method next to it, on Appwrite Cloud only. The Appwrite API is mocked at
+ * the network layer and the real console pages are asserted.
  */
 
 const NOW = '2026-11-13T09:30:00.000+00:00'
@@ -153,7 +153,10 @@ async function mockAppwriteApi(
     }
 
     if (apiPath === '/account') return json(200, ACCOUNT)
-    if (apiPath === '/account/prefs') return json(200, ACCOUNT.prefs)
+    if (apiPath === '/account/prefs') {
+      // Saving prefs answers with the account, as the API does.
+      return json(200, request.method() === 'GET' ? ACCOUNT.prefs : ACCOUNT)
+    }
     if (apiPath === '/account/sessions')
       return json(200, { total: 0, sessions: [] })
     if (apiPath === '/health/version') return json(200, { version: '1.8.0' })
@@ -195,13 +198,14 @@ async function mockAppwriteApi(
   return calls
 }
 
-async function useSelfHostedProfile(page: Page) {
-  await page.addInitScript(() => {
+/** Identity servers (LDAP) are an Appwrite Cloud feature, so the specs pin a profile. */
+async function useProfile(page: Page, id: 'cloud' | 'self-hosted') {
+  await page.addInitScript((profileId) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'self-hosted', features: {} }),
+      JSON.stringify({ id: profileId, features: {} }),
     )
-  })
+  }, id)
 }
 
 async function openIdentityServers(page: Page) {
@@ -247,7 +251,7 @@ async function chooseEncryption(
 
 test.describe('identity servers (mocked API)', () => {
   test('shows every saved LDAP setting', async ({ page }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -295,7 +299,7 @@ test.describe('identity servers (mocked API)', () => {
   })
 
   test('shows the Active Directory values in a popover', async ({ page }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -310,7 +314,7 @@ test.describe('identity servers (mocked API)', () => {
   test('asks for the bind password again when certificate verification changes', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -335,7 +339,7 @@ test.describe('identity servers (mocked API)', () => {
   test('sends the renamed certificate and user filter fields', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -359,7 +363,7 @@ test.describe('identity servers (mocked API)', () => {
   test('hides the certificate while verification is off and keeps it', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -375,7 +379,7 @@ test.describe('identity servers (mocked API)', () => {
   test('hides the certificate settings without encryption and keeps them', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -397,7 +401,7 @@ test.describe('identity servers (mocked API)', () => {
   test('a pasted LDAP URL fills host, encryption, port and base DN', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(
       page,
       project({ ...UNCONFIGURED, ldapEncryption: 'none', ldapPort: 389 }),
@@ -430,7 +434,7 @@ test.describe('identity servers (mocked API)', () => {
   test('a pasted LDAP URL offers its base DN instead of replacing one', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -462,7 +466,7 @@ test.describe('identity servers (mocked API)', () => {
   })
 
   test('a user filter without {username} blocks saving', async ({ page }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(UNCONFIGURED))
     await openIdentityServers(page)
 
@@ -498,7 +502,7 @@ test.describe('identity servers (mocked API)', () => {
   test('switching to anonymous search clears the bind password', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -516,7 +520,7 @@ test.describe('identity servers (mocked API)', () => {
   })
 
   test('enabling needs a host and a base DN', async ({ page }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(UNCONFIGURED))
     await openIdentityServers(page)
 
@@ -532,7 +536,7 @@ test.describe('identity servers (mocked API)', () => {
   })
 
   test('auth settings lists LDAP', async ({ page }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(UNCONFIGURED))
 
     await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
@@ -552,7 +556,7 @@ test.describe('identity servers (mocked API)', () => {
   test('reads LDAP from ldapEnabled when authMethods leave it out', async ({
     page,
   }) => {
-    await useSelfHostedProfile(page)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(
       page,
       project(CONFIGURED, { enabled: true, listed: false }),
@@ -567,5 +571,33 @@ test.describe('identity servers (mocked API)', () => {
 
     await openIdentityServers(page)
     await expect(page.locator('#ldap-enabled')).toBeChecked()
+  })
+
+  test('self-hosted has no identity servers or LDAP auth method', async ({
+    page,
+  }) => {
+    await useProfile(page, 'self-hosted')
+    await mockAppwriteApi(page, project(CONFIGURED))
+
+    await page.goto(`/projects/${PROJECT_ID}/settings/identity-servers/ldap`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/settings/?$`),
+      {
+        timeout: 60_000,
+      },
+    )
+    await expect(
+      page.getByRole('link', { name: 'Identity servers' }),
+    ).toHaveCount(0)
+
+    await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.locator('#email-password')).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.locator('#ldap')).toHaveCount(0)
   })
 })

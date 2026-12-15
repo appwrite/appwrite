@@ -2,73 +2,110 @@
 //! value objects and enums those classes take live in the Composer packages
 //! (`packages/<name>`), as plain PHP.
 //!
-//! `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`,
-//! `Utopia\Locale\Locale`, `Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`,
-//! `Utopia\Emails\Email`, the validators of `utopia-php/validators` (`Utopia\Validator\Validator`
-//! and its leaves) and the password hashes of `utopia-php/auth` (`Utopia\Auth\Hash` and
-//! `Hashes\*`) are always registered: they have no PHP implementation.
+//! Each binding module serves one package and describes it with a [`libraries::Library`];
+//! [`libraries::LIBRARIES`] lists them, and the module's lifecycle hooks here walk that list. A
+//! library with no PHP implementation left registers by default. One that still has one is
+//! switchable: it registers only when `_APP_EXTENSION_LIBRARIES` names its package, so it can be
+//! canaried and switched back to PHP with a restart, not a deploy. None is today. The
+//! `utopia.libraries` php.ini setting, when set, replaces both: only the libraries it names
+//! register (see [`libraries`]).
 //!
-//! A library that still has one registers its classes only when `_APP_EXTENSION_LIBRARIES` names
-//! its package (`if enabled("<package>")` in [`startup`] or [`get_module`]), so it can be canaried
-//! and switched back to PHP with a restart, not a deploy. None does today.
+//! `Utopia\Database\Id`, `Role`, `Permission` and `DateTime`, `Utopia\Database\Validator\Key`,
+//! `Label` and `UID`, and `Utopia\Http\Router` register by default although a PHP copy remains:
+//! utopia-php/database ships its classes in `vendor/`, and packages/http keeps `Router` for the
+//! `utopia-php/http` mirror's users without the extension. Composer loads those copies only when
+//! `utopia.libraries` leaves `database`, `database-validators` or `http-router` out.
 
+mod argument;
 mod auth;
+mod balancer;
 mod canvas;
 mod classes;
+mod compression;
+mod database;
+mod database_validators;
+mod detector;
 mod domains;
 mod dsn;
 mod emails;
+mod emails_validators;
+mod ffi;
+mod geo;
+mod http_router;
+mod libraries;
 mod locale;
+mod panic;
+mod query;
 mod string;
+mod system;
 mod user_agent;
 mod validators;
 
+use crate::ffi::display_ini_entries;
 use ext_php_rs::prelude::*;
+use ext_php_rs::zend::ModuleEntry;
+use ext_php_rs::{info_table_end, info_table_header, info_table_row, info_table_start};
 
-/// The environment variable listing the packages the extension replaces,
-/// comma separated.
-const LIBRARIES: &str = "_APP_EXTENSION_LIBRARIES";
+/// Rust's allocations only: PHP's own stay with its allocator.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Whether `_APP_EXTENSION_LIBRARIES` names `package`. Unused while no library is switchable; the
-/// next one to be canaried calls it.
-#[allow(dead_code)]
-fn enabled(package: &str) -> bool {
-    std::env::var(LIBRARIES).is_ok_and(|list| list.split(',').any(|name| name.trim() == package))
+/// The version `phpversion('utopia')` reports: `UTOPIA_EXTENSION_VERSION` when the build sets it
+/// (the published image stamps the Appwrite release, so packages can require a minimum
+/// `ext-utopia`), the crate version otherwise.
+fn version() -> &'static str {
+    match option_env!("UTOPIA_EXTENSION_VERSION") {
+        Some(version) if !version.is_empty() => version,
+        _ => env!("CARGO_PKG_VERSION"),
+    }
 }
 
-/// The module PHP loads: every class of the extension.
+/// The module PHP loads: the `#[php_class]` classes of every library this process registers.
 #[php_module]
 #[php(startup = startup)]
 pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
-    let module = module
-        .name("utopia")
-        .class::<canvas::Canvas>()
-        .class::<canvas::Font>()
-        .class::<dsn::Dsn>()
-        .class::<domains::Domain>()
-        .class::<emails::Email>();
-    module.request_shutdown_function(request_shutdown)
+    let module = module.name("utopia").version(version()).info_function(info);
+    libraries::registered()
+        .fold(module, |module, library| (library.classes)(module))
+        .request_startup_function(request_startup)
+        .request_shutdown_function(request_shutdown)
 }
 
-/// Registers the classes built by hand rather than with `#[php_class]`: `Locale`, `UserAgent`, the
-/// validators and the password hashes. Runs in MINIT, before the `#[php_class]` classes are registered.
-fn startup(_kind: i32, _module: i32) -> i32 {
+/// Registers `utopia.libraries` and the classes the libraries build by hand rather than with
+/// `#[php_class]`. Runs in MINIT, before the `#[php_class]` classes are registered.
+fn startup(_kind: i32, module: i32) -> i32 {
     ext_php_rs::internal::startup_guard(|| {
-        locale::register()?;
-        user_agent::register()?;
-        // The leaves extend the base, so it is registered first.
-        validators::register()?;
-        validators::scalar::register()?;
-        validators::text::register()?;
-        validators::network::register()?;
-        validators::compose::register()?;
-        auth::register()?;
-        Ok(())
+        classes::retarget::reset();
+        libraries::startup(module);
+        libraries::registered().try_for_each(|library| (library.startup)())
     })
 }
 
+/// Points the `#[php_class]` methods that have hand-written handlers at them, once the classes
+/// are registered: the first RINIT after MINIT.
+extern "C" fn request_startup(_kind: i32, _module: i32) -> i32 {
+    classes::retarget::once(|| libraries::registered().for_each(|library| (library.retarget)()));
+    0
+}
+
 /// Forgets what the classes hold for the request when it ends, as PHP frees its static state.
-extern "C" fn request_shutdown(kind: i32, module: i32) -> i32 {
-    user_agent::request_shutdown();
-    locale::request_shutdown(kind, module)
+extern "C" fn request_shutdown(_kind: i32, _module: i32) -> i32 {
+    libraries::LIBRARIES.iter().for_each(|library| (library.request_shutdown)());
+    0
+}
+
+/// `php --ri utopia`: the version, every library with whether it is switchable and registered, and
+/// `utopia.libraries`.
+extern "C" fn info(module: *mut ModuleEntry) {
+    info_table_start!();
+    info_table_row!("Version", version());
+    info_table_end!();
+    info_table_start!();
+    info_table_header!("Library", "Kind", "Registered");
+    for (name, switchable, registered) in libraries::describe() {
+        info_table_row!(name, if switchable { "switchable" } else { "stable" }, if registered { "yes" } else { "no" });
+    }
+    info_table_end!();
+    // SAFETY: PHP passes the module's own entry, which lives until it shuts down.
+    unsafe { display_ini_entries(module) };
 }

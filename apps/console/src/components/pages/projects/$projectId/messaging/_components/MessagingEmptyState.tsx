@@ -251,11 +251,17 @@ export function MessagingEmptyState({
   tab,
   createDisabled = false,
   createDisabledTooltip,
+  variant = 'page',
 }: {
   projectId: string
   tab: MessagingTab
   createDisabled?: boolean
   createDisabledTooltip?: string
+  /**
+   * `card` fits inside an overview card: the illustration sits beside the
+   * text and the steps are left out.
+   */
+  variant?: 'page' | 'card'
 }) {
   const t = useT()
   const { features } = useConsoleProfile()
@@ -322,7 +328,7 @@ export function MessagingEmptyState({
           title: 'Message the topic',
           description:
             'Choose the topic as the audience when you create a message.',
-          link: { to: '/projects/$projectId/messaging/', params },
+          link: { to: '/projects/$projectId/messaging/messages', params },
         },
       ],
     },
@@ -355,8 +361,15 @@ export function MessagingEmptyState({
   const active = content[tab]
 
   return (
-    <div className="mx-auto w-full max-w-4xl py-8 sm:py-12">
+    <div
+      className={
+        variant === 'card'
+          ? 'w-full py-8 sm:py-12'
+          : 'mx-auto w-full max-w-4xl py-8 sm:py-12'
+      }
+    >
       <ProductEmptyStateHero
+        layout={variant === 'card' ? 'split' : 'stacked'}
         visual={active.visual}
         icon={MessageSquare}
         title={t(active.title)}
@@ -378,7 +391,9 @@ export function MessagingEmptyState({
           </>
         }
       />
-      <ProductEmptyStateSteps key={tab} steps={active.steps} />
+      {variant === 'page' ? (
+        <ProductEmptyStateSteps key={tab} steps={active.steps} />
+      ) : null}
     </div>
   )
 }

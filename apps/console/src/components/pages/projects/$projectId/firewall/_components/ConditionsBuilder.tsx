@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
-import { Plus, Trash2, Route } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import {
   FIREWALL_HTTP_METHODS,
   createEmptyConditionDraft,
@@ -53,10 +53,7 @@ import {
   type TimeUnit,
 } from '@/lib/utils/time-unit-converter'
 import type { ReactNode } from 'react'
-import {
-  ATTRIBUTE_ICONS,
-  ConditionAttributeSelect,
-} from './ConditionAttributeSelect'
+import { ConditionAttributeSelect } from './ConditionAttributeSelect'
 
 /** Examples only. Never use bare `/` - it looks like a real value when the field is empty. */
 const PATH_PLACEHOLDERS: Record<FirewallResourceType, string> = {
@@ -561,7 +558,6 @@ export function ConditionsBuilder({
             <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border" />
           </div>
           {conditions.map((condition, index) => {
-            const AttributeIcon = ATTRIBUTE_ICONS[condition.attribute] ?? Route
             const operators = getOperatorsForAttribute(condition.attribute)
             return (
               <div key={condition.id} className="contents">
@@ -571,9 +567,10 @@ export function ConditionsBuilder({
                 <div className="rounded-xl border border-border bg-background p-2.5">
                   <div className="flex items-start gap-2">
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <ConditionAttributeSelect
                           value={condition.attribute}
+                          triggerClassName="min-w-[8rem]"
                           resourceType={resourceType}
                           disabled={disabled}
                           premiumGeoEnabled={premiumGeoEnabled}
@@ -591,7 +588,7 @@ export function ConditionsBuilder({
                             })
                           }
                         >
-                          <SelectTrigger className="h-9 w-[9.5rem] shrink-0">
+                          <SelectTrigger className="h-9 w-full shrink-0 sm:w-[9.5rem]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>

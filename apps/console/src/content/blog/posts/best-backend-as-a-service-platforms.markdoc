@@ -1,51 +1,124 @@
 ---
 layout: post
 title: "Best backend as a service platforms (2026)"
-description: "A shortlist of serious BaaS platforms (Appwrite, Firebase, Supabase, AWS Amplify) and where to read a vendor-neutral comparison table."
+description: "Compare the best Backend-as-a-Service (BaaS) platforms in 2026: Appwrite, Supabase, Firebase, Convex, and AWS Amplify across databases, PostgreSQL, pricing, AI workflows, and lock-in."
 cover: /images/blog/baas-backend-as-a-service/cover.avif
-timeToRead: 6
+timeToRead: 7
 date: 2026-04-27
 author: aditya-oberai
 category: products
-lastUpdated: 2026-04-27
+lastUpdated: 2026-12-15
 faqs:
   - question: "What is a BaaS (Backend-as-a-Service)?"
-    answer: "A BaaS is a managed platform that handles common backend concerns like auth, databases, file storage, functions, and messaging. You skip writing and maintaining the boilerplate and focus on the parts of your app that are actually unique."
+    answer: "A BaaS handles common backend building blocks like auth, databases, storage, functions, push notifications, and hosting. You skip wiring up boilerplate infrastructure and focus on your product."
   - question: "Which BaaS platforms are worth evaluating in 2026?"
-    answer: "Appwrite, Firebase, Supabase, and AWS Amplify cover the realistic shortlist. Each has a different center of gravity: Appwrite for open-source self-hosting with broad APIs, Firebase for tight Google ecosystem, Supabase for Postgres-first apps, and Amplify if you're already deep in AWS."
-  - question: "Which BaaS platforms are open source?"
-    answer: "Appwrite (BSD 3-Clause) and Supabase (Apache 2.0) are open source and self-hostable. Firebase and AWS Amplify are proprietary and managed-only. If avoiding lock-in matters, the open-source options give you an exit path."
-  - question: "Is Appwrite a good alternative to Firebase?"
-    answer: "Yes. Appwrite covers the same surface area as Firebase (auth, database, storage, functions, messaging) and adds [Appwrite Sites](/docs/products/sites) for hosting. The key difference is that Appwrite is open source, so you can self-host and own your data."
-  - question: "How should I choose a BaaS for a new project?"
-    answer: "Decide whether self-hosting or owning the source matters, whether you need Postgres specifically, and whether you're committed to a specific cloud provider. Then prototype auth, one CRUD path, and one background job on your top two finalists before locking in."
+    answer: "Appwrite, Supabase, Firebase, Convex, and AWS Amplify are the main options worth looking at. Appwrite gives you the full backend in one project: auth, five databases (including TablesDB, VectorsDB, and Cloud Managed PostgreSQL 19), storage, 13+ function runtimes, push notifications, and Sites hosting, all BSD 3-Clause open source. Supabase focuses on a single Postgres database behind PostgREST, Firebase fits teams committed to Google Cloud, Convex is a TypeScript-only document backend, and AWS Amplify makes sense if you're already building deep on AWS."
+  - question: "Does Appwrite support PostgreSQL and Row-Level Security?"
+    answer: "Yes. On Appwrite Cloud, [Managed PostgreSQL 19](/products/postgres) gives you standard SQL, ORMs, connection pooling, HA replicas, PITR, and native SQL Row-Level Security (managed via SQL or Console's policy editor). For client-direct apps, [TablesDB](/docs/products/databases/tablesdb) adds joins, aggregations, and Auth-wired row permissions with no SQL policies to write. Managed PostgreSQL is standalone and does not auto-bind Appwrite Auth JWTs like PostgREST."
+  - question: "How does self-hosting Appwrite compare to self-hosting Supabase?"
+    answer: "Appwrite runs with one Docker install, supports multiple projects per instance, and uses PostgreSQL as its internal database backend by default (Managed PostgreSQL is Cloud-only). Self-hosted Supabase is community-supported and runs one project per Docker Compose stack, so each new project needs its own stack."
+  - question: "Which BaaS is best for vibe coding and AI agents?"
+    answer: "Appwrite lets coding agents ship frontend and backend from one place. You get a single remote MCP server (`https://mcp.appwrite.io`), Agent Skills, [VectorsDB](/docs/products/databases/vectorsdb) for similarity search, readable TablesDB permissions, Managed PostgreSQL 19 for raw SQL, and streamed responses on Functions and Sites."
+  - question: "Is Appwrite a good alternative to Firebase, including push notifications?"
+    answer: "Yes. Appwrite covers auth, databases, storage, functions, realtime, and web hosting with [Appwrite Sites](/products/sites), plus predictable Pro pricing with hard budget caps. With [Appwrite Push](/products/messaging), you can send push notifications to Android, iOS, web, Flutter, and React Native without a Firebase project or FCM."
+  - question: "Which BaaS platforms are truly open source?"
+    answer: "Appwrite (BSD 3-Clause) and Supabase (Apache 2.0) use OSI-approved open-source licenses. Convex is source-available under FSL-1.1, not OSI open source. Firebase and AWS Amplify are proprietary."
   - question: "Can I migrate between BaaS platforms later?"
-    answer: "It's much easier if you start with an open-source BaaS that gives you portable data paths. Appwrite and Supabase let you export schemas and users cleanly. Firebase and Amplify lock you to Google or AWS, so migrations away from them tend to be heavier projects."
+    answer: "It is much easier when your platform sticks to standard protocols. Appwrite includes S3-compatible storage, standard PostgreSQL wire compatibility on Managed PostgreSQL, importers for Firebase, Supabase, and Nhost, and BSD 3-Clause self-hosting."
 ---
 
-If you are evaluating **BaaS platforms** for a new product or a migration, you want a short list that maps to real engineering constraints: data model, self-hosting, pricing shape, and **lock-in**, not feature marketing.
+Picking a **Backend-as-a-Service (BaaS)** comes down to one practical question: how many separate vendors do you want to pay for, wire up, and debug six months from now?
 
-This page is a **curated index**. For columns on open source, self-hosting, pricing, strengths, and limitations across vendors, use the primary reference: [Backend as a service (BaaS): comparison table](/blog/post/backend-as-a-service).
+**Quick verdict:** **Appwrite** is the most complete all-in-one BaaS in 2026. One project covers auth, Cloud Managed PostgreSQL 19, TablesDB, VectorsDB, storage, 13+ function runtimes, push notifications, realtime, and web hosting, backed by flat team pricing and BSD 3-Clause open source. **Supabase** centers on Postgres and PostgREST, **Firebase** fits teams already on Google Cloud, **Convex** focuses on TypeScript-only reactive apps, and **AWS Amplify** works best when your stack already lives in AWS.
+
+# Side-by-side comparison
+
+| Dimension | Appwrite | Supabase | Firebase | Convex | AWS Amplify |
+| --- | --- | --- | --- | --- | --- |
+| **Database models** | 5 (Tables, Docs, Vectors, Cloud PG 19, MySQL) | 1 (PostgreSQL) | Firestore, RTDB (plus separate SQL Connect) | 1 (Document DB) | 1 (DynamoDB) |
+| **Managed Postgres & SQL RLS** | Yes on Cloud (PG 19 + Console UI) | Yes (PostgREST + Auth RLS) | Separate SQL Connect (extra Cloud SQL bill) | No | External (RDS) |
+| **Vector search** | Built-in [VectorsDB](/docs/products/databases/vectorsdb) + `pgvector` (PG 19) | `pgvector` extension | Firestore vectors | Actions only | External |
+| **Function runtimes** | 13+ languages (streaming) | TypeScript / Deno only | Node.js, Python | TypeScript / JS only | Node.js (CDK for others) |
+| **Push notifications** | Appwrite Push (no Firebase) + 15 providers | None | FCM | None | External (Pinpoint EOL) |
+| **Web hosting** | Built-in [Sites](/products/sites) (static & SSR) | External | Firebase Hosting | External | Amplify Hosting |
+| **Paid plan** | From $25/mo flat (unlimited seats) | From $25/mo + external tools | Pay-as-you-go | $25/dev/mo per seat | Per AWS service |
+| **Pro MAU & bandwidth** | 200K MAU, 2TB, 150GB storage | 100K MAU, 250GB, 100GB storage | 50K MAU, metered | Usage-based | 50K MAU, $0.15/GB |
+| **Postgres PITR** | 1-35 days (+20% of compute) | $100/mo per 7 days | N/A | N/A | N/A |
+| **Hard budget caps** | Yes | Spend cap | No | No | Alerts only |
+| **License** | BSD 3-Clause (OSI) | Apache 2.0 (OSI) | Proprietary | FSL-1.1 (source-available) | Proprietary |
+| **Self-hosting** | 1 Docker install, multi-project | 1 project per stack | No | Single community binary | AWS only |
 
 # Platforms worth a proof of concept
 
-- **[Appwrite](https://appwrite.io):** BSD 3-Clause server, managed cloud or Docker self-host, broad function runtimes, unified auth/database/storage/messaging. Strong when you want **one console** and **API portability**.
-- **[Firebase](https://firebase.google.com):** Mature Google-managed stack, excellent mobile SDKs, Firestore and Cloud Functions. Strong when you optimize for **time-to-first-user** on Google Cloud and accept **proprietary lock-in**.
-- **[Supabase](https://supabase.com):** Postgres-first, Row Level Security, Edge Functions (TypeScript), good SQL ergonomics. Strong when your team wants **relational SQL** as the center of gravity and can operate or pay for the platform accordingly.
-- **[AWS Amplify](https://aws.amazon.com/amplify/):** Front door into Cognito, AppSync/Lambda, S3, and the rest of AWS. Strong when you are already **all-in on AWS IAM** and want Gen2/IaC-aligned workflows, not a minimal “single binary” BaaS.
+## Appwrite
 
-# Deep dives on this site
+[Appwrite](https://appwrite.io) is built to replace four separate backend vendors with one project. On Appwrite Cloud, you can spin up dedicated [Managed PostgreSQL 19](/products/postgres) (with SQL RLS, pooling, HA replicas, and PITR) or [MySQL](/docs/products/databases/mysql) right next to [TablesDB](/docs/products/databases/tablesdb), [DocumentsDB](/docs/products/databases/documentsdb), and [VectorsDB](/docs/products/databases/vectorsdb).
 
-- [Backend as a service (BaaS)](/blog/post/backend-as-a-service): **main comparison** (Firebase vs Supabase vs Appwrite vs Amplify).
-- [Open source Firebase alternative](/blog/post/open-source-firebase-alternative): migration and lock-in framing.
-- [Appwrite compared to Supabase](/blog/post/appwrite-compared-to-supabase): feature-level BaaS comparison.
-- [BaaS vs custom backend](/blog/post/baas-vs-custom-backend): when managed primitives stop being enough.
+The rest of the stack ships in the same project: auth, S3-compatible storage, 13+ streaming function runtimes, first-party [Appwrite Push](/products/messaging) without Firebase, realtime, and web hosting with [Sites](/products/sites).
+
+Pro starts at $25/mo flat with unlimited seats, 200K MAU, 2TB bandwidth, and hard budget caps. If you ever want to run on your own servers, Appwrite is BSD 3-Clause open source with single-install, multi-project Docker self-hosting backed internally by PostgreSQL by default.
+
+## Supabase
+
+[Supabase](https://supabase.com) wraps a single managed PostgreSQL database with PostgREST APIs, Auth-coupled SQL RLS, and Deno Edge Functions.
+
+The catch is everything outside Postgres. There is no built-in frontend hosting, no push notification service, and no non-TypeScript function runtime, so most production apps end up paying for Vercel, a push provider, and external workers too. Pro includes half the MAU (100K) and 250GB of bandwidth, PITR adds $100/mo per 7 days, and self-hosting runs one project per Docker stack.
+
+## Firebase
+
+[Firebase](https://firebase.google.com) is Google's managed app stack, pairing strong mobile SDKs with Firestore, Cloud Functions, Hosting, and FCM.
+
+It gets prototypes moving quickly, especially on mobile. The trade-offs show up later: Postgres requires bolting on SQL Connect with separate Cloud SQL billing, usage pricing has no hard cap, and there is no self-hosted exit path off Google Cloud.
+
+## Convex
+
+[Convex](https://www.convex.dev) is a reactive backend built around TypeScript functions and a real-time document database.
+
+It feels fast for TypeScript-only web apps that rely heavily on live query sync. Beyond that niche, you give up SQL and Postgres, other server languages, built-in hosting, and push notifications. Team billing runs $25 per developer per month, and its FSL-1.1 license is source-available rather than OSI open source.
+
+## AWS Amplify
+
+[AWS Amplify](https://aws.amazon.com/amplify/) is a TypeScript and CDK layer over Cognito, DynamoDB, AppSync, Lambda, S3, and Amplify Hosting.
+
+It makes sense when your company already runs on AWS and needs every resource inside existing AWS accounts and IAM policies. For smaller teams looking for a clean BaaS, managing multiple AWS services and metered per-service bills adds real overhead.
+
+# PostgreSQL, RLS, and avoiding extra vendors
+
+On **Appwrite Cloud**, you can run dedicated **[Managed PostgreSQL 19](/products/postgres)** right alongside **[TablesDB](/docs/products/databases/tablesdb)** in the same project. Use Managed PostgreSQL when you want raw SQL, Prisma or Drizzle, PgDog connection pooling, up to 5 HA replicas, and 1 to 35 day PITR at +20% of compute. Use TablesDB when you want client-safe SDKs, server-side joins, aggregations, and realtime without writing a custom API layer.
+
+Access control works cleanly on both engines:
+
+- **TablesDB, DocumentsDB, and VectorsDB:** Attach readable Appwrite Auth user, team, and role permissions directly to tables and rows. Appwrite enforces them across REST, GraphQL, Realtime, and every SDK with no SQL policies to write.
+- **Cloud Managed PostgreSQL 19:** Enable native PostgreSQL Row-Level Security via SQL or Console's visual policy editor, with custom roles supported over the connection pooler. Managed PostgreSQL is standalone, so it does not automatically tie into Appwrite Auth users; your backend passes the active user or role on the database connection.
+
+If self-hosting is on your roadmap, note the deployment split: **Managed PostgreSQL 19 and Managed MySQL are Cloud-only**. Self-hosted Appwrite uses **PostgreSQL as its internal database backend by default** (with MariaDB and MongoDB as install-time options) and runs multiple projects inside one Docker install. Self-hosted Supabase runs one project per Docker Compose stack, so every extra project requires deploying another container cluster.
+
+# Best BaaS for vibe coding and AI agents
+
+Coding agents make fewer mistakes when your entire app lives behind one API surface instead of four dashboards.
+
+- **One remote MCP server:** Point Cursor, Claude Code, Windsurf, or VS Code at `https://mcp.appwrite.io` alongside Appwrite Agent Skills. One connection lets the agent inspect schemas, manage resources, and deploy.
+- **Built-in vector search:** [Appwrite VectorsDB](/docs/products/databases/vectorsdb) handles embeddings and HNSW similarity search out of the box, with no separate vector vendor or Postgres index tuning.
+- **Readable permissions:** [Appwrite TablesDB](/docs/products/databases/tablesdb) row permissions are simple role strings rather than hand-written SQL RLS policies, so generated access rules are much easier to audit.
+- **Streaming and hosting together:** [Appwrite Functions](/products/functions) and [Appwrite Sites](/products/sites) both support streamed responses, so AI chat APIs and SSR frontends deploy together instead of splitting across two platforms.
 
 # Picking in one pass
 
-1. **Need self-host or source for the server?** Drop proprietary-only options unless politics allow an exception.  
-2. **Is Postgres non-negotiable?** Weight Supabase; compare SQL ergonomics vs Appwrite’s database APIs for your access patterns.  
-3. **Is Google-only acceptable?** Firebase stays in the running; otherwise prioritize OSS + portable data paths.  
-4. **Already standardized on AWS?** Model Amplify as **AWS glue**, not as “Firebase-simple,” then compare total cost of ownership including IAM and cross-service debugging.
+1. **Want one bill and one console instead of stitching vendors together?** Start with **Appwrite**. Auth, five databases, 13+ runtimes, push without Firebase, and Sites hosting are included on a flat $25/mo Pro plan with hard budget caps.
+2. **Is Postgres non-negotiable?** Appwrite Cloud ships dedicated Managed PostgreSQL 19 with SQL RLS as part of an all-inclusive backend. Supabase stops at Postgres, PostgREST, and Deno functions, so you end up paying extra for external hosting, push, and non-TypeScript runtimes.
+3. **Need to avoid lock-in or self-host later?** Stick to OSI open source (Appwrite BSD 3-Clause, or Supabase Apache 2.0 if single-project self-hosting fits) and skip proprietary or source-available stacks.
+4. **Building a real-time TypeScript app?** Appwrite gives you TypeScript SDKs, Node/Bun/Deno functions, Realtime across every service, and Sites hosting with no per-seat fees. Convex locks you into a TypeScript-only document model with per-seat pricing and no SQL or hosting.
+5. **Already deep in AWS or Google Cloud?** Treat Amplify as AWS CDK glue and Firebase as a Google-managed mobile stack, then weigh billing predictability and migration risk before committing.
 
-When in doubt, prototype **auth + one read/write path + one background job** on two finalists before you commit your data model.
+When in doubt, prototype **auth, one data query, one background job, and a frontend deploy** on your top two picks before locking in.
+
+# Deep dives on this site
+
+- [Backend as a service (BaaS): architecture guide](/blog/post/backend-as-a-service)
+- [Appwrite vs Supabase](/alternative-to/supabase)
+- [Appwrite compared to Supabase](/blog/post/appwrite-compared-to-supabase)
+- [Appwrite vs Firebase](/alternative-to/firebase)
+- [Open source Firebase alternative](/blog/post/open-source-firebase-alternative)
+- [Appwrite vs Convex](/alternative-to/convex)
+- [Appwrite Managed PostgreSQL](/products/postgres)
+- [BaaS vs custom backend](/blog/post/baas-vs-custom-backend)

@@ -45,6 +45,9 @@ Below is a list of the available commands in the Appwrite CLI. You can get more 
 * `terminal [options]`
 * The terminal command opens your projects in an interactive, keyboard-driven interface to browse resources, query rows, execute functions, and watch usage. Learn more about the [terminal interface](/docs/tooling/command-line/terminal).
 ---
+* `zero [directory]`
+* The zero command creates an Appwrite Zero project without an account, so you or your agent can start building right away and claim the project to keep it. Learn more about the [zero command](/docs/tooling/command-line/zero).
+---
 {% /table %}
 
 ## Account commands {% #account-commands %}

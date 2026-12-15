@@ -8,6 +8,7 @@ use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Telemetry\Adapter\None as NoTelemetry;
 use Utopia\Telemetry\Histogram;
 use Utopia\Telemetry\UpDownCounter;
+use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Validator;
@@ -715,6 +716,7 @@ class Http
     protected function getArguments(Hook $hook, array $values, array $requestParams, ?Route $route = null): array
     {
         $arguments = [];
+        /** @var array<string, mixed> $param */
         foreach ($hook->getParams() as $key => $param) { // Get value from route or request object
             $requestKey = $key;
             if (!\array_key_exists($key, $requestParams) && !empty($param['aliases'])) {
@@ -763,6 +765,7 @@ class Http
                 }
 
                 if ($paramExists) {
+                    $value = $this->toAssoc($param, $value);
                     $this->validate($key, $param, $value);
                     $value = $this->coerce($param, $value);
                 }
@@ -804,30 +807,31 @@ class Http
      */
     public function run(Request $request, Response $response): static
     {
-        $this->activeRequests->add(1, [
+        // Read before the request is handled: a handler may dispatch a sub-request
+        // that rewrites this one's method and URI (e.g. a GraphQL resolver).
+        $active = [
             'http.request.method' => $request->getMethod(),
             'url.scheme' => $request->getProtocol(),
-        ]);
+        ];
+        // OTel semantics: http.route is the matched route template, or
+        // unset when no template applies (wildcard / no match).
+        $route = $this->match($request)?->route->getPath() ?: null;
+
+        $this->activeRequests->add(1, $active);
 
         $start = microtime(true);
         $result = $this->runInternal($request, $response);
 
         $requestDuration = microtime(true) - $start;
         $attributes = [
-            'url.scheme' => $request->getProtocol(),
-            'http.request.method' => $request->getMethod(),
-            // OTel semantics: http.route is the matched route template, or
-            // unset when no template applies (wildcard / no match).
-            'http.route' => ($this->match($request)?->route->getPath() ?: null),
+            ...$active,
+            'http.route' => $route,
             'http.response.status_code' => $response->getStatusCode(),
         ];
         $this->requestDuration->record($requestDuration, $attributes);
         $this->requestBodySize->record($request->getSize(), $attributes);
         $this->responseBodySize->record($response->getSize(), $attributes);
-        $this->activeRequests->add(-1, [
-            'http.request.method' => $request->getMethod(),
-            'url.scheme' => $request->getProtocol(),
-        ]);
+        $this->activeRequests->add(-1, $active);
 
         return $result;
     }
@@ -911,6 +915,27 @@ class Http
         if (!$validator->isValid($value)) {
             throw new Exception('Invalid `' . $key . '` param: ' . $validator->getDescription(), 400);
         }
+    }
+
+    /**
+     * The request keeps an empty JSON object as `stdClass` so routes can tell `{}`
+     * from `[]`, but an `Assoc` param is a PHP array, where both are `[]`.
+     *
+     * @param  array<string, mixed>  $param
+     */
+    private function toAssoc(array $param, mixed $value): mixed
+    {
+        if (!$value instanceof \stdClass) {
+            return $value;
+        }
+
+        $validator = $this->resolveValidator($param);
+
+        while ($validator instanceof Nullable) {
+            $validator = $validator->getValidator();
+        }
+
+        return $validator instanceof Assoc ? (array) $value : $value;
     }
 
     /**

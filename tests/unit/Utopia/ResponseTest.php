@@ -9,6 +9,7 @@ use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filters\V28;
 use Appwrite\Utopia\Response\Filters\V29;
 use Appwrite\Utopia\Response\Filters\V30;
+use Appwrite\Utopia\Response\Model\MFAChallengeSecret;
 use Appwrite\Utopia\Response\Model\Project as ProjectModel;
 use Appwrite\Utopia\Response\Model\Provider as ProviderModel;
 use Exception;
@@ -226,6 +227,28 @@ final class ResponseTest extends TestCase
         $this->assertArrayHasKey('boolean', $single);
         $this->assertArrayHasKey('required', $single);
         $this->assertArrayNotHasKey('hidden', $single);
+    }
+
+    public function testChallengeCodeIsHiddenWithCredentials(): void
+    {
+        $this->response->setModel(new MFAChallengeSecret());
+        $challenge = new Document([
+            '$id' => 'challenge',
+            '$createdAt' => '2026-01-01T00:00:00.000+00:00',
+            'userId' => 'user',
+            'expire' => '2026-01-01T00:15:00.000+00:00',
+            'code' => '446372',
+        ]);
+
+        $output = $this->response->output(clone $challenge, Response::MODEL_MFA_CHALLENGE_SECRET);
+        $this->assertSame('446372', $output['code']);
+
+        // A caller that may read users but not change them (users.read without users.write)
+        // must not receive a code that passes the user's second factor.
+        $this->response->setHideCredentials(true);
+        $output = $this->response->output(clone $challenge, Response::MODEL_MFA_CHALLENGE_SECRET);
+        $this->assertSame('', $output['code']);
+        $this->assertSame('challenge', $output['$id']);
     }
 
     public function testResponseModelNested(): void

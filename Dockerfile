@@ -1,8 +1,4 @@
-FROM composer:2 AS composer
-
-# Distrust the compromised eMudhra chains before downloading dependencies.
-RUN apk add --no-cache 'ca-certificates>=20261020-r0' 'ca-certificates-bundle>=20261020-r0' && \
-    update-ca-certificates
+FROM composer:2.11.2@sha256:50ea4d33fdcde1adb0f045547295faa1548b33872e5f789dae5b02ce2fb5de93 AS composer
 
 ARG TESTING=false
 ENV TESTING=$TESTING
@@ -16,10 +12,10 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.4.2@sha256:e406c68a646c5341bae22243f4fce780a940b0aed0605fb465ecd2395462b4d5 AS ffmpeg
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
 
-# Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
-# Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
+# The FFmpeg line packages/video is written against (docs/design.md).
+# Alpine's apk ffmpeg is an older line.
 # GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
 # a presigned URL, and without a TLS library ffmpeg has no https at all.
 # Cloned from the GitHub mirror at the release tag, like every other pinned source
@@ -51,23 +47,40 @@ RUN apk add --no-cache \
     && rm -rf /tmp/ffmpeg
 
 # The utopia extension, built against the base image's own PHP headers and
-# libheif so the ABI matches. Alpine's Rust is older than the workspace needs.
-FROM appwrite/base:2.4.2@sha256:e406c68a646c5341bae22243f4fce780a940b0aed0605fb465ecd2395462b4d5 AS extension-build
-
-RUN apk add --no-cache rustup clang-dev libheif-dev build-base && \
-    rustup-init -y --profile minimal --default-toolchain 1.97.1
+# libheif so the ABI matches. The recipe is crates/extension/build.sh.
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS extension-toolchain
 
 WORKDIR /usr/local/src
+
+COPY rust-toolchain.toml ./
+COPY crates/extension/build.sh /tmp/
+RUN /tmp/build.sh toolchain
+
+FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
 
-RUN . "$HOME/.cargo/env" && \
-    cargo build --release --locked -p utopia-extension && \
-    strip target/release/libutopia.so
+# Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
+ARG UTOPIA_EXTENSION_VERSION=""
+# Unset, Cargo.toml's release profile applies. CI sets them on pull requests that change Rust.
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
-FROM appwrite/base:2.4.2@sha256:e406c68a646c5341bae22243f4fce780a940b0aed0605fb465ecd2395462b4d5 AS base
+# The target directory and crate downloads stay out of the layer, so the layer cache holds only the library.
+RUN --mount=type=cache,target=/usr/local/src/target \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
+    crates/extension/build.sh && cp target/release/libutopia.so /usr/local/src/libutopia.so
+
+# The extension on its own, published as appwrite/utopia-extension so PHP services outside this
+# image (Edge, DNS) can load the same build: COPY --from=appwrite/utopia-extension:<version>
+# /utopia.so. See crates/extension/README.md.
+FROM scratch AS extension
+
+COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
+
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -153,7 +166,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/interval && \
     chmod +x /usr/local/bin/maintenance &&  \
     chmod +x /usr/local/bin/migrate && \
-    chmod +x /usr/local/bin/stats-resources && \
     chmod +x /usr/local/bin/realtime && \
     chmod +x /usr/local/bin/mqtt && \
     chmod +x /usr/local/bin/schedule && \
@@ -172,9 +184,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/usage-setup && \
     chmod +x /usr/local/bin/vars && \
     chmod +x /usr/local/bin/queue-retry && \
-    chmod +x /usr/local/bin/queue-count-failed && \
-    chmod +x /usr/local/bin/queue-count-processing && \
-    chmod +x /usr/local/bin/queue-count-success && \
     chmod +x /usr/local/bin/worker && \
     chmod +x /usr/local/bin/worker-alerts && \
     chmod +x /usr/local/bin/worker-builds && \
@@ -183,9 +192,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-executions && \
-    chmod +x /usr/local/bin/worker-functions && \
-    chmod +x /usr/local/bin/worker-mails && \
     chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
@@ -197,8 +203,9 @@ RUN chmod +x /usr/local/bin/doctor && \
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
 
-# Registers Utopia\Image\Canvas; see crates/extension/README.md.
-COPY --from=extension-build /usr/local/src/target/release/libutopia.so /usr/local/lib/php/utopia.so
+# Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
+# build it tested with --build-context extension=<dir holding utopia.so>.
+COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
@@ -212,7 +219,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.4.2-xdebug@sha256:4145a1b8bbc2762df5d246709821330972d43176ffa7f9a0e9b19bfbda5c19c9 AS xdebug
+FROM appwrite/base:2.7.0-xdebug@sha256:4afa822287c61cbc2d20d4f7566013b957ac96f0b9a1a0d91f0147a4e3677e0b AS xdebug
 
 FROM base AS development
 

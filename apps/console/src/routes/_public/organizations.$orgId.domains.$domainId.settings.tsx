@@ -1,6 +1,6 @@
 import { View } from '@/components/pages/organizations/$orgId/domains/$domainId/View'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { fetchDomain, fetchOrganizations } from '@/lib/react-query/hooks'
+import { fetchDomain, organizationsQueryOptions } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
 import { getAppwriteErrorInfo } from '@/lib/utils/error-formatting'
 import { canAccessOrganizationDomains } from '@/lib/console-rbac-loader'
@@ -10,13 +10,6 @@ const STALE_TIME = 30 * 1000
 export const Route = createFileRoute(
   '/_public/organizations/$orgId/domains/$domainId/settings',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -47,11 +40,7 @@ export const Route = createFileRoute(
             return undefined
           throw error
         }),
-      queryClient.fetchQuery({
-        queryKey: ['organizations', 'console'],
-        queryFn: fetchOrganizations,
-        staleTime: STALE_TIME,
-      }),
+      queryClient.ensureQueryData(organizationsQueryOptions()),
     ])
     const domain = queryClient.getQueryData<{ domain?: string }>([
       'domain',
@@ -59,6 +48,13 @@ export const Route = createFileRoute(
     ])
     return { domain }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
+      },
+    ],
+  }),
   component: DomainDetailPage,
 })
 

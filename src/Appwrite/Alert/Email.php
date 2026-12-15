@@ -55,6 +55,22 @@ readonly class Email
             ?? ($this->firing() ? '[Firing] ' : '[Resolved] ') . $this->rule . ($this->place === '' ? '' : ' · ' . $this->place);
     }
 
+    /**
+     * The email thread of the alert `$alertId`: every email of the alert shares
+     * its reference, and the resolution replies under the firing's subject, so
+     * mail clients show it as an answer to the firing it ends.
+     *
+     * @return array{id: string, subject: string, reply: bool}
+     */
+    public function thread(string $alertId): array
+    {
+        return [
+            'id' => 'alert.' . $alertId,
+            'subject' => $this->wording->subject ?? '[Firing] ' . $this->rule . ($this->place === '' ? '' : ' · ' . $this->place),
+            'reply' => !$this->firing(),
+        ];
+    }
+
     public function heading(): string
     {
         if ($this->wording->heading !== null) {

@@ -23,7 +23,19 @@ Your Appwrite installation has several components that need backing up:
 
 # Database backups {% #database-backup %}
 
-Appwrite supports MariaDB and MongoDB as database backends. Use the backup method that matches your installation.
+Appwrite supports PostgreSQL, MariaDB and MongoDB as database backends. PostgreSQL is the default. Use the backup method that matches your installation.
+
+## PostgreSQL backups {% #postgresql-backup %}
+
+Use `pg_dump` for PostgreSQL installations:
+
+```bash
+# Create database backup
+docker compose exec -T postgresql sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom' > ./dump.pgdump
+
+# Restore (fresh installation only)
+docker compose exec -T postgresql sh -c 'exec pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < dump.pgdump
+```
 
 ## MariaDB backups {% #mariadb-backup %}
 
@@ -65,9 +77,14 @@ Appwrite uses these Docker volumes:
 - `appwrite-functions` - Function code
 - `appwrite-builds` - Build artifacts
 - `appwrite-sites` - Static sites
+- `appwrite-videos` - Transcoded videos, captions and thumbnails
+- `appwrite-imports` - Files uploaded for CSV imports
 - `appwrite-certificates` - SSL certificates
 - `appwrite-config` - Configuration
 - `appwrite-cache` and `appwrite-redis` - Cache data
+- `appwrite-clickhouse` - Usage stats and execution logs
+- `appwrite-models` - Embedding model files
+- `appwrite-postgresql` - Database files (PostgreSQL installations)
 - `appwrite-mariadb` - Database files (MariaDB installations)
 - `appwrite-mongodb` - Database files (MongoDB installations)
 

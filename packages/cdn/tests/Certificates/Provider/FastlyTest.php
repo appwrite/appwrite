@@ -406,27 +406,64 @@ final class FastlyTest extends TestCase
         $this->assertCount(2, $client->calls);
     }
 
-    public function testDeleteRemovesVersionlessSubscriptionAndDomain(): void
+    public function testDeleteRemovesVersionlessSubscriptionBeforeDomain(): void
     {
         $client = new TestClient([
             $this->json('{"data":[{"id":"domain_1","fqdn":"example.com","service_id":"service_1"}]}'),
-            new Response(204),
             $this->json('{"data":[{"id":"sub_1","attributes":{"state":"issued"}}]}'),
+            new Response(204),
             new Response(204),
         ]);
 
         new Fastly('token', 'service_1', client: $client)->deleteCertificate('example.com');
 
-        $this->assertSame('DELETE', $client->calls[1]['method']);
-        $this->assertSame('https://api.fastly.com/domain-management/v1/domains/domain_1', $client->calls[1]['url']);
+        $this->assertCount(4, $client->calls);
+        $this->assertSame('DELETE', $client->calls[2]['method']);
+        $this->assertSame('https://api.fastly.com/tls/subscriptions/sub_1?force=true', $client->calls[2]['url']);
         $this->assertSame('DELETE', $client->calls[3]['method']);
-        $this->assertSame('https://api.fastly.com/tls/subscriptions/sub_1?force=true', $client->calls[3]['url']);
+        $this->assertSame('https://api.fastly.com/domain-management/v1/domains/domain_1', $client->calls[3]['url']);
     }
 
-    public function testFailedVersionlessDomainDeletionLeavesTlsSubscriptionUntouched(): void
+    public function testFailedTlsDeletionLeavesVersionlessDomainUntouched(): void
     {
         $client = new TestClient([
             $this->json('{"data":[{"id":"domain_1","fqdn":"example.com","service_id":"service_1"}]}'),
+            $this->json('{"data":[{"id":"sub_1","attributes":{"state":"issued"}}]}'),
+            $this->json('{"msg":"server error"}', 500),
+        ]);
+
+        try {
+            new Fastly('token', 'service_1', client: $client)->deleteCertificate('example.com');
+            $this->fail('Expected TLS subscription deletion to fail.');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('Failed to delete Fastly TLS subscription', $error->getMessage());
+        }
+
+        $this->assertCount(3, $client->calls);
+        $this->assertSame('https://api.fastly.com/tls/subscriptions/sub_1?force=true', $client->calls[2]['url']);
+    }
+
+    public function testRetryAfterFailedDomainDeletionDeletesTheDomain(): void
+    {
+        // The first attempt removed the subscription, then the domain delete failed
+        $client = new TestClient([
+            $this->json('{"data":[{"id":"domain_1","fqdn":"example.com","service_id":"service_1"}]}'),
+            $this->json('{"data":[]}'),
+            new Response(204),
+        ]);
+
+        new Fastly('token', 'service_1', client: $client)->deleteCertificate('example.com');
+
+        $this->assertCount(3, $client->calls);
+        $this->assertSame('DELETE', $client->calls[2]['method']);
+        $this->assertSame('https://api.fastly.com/domain-management/v1/domains/domain_1', $client->calls[2]['url']);
+    }
+
+    public function testFailedVersionlessDomainDeletionThrows(): void
+    {
+        $client = new TestClient([
+            $this->json('{"data":[{"id":"domain_1","fqdn":"example.com","service_id":"service_1"}]}'),
+            $this->json('{"data":[]}'),
             $this->json('{"msg":"domain is still active"}', 409),
         ]);
 
@@ -437,8 +474,7 @@ final class FastlyTest extends TestCase
             $this->assertStringContainsString('delete Fastly domain', $error->getMessage());
         }
 
-        $this->assertCount(2, $client->calls);
-        $this->assertSame('https://api.fastly.com/domain-management/v1/domains/domain_1', $client->calls[1]['url']);
+        $this->assertCount(3, $client->calls);
     }
 
     public function testVersionlessDomainOwnedByAnotherServiceIsNotDeleted(): void

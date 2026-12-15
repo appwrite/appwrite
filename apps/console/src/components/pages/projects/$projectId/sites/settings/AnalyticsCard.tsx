@@ -1,17 +1,13 @@
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
 import { useT } from '@/lib/i18n/translate'
+import { useUpdateSiteAnalytics } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-
-const codeClassName =
-  'rounded bg-muted/80 px-1.5 py-0.5 font-mono text-[12px] text-foreground/90'
 
 interface AnalyticsCardProps {
   projectId: string | null | undefined
@@ -21,40 +17,26 @@ interface AnalyticsCardProps {
 
 export function AnalyticsCard({ projectId, siteId, site }: AnalyticsCardProps) {
   const t = useT()
-  const queryClient = useQueryClient()
   const [enabled, setEnabled] = useSyncStateFromServer(
     site?.analyticsEnabled ?? false,
   )
+  const updateAnalyticsMutation = useUpdateSiteAnalytics(projectId, siteId)
 
-  const updateAnalyticsMutation = useMutation({
-    mutationFn: async (nextEnabled: boolean) => {
-      if (!projectId || !siteId)
-        throw new Error('Project ID and Site ID are required')
-      return await sdk
-        .forProject(projectId)
-        .sites.updateAnalytics({ siteId, enabled: nextEnabled })
-    },
-    onSuccess: (updated) => {
-      toast.success(
-        updated.analyticsEnabled
-          ? t('Analytics enabled')
-          : t('Analytics disabled'),
-      )
-      queryClient.setQueryData(['site', 'project', projectId, siteId], updated)
-      queryClient.invalidateQueries({
-        queryKey: ['sites', 'project', projectId],
-      })
-      // Turning analytics on can create the site's property.
-      queryClient.invalidateQueries({
-        queryKey: ['analytics', 'properties', projectId],
-      })
-    },
-    onError: (error: unknown) => {
-      // The switch would otherwise keep reading as on while the server value is off.
-      setEnabled(site?.analyticsEnabled ?? false)
-      toast.error(getErrorMessage(error, t('Failed to update analytics')))
-    },
-  })
+  const update = () =>
+    updateAnalyticsMutation.mutate(enabled, {
+      onSuccess: (updated) => {
+        toast.success(
+          updated.analyticsEnabled
+            ? t('Analytics enabled')
+            : t('Analytics disabled'),
+        )
+      },
+      onError: (error: unknown) => {
+        // The switch would otherwise keep reading as on while the server value is off.
+        setEnabled(site?.analyticsEnabled ?? false)
+        toast.error(getErrorMessage(error, t('Failed to update analytics')))
+      },
+    })
 
   const propertyId = site?.analyticsPropertyId
   const hasChanges = enabled !== (site?.analyticsEnabled ?? false)
@@ -99,30 +81,13 @@ export function AnalyticsCard({ projectId, siteId, site }: AnalyticsCardProps) {
             className="shrink-0"
           />
         </div>
-        {enabled && projectId ? (
-          <div className="mt-4 rounded-lg border border-border bg-muted/30 px-4 py-3">
-            <p className="text-[12px] text-muted-foreground">
-              {t(
-                'If your site sets a Content-Security-Policy, in a header or a <meta> tag, add these sources. Otherwise the browser blocks the tracker and no data is recorded.',
-              )}
-            </p>
-            <div className="mt-2 flex flex-col items-start gap-1.5">
-              <code className={codeClassName}>
-                script-src https://sdk.appwrite.io
-              </code>
-              <code className={codeClassName}>
-                connect-src {new URL(getProjectApiEndpoint(projectId)).origin}
-              </code>
-            </div>
-          </div>
-        ) : null}
       </div>
       <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between gap-4">
         <Button
           size="sm"
           className="h-9 text-[13px]"
           disabled={!hasChanges || updateAnalyticsMutation.isPending}
-          onClick={() => updateAnalyticsMutation.mutate(enabled)}
+          onClick={update}
         >
           {t('Update')}
         </Button>

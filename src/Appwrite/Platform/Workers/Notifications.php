@@ -2,7 +2,8 @@
 
 namespace Appwrite\Platform\Workers;
 
-use Ahc\Jwt\JWT;
+use Appwrite\Alert\Acknowledgements;
+use Appwrite\Alert\Change;
 use Appwrite\Alert\Unsubscribe;
 use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\PublicHostname;
@@ -248,6 +249,11 @@ class Notifications extends Action
         Span::add('type', $type);
 
         $subject = $payload['subject'] ?? '';
+        $thread = \is_array($payload['thread'] ?? null) ? $payload['thread'] : [];
+        // A reply keeps its thread's subject: mail clients only file a reply under a subject they already hold.
+        if (($thread['reply'] ?? false) === true && ($thread['subject'] ?? '') !== '') {
+            $subject = 'Re: ' . $thread['subject'];
+        }
         $variables = $payload['variables'] ?? [];
         $variables = \array_merge($variables, $payload['templateParams'] ?? []);
         $variables['host'] = $platform['consoleUrl'] ?? '';
@@ -325,12 +331,6 @@ class Notifications extends Action
 
         $body = $bodyTemplate->render();
 
-        $recipientHash = self::buildRecipientHash($recipient);
-        $trackingSecret = System::getEnv('_APP_NOTIFICATIONS_TRACKING_SECRET');
-        if ($messageId !== '' && !empty($trackingSecret)) {
-            $body = $this->injectTrackingLogo($body, $messageId, $recipient['channel'], $recipientHash, $project, $trackingSecret);
-        }
-
         $defaultFromEmail = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM);
         $defaultFromName = \urldecode(System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'));
 
@@ -372,6 +372,18 @@ class Notifications extends Action
             ];
         }
 
+        $headers = \is_array($payload['headers'] ?? null) ? $payload['headers'] : [];
+        // Every email of a thread references the same ID, which mail clients group by. No email
+        // carries it as its own Message-ID, which providers such as SES overwrite; the platform's
+        // domain keeps it the same when a project's SMTP changes mid-thread.
+        if (($thread['id'] ?? '') !== '') {
+            $reference = '<' . $thread['id'] . '@' . \substr($defaultFromEmail, (int) \strrpos($defaultFromEmail, '@') + 1) . '>';
+            $headers['References'] = $reference;
+            if (($thread['reply'] ?? false) === true) {
+                $headers['In-Reply-To'] = $reference;
+            }
+        }
+
         try {
             $emailMessage = new EmailMessage(
                 to: [['email' => $address, 'name' => $name]],
@@ -383,7 +395,7 @@ class Notifications extends Action
                 replyToEmail: $replyTo,
                 attachments: $attachments,
                 html: true,
-                headers: \is_array($payload['headers'] ?? null) ? $payload['headers'] : [],
+                headers: $headers,
             );
             $emailMessage
                 ->setOrigin(MESSAGE_SEND_TYPE_INTERNAL)
@@ -479,14 +491,27 @@ class Notifications extends Action
             $consoleRecipient['recipientHash'] = $recipientHash;
         }
 
+        // A monitor alert's push names the alert, so the bell keeps one notification per alert that it
+        // can open and acknowledge. Unless the message names a type, its severity is the notification's type, as the
+        // bell draws one icon per type. A notification about an organization, such as billing, names it as its team.
+        $data = \array_map('strval', $payload['push']['data'] ?? []);
+        $alert = ($data['type'] ?? '') === 'alert' ? $data : [];
+        $team = $recipient['parentResourceType'] === RESOURCE_TYPE_TEAMS ? $recipient['parentResourceId'] : null;
+        $teamId = ($alert['organizationId'] ?? '') ?: $team;
+
         $consoleMessage = new ConsoleMessage(
             recipients: [$consoleRecipient],
             title: $title,
             body: $body,
-            type: $payload['type'] ?? 'info',
+            type: ($payload['type'] ?? '') ?: (($alert['severity'] ?? '') ?: 'info'),
             messageId: $messageId !== '' ? $messageId : null,
             projectId: $project->getId(),
-            projectInternalId: $project->getSequence(),
+            projectInternalId: self::internalId($project),
+            teamId: $teamId,
+            subjectType: ($alert['alertId'] ?? '') !== '' ? RESOURCE_TYPE_ALERTS : '',
+            subjectId: $alert['alertId'] ?? '',
+            status: $alert['status'] ?? '',
+            teamInternalId: $team !== null && $teamId === $team ? $recipient['parentResourceInternalId'] : null,
         );
 
         $adapter = new ConsoleAdapter($dbForPlatform);
@@ -495,6 +520,18 @@ class Notifications extends Action
         if (($result['deliveredTo'] ?? 0) === 0) {
             $error = $result['results'][0]['error'] ?? 'unknown error';
             throw new Exception('Console alert delivery failed: ' . $error);
+        }
+
+        // An alert acknowledged while its firing notice waited in the queue shows acknowledged. Read after writing, so an
+        // acknowledgement made meanwhile either finds the notification or is seen here. Only ever marks it acknowledged,
+        // as a stale read must not undo an acknowledgement made since.
+        if (($alert['status'] ?? '') === Change::Firing->value) {
+            $firing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument('monitorAlerts', $alert['alertId'] ?? ''));
+            if ($firing->getAttribute('acknowledgedAt') !== null) {
+                // A late delivery can mark only its own recipient's row read.
+                $readerId = $recipient['resourceId'] === $firing->getAttribute('acknowledgedBy') ? $recipient['resourceId'] : '';
+                (new Acknowledgements($dbForPlatform))->updateNotifications($firing, $readerId);
+            }
         }
 
         return $alertId;
@@ -797,7 +834,7 @@ class Notifications extends Action
             '$permissions' => $permissions,
             'messageId' => $messageId,
             'recipientHash' => $recipientHash,
-            'type' => $payload['type'] ?? 'info',
+            'type' => ($payload['type'] ?? '') ?: 'info',
             'channel' => $channel,
             'projectId' => $project->getId(),
             'projectInternalId' => self::internalId($project),
@@ -955,38 +992,5 @@ class Notifications extends Action
     private static function internalId(Document $project): string
     {
         return $project->getId() === 'console' ? '0' : (string) $project->getSequence();
-    }
-
-    /**
-     * Splice a visible tracking logo before the last `</body>` tag (or
-     * append at the end if the body has no closing tag). The logo URL
-     * carries a signed JWT identifying the notification recipient, which the
-     * `/v1/notifications/logos/appwrite` endpoint verifies before marking
-     * the notification as read and recording view timestamps.
-     */
-    private function injectTrackingLogo(string $body, string $messageId, string $channel, string $recipientHash, Document $project, string $trackingSecret): string
-    {
-        $jwt = (new JWT($trackingSecret, 'HS256', NOTIFICATION_TRACKING_JWT_TTL, 0))
-            ->encode([
-                'messageId' => $messageId,
-                'channel' => $channel,
-                'recipientHash' => $recipientHash,
-                'projectId' => $project->getId(),
-                'projectInternalId' => self::internalId($project),
-                'purpose' => 'notification_track',
-            ]);
-
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'disabled' ? 'http' : 'https';
-        $hostname = System::getEnv('_APP_DOMAIN', 'localhost');
-
-        $logoUrl = $protocol . '://' . $hostname . '/v1/notifications/logos/appwrite?jwt=' . \urlencode($jwt);
-        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="120" height="28" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
-
-        // Case-insensitive splice before the LAST </body>.
-        if (\preg_match('/<\/body\s*>(?!.*<\/body\s*>)/is', $body)) {
-            return \preg_replace('/<\/body\s*>(?!.*<\/body\s*>)/is', $logo . '$0', $body, 1) ?? ($body . $logo);
-        }
-
-        return $body . $logo;
     }
 }

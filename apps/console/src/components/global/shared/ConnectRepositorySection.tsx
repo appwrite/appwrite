@@ -6,7 +6,7 @@
  * and after-selection summary with optional branch/root directory.
  */
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, type ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
@@ -97,6 +97,8 @@ export interface ConnectRepositorySectionProps {
   emptyStateTitle?: string
   emptyStateDescription?: string
   className?: string
+  /** More repository options, shown under the branch and root directory */
+  children?: ReactNode
 }
 
 export function ConnectRepositorySection({
@@ -121,6 +123,7 @@ export function ConnectRepositorySection({
   emptyStateTitle = 'Connect Git repository',
   emptyStateDescription = 'Create and deploy with a connected git repository.',
   className,
+  children,
 }: ConnectRepositorySectionProps) {
   const t = useT()
   const {
@@ -283,7 +286,7 @@ export function ConnectRepositorySection({
     }
   }
 
-  const handleConnectExisting = (repo: Models.ProviderRepositoryFramework) => {
+  const handleConnectExisting = (repo: Models.ProviderRepository) => {
     onValueChange({
       installationId: selectedInstallationId,
       providerRepositoryId: repo.id,
@@ -376,7 +379,7 @@ export function ConnectRepositorySection({
             </Button>
           </div>
         </div>
-        {showBranchAndRoot && (
+        {showBranchAndRoot && projectId && (
           <>
             <div className="border-t border-border" />
             <div className="px-6 py-4 space-y-4">
@@ -402,6 +405,7 @@ export function ConnectRepositorySection({
                 description={rootDirectoryDescription}
                 placeholder="./"
               />
+              {children}
             </div>
           </>
         )}
@@ -594,11 +598,7 @@ export function ConnectRepositorySection({
             installations={installations}
             selectedInstallationId={selectedInstallationId}
             onInstallationChange={setSelectedInstallationId}
-            onRepositorySelect={
-              handleConnectExisting as (
-                repo: Models.ProviderRepositoryFramework,
-              ) => void
-            }
+            onRepositorySelect={handleConnectExisting}
             mode="create"
             detectionType={
               detectionType === VCSDetectionType.Runtime

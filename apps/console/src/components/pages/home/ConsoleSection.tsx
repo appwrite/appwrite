@@ -12,10 +12,13 @@ import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 
-/** Bump with the hero screenshots so caches refetch. */
-const CONSOLE_IMAGE_CACHE_BUST = '20260729'
-const CONSOLE_LIGHT_SRC = `/images/heroes/console-app-light.avif?v=${CONSOLE_IMAGE_CACHE_BUST}`
-const CONSOLE_DARK_SRC = `/images/heroes/console-app-dark.avif?v=${CONSOLE_IMAGE_CACHE_BUST}`
+import {
+  HOME_HERO_DARK_SRC,
+  HOME_HERO_DARK_SRCSET,
+  HOME_HERO_LIGHT_SRC,
+  HOME_HERO_LIGHT_SRCSET,
+  HOME_HERO_SIZES,
+} from './head'
 
 const FEATURES: { icon: LucideIcon; title: string; description: string }[] = [
   {
@@ -57,7 +60,7 @@ export function ConsoleSection() {
           </p>
           <h2 className="font-aeonik-pro mt-3 text-balance text-[36px] font-normal leading-none tracking-tight text-foreground sm:text-[48px]">
             {t('One control room for the whole factory')}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-balance text-[14px] leading-6 text-muted-foreground sm:text-[15px] sm:leading-7">
             {t(
@@ -142,22 +145,26 @@ export function ConsoleSection() {
             </div>
             <div className="relative z-10 aspect-[148/65] w-full overflow-hidden">
               <img
-                src={CONSOLE_LIGHT_SRC}
+                src={HOME_HERO_LIGHT_SRC}
+                srcSet={HOME_HERO_LIGHT_SRCSET}
+                sizes={HOME_HERO_SIZES}
                 alt={homeCopy.heroImageAlt}
                 width={1920}
                 height={1234}
                 loading="lazy"
                 decoding="async"
-                className="block h-full w-full rounded-t-md object-cover object-top opacity-90 dark:hidden sm:rounded-t-lg"
+                className="block h-full w-full rounded-t-md object-cover object-top opacity-90 sm:rounded-t-lg dark:hidden"
               />
               <img
-                src={CONSOLE_DARK_SRC}
+                src={HOME_HERO_DARK_SRC}
+                srcSet={HOME_HERO_DARK_SRCSET}
+                sizes={HOME_HERO_SIZES}
                 alt={homeCopy.heroImageAlt}
                 width={1920}
                 height={1234}
                 loading="lazy"
                 decoding="async"
-                className="hidden h-full w-full rounded-t-md object-cover object-top opacity-90 dark:block sm:rounded-t-lg"
+                className="hidden h-full w-full rounded-t-md object-cover object-top opacity-90 sm:rounded-t-lg dark:block"
               />
             </div>
           </div>

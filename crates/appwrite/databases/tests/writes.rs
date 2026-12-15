@@ -1,0 +1,870 @@
+//! The single document writes as their callers see them: `POST .../documents`,
+//! single PUT, PATCH (including numeric changes) and DELETE, and their TablesDB
+//! names (`Modules/Databases/Http/Databases/Collections/Documents/*.php`,
+//! which `TablesDB/Tables/Rows/*.php` extend). Each case mirrors one of PHP's E2E cases
+//! (`tests/e2e/Services/Databases`).
+
+mod support;
+
+use serde_json::{Value as Json, json};
+use support::{
+    ADA, Answer, BOB, Column, Seeded, Stack, collection_of, column, document, key, messages, relationship,
+    remove_databases, send_json, set_encryption_key, settle, stack,
+};
+use utopia_database::relationship::RelationshipDeleteAction;
+use utopia_database::{Attribute, Document, Relationship, Value};
+
+const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
+const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
+const PEOPLE: &str = "/v1/tablesdb/tables/tables/people/rows";
+
+fn write_key() -> String {
+    key(&["documents.read", "documents.write", "rows.read", "rows.write"])
+}
+
+async fn call(stack: &Stack, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> Answer {
+    send_json(&stack.platform, method, target, headers, Some(&body)).await
+}
+
+async fn keyed(stack: &Stack, method: &str, target: &str, body: Json) -> Answer {
+    let key = write_key();
+    call(stack, method, target, &[("x-appwrite-key", &key)], body).await
+}
+
+/// The realtime messages published since the last call.
+fn realtime(stack: &Stack) -> Vec<Json> {
+    let published = messages(&stack.sent, "PUBLISH", "realtime");
+    stack.sent.lock().unwrap().retain(|args| !(args.len() == 3 && args[0].eq_ignore_ascii_case("PUBLISH")));
+    published
+}
+
+/// `testCreateDocument`: a key creates a document, answered with 201 and as `getDocument` reads
+/// it, metered as one write against its database.
+#[utopia_async::test]
+async fn a_key_creates_a_document() {
+    let stack = stack("create-document").await;
+    let created = keyed(
+        &stack,
+        "POST",
+        BOOKS,
+        json!({"documentId": "b3", "data": {"title": "Persuasion", "pages": 249, "tags": ["novel"]}}),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    assert_eq!(created.body["$id"], "b3");
+    assert_eq!(created.body["title"], "Persuasion");
+    assert_eq!(created.body["pages"], 249);
+    assert_eq!(created.body["$databaseId"], "legacy");
+    assert_eq!(created.body["$collectionId"], "books");
+    assert_eq!(created.body["$permissions"], json!([]));
+    assert!(created.body["$sequence"].is_string(), "{}", created.raw);
+    assert!(created.body.get("$collection").is_none());
+    let key = write_key();
+    let read = stack.get(&format!("{BOOKS}/b3"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(read.status, 200);
+    assert_eq!(read.body["title"], "Persuasion");
+    let usage = stack.usage().await;
+    let writes: Vec<_> = usage.iter().filter(|m| m.0 == "databases.operations.writes").collect();
+    assert_eq!(writes.len(), 1, "{usage:?}");
+    assert_eq!(writes[0].1, 1);
+    assert_eq!((writes[0].2.as_str(), writes[0].3.as_str()), ("database", "legacy"));
+    remove_databases("create-document");
+}
+
+#[utopia_async::test]
+async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+    let stack = stack("form-text").await;
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str())];
+    let form = "application/x-www-form-urlencoded";
+    let update = format!("{BOOKS}/b1");
+    for (method, path, body) in
+        [("POST", BOOKS, &b"documentId=b3&data[title]=caf%E9"[..]), ("PATCH", update.as_str(), b"data[title]=caf%E9")]
+    {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
+    assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");
+
+    let valid = support::send_raw(&stack.platform, "PATCH", &update, &headers, form, b"data[title]=caf%EF%BF%BD").await;
+    assert_eq!(valid.status, 200, "{}", valid.raw);
+    assert_eq!(valid.body["title"], "caf\u{fffd}");
+    remove_databases("form-text");
+}
+
+/// `ID::unique()`: the document gets a generated ID; a second create of a taken ID is a 409 that
+/// names it.
+#[utopia_async::test]
+async fn unique_ids_and_duplicates() {
+    let stack = stack("create-unique").await;
+    let created = keyed(&stack, "POST", BOOKS, json!({"documentId": "unique()", "data": {"title": "Emma"}})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let id = created.body["$id"].as_str().unwrap();
+    assert_eq!(id.len(), 20, "{id}");
+    let again = keyed(&stack, "POST", BOOKS, json!({"documentId": "b1", "data": {"title": "Dune"}})).await;
+    assert_eq!(
+        again.error(),
+        (
+            409,
+            "document_already_exists",
+            409,
+            "Document with the requested ID 'b1' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."
+        )
+    );
+    let row = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r1", "data": {"name": "Ada"}})).await;
+    assert_eq!(row.kind(), "row_already_exists", "{}", row.raw);
+    remove_databases("create-unique");
+}
+
+/// `Create.php:174-194`: no data, and data without an ID, are refused as missing data.
+#[utopia_async::test]
+async fn a_create_without_data_or_id_is_refused() {
+    let stack = stack("create-missing").await;
+    let empty = keyed(&stack, "POST", BOOKS, json!({"documentId": "b9"})).await;
+    assert_eq!(
+        empty.error(),
+        (400, "document_missing_data", 400, "The document data is missing. Try again with document data populated")
+    );
+    let unnamed = keyed(&stack, "POST", BOOKS, json!({"data": {"title": "Dune"}})).await;
+    assert_eq!(
+        unnamed.error(),
+        (400, "document_missing_data", 400, "Document ID is required when creating a single document.")
+    );
+    let row = keyed(&stack, "POST", PEOPLE, json!({"data": {"name": "Ada"}})).await;
+    assert_eq!(row.error(), (400, "row_missing_data", 400, "Row ID is required when creating a single row."));
+    let invalid = keyed(&stack, "POST", BOOKS, json!({"documentId": "b9", "data": {"title": 5}})).await;
+    assert_eq!(invalid.kind(), "document_invalid_structure", "{}", invalid.raw);
+    let invalid = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r9", "data": {"unknown": "x"}})).await;
+    assert_eq!(invalid.kind(), "row_invalid_structure", "{}", invalid.raw);
+    remove_databases("create-missing");
+}
+
+/// What is not ported yet goes to PHP: several documents at once, and a transaction's writes.
+#[utopia_async::test]
+async fn bulk_and_staged_writes_are_left_to_php() {
+    let stack = stack("create-bulk").await;
+    let bulk = keyed(&stack, "POST", BOOKS, json!({"documents": [{"$id": "b8", "title": "Dune"}]})).await;
+    assert_eq!(bulk.status, 405, "{}", bulk.raw);
+    assert_eq!(bulk.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
+    let rows = keyed(&stack, "POST", PEOPLE, json!({"rows": [{"$id": "r8", "name": "Ada"}]})).await;
+    assert_eq!(rows.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
+    let staged =
+        keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"data": {"title": "Dune"}, "transactionId": "t1"})).await;
+    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    remove_databases("create-bulk");
+}
+
+/// `testUpdateDocument`: the attributes given change, the rest stay; the event, its mirrored
+/// table events and realtime channels go out.
+#[utopia_async::test]
+async fn a_key_updates_a_document() {
+    let stack = stack("update-document").await;
+    let updated = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"data": {"title": "Dune Messiah"}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    assert_eq!(updated.body["title"], "Dune Messiah");
+    assert_eq!(updated.body["pages"], 412);
+    assert_eq!(updated.body["$collectionId"], "books");
+    settle().await;
+    let published = realtime(&stack);
+    assert_eq!(published.len(), 1, "{published:?}");
+    let data = &published[0]["data"];
+    let events: Vec<&str> = data["events"].as_array().unwrap().iter().filter_map(Json::as_str).collect();
+    assert_eq!(events[0], "databases.legacy.collections.books.documents.b1.update");
+    assert_eq!(events[1], "databases.legacy.tables.books.rows.b1.update");
+    assert!(events.contains(&"databases.*.collections.*.documents.*.update"), "{events:?}");
+    assert!(events.contains(&"databases.*.tables.*.rows.*"), "{events:?}");
+    let channels: Vec<&str> = data["channels"].as_array().unwrap().iter().filter_map(Json::as_str).collect();
+    assert_eq!(
+        channels,
+        [
+            "documents",
+            "databases.legacy.collections.books.documents",
+            "databases.legacy.collections.books.documents.b1",
+            "rows",
+            "databases.legacy.tables.books.rows",
+            "databases.legacy.tables.books.rows.b1",
+            "tablesdb.legacy.tables.books.rows",
+            "tablesdb.legacy.tables.books.rows.b1",
+            "documents.update",
+            "databases.legacy.collections.books.documents.update",
+            "databases.legacy.collections.books.documents.b1.update",
+            "rows.update",
+            "databases.legacy.tables.books.rows.update",
+            "databases.legacy.tables.books.rows.b1.update",
+            "tablesdb.legacy.tables.books.rows.update",
+            "tablesdb.legacy.tables.books.rows.b1.update",
+        ]
+    );
+    assert_eq!(published[0]["roles"], json!(["users"]));
+    assert_eq!(data["payload"]["title"], "Dune Messiah");
+    remove_databases("update-document");
+}
+
+/// `Update.php:111-115` and `147-149`: nothing to change, and a missing document.
+#[utopia_async::test]
+async fn an_update_of_nothing_or_of_no_document_is_refused() {
+    let stack = stack("update-missing").await;
+    let nothing = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({})).await;
+    assert_eq!(nothing.kind(), "document_missing_payload", "{}", nothing.raw);
+    let row = keyed(&stack, "PATCH", &format!("{PEOPLE}/r1"), json!({"data": {}})).await;
+    assert_eq!(row.kind(), "row_missing_payload", "{}", row.raw);
+    let missing = keyed(&stack, "PATCH", &format!("{BOOKS}/nope"), json!({"data": {"title": "x"}})).await;
+    assert_eq!(
+        missing.error(),
+        (404, "document_not_found", 404, "Document with the requested ID 'nope' could not be found.")
+    );
+    let missing = keyed(&stack, "PATCH", &format!("{PEOPLE}/nope"), json!({"data": {"name": "x"}})).await;
+    assert_eq!(missing.kind(), "row_not_found");
+    remove_databases("update-missing");
+}
+
+/// `testUpdateDocument`'s operators: an increment given as its JSON.
+#[utopia_async::test]
+async fn an_operator_updates_in_place() {
+    let stack = stack("update-operator").await;
+    let increment = json!({"method": "increment", "values": [8]}).to_string();
+    let updated = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"data": {"pages": increment}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    assert_eq!(updated.body["pages"], 420);
+    let invalid = json!({"method": "increment", "values": "x"}).to_string();
+    let refused = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"data": {"pages": invalid}})).await;
+    assert_eq!(
+        refused.error(),
+        (
+            400,
+            "general_bad_request",
+            400,
+            "Invalid operator for attribute \"pages\": Invalid operator values. Must be an array, got string"
+        )
+    );
+    remove_databases("update-operator");
+}
+
+/// `testDocumentsWithPermissions`: a user creates a document of a collection with document
+/// security, holding all its permissions by default, and may grant only roles they hold.
+#[utopia_async::test]
+async fn a_user_grants_only_roles_they_hold() {
+    let stack = stack("user-permissions").await;
+    support::grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
+    let created = call(&stack, "POST", NOTES, &[ADA], json!({"documentId": "n9", "data": {"text": "mine"}})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    assert_eq!(
+        created.body["$permissions"],
+        json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"])
+    );
+    let refused = call(
+        &stack,
+        "POST",
+        NOTES,
+        &[ADA],
+        json!({"documentId": "n8", "data": {"text": "theirs"}, "permissions": ["read(\"user:u2\")"]}),
+    )
+    .await;
+    assert_eq!(refused.status, 401, "{}", refused.raw);
+    assert_eq!(refused.kind(), "user_unauthorized");
+    assert!(refused.body["message"].as_str().unwrap().starts_with("Permissions must be one of: ("), "{}", refused.raw);
+    // Bob holds no update permission on Ada's note.
+    let other = call(&stack, "PATCH", &format!("{NOTES}/n9"), &[BOB], json!({"data": {"text": "hijacked"}})).await;
+    assert_eq!(other.status, 401, "{}", other.raw);
+    // `write` stands for update and delete.
+    let written = call(
+        &stack,
+        "PATCH",
+        &format!("{NOTES}/n9"),
+        &[ADA],
+        json!({"permissions": ["read(\"user:u1\")", "write(\"user:u1\")"]}),
+    )
+    .await;
+    assert_eq!(written.status, 200, "{}", written.raw);
+    assert_eq!(
+        written.body["$permissions"],
+        json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"])
+    );
+    remove_databases("user-permissions");
+}
+
+/// `testDeleteDocument`: 204, the document gone, one write with `X-Debug-Operations: 1`.
+#[utopia_async::test]
+async fn a_key_deletes_a_document() {
+    let stack = stack("delete-document").await;
+    let deleted = keyed(&stack, "DELETE", &format!("{BOOKS}/b2"), json!({})).await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    assert_eq!(deleted.headers.get("x-debug-operations").map(String::as_str), Some("1"));
+    let key = write_key();
+    let read = stack.get(&format!("{BOOKS}/b2"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(read.kind(), "document_not_found");
+    let again = keyed(&stack, "DELETE", &format!("{BOOKS}/b2"), json!({})).await;
+    assert_eq!(again.kind(), "document_not_found");
+    let row = keyed(&stack, "DELETE", &format!("{PEOPLE}/r1"), json!({})).await;
+    assert_eq!(row.status, 204, "{}", row.raw);
+    settle().await;
+    let published = realtime(&stack);
+    let events: Vec<&str> = published.iter().filter_map(|m| m["data"]["events"][0].as_str()).collect();
+    assert!(events.contains(&"databases.legacy.collections.books.documents.b2.delete"), "{events:?}");
+    // A TablesDB database names its events as TablesDB does, paired with the legacy names.
+    assert!(events.contains(&"tablesdb.tables.tables.people.rows.r1.delete"), "{events:?}");
+    remove_databases("delete-document");
+}
+
+/// `testCreateRow`, `testUpdateRow`: TablesDB's names for the same writes.
+#[utopia_async::test]
+async fn rows_are_created_and_updated() {
+    let stack = stack("rows-write").await;
+    let created = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r2", "data": {"name": "Grace"}})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    assert_eq!(created.body["$tableId"], "people");
+    assert_eq!(created.body["$databaseId"], "tables");
+    assert!(created.body.get("$collectionId").is_none(), "{}", created.raw);
+    let updated = keyed(&stack, "PATCH", &format!("{PEOPLE}/r2"), json!({"data": {"name": "Grace Hopper"}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    assert_eq!(updated.body["name"], "Grace Hopper");
+    remove_databases("rows-write");
+}
+
+/// `testOneToManyRelationship`: a nested related document is created with its parent, metered
+/// as two writes, and gets a generated ID.
+#[utopia_async::test]
+async fn nested_creates_and_upserts_commit_with_the_parent() {
+    let stack = stack("nested-create").await;
+    let created = keyed(
+        &stack,
+        "POST",
+        "/v1/databases/legacy/collections/posts/documents",
+        json!({"documentId": "p9", "data": {"title": "Nested", "author": {"name": "Grace"}}}),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let usage = stack.usage().await;
+    let writes: Vec<_> = usage.iter().filter(|m| m.0 == "databases.operations.writes").map(|m| m.1).collect();
+    assert_eq!(writes, [2], "{usage:?}");
+    let invalid = keyed(
+        &stack,
+        "POST",
+        "/v1/databases/legacy/collections/posts/documents",
+        json!({"documentId": "p8", "data": {"title": "Nested", "author": 5}}),
+    )
+    .await;
+    assert_eq!(
+        invalid.error(),
+        (
+            400,
+            "relationship_value_invalid",
+            400,
+            "Relationship value must be an object, document ID string, or associative array"
+        )
+    );
+    let target = "/v1/databases/legacy/collections/posts/documents/p8";
+    let saved =
+        keyed(&stack, "PUT", target, json!({"data": {"title": "Nested", "author": {"$id": "a8", "name": "Grace"}}}))
+            .await;
+    assert_eq!(saved.status, 200, "{}", saved.raw);
+    let author =
+        stack.get("/v1/databases/legacy/collections/authors/documents/a8", &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(author.body["name"], "Grace", "{}", author.raw);
+    let failed =
+        keyed(&stack, "PUT", target, json!({"data": {"title": 5, "author": {"$id": "a9", "name": "Rollback"}}})).await;
+    assert_eq!(failed.kind(), "document_invalid_structure", "{}", failed.raw);
+    let absent =
+        stack.get("/v1/databases/legacy/collections/authors/documents/a9", &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(absent.kind(), "document_not_found", "{}", absent.raw);
+    remove_databases("nested-create");
+}
+
+/// `Delete.php`'s `triggerRelationshipUpdates()`: deleting a post changes its author on the other
+/// side of their two-way relationship, and the author's subscribers get an update of it, after
+/// which the delete's own event goes out.
+#[utopia_async::test]
+async fn a_delete_tells_the_two_way_related_documents_subscribers() {
+    let stack = stack("delete-related").await;
+    realtime(&stack);
+    let deleted = keyed(&stack, "DELETE", "/v1/databases/legacy/collections/posts/documents/p1", json!({})).await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    settle().await;
+    let published = realtime(&stack);
+    let first: Vec<&str> = published.iter().filter_map(|m| m["data"]["events"][0].as_str()).collect();
+    let update = published
+        .iter()
+        .find(|m| m["data"]["events"][0] == "databases.legacy.collections.authors.documents.a1.update")
+        .unwrap_or_else(|| panic!("no update of the author: {first:?}"));
+    let data = &update["data"];
+    assert_eq!(data["payload"]["$id"], "a1");
+    assert_eq!(data["payload"]["$collectionId"], "authors");
+    assert_eq!(data["payload"]["$databaseId"], "legacy");
+    // The author's relationships are left out of what its subscribers get.
+    assert!(data["payload"].get("posts").is_none() && data["payload"].get("publisher").is_none(), "{data}");
+    let channels: Vec<&str> = data["channels"].as_array().unwrap().iter().filter_map(Json::as_str).collect();
+    assert!(channels.contains(&"databases.legacy.collections.authors.documents.a1.update"), "{channels:?}");
+    assert_eq!(update["roles"], json!(["any"]));
+    assert_eq!(first.last(), Some(&"databases.legacy.collections.posts.documents.p1.delete"), "{first:?}");
+    remove_databases("delete-related");
+}
+
+/// `withPermissionPurge()`: an update that sets permissions on a collection with document
+/// security purges the collection's cached list responses before and after the write; one that
+/// keeps them, or on a collection without document security, purges none.
+#[utopia_async::test]
+async fn a_permission_update_purges_the_cached_lists_of_a_secured_collection() {
+    let cache = std::sync::Arc::new(support::CountingCache::default());
+    let stack = support::stack_with_cache("permission-purge", cache.clone()).await;
+    let lists = |purged: &[String], collection: &str| {
+        let suffix = format!(":collection:{collection}");
+        purged.iter().filter(|key| key.ends_with(&suffix)).count()
+    };
+    cache.take_purged();
+    for method in ["PATCH", "PUT"] {
+        let granted =
+            keyed(&stack, method, &format!("{NOTES}/n2"), json!({"permissions": ["read(\"any\")", "update(\"any\")"]}))
+                .await;
+        assert_eq!(granted.status, 200, "{}", granted.raw);
+        let purged = cache.take_purged();
+        assert_eq!(lists(&purged, "notes"), 2, "{purged:?}");
+        let kept = keyed(&stack, method, &format!("{NOTES}/n2"), json!({"data": {"text": "still anyone's"}})).await;
+        assert_eq!(kept.status, 200, "{}", kept.raw);
+        assert_eq!(lists(&cache.take_purged(), "notes"), 0);
+    }
+    let unsecured = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"permissions": ["read(\"any\")"]})).await;
+    assert_eq!(unsecured.status, 200, "{}", unsecured.raw);
+    assert_eq!(lists(&cache.take_purged(), "books"), 0);
+    remove_databases("permission-purge");
+}
+
+/// `Http/Init/TransactionParam.php`: a `transactionId` sent in a write's query string alone is
+/// refused, so the write is never applied where the caller meant to stage it.
+#[utopia_async::test]
+async fn a_transaction_in_the_query_string_is_refused() {
+    let stack = stack("transaction-query").await;
+    let refused =
+        keyed(&stack, "PATCH", &format!("{BOOKS}/b1?transactionId=t1"), json!({"data": {"title": "x"}})).await;
+    assert_eq!(
+        refused.error(),
+        (
+            400,
+            "general_argument_invalid",
+            400,
+            "Param \"transactionId\" must be sent in the request body for PATCH requests. It was sent in the query string, where it would be ignored and the operation applied immediately instead of being staged."
+        )
+    );
+    let deleted = keyed(&stack, "DELETE", &format!("{BOOKS}/b2?transactionId=t1"), json!({})).await;
+    assert_eq!(deleted.kind(), "general_argument_invalid", "{}", deleted.raw);
+    let key = write_key();
+    let kept = stack.get(&format!("{BOOKS}/b1"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(kept.body["title"], "Dune");
+    remove_databases("transaction-query");
+}
+
+fn format(name: &str, options: Json) -> utopia_database::attribute::Format {
+    let (utopia_database::Value::Array(options) | utopia_database::Value::Object(options)) =
+        utopia_database::Value::from_json(&options)
+    else {
+        unreachable!()
+    };
+    utopia_database::attribute::Format::new(name, options).unwrap()
+}
+
+/// `app/init/database/formats.php`: an attribute's `enum`, `intRange` and `floatRange` format
+/// checks what a create or an update writes, refused as PHP's `Structure` words it.
+#[utopia_async::test]
+async fn attribute_formats_check_what_is_written() {
+    use utopia_database::Attribute;
+    let stack = stack("attribute-formats").await;
+    support::collection_of(
+        &stack.seeded.db,
+        &stack.seeded.legacy,
+        "legacy",
+        "orders",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            support::column(
+                Attribute::string("status", 16).format(format("enum", json!({"elements": ["draft", "paid"]}))),
+                "string",
+            ),
+            support::column(
+                Attribute::integer("units").format(format("intRange", json!({"min": 1, "max": 10}))),
+                "integer",
+            ),
+            support::column(
+                Attribute::double("ratio").format(format("floatRange", json!({"min": 0, "max": 1}))),
+                "double",
+            ),
+            support::column(Attribute::string("contact", 64).format(format("email", json!({}))), "string"),
+        ],
+    )
+    .await;
+    const ORDERS: &str = "/v1/databases/legacy/collections/orders/documents";
+    let created = keyed(
+        &stack,
+        "POST",
+        ORDERS,
+        json!({"documentId": "o1", "data": {"status": "draft", "units": 3, "ratio": 0.5, "contact": "ada@example.com"}}),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let updated =
+        keyed(&stack, "PATCH", &format!("{ORDERS}/o1"), json!({"data": {"status": "paid", "units": 10}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    for (data, message) in [
+        (
+            json!({"status": "Paid"}),
+            "Invalid document structure: Attribute \"status\" has invalid format. Value must be one of (draft, paid)",
+        ),
+        (
+            json!({"units": 11}),
+            "Invalid document structure: Attribute \"units\" has invalid format. Value must be a valid range between 1 and 10",
+        ),
+        (
+            json!({"ratio": 1.5}),
+            "Invalid document structure: Attribute \"ratio\" has invalid format. Value must be a valid range between 0 and 1",
+        ),
+        (
+            json!({"contact": "ada"}),
+            "Invalid document structure: Attribute \"contact\" has invalid format. Value must be a valid email address",
+        ),
+    ] {
+        let refused = keyed(&stack, "PATCH", &format!("{ORDERS}/o1"), json!({ "data": data })).await;
+        assert_eq!(refused.error(), (400, "document_invalid_structure", 400, message), "{data}");
+    }
+    let refused = keyed(&stack, "POST", ORDERS, json!({"documentId": "o2", "data": {"status": "lost"}})).await;
+    assert_eq!(refused.kind(), "document_invalid_structure", "{}", refused.raw);
+    for (field, direction, body, limit) in [
+        ("ratio", "increment", json!({"value": 0.25, "max": 0.6}), "maximum value of 0.6"),
+        ("ratio", "decrement", json!({"value": 0.25, "min": 0.4}), "minimum value of 0.4"),
+        ("ratio", "increment", json!({}), "maximum value of 1"),
+        ("ratio", "decrement", json!({}), "minimum value of 0"),
+        ("units", "increment", json!({}), "maximum value of 10"),
+    ] {
+        let refused = keyed(&stack, "PATCH", &format!("{ORDERS}/o1/{field}/{direction}"), body).await;
+        assert_eq!(refused.kind(), "attribute_limit_exceeded", "{}", refused.raw);
+        assert_eq!(refused.body["message"], format!("Attribute \"{field}\" has reached the {limit}"));
+    }
+    remove_databases("attribute-formats");
+}
+
+/// `Realtime::send()`: a write no connection could hear of publishes nothing. `notes` has no
+/// collection permission, so a note without read permissions reaches no role; one Ada reads
+/// reaches her.
+#[utopia_async::test]
+async fn a_write_nobody_can_read_publishes_no_realtime_message() {
+    let stack = stack("realtime-unread").await;
+    let created =
+        keyed(&stack, "POST", NOTES, json!({"documentId": "n7", "data": {"text": "private"}, "permissions": []})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let updated = keyed(&stack, "PATCH", &format!("{NOTES}/n7"), json!({"data": {"text": "still private"}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    let deleted = keyed(&stack, "DELETE", &format!("{NOTES}/n7"), json!({})).await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    settle().await;
+    assert_eq!(realtime(&stack), Vec::<Json>::new());
+    let read = keyed(&stack, "PATCH", &format!("{NOTES}/n1"), json!({"data": {"text": "Ada's"}})).await;
+    assert_eq!(read.status, 200, "{}", read.raw);
+    settle().await;
+    let published = realtime(&stack);
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0]["roles"], json!(["user:u1"]));
+    remove_databases("realtime-unread");
+}
+
+#[utopia_async::test]
+async fn upsert_defaults_inherits_and_checks_only_supplied_permissions() {
+    let stack = stack("upsert-permissions").await;
+    support::grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
+    let target = format!("{NOTES}/n9");
+    let created = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"new"}})).await;
+    assert_eq!(created.status, 200, "{}", created.raw);
+    assert_eq!(
+        created.body["$permissions"],
+        json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"])
+    );
+    assert_eq!(created.body["$collectionId"], "notes");
+    let denied = call(&stack, "PUT", &target, &[BOB], json!({"data": {"text": "refused"}})).await;
+    assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
+    let grants = json!(["read(\"user:u2\")", "update(\"user:u1\")"]);
+    let granted = keyed(&stack, "PUT", &target, json!({"permissions":grants})).await;
+    assert_eq!(granted.status, 200, "{}", granted.raw);
+    let inherited = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"changed"}})).await;
+    assert_eq!(inherited.status, 200, "{}", inherited.raw);
+    assert_eq!(inherited.body["$permissions"], grants);
+    let unchanged = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"changed"}})).await;
+    assert_eq!(unchanged.status, 200, "{}", unchanged.raw);
+    assert_eq!(unchanged.body, json!({}), "{}", unchanged.raw);
+    let refused = call(&stack, "PUT", &target, &[ADA], json!({"permissions":grants})).await;
+    assert_eq!(refused.kind(), "user_unauthorized", "{}", refused.raw);
+    let row = format!("{PEOPLE}/r2");
+    for name in ["Ada", "Grace", "Grace"] {
+        let saved = keyed(&stack, "PUT", &row, json!({"data":{"name":name}})).await;
+        assert_eq!(saved.status, 200, "{}", saved.raw);
+        assert_eq!(saved.body["name"], name);
+        assert_eq!(saved.body["$tableId"], "people");
+        assert!(saved.body["$sequence"].is_string());
+    }
+    remove_databases("upsert-permissions");
+}
+
+#[utopia_async::test]
+async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
+    let stack = stack("numeric-changes").await;
+    let document = format!("{BOOKS}/b1");
+    let row = "/v1/tablesdb/legacy/tables/books/rows/b1";
+    let increment = format!("{document}/pages/increment");
+    let decrement = format!("{row}/pages/decrement");
+    let added = keyed(&stack, "PATCH", &increment, json!({})).await;
+    assert_eq!(added.status, 200, "{}", added.raw);
+    assert_eq!(added.body["pages"], 413);
+    assert_eq!(added.body["$collectionId"], "books");
+    let refused = keyed(&stack, "PATCH", &increment, json!({"max":413.9})).await;
+    assert_eq!(
+        refused.error(),
+        (400, "attribute_limit_exceeded", 400, "Attribute \"pages\" has reached the maximum value of 413")
+    );
+    let subtracted = keyed(&stack, "PATCH", &decrement, json!({"value":"1.5"})).await;
+    assert_eq!(subtracted.status, 200, "{}", subtracted.raw);
+    assert_eq!(subtracted.body["pages"], 411);
+    assert_eq!(subtracted.body["$tableId"], "books");
+    let refused = keyed(&stack, "PATCH", &decrement, json!({"min":410.1})).await;
+    assert_eq!(
+        refused.error(),
+        (400, "column_limit_exceeded", 400, "Column \"pages\" has reached the minimum value of 411")
+    );
+    let invalid = keyed(&stack, "PATCH", &format!("{row}/title/increment"), json!({})).await;
+    assert_eq!(invalid.kind(), "attribute_type_invalid", "{}", invalid.raw);
+    let missing = keyed(&stack, "PATCH", &format!("{row}/absent/increment"), json!({})).await;
+    assert_eq!(missing.kind(), "column_not_found", "{}", missing.raw);
+    let bad = keyed(&stack, "PATCH", &decrement, json!({"value":0})).await;
+    assert_eq!(bad.kind(), "general_argument_invalid", "{}", bad.raw);
+    let denied = call(&stack, "PATCH", &increment, &[ADA], json!({})).await;
+    assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
+    let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
+    assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
+    for (method, path) in [("PUT", &document), ("PATCH", &increment), ("PATCH", &decrement)] {
+        let staged = keyed(&stack, method, path, json!({"transactionId":"tx","data":{"pages":0}})).await;
+        assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    }
+    let read = stack.get(&document, &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(read.body["pages"], 411);
+    remove_databases("numeric-changes");
+}
+
+#[utopia_async::test]
+async fn timestamps_are_validated_after_params_before_the_action() {
+    let stack = stack("timestamp-order").await;
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str()), ("x-appwrite-timestamp", "not-a-date")];
+    let target = "/v1/databases/missing/collections/books/documents/b1";
+    for method in ["PUT", "PATCH"] {
+        let invalid = call(&stack, method, target, &headers, json!({"permissions": ["invalid"]})).await;
+        assert!(invalid.body["message"].as_str().unwrap().contains("permissions"), "{}", invalid.raw);
+        for body in [json!({}), json!({"data": {"pages": 42}, "transactionId": "tx"})] {
+            let refused = call(&stack, method, target, &headers, body).await;
+            assert_eq!(
+                refused.error(),
+                (400, "general_argument_invalid", 400, "Invalid X-Appwrite-Timestamp header value")
+            );
+        }
+    }
+    assert!(!stack.usage().await.iter().any(|metric| metric.0 == "databases.operations.writes"));
+    remove_databases("timestamp-order");
+}
+
+#[utopia_async::test]
+async fn upserts_and_counters_publish_the_result_and_meter_one_write() {
+    let stack = stack("upsert-events").await;
+    let record = format!("{BOOKS}/b3");
+    for (method, target, body, event, pages) in [
+        ("PUT", record.clone(), json!({"data": {"title": "Dune", "pages": 412}}), "upsert", 412),
+        ("PATCH", format!("{record}/pages/increment"), json!({}), "update", 413),
+    ] {
+        let answer = keyed(&stack, method, &target, body).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        let usage = stack.usage().await;
+        let writes: Vec<_> = usage.iter().filter(|m| m.0 == "databases.operations.writes").collect();
+        assert_eq!(writes.len(), 1, "{usage:?}");
+        assert_eq!((writes[0].1, writes[0].2.as_str(), writes[0].3.as_str()), (1, "database", "legacy"));
+        let published = realtime(&stack);
+        assert_eq!(published.len(), 1, "{published:?}");
+        let data = &published[0]["data"];
+        assert_eq!(data["events"][0], format!("databases.legacy.collections.books.documents.b3.{event}"));
+        assert_eq!(data["events"][1], format!("databases.legacy.tables.books.rows.b3.{event}"));
+        assert_eq!(data["payload"]["pages"], pages);
+        assert_eq!(data["payload"]["$id"], "b3");
+    }
+    remove_databases("upsert-events");
+}
+
+/// An update writes a row's encrypted columns back as they were: the bytes `encrypt` was given,
+/// UTF-8 or not, in a column, an array and a related row. A value that does not decrypt stays as
+/// stored until a write replaces it.
+///
+/// On a larger stack: an unoptimized build needs just over a test thread's 2 MiB to update a row
+/// and its related row in one request.
+#[test]
+fn encrypted_values_are_written_back_exactly() {
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| utopia_async::Builder::current_thread().build().expect("a runtime").block_on(encrypted_values()))
+        .expect("a thread")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
+
+async fn encrypted_values() {
+    set_encryption_key();
+    let stack = stack("encrypted-bytes").await;
+    let Seeded { db, legacy, .. } = &stack.seeded;
+    let columns = |related: Column| {
+        vec![
+            column(Attribute::string("text", 128), "string"),
+            column(Attribute::string("secret", 2048).filters(["encrypt"]), "string"),
+            column(Attribute::string("codes", 2048).array(true).filters(["encrypt"]), "string"),
+            column(Attribute::string("api.key", 2048).filters(["encrypt"]), "string"),
+            related,
+        ]
+    };
+    let boxes = relationship("box", "boxes", "manyToOne", "vaults", "parent");
+    let vaults = relationship("vaults", "vaults", "manyToOne", "box", "child");
+    let boxes_table = collection_of(db, legacy, "legacy", "boxes", &[], false, true, columns(vaults)).await;
+    let vaults_table = collection_of(db, legacy, "legacy", "vaults", &[], false, true, columns(boxes)).await;
+    let link = Relationship::many_to_one(&boxes_table).key("box").two_way(true).two_way_key("vaults");
+    db.create_relationship(&vaults_table, link).await.unwrap();
+
+    let vault = relationship("vault", "vaults", "oneToOne", "lid", "parent");
+    let lids_table = collection_of(db, legacy, "legacy", "lids", &[], false, true, vec![vault]).await;
+    let link = Relationship::one_to_one(&vaults_table)
+        .key("vault")
+        .two_way(true)
+        .two_way_key("lid")
+        .on_delete(RelationshipDeleteAction::SetNull);
+    db.create_relationship(&lids_table, link).await.unwrap();
+
+    let secret = Value::Str(b"caf\xe9"[..].into());
+    let codes = Value::Array([(0.into(), secret.clone()), (1.into(), Value::from("b"))].into_iter().collect());
+    let fields = [("text", Value::from("old")), ("secret", secret.clone()), ("codes", codes.clone())];
+    db.create_document(&boxes_table, document("b", &[], &fields)).await.unwrap();
+    let mut vault = document("v", &[], &fields);
+    vault.put("box", Value::from("b"));
+    db.create_document(&vaults_table, vault).await.unwrap();
+
+    const VAULT: &str = "/v1/databases/legacy/collections/vaults/documents/v";
+    keyed(&stack, "PATCH", VAULT, json!({"data": {"text": "new", "box": {"$id": "b", "text": "new"}}})).await;
+    for (table, id) in [(&vaults_table, "v"), (&boxes_table, "b")] {
+        let stored = db.skip_relationships(db.get_document(table, id, Vec::new(), true)).await.unwrap();
+        assert_eq!(stored.get("text"), Some(&Value::from("new")), "{id}");
+        assert_eq!(stored.get("secret"), Some(&secret), "{id}");
+        assert_eq!(stored.get("codes"), Some(&codes), "{id}");
+    }
+    // Deleting the other side of a one-to-one relationship clears the row's link to it. `db` has no
+    // relationships hook, so both sides are set here.
+    db.create_document(&lids_table, document("d", &[], &[("vault", Value::from("v"))])).await.unwrap();
+    let mut linked = Document::default();
+    linked.put("lid", Value::from("d"));
+    db.update_document(&vaults_table, "v", linked).await.unwrap();
+    let stored = db.get_document(&vaults_table, "v", Vec::new(), true).await.unwrap();
+    assert_eq!(stored.get("lid"), Some(&Value::from("d")));
+    let key = write_key();
+    let deleted = support::send(
+        &stack.platform,
+        "DELETE",
+        "/v1/databases/legacy/collections/lids/documents/d",
+        &[("x-appwrite-key", &key)],
+    )
+    .await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    let stored = db.skip_relationships(db.get_document(&vaults_table, "v", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.raw("lid"), Some(&Value::Null));
+    assert_eq!(stored.get("secret"), Some(&secret));
+
+    // `json_encode()` refuses the bytes, as PHP's answer does.
+    assert_eq!(stack.get(VAULT, &[("x-appwrite-key", &key)]).await.status, 500);
+
+    let lost = r#"{"data":"AAAA","method":"aes-128-gcm","iv":"000000000000000000000000","tag":"00000000000000000000000000000000","version":"1"}"#;
+    let lost_codes = Value::Array([(0.into(), Value::from(lost))].into_iter().collect());
+    let skipped = ["encrypt".to_owned()];
+    let raw = Some(&skipped[..]);
+    let fields = [
+        ("text", Value::from("old")),
+        ("secret", Value::from(lost)),
+        ("codes", lost_codes.clone()),
+        ("api.key", Value::from(lost)),
+    ];
+    // Writes always encrypt, so the row is created while the columns are plain.
+    let filters = |names: &[&str]| utopia_database::attribute::Update {
+        filters: Some(names.iter().map(|name| (*name).into()).collect()),
+        ..Default::default()
+    };
+    for key in ["secret", "codes", "api.key"] {
+        db.update_attribute(&vaults_table, key, filters(&[])).await.unwrap();
+    }
+    db.create_document(&vaults_table, document("l", &[], &fields)).await.unwrap();
+    for key in ["secret", "codes", "api.key"] {
+        db.update_attribute(&vaults_table, key, filters(&["encrypt"])).await.unwrap();
+    }
+    const LOST: &str = "/v1/databases/legacy/collections/vaults/documents/l";
+    let unread = stack.get(LOST, &[("x-appwrite-key", &key)]).await;
+    for (column, read) in [("secret", json!(false)), ("codes", json!([false])), ("api.key", json!(false))] {
+        assert_eq!(unread.body[column], read, "{column} {}", unread.raw);
+    }
+    for (method, text) in [("PATCH", "new"), ("PUT", "newer")] {
+        let kept = keyed(&stack, method, LOST, json!({"data": {"text": text}})).await;
+        assert_eq!(kept.status, 200, "{method} {}", kept.raw);
+        let stored = db.skip_filters(raw, db.get_document(&vaults_table, "l", Vec::new(), true)).await.unwrap();
+        assert_eq!(stored.get("text"), Some(&Value::from(text)), "{method}");
+        assert_eq!(stored.get("secret"), Some(&Value::from(lost)), "{method}");
+        assert_eq!(stored.get("codes"), Some(&lost_codes), "{method}");
+        assert_eq!(stored.get("api.key"), Some(&Value::from(lost)), "{method}");
+    }
+    let replaced = keyed(&stack, "PATCH", LOST, json!({"data": {"secret": "again"}})).await;
+    assert_eq!(replaced.body["secret"], "again", "{}", replaced.raw);
+    remove_databases("encrypted-bytes");
+}
+
+/// An update leaves the stored value of a JSON and encrypted column exact, whether it holds an
+/// empty list or bytes that are not JSON, which read as one. A null column doesn't fail it, and
+/// setting the column replaces it.
+#[utopia_async::test]
+async fn encrypted_json_values_are_written_back_exactly() {
+    set_encryption_key();
+    let stack = stack("encrypted-json").await;
+    let db = &stack.seeded.platform;
+    // `p1` is there already, so its new columns are null.
+    for key in ["smtp", "oAuthProviders"] {
+        let attribute = Attribute::string(key, 16384).default(Value::Array(Default::default()));
+        let attribute = attribute.filters(["json", "encrypt"]);
+        db.create_attribute("projects", attribute).await.unwrap();
+    }
+    db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
+    let bytes = [("name", Value::from("old")), ("smtp", Value::Str(b"caf\xe9"[..].into()))];
+    db.create_document("projects", document("bytes", &[], &bytes)).await.unwrap();
+
+    let skipped = ["json".to_owned(), "encrypt".to_owned()];
+    let stored = async |id: &str, key: &str| {
+        let read = db.get_document("projects", id, Vec::new(), true);
+        db.skip_filters(Some(&skipped[..]), read).await.unwrap().raw(key).cloned().unwrap_or(Value::Null)
+    };
+    let empty = Value::Array(Default::default());
+    assert_eq!(stored("p1", "smtp").await, Value::Null);
+    for id in ["p1", "defaults", "bytes"] {
+        let before = [stored(id, "smtp").await, stored(id, "oAuthProviders").await];
+        if id != "p1" {
+            assert!(before.iter().all(|value| matches!(value, Value::Str(_))), "{id} {before:?}");
+            let read = db.get_document("projects", id, Vec::new(), true).await.unwrap();
+            assert_eq!(read.get("smtp"), Some(&empty), "{id}");
+        }
+        let mut updates = Document::default();
+        updates.put("name", Value::from("new"));
+        db.update_document("projects", id, updates).await.unwrap();
+        assert_eq!(stored(id, "name").await, Value::from("new"), "{id}");
+        if id != "p1" {
+            assert_eq!([stored(id, "smtp").await, stored(id, "oAuthProviders").await], before, "{id}");
+        }
+
+        let smtp = Value::Array([("host".into(), Value::from("mail.test"))].into_iter().collect());
+        let mut updates = Document::default();
+        updates.put("smtp", smtp.clone());
+        db.update_document("projects", id, updates).await.unwrap();
+        let read = db.get_document("projects", id, Vec::new(), true).await.unwrap();
+        assert_eq!(read.get("smtp"), Some(&smtp), "{id}");
+    }
+    remove_databases("encrypted-json");
+}

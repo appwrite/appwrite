@@ -5,7 +5,10 @@
  */
 
 import type { QueryClient } from '@tanstack/react-query'
-import { getActiveProfileFeatures, isCloudProfile } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
 import {
   canShowDatabaseSecuritySettings,
   canShowTableSecuritySettings,
@@ -17,9 +20,11 @@ import {
   canShowSiteSettingsTab,
   canShowVideoSettings,
   canShowTopicSettingsTab,
+  canWriteMonitors,
   canAccessOrgSettingsOverview,
   canAccessOrgDomains,
   canShowOrgApiKeysSettings,
+  canShowOrgSsoSettings,
   canShowGetStartedSection,
   canShowAgentMcpConnectCta,
   canCreateDatabase,
@@ -29,8 +34,6 @@ import {
   deriveAccessFromRolesScopes,
   type ConsoleAccess,
 } from '@/lib/console-roles'
-import { projectQueryOptions } from '@/lib/react-query/hooks/projects'
-import { organizationScopesQueryOptions } from '@/lib/react-query/hooks/organizations'
 
 type ProjectData = { teamId?: string }
 
@@ -40,6 +43,12 @@ async function getProjectAccess(
 ): Promise<ConsoleAccess | null> {
   const features = getActiveProfileFeatures()
   if (!features.orgRoles) return null
+
+  const [{ projectQueryOptions }, { organizationScopesQueryOptions }] =
+    await Promise.all([
+      import('@/lib/react-query/hooks/projects'),
+      import('@/lib/react-query/hooks/organizations'),
+    ])
 
   const project = await queryClient.ensureQueryData(
     projectQueryOptions(projectId),
@@ -68,6 +77,9 @@ async function getOrganizationAccess(
   if (!features.orgRoles) return null
 
   try {
+    const { organizationScopesQueryOptions } = await import(
+      '@/lib/react-query/hooks/organizations'
+    )
     const scopes = await queryClient.ensureQueryData(
       organizationScopesQueryOptions(organizationId),
     )
@@ -209,6 +221,16 @@ export async function canAccessTopicSettings(
   return canShowTopicSettingsTab(access, features)
 }
 
+/** A monitor's Settings, for members who can change monitors. */
+export async function canAccessMonitorSettings(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<boolean> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return true
+  return canWriteMonitors(access, getActiveProfileFeatures())
+}
+
 /** Organization Settings overview (owner-only). */
 export async function canAccessOrganizationSettings(
   queryClient: QueryClient,
@@ -242,14 +264,26 @@ export async function canAccessOrganizationApiKeys(
   return canShowOrgApiKeysSettings(access, features)
 }
 
+/** Organization settings → Single sign-on. */
+export async function canAccessOrganizationSso(
+  queryClient: QueryClient,
+  organizationId: string,
+): Promise<boolean> {
+  const access = await getOrganizationAccess(queryClient, organizationId)
+  if (!access) return true
+  const features = getActiveProfileFeatures()
+  return canShowOrgSsoSettings(access, features)
+}
+
 /** Project coding-agent MCP page (same audience as Connect). */
 export async function canAccessProjectAgentConnect(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<boolean> {
+  const features = getActiveProfileFeatures()
+  if (!features.agents) return false
   const access = await getProjectAccess(queryClient, projectId)
   if (!access) return true
-  const features = getActiveProfileFeatures()
   return canShowAgentMcpConnectCta(access, features)
 }
 

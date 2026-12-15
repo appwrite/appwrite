@@ -113,6 +113,16 @@ final class LimitTest extends TestCase
             'projectId:project,url:/v1/account/sessions/email,param.email:someone@example.com,param.userId:from-path,ip:203.0.113.10,param.phone:',
             Limit::failures(['projectId', 'url', 'param.email', 'param.userId', 'ip', 'param.phone'], 10)->key($values),
         );
+        // A part naming several params counts a value once, whichever of them carries it.
+        $either = Limit::failures(['projectId', 'param.tokenId|userId'], 10);
+        $this->assertSame(
+            $either->key(['projectId' => 'project', 'param.tokenId' => 'challenge']),
+            $either->key(['projectId' => 'project', 'param.userId' => 'challenge']),
+        );
+        $this->assertNotSame(
+            $either->key(['projectId' => 'project', 'param.tokenId' => 'challenge']),
+            $either->key(['projectId' => 'project', 'param.tokenId' => 'other']),
+        );
     }
 
     public function testDirectoryUsernameVariantsShareOneKey(): void

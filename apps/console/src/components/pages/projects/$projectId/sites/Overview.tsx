@@ -144,9 +144,12 @@ export function View() {
         {site ? (
           <SiteAnalyticsCard
             projectId={projectId}
+            siteId={site.$id}
             siteName={site.name}
             siteDomains={siteDomainNames}
             domainsLoading={domainsLoading}
+            linkedPropertyId={site.analyticsPropertyId || undefined}
+            tracked={site.analyticsEnabled ?? false}
           />
         ) : null}
 

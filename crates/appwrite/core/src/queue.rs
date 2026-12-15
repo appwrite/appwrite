@@ -1,0 +1,267 @@
+//! Jobs for the queues the PHP workers consume.
+//!
+//! [`Publisher`] is what the API publishes through. It refuses every job in shadow mode (a dry
+//! run's are recorded instead, [`crate::shadow::DryRun`]),
+//! whichever [`Broker`] is behind it, so an edition's broker cannot publish from a shadow
+//! process.
+//!
+//! The broker is CE's [`Redis`] unless the binary supplies another through
+//! [`Hooks::broker`](crate::platform::Hooks::broker) (Cloud's queues are on NATS JetStream).
+//! [`Redis`] publishes as `Utopia\Queue\Broker\Redis::enqueue()` writes a job with its default
+//! codec: `LPUSH {namespace}.queue.{name}` of the JSON envelope `{pid, queue, timestamp,
+//! payload}`, where `pid` is `uniqid('', true)`. A PHP worker on the same Redis takes it as if
+//! PHP had published it.
+
+use std::sync::Arc;
+
+use php_std::json::{self, Flags};
+use php_std::{Array, Never, Value};
+use utopia_cache::redis::aio::ConnectionManager;
+
+use crate::platform::BoxFuture;
+use crate::shadow::{Blocked, Shadow};
+
+/// The namespace `Utopia\Queue\Queue` puts its keys under unless given another.
+pub const DEFAULT_NAMESPACE: &str = "utopia-queue";
+
+/// Where jobs go: one queue connection, as PHP's `publisher_<name>` pools hold one.
+///
+/// `payload` is the job's payload, which [`Publisher`] has checked serializes. The broker writes
+/// the envelope around it. `Err` is the reason the job was not published.
+pub trait Broker: Send + Sync + 'static {
+    fn publish<'a>(&'a self, queue: &'a str, payload: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>>;
+
+    /// [`Broker::publish`] of a payload the broker may keep: a broker that holds jobs (Cloud's
+    /// usage batch) takes it without copying it. The default publishes it by reference.
+    fn publish_owned<'a>(&'a self, queue: &'a str, payload: serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.publish(queue, &payload).await })
+    }
+}
+
+/// Publishes jobs through a [`Broker`], or refuses them.
+#[derive(Clone)]
+pub struct Publisher {
+    /// `Err` with the reason when there is no broker to publish to.
+    broker: Result<Arc<dyn Broker>, String>,
+    /// Shadow mode: every job is refused.
+    shadow: Option<Arc<Shadow>>,
+}
+
+impl Publisher {
+    /// A publisher on the Redis queues, in [`DEFAULT_NAMESPACE`].
+    pub fn new(redis: ConnectionManager) -> Self {
+        Self::with_broker(Arc::new(Redis::new(redis)))
+    }
+
+    /// A publisher on `broker`.
+    pub fn with_broker(broker: Arc<dyn Broker>) -> Self {
+        Self { broker: Ok(broker), shadow: None }
+    }
+
+    /// A publisher whose every job fails with `reason`, for queues on a
+    /// broker this process has none for.
+    pub fn unavailable(reason: String) -> Self {
+        Self { broker: Err(reason), shadow: None }
+    }
+
+    /// The publisher of a shadow process, which refuses every job.
+    pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        self.shadow = shadow;
+        self
+    }
+
+    /// `enqueue(new Queue($queue), $payload)`: publishes one job.
+    pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<(), String> {
+        self.refuse_shadow(queue)?;
+        self.publish_value(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?).await
+    }
+
+    /// [`Publisher::publish`] of a payload already in JSON.
+    pub async fn publish_value(&self, queue: &str, payload: serde_json::Value) -> Result<(), String> {
+        // First, before anything reaches a broker: no broker can publish from a shadow process.
+        self.refuse_shadow(queue)?;
+        // A dry run records the job it would have published.
+        if let Some(run) = self.shadow.as_ref().and(crate::shadow::dry_run()) {
+            run.queued(queue, payload);
+            return Ok(());
+        }
+        if queue.is_empty() || queue == "0" {
+            return Err("Cannot create queue with empty name.".to_owned());
+        }
+        let broker = self.broker.as_ref().map_err(Clone::clone)?;
+        broker.publish_owned(queue, payload).await
+    }
+
+    /// Refuses the job of a shadow process outside a dry run.
+    fn refuse_shadow(&self, queue: &str) -> Result<(), String> {
+        match &self.shadow {
+            Some(shadow) if crate::shadow::dry_run().is_none() => {
+                shadow.block(Blocked::Publish, queue);
+                Err("Shadow mode publishes no jobs.".to_owned())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// CE's broker: the Redis lists `Broker\Redis` keeps.
+pub struct Redis {
+    connection: ConnectionManager,
+    namespace: String,
+}
+
+impl Redis {
+    /// The queues on `connection`, in [`DEFAULT_NAMESPACE`].
+    pub fn new(connection: ConnectionManager) -> Self {
+        Self { connection, namespace: DEFAULT_NAMESPACE.to_owned() }
+    }
+}
+
+impl Broker for Redis {
+    fn publish<'a>(&'a self, queue: &'a str, payload: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let bytes = encode(queue, payload, now(), &php_std::system::uniqid("", true))?;
+            let mut redis = self.connection.clone();
+            utopia_cache::redis::cmd("LPUSH")
+                .arg(format!("{}.queue.{queue}", self.namespace))
+                .arg(bytes)
+                .query_async::<i64>(&mut redis)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+/// The envelope `Broker\Redis` stores for a job, JSON encoded as PHP's `json_encode()` does.
+fn encode(queue: &str, payload: &serde_json::Value, timestamp: i64, pid: &str) -> Result<Vec<u8>, String> {
+    let payload = match Value::<Never>::from_json(payload) {
+        Value::Array(a) => a,
+        Value::Object(o) if o.is_empty() => Array::new(),
+        other => return Err(format!("A payload must be an array, {} given", other.debug_type())),
+    };
+    let mut envelope = Array::with_capacity(4);
+    envelope.set("pid".into(), Value::from(pid));
+    envelope.set("queue".into(), Value::from(queue));
+    envelope.set("timestamp".into(), Value::Int(timestamp));
+    envelope.set("payload".into(), Value::Array(payload));
+    json::encode(&Value::<Never>::Array(envelope), Flags::THROW_ON_ERROR, json::DEFAULT_DEPTH)
+        .map(String::into_bytes)
+        .map_err(|e| e.message().to_owned())
+}
+
+/// `time()`.
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_envelope_is_the_one_broker_redis_writes() {
+        let payload = serde_json::json!({ "project": { "$id": "p1" }, "events": ["users.*.create"] });
+        let bytes = encode("v1-events", &payload, 1_700_000_000, "6566b1e0a1b2c3.12345678").unwrap();
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            r#"{"pid":"6566b1e0a1b2c3.12345678","queue":"v1-events","timestamp":1700000000,"payload":{"project":{"$id":"p1"},"events":["users.*.create"]}}"#
+        );
+    }
+
+    #[test]
+    fn an_empty_payload_is_an_empty_array_and_a_scalar_is_refused() {
+        let bytes = encode("q", &serde_json::json!({}), 1, "x").unwrap();
+        assert_eq!(String::from_utf8(bytes).unwrap(), r#"{"pid":"x","queue":"q","timestamp":1,"payload":[]}"#);
+        assert!(encode("q", &serde_json::json!(1), 1, "x").unwrap_err().contains("must be an array"));
+    }
+
+    /// A broker that keeps what it is given.
+    #[derive(Default)]
+    struct Recording(std::sync::Mutex<Vec<(String, serde_json::Value)>>);
+
+    impl Broker for Recording {
+        fn publish<'a>(&'a self, queue: &'a str, payload: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+            self.0.lock().unwrap().push((queue.to_owned(), payload.clone()));
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_supplied_broker_gets_each_job() {
+        let broker = Arc::new(Recording::default());
+        let publisher = Publisher::with_broker(broker.clone());
+        publisher.publish("v1-stats-usage", &serde_json::json!({ "events": [] })).await.unwrap();
+        assert_eq!(*broker.0.lock().unwrap(), vec![("v1-stats-usage".to_owned(), serde_json::json!({ "events": [] }))]);
+        assert_eq!(
+            publisher.publish("", &serde_json::json!({})).await.unwrap_err(),
+            "Cannot create queue with empty name."
+        );
+        assert_eq!(broker.0.lock().unwrap().len(), 1);
+    }
+
+    #[utopia_async::test]
+    async fn shadow_mode_refuses_every_job_whichever_the_broker() {
+        let broker = Arc::new(Recording::default());
+        let shadow = Arc::new(Shadow::default());
+        let publisher = Publisher::with_broker(broker.clone()).with_shadow(Some(shadow.clone()));
+        for queue in ["v1-stats-usage", "v1-audits", "v1-webhooks"] {
+            let error = publisher.publish(queue, &serde_json::json!({ "n": 1 })).await.unwrap_err();
+            assert_eq!(error, "Shadow mode publishes no jobs.");
+        }
+        assert!(broker.0.lock().unwrap().is_empty(), "a shadow process handed a job to its broker");
+        assert_eq!(shadow.blocked(Blocked::Publish), 3);
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_run_records_its_jobs_and_no_broker_gets_them() {
+        let broker = Arc::new(Recording::default());
+        let shadow = Arc::new(Shadow::default());
+        let publisher = Publisher::with_broker(broker.clone()).with_shadow(Some(shadow.clone()));
+        let run = crate::shadow::DryRun::current(true);
+        run.scope(publisher.publish("v1-audits", &serde_json::json!({ "event": "user.update" }))).await.unwrap();
+        assert_eq!(
+            run.effects()["queues"],
+            serde_json::json!([{ "queue": "v1-audits", "payload": { "event": "user.update" } }])
+        );
+        assert!(broker.0.lock().unwrap().is_empty(), "a dry run handed a job to its broker");
+        assert_eq!(shadow.blocked_total(), 0);
+
+        // The same publisher outside a shadow process ignores the dry run: it publishes.
+        let live = Publisher::with_broker(broker.clone());
+        run.scope(live.publish("v1-audits", &serde_json::json!({}))).await.unwrap();
+        assert_eq!(broker.0.lock().unwrap().len(), 1);
+    }
+
+    /// A broker that keeps jobs: it takes each payload as the publisher built it.
+    #[derive(Default)]
+    struct Keeping(std::sync::Mutex<Vec<serde_json::Value>>);
+
+    impl Broker for Keeping {
+        fn publish<'a>(&'a self, _: &'a str, _: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+            unreachable!("a broker that keeps jobs is handed them owned")
+        }
+
+        fn publish_owned<'a>(&'a self, _: &'a str, payload: serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+            self.0.lock().unwrap().push(payload);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_broker_that_keeps_jobs_is_handed_the_payload() {
+        let broker = Arc::new(Keeping::default());
+        let publisher = Publisher::with_broker(broker.clone());
+        let payload = serde_json::json!({ "project": { "$id": "p1" }, "metrics": [{ "key": "network.requests" }] });
+        publisher.publish_value("v1-stats-usage", payload.clone()).await.unwrap();
+        publisher.publish("v1-stats-usage", &payload).await.unwrap();
+        assert_eq!(*broker.0.lock().unwrap(), vec![payload.clone(), payload]);
+    }
+
+    #[utopia_async::test]
+    async fn an_unavailable_publisher_refuses_every_job() {
+        let publisher = Publisher::unavailable("_APP_CONNECTIONS_QUEUE uses 'nats'".to_owned());
+        let error = publisher.publish("v1-audits", &serde_json::json!({})).await.unwrap_err();
+        assert_eq!(error, "_APP_CONNECTIONS_QUEUE uses 'nats'");
+    }
+}

@@ -5,6 +5,7 @@
  * Repo is parsed from query params; no repo selected in the wizard cover.
  */
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
@@ -117,17 +118,17 @@ export function DeployFromUrlView({
   }, [specifications, specification])
 
   useEffect(() => {
-    if (parsed?.name && !functionName) setFunctionName(parsed.name)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsed])
+    if (parsed?.name) setFunctionName((current) => current || parsed.name)
+  }, [parsed?.name])
 
+  const suggestDomain = useEventCallback((suggestion: string) => {
+    if (domain) return
+    setDomain(suggestion)
+    setDomainValid(true)
+  })
   useEffect(() => {
-    if (functionName && !domain) {
-      setDomain(generateDomain(functionName))
-      setDomainValid(true)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [functionName, generateDomain])
+    if (functionName) suggestDomain(generateDomain(functionName))
+  }, [functionName, generateDomain, suggestDomain])
 
   const handleDeploy = async () => {
     if (!projectId) return
@@ -435,7 +436,7 @@ export function DeployFromUrlView({
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-url-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}

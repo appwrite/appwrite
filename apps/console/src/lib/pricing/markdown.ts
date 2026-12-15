@@ -1,9 +1,11 @@
+import { getEnvProfileFeatures } from '@/lib/console-profiles'
 import { MARKETING_SITE_ORIGIN } from '@/lib/marketing/urls'
 import {
   DATABASE_PRICING_COMPARISON_ROWS,
   DEDICATED_DATABASE_PRICING_TIERS,
 } from './dedicated-databases'
 import { comparisonTables } from './comparison-data'
+import { withFlaggedComparison } from './flags'
 import {
   getPricingPlanColumns,
   getVisiblePricingPlans,
@@ -31,7 +33,6 @@ function plan(entry: PricingPlan): string[] {
     .replace(' /', '/')
   const lines = [`### ${entry.name}: ${price}`, '', entry.description, '']
   if (entry.callout) lines.push(entry.callout, '')
-  if (entry.featuresIntro) lines.push(entry.featuresIntro, '')
   lines.push(...entry.features.map((feature) => `- ${feature}`), '')
   if (entry.footnote) lines.push(entry.footnote, '')
   return lines
@@ -59,7 +60,8 @@ export function buildPricingMarkdown(
     '',
   ]
 
-  for (const table of withStartComparisonValues(comparisonTables)) {
+  const tables = withFlaggedComparison(comparisonTables, getEnvProfileFeatures())
+  for (const table of withStartComparisonValues(tables)) {
     lines.push(`### ${table.title}`, '', header, divider)
     for (const row of table.rows) {
       const values = columns.map((column) => cell(row[column.id], origin))

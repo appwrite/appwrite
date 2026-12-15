@@ -7,7 +7,7 @@ use Utopia\Bus\Event;
 /**
  * A user's email address became verified: through a verification link or code,
  * a sign-in that proves it (magic URL, email OTP, password recovery), an accepted
- * team invite, a provider that attests it (OAuth2, ID token, LDAP), including
+ * team invite, a provider that attests it (OAuth2, ID token), including
  * accounts created verified, or an admin. Dispatched before the response, so
  * listeners finish first.
  *

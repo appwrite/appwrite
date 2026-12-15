@@ -460,7 +460,7 @@ export function CloudinaryComparison() {
               <Clapperboard className="size-4 shrink-0 text-[var(--tone-ink)]" aria-hidden />
               <span>
                 <span className="font-medium text-foreground">{t('Appwrite Videos')}</span>{' '}
-                {t('is coming soon, with video transcoding and processing.')}
+                {t('turns your video files into adaptive HLS, DASH, and CMAF streams.')}
               </span>
             </p>
           </div>
@@ -530,14 +530,14 @@ export function CloudinaryComparison() {
           { id: 'realtime', title: 'Realtime', description: 'Show new uploads in every open client the moment they land.' },
           { id: 'databases', title: 'Databases', description: 'Store file IDs and metadata in rows that follow the same rules.' },
           { id: 'sites', title: 'Sites', description: 'Serve transformed images straight into your hosted pages.' },
-          { id: 'videos', title: 'Videos', description: 'Video transcoding and processing, next to your images.', soon: true },
+          { id: 'videos', title: 'Videos', description: 'Video transcoding and processing, next to your images.' },
         ]}
       />
 
       <PlatformBreadthSection
         id="cloudinary"
         title="Cloudinary handles media. Appwrite runs the whole app."
-        description="Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, and hosting in the same project, with Appwrite Videos on the way."
+        description="Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, hosting, and video streaming with Appwrite Videos in the same project."
       />
 
       <OpenSourceSection

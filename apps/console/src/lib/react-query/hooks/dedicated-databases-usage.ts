@@ -3,6 +3,7 @@
  * serverless read/write operations (monitor pages).
  */
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import {
   queryOptions,
   useQuery,
@@ -183,7 +184,7 @@ function dedicatedDatabaseMetricChartQueryOptions(
       ordinal,
     ),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageQueryOptionsBase.refetchOnMount,
     gcTime: projectId && databaseId ? 5 * 60 * 1000 : 0,
   })
@@ -367,7 +368,7 @@ function dedicatedDatabaseEventMetricChartQueryOptions(
       ordinal,
     ),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageQueryOptionsBase.refetchOnMount,
     gcTime: projectId && databaseId ? 5 * 60 * 1000 : 0,
   })
@@ -764,7 +765,7 @@ export function useDedicatedDatabaseMonitorMetrics(
     ordinal,
   )
 
-  const refetchAll = useCallback(async () => {
+  const refetchAll = useEventCallback(async () => {
     await Promise.all([
       storage.refetch(),
       connections.refetch(),
@@ -779,20 +780,7 @@ export function useDedicatedDatabaseMonitorMetrics(
         ? [networkCompute.refetch(), coldStarts.refetch()]
         : []),
     ])
-  }, [
-    storage.refetch,
-    connections.refetch,
-    cpu.refetch,
-    memory.refetch,
-    qps.refetch,
-    iopsRead.refetch,
-    iopsWrite.refetch,
-    networkInbound.refetch,
-    networkOutbound.refetch,
-    networkCompute.refetch,
-    coldStarts.refetch,
-    includeDebugMetrics,
-  ])
+  })
 
   return {
     storage,
@@ -848,7 +836,7 @@ function databaseOperationsChartQueryOptions(
     ...usageQueryOptionsBase,
     placeholderData: keepPreviousDedicatedChartData(projectId, databaseId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageQueryOptionsBase.refetchOnMount,
     gcTime: projectId && databaseId ? 5 * 60 * 1000 : 0,
   })
