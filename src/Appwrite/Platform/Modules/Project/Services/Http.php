@@ -243,6 +243,7 @@ class Http extends Service
         $this->addAction('updateProjectDenyCorporateEmailPolicy', UpdateDenyCorporateEmailPolicy::class);
         $this->addAction('updateProjectDenyRealtimeGuestsPolicy', UpdateDenyRealtimeGuestsPolicy::class);
         $this->addAction('updateProjectAccountDevicesPolicy', UpdateAccountDevicesPolicy::class);
+        $this->addAction('updateProjectIntegrityPolicy', UpdateIntegrityPolicy::class);
 
         // Profiles
         $this->addAction(CreateProfile::getName(), new CreateProfile());
