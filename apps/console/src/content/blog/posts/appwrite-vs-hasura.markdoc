@@ -1,0 +1,227 @@
+---
+layout: post
+title: "Appwrite vs Hasura: which backend is better?"
+metaTitle: "Appwrite vs Hasura: features, auth, and pricing compared"
+description: "Appwrite vs Hasura: compare databases, auth, storage, functions, realtime, and pricing to see why Appwrite is the complete backend for your app."
+date: 2026-12-15
+cover: /images/blog/appwrite-vs-hasura/cover.avif
+timeToRead: 9
+author: aishwari
+category: comparisons
+featured: false
+unlisted: false
+faqs:
+  - question: "Is Appwrite better than Hasura?"
+    answer: "For most app teams, yes. Hasura generates a GraphQL API on top of databases you already run, but it does not include user sign-up and login, file storage, messaging, or frontend hosting. Appwrite is a complete open-source backend with Auth, Databases, Storage, Functions, Realtime, Messaging, and Sites in one project, with REST, GraphQL, and Realtime APIs, available on Appwrite Cloud or self-hosted."
+  - question: "What is the best alternative to Hasura?"
+    answer: "Appwrite is the best Hasura alternative for teams that want a full backend instead of an API layer they still have to build around. Appwrite gives you built-in authentication, databases including managed PostgreSQL, file storage, serverless functions in 10+ languages, realtime, messaging, and hosting, with a free plan on Appwrite Cloud."
+  - question: "What is the main difference between Appwrite and Hasura?"
+    answer: "Hasura is a data API layer: it connects to your databases and exposes them through GraphQL, while authentication, storage, and hosting come from other services. Appwrite is a backend platform: it provides the database, the APIs, authentication, storage, functions, messaging, and hosting together."
+  - question: "Does Hasura have built-in authentication?"
+    answer: "No. Hasura's documentation says it is agnostic about how you authenticate users. It reads session variables from JWTs or a webhook that you provide, so you need a separate auth provider. Appwrite Auth is built in, with email and password, magic URLs, email and phone OTP, passkeys, 40+ OAuth2 providers, MFA, and Teams."
+  - question: "Does Appwrite support GraphQL?"
+    answer: "Yes. Appwrite exposes a GraphQL API at the /v1/graphql endpoint, and every REST endpoint except OAuth is available through it. Appwrite also offers REST and Realtime APIs and official SDKs for web, mobile, and server platforms."
+  - question: "How much does Hasura cost compared to Appwrite?"
+    answer: "Hasura DDN Base starts at $5 per active model per month and DDN Advanced at $30 per active model per month. Hasura Cloud v2 Professional bills per active project hour, from $1.50 per hour for a Postgres connection. Appwrite has a free plan, and Pro starts at $25 per month, covering auth, databases, storage, functions, messaging, and hosting."
+  - question: "How do I migrate from Hasura to Appwrite?"
+    answer: "Move your PostgreSQL data to Appwrite managed PostgreSQL with standard tools such as pg_dump and pg_restore, or into TablesDB if you want Appwrite SDKs and permissions. Replace your external auth provider with Appwrite Auth, recreate Hasura roles as Appwrite Teams and permissions, and move Actions and event trigger handlers into Appwrite Functions."
+---
+
+**Appwrite vs Hasura** is a common comparison for teams choosing how to build their backend, but the two products solve different problems. Hasura generates a GraphQL API on top of databases you already run. Appwrite is a complete open-source backend that gives you the database, the APIs, authentication, file storage, serverless functions, realtime, messaging, and hosting in one project.
+
+That difference decides how much you still have to build, connect, and pay for. This guide compares Appwrite and Hasura feature by feature, using each product's own documentation.
+
+# Why Appwrite is the best Hasura alternative
+
+Hasura covers one layer of your backend: data access. Everything around it is your job. Appwrite covers the whole backend:
+
+- **Authentication built in.** [Appwrite Auth](/products/auth) handles sign-up, login, sessions, MFA, and Teams. Hasura [does not authenticate users](https://hasura.io/docs/3.0/auth/overview/) and needs an external provider.
+- **Your database included.** TablesDB, DocumentsDB, VectorsDB, and managed [PostgreSQL](/products/postgres) and MySQL on Appwrite Cloud. Hasura connects to databases you provision and run elsewhere.
+- **File storage, messaging, and hosting.** [Storage](/products/storage), email, SMS, and push through [Messaging](/products/messaging), and frontend hosting with [Sites](/products/sites). Hasura has none of these.
+- **Functions in 10+ languages.** [Appwrite Functions](/products/functions) run in isolated runtimes, triggered by HTTP, events, or schedules.
+- **REST, GraphQL, and Realtime.** You still get [GraphQL](/docs/apis/graphql) with Appwrite, plus REST, WebSockets, and official SDKs.
+- **A focused roadmap.** Appwrite is built by a team dedicated to the backend platform. Hasura's [homepage](https://hasura.io/) now leads with PromptQL, its AI product.
+
+# Appwrite vs Hasura at a glance
+
+| Feature | Appwrite | Hasura |
+| --- | --- | --- |
+| What it is | Complete backend platform | GraphQL and data API layer |
+| License | Open source (BSD 3-Clause) | Open source engine (Apache 2.0) |
+| Hosting | Appwrite Cloud or self-hosted with Docker | Hasura Cloud (v2), Hasura DDN (v3), or self-hosted engine |
+| Database | Included: TablesDB, DocumentsDB, VectorsDB, managed PostgreSQL and MySQL | Bring your own: PostgreSQL, SQL Server, MongoDB, ClickHouse, and others |
+| APIs | REST, GraphQL, Realtime, and SDKs | GraphQL (plus REST endpoints in v2) |
+| User authentication | Built in | External provider via JWT or webhook |
+| Authorization | Permissions on tables, rows, buckets, and files, plus Teams | Role-based permission rules |
+| Server-side code | Isolated Functions in 10+ language runtimes | Actions and event triggers (v2), TypeScript, Python, and Go connectors (DDN) |
+| Realtime | WebSocket subscriptions | GraphQL subscriptions (beta on DDN) |
+| File storage | Buckets with permissions, image transformations, encryption | Not included |
+| Messaging | Email, SMS, and push | Not included |
+| Frontend hosting | Appwrite Sites (static and SSR) | Not included |
+| AI features | VectorsDB, pgvector, MCP server, Appwrite Zero | PromptQL, a separate AI product |
+| Pricing | Free plan, Pro from $25/month | Per active model (DDN) or per active hour (Cloud v2) |
+
+# What is Appwrite?
+
+[Appwrite](/) is an open-source backend platform that gives you [Auth](/docs/products/auth), [Databases](/docs/products/databases), [Storage](/docs/products/storage), [Functions](/docs/products/functions), [Realtime](/docs/apis/realtime), [Messaging](/docs/products/messaging), and [Sites](/docs/products/sites) in one project. It runs on Appwrite Cloud or on your own servers, with the same APIs and SDKs either way.
+
+# What is Hasura?
+
+[Hasura](https://hasura.io/) is a data access layer. Its GraphQL Engine connects to your existing databases and generates a GraphQL API with role-based permissions. Hasura ships in two main versions:
+
+- **Hasura v2 (GraphQL Engine)**, which the [GitHub README](https://github.com/hasura/graphql-engine) calls the current stable version. It runs on Hasura Cloud or self-hosted with Docker.
+- **Hasura DDN (v3)**, a newer "supergraph" platform built around data connectors and metadata-defined models.
+
+In June 2025, Hasura [announced PromptQL](https://hasura.io/blog/from-graphql-to-promptql-a-new-chapter-begins), describing it as "the spiritual successor to GraphQL for the age of AI." Hasura says GraphQL Engine and DDN will continue to be maintained.
+
+# API layer or complete backend: the key difference
+
+The core question in any Hasura vs Appwrite decision is how much backend you want to assemble yourself.
+
+With Hasura, a typical production stack looks like this:
+
+| Backend need | With Hasura | With Appwrite |
+| --- | --- | --- |
+| Database | Provision and run separately | Included |
+| Data API | Hasura | Included (REST, GraphQL, Realtime) |
+| Sign-up and login | Auth0, Clerk, Firebase Auth, or custom | Included |
+| File uploads | S3 or another storage service | Included |
+| Custom logic | Your own servers or Hasura-hosted connectors | Included (Functions) |
+| Email, SMS, push | Separate providers | Included (Messaging) |
+| Frontend hosting | Vercel, Netlify, or similar | Included (Sites) |
+
+Every extra service adds a bill, an SDK, and an integration to secure. Appwrite replaces that stack with one project.
+
+# Databases and data access
+
+Hasura's value is instant APIs over databases you already have. Hasura v2 supports [PostgreSQL and compatible databases, SQL Server, BigQuery, and others](https://hasura.io/docs/2.0/databases/overview/). DDN lists PostgreSQL, MongoDB, ClickHouse, and SQL Server as generally available. In every case, you run and pay for the database separately.
+
+Appwrite gives you the right database for each job, inside the same project:
+
+| Appwrite database | Best for |
+| --- | --- |
+| [TablesDB](/docs/products/databases/tablesdb) | Relational app data with relationships, transactions, and joins, with no SQL queries required |
+| [DocumentsDB](/docs/products/databases/documentsdb) | Flexible document data |
+| [VectorsDB](/docs/products/databases/vectorsdb) | Embeddings and vector search for AI features |
+| [Managed PostgreSQL](/docs/products/databases/postgresql) | Raw SQL with extensions like pgvector and PostGIS, HA replicas, connection pooling, branches, and point-in-time recovery |
+| Managed MySQL | Teams already standardized on MySQL |
+
+If you like Hasura because you want to work with PostgreSQL, Appwrite managed PostgreSQL gives you the raw engine, connected with `psql` or any driver, without running the database yourself.
+
+# Authentication: built into Appwrite, external in Hasura
+
+This is the biggest practical gap. Hasura's DDN docs state that "Hasura is agnostic about how you authenticate users," and the [v2 docs](https://hasura.io/docs/2.0/auth/authentication/index/) say "actual authentication is handled outside Hasura." You connect an auth service that issues JWTs or answers a webhook.
+
+| Auth feature | Appwrite | Hasura |
+| --- | --- | --- |
+| Email and password | Built in | External provider |
+| Magic URL and email OTP | Built in | External provider |
+| Phone (SMS) OTP | Built in | External provider |
+| [Passkeys](/docs/products/auth/passkeys) | Built in | External provider |
+| OAuth2 providers | 40+ built in | External provider |
+| [MFA](/docs/products/auth/mfa) | Built in | External provider |
+| [Teams](/docs/products/auth/teams) and roles | Built in | Roles from JWT claims |
+| JWT for your own services | [Built in](/docs/products/auth/jwt) | Consumes JWTs |
+
+With Appwrite, users and permissions live next to your data, so there is no second system to keep in sync.
+
+# Authorization and permissions
+
+Hasura's permission rules are one of its strengths. In v2, rules are added per table, role, and database operation. DDN offers field and entity level authorization on all plans.
+
+Appwrite gives you the same control without a separate identity layer. You set [permissions](/docs/products/databases/tablesdb/permissions) on tables and individual rows, and on storage buckets and files, for any user, team, team role, or guest. Because Teams are built into Appwrite Auth, sharing data with a group of users is a permission, not custom claim logic in an external auth provider.
+
+# Business logic: Functions vs Actions and connectors
+
+Hasura extends its API with [Actions](https://hasura.io/docs/2.0/actions/overview/), event triggers, and scheduled triggers in v2. In DDN, custom logic runs in [lambda connectors for TypeScript, Python, and Go](https://hasura.io/docs/3.0/business-logic/overview/), hosted by Hasura or on your own infrastructure. Either way, you write the code that does the real work, and in v2 you also host it.
+
+[Appwrite Functions](/docs/products/functions) run in isolated [runtimes](/docs/products/functions/runtimes) for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, .NET, Java, Kotlin, Swift, Rust, and more. Each function deploys on its own and can be triggered by:
+
+- HTTP requests
+- Events, such as a new user, a new row, or an uploaded file
+- Schedules (CRON)
+
+# Realtime and subscriptions
+
+Hasura v2 supports GraphQL subscriptions. On DDN, [subscriptions are in beta](https://hasura.io/docs/3.0/graphql-api/subscriptions/).
+
+Appwrite [Realtime](/docs/apis/realtime) uses WebSockets, with channels for database rows, files, auth events, and function executions. It is managed for you on Appwrite Cloud and respects the same permissions as the rest of your data.
+
+# Storage, messaging, and hosting
+
+Hasura does not offer file storage, messaging, or frontend hosting. Appwrite includes all three:
+
+- **Storage** with file and bucket [permissions](/docs/products/storage/permissions), [image transformations](/docs/products/storage/images), encryption, and adaptive video streaming with [Appwrite Videos](/products/videos)
+- **Messaging** for email, SMS, and push notifications through one API
+- **Sites** for static and SSR frontends, deployed next to your backend
+
+# AI and coding agents
+
+Hasura's AI story is PromptQL, a separate product from GraphQL Engine and DDN. Appwrite builds AI support into the backend you already use:
+
+- [VectorsDB](/docs/products/databases/vectorsdb) for embeddings and vector search, plus pgvector on managed PostgreSQL
+- An official [MCP server](/docs/tooling/ai/mcp-servers) so AI agents can work with your Appwrite project
+- [Appwrite Zero](/zero), which gives a coding agent a real Appwrite Cloud project without signup
+
+# Appwrite vs Hasura pricing
+
+| | Appwrite | Hasura |
+| --- | --- | --- |
+| Free option | Free plan on Appwrite Cloud, or free to self-host | Hasura Cloud v2 Free, or free to self-host the engine |
+| Paid plans | Pro from $25/month, Enterprise | DDN Base from $5 and DDN Advanced from $30 per active model per month |
+| Cloud v2 paid usage | Not applicable | From $1.50 per active hour for Postgres, $3.00 for other databases, plus $0.13/GB data passthrough |
+| What the price covers | Auth, databases, storage, functions, realtime, messaging, hosting | Data API layer only |
+
+Sources: [Hasura pricing](https://hasura.io/pricing) and [Hasura Cloud v2 plans](https://hasura.io/docs/2.0/hasura-cloud/plans/). DDN counts a model as active when it is accessed more than 1,000 times a month, and Hasura-hosted connectors cost extra per vCPU-hour and GiB-hour.
+
+The Appwrite Free plan includes 75,000 monthly active users, 2 GB of storage, and unlimited hosted sites. Free projects pause after one week of inactivity. See [Appwrite pricing](/pricing) for full limits.
+
+The real cost of Hasura is the stack around it: a database host, an auth provider, file storage, email delivery, and frontend hosting, all billed separately.
+
+# When to choose Appwrite
+
+Choose Appwrite when:
+
+- You are **building an app** and need a whole backend, not just an API layer
+- You want **authentication built in** instead of wiring up a third-party provider
+- You need **file storage, messaging, or frontend hosting**
+- You want **REST, GraphQL, and Realtime** from the same backend
+- You are building **AI features or working with coding agents**
+
+# When Hasura can still make sense
+
+Hasura can fit teams that already run large databases, have auth, storage, and hosting solved elsewhere, and only need a federated GraphQL layer across existing data sources. If you are starting a product, or want fewer services to run, Appwrite gets you further with less to assemble.
+
+# How to move from Hasura to Appwrite
+
+1. **Create an Appwrite project** on [Appwrite Cloud](https://appwrite.io/console) or a [self-hosted instance](/docs/advanced/self-hosting).
+2. **Move your PostgreSQL data** to [managed PostgreSQL](/docs/products/databases/postgresql) with `pg_dump` and `pg_restore`, or recreate it in [TablesDB](/docs/products/databases/tablesdb) to use Appwrite SDKs, permissions, and realtime.
+3. **Replace your auth provider** with Appwrite Auth. The [Users API](/docs/references/cloud/server-nodejs/users) can import users with existing password hashes such as bcrypt, Argon2, and scrypt.
+4. **Recreate Hasura roles** as Appwrite Teams, team roles, and permissions.
+5. **Move Actions and event trigger handlers** into Appwrite Functions, triggered by HTTP, events, or schedules.
+6. **Move files** into [Storage buckets](/docs/products/storage) and update your client to the Appwrite SDKs or GraphQL API.
+
+Test auth, permissions, and data access before switching production traffic.
+
+# Appwrite vs Hasura: the verdict
+
+Hasura is a capable GraphQL layer, but it is only one piece of a backend. Appwrite gives you the whole backend in one open-source platform, with GraphQL included.
+
+| Choose | If you need |
+| --- | --- |
+| **Appwrite** | A complete backend with auth, databases, storage, functions, realtime, messaging, and hosting, managed or self-hosted |
+| **Hasura** | Only a GraphQL layer over existing databases, with every other backend service handled elsewhere |
+
+If you are deciding where your next app's backend should live, start with the one that covers everything. [Create a free Appwrite project](https://appwrite.io/console) and have auth, a database, and an API running in minutes.
+
+# Resources
+
+- [Appwrite documentation](/docs)
+- [Appwrite GraphQL API](/docs/apis/graphql)
+- [Managed PostgreSQL on Appwrite](/docs/products/databases/postgresql)
+- [Appwrite pricing](/pricing)
+- [Appwrite vs PocketBase: key differences](/blog/post/appwrite-vs-pocketbase)
+- [Appwrite vs Supabase: a comparison of backend platforms](/blog/post/appwrite-compared-to-supabase)
+- [REST vs GraphQL vs WebSockets: which is best for your app?](/blog/post/rest-vs-graphql-websockets-which-is-best-for-your-app)
+- [Join the Appwrite Discord](https://appwrite.io/discord)
+- [Appwrite on GitHub](https://github.com/appwrite/appwrite)

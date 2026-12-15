@@ -3,6 +3,22 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-vs-hasura",
+    "href": "/blog/post/appwrite-vs-hasura",
+    "title": "Appwrite vs Hasura: which backend is better?",
+    "description": "Appwrite vs Hasura: compare databases, auth, storage, functions, realtime, and pricing to see why Appwrite is the complete backend for your app.",
+    "date": "2026-12-15",
+    "lastUpdated": "2026-12-15",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite vs Hasura: features, auth, and pricing compared",
+    "cover": "/images/blog/appwrite-vs-hasura/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
