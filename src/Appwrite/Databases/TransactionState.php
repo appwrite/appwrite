@@ -407,6 +407,18 @@ class TransactionState
         }
 
         $selected = $this->selected($parsed);
+        $orders = [];
+        foreach ($parsed->orderAttributes as $position => $attribute) {
+            if ($attribute === '' || $parsed->orderTypes[$position] === OrderDirection::Random) {
+                continue;
+            }
+            // A distinct row holds only the selected values, so there is nothing else to order it by.
+            if (!\in_array($attribute, $selected, true)) {
+                throw new Exception\Query("A distinct read of a transaction's uncommitted changes can only be ordered by a selected attribute.");
+            }
+            $orders[] = [$attribute, $parsed->orderTypes[$position]];
+        }
+
         [$removed, $added] = $this->stagedDistinct($dbForDatabases, $collectionId, $staged, $queries, $parsed);
 
         $window = \array_values(\array_filter(
@@ -423,12 +435,6 @@ class TransactionState
         }
         \array_push($rows, ...\array_values($added));
 
-        $orders = [];
-        foreach ($parsed->orderAttributes as $position => $attribute) {
-            if ($attribute !== '' && $parsed->orderTypes[$position] !== OrderDirection::Random) {
-                $orders[] = [$attribute, $parsed->orderTypes[$position]];
-            }
-        }
         if ($orders !== []) {
             $keys = \array_map(fn (Document $row): array => $this->sortKey($row, $orders, null), $rows);
             \uksort($rows, fn (int $a, int $b): int => $this->compareKeys($keys[$a], $keys[$b]) ?: $a <=> $b);
