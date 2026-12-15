@@ -731,6 +731,67 @@ mod tests {
         assert_eq!(accepted, ["signing-one", "second", "first"]);
     }
 
+    /// The documented rotation from the encryption key to signing key V2, the same steps and
+    /// accepted keys as `SigningKeyTest::testRotationKeepsEarlierTokensValid`: at every step, a
+    /// user JWT and a resource token made at each earlier step are checked.
+    #[test]
+    fn rotation_keeps_earlier_tokens_valid() {
+        // `RESOURCE_TOKEN_MAX_AGE` and `RESOURCE_TOKEN_LEEWAY`.
+        const RESOURCE_MAX_AGE: i64 = 86_400 * 365 * 10;
+        const RESOURCE_LEEWAY: i64 = 10;
+        let mint = |key: &str| {
+            let mut resource = serde_json::Map::new();
+            resource.insert("tokenId".into(), "token".into());
+            (jwt::encode(key, serde_json::Map::new(), 900), jwt::encode(key, resource, RESOURCE_MAX_AGE))
+        };
+        let verifies = |accepted: &[String], (user, resource): &(String, String)| {
+            jwt::decode_accepted(accepted, user, 3600, 0).is_ok()
+                && jwt::decode_accepted(accepted, resource, RESOURCE_MAX_AGE, RESOURCE_LEEWAY).is_ok()
+        };
+        let refused = |accepted: &[String], (user, resource): &(String, String)| {
+            let failed = Err("Invalid token: Signature failed".to_owned());
+            jwt::decode_accepted(accepted, user, 3600, 0).map(|_| ()) == failed
+                && jwt::decode_accepted(accepted, resource, RESOURCE_MAX_AGE, RESOURCE_LEEWAY).map(|_| ()) == failed
+        };
+        let mut env = vec![("_APP_OPENSSL_KEY_V1", "first-key")];
+
+        // Before: the encryption key signs, as releases without a signing key did
+        let encryption = mint("first-key");
+
+        // 1. Signing key V1 is configured everywhere and signs
+        env.push(("_APP_SIGNING_KEY_V1", "signing-one"));
+        let (current, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(accepted, ["signing-one", "first-key"]);
+        let one = mint(&current);
+        assert!(verifies(&accepted, &encryption) && verifies(&accepted, &one));
+
+        // 2. V2 is staged: V1 still signs, and servers already on V2 are accepted
+        env.push(("_APP_SIGNING_KEY_V2", "signing-two"));
+        let (current, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(current, "signing-one");
+        assert_eq!(accepted, ["signing-one", "signing-two", "first-key"]);
+        let staged = mint("signing-two");
+        assert!(verifies(&accepted, &encryption) && verifies(&accepted, &one) && verifies(&accepted, &staged));
+
+        // 3. CURRENT=2: V2 signs, V1 tokens keep verifying
+        env.push(("_APP_SIGNING_KEY_CURRENT", "2"));
+        let (current, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(accepted, ["signing-two", "signing-one", "first-key"]);
+        let two = mint(&current);
+        for tokens in [&encryption, &one, &staged, &two] {
+            assert!(verifies(&accepted, tokens));
+        }
+
+        // 4. OLDEST=2: V1 tokens end, resource tokens included; the encryption key is never dropped
+        env.push(("_APP_SIGNING_KEY_OLDEST", "2"));
+        let (_, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(accepted, ["signing-two", "first-key"]);
+        assert!(refused(&accepted, &one));
+        for tokens in [&encryption, &staged, &two] {
+            assert!(verifies(&accepted, tokens));
+        }
+    }
+
     /// PHP and Rust verify each other's tokens signed with the signing key.
     #[test]
     fn php_and_rust_tokens_verify_each_other() {
