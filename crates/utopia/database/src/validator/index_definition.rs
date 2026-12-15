@@ -278,7 +278,7 @@ impl IndexDefinition {
             return true;
         }
         for name in &index.attributes {
-            let Some(attribute) = self.find(name).filter(|a| a.kind == ColumnType::Relationship) else {
+            let Some(attribute) = self.find(name).filter(|candidate| candidate.kind == ColumnType::Relationship) else {
                 continue;
             };
             let key = &attribute.key;

@@ -323,7 +323,7 @@ impl Sql {
             prepared.column(0)
         }
         .await
-        .map_err(|e| self.process_exception(e))?;
+        .map_err(|error| self.process_exception(error))?;
         Ok(definitions.iter().flat_map(index_keys).collect())
     }
 

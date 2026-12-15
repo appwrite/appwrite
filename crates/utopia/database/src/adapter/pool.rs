@@ -1264,7 +1264,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
-        delegate!(self, "getSharedIndexes", |a| a.shared_indexes(collection, owner).await)
+        delegate!(self, "getSharedIndexes", |adapter| adapter.shared_indexes(collection, owner).await)
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {

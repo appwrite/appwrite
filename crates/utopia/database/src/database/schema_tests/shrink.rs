@@ -224,7 +224,12 @@ fn writes_definition_without(call: &Call, key: &str) -> bool {
         Call::UpdateDocument { collection, document, .. } if collection.id() == METADATA => {
             Collection::from_document(document)
                 .ok()
-                .and_then(|definition| definition.attributes().ok().map(|a| !a.iter().any(|a| a.key == key)))
+                .and_then(|definition| {
+                    definition
+                        .attributes()
+                        .ok()
+                        .map(|attributes| !attributes.iter().any(|attribute| attribute.key == key))
+                })
                 .unwrap_or(false)
         }
         _ => false,

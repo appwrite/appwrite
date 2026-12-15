@@ -104,8 +104,8 @@ impl Engine {
         let method = call.method();
         let mut calls = self.calls.lock().unwrap();
         calls.push(call);
-        let count = calls.iter().filter(|c| c.method() == method).count();
-        match self.failures.iter().find(|f| f.method == method && f.call == count) {
+        let count = calls.iter().filter(|recorded| recorded.method() == method).count();
+        match self.failures.iter().find(|failure| failure.method == method && failure.call == count) {
             Some(failure) => Err(failure.error.clone()),
             None => Ok(()),
         }
@@ -420,7 +420,8 @@ fn encoded(documents: Vec<Document>) -> String {
 
 /// `definition()`: a metadata row as the engine stores it.
 fn definition(collection: &str, attributes: &[Attribute], indexes: &[Index], tenant: Option<i64>) -> BsonDocument {
-    let attributes = encoded(attributes.iter().map(|a| a.to_document().expect("the attribute encodes")).collect());
+    let attributes =
+        encoded(attributes.iter().map(|attribute| attribute.to_document().expect("the attribute encodes")).collect());
     let indexes = encoded(indexes.iter().map(Index::to_document).collect());
     let mut row = bson! { storage::UID: collection, "indexes": indexes, "attributes": attributes };
     if let Some(tenant) = tenant {

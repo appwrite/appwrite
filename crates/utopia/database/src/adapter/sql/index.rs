@@ -627,7 +627,8 @@ impl Sql {
             return Ok(false);
         }
         if index.kind == IndexType::Fulltext {
-            let internal: Vec<String> = index.attributes.iter().map(|a| storage::column(a).to_owned()).collect();
+            let internal: Vec<String> =
+                index.attributes.iter().map(|attribute| storage::column(attribute).to_owned()).collect();
             let table = self.fulltext_table_name(collection, &internal);
             return Ok(self.find_fulltext_tables(collection).await?.contains(&table));
         }
@@ -647,8 +648,10 @@ impl Sql {
             Some(table) => table,
             None => {
                 let mapped = self.fulltext_tables_by_index_id(collection).await?;
-                let mut unmapped: Vec<String> =
-                    tables.into_iter().filter(|table| mapped.iter().all(|(_, t)| t != table)).collect();
+                let mut unmapped: Vec<String> = tables
+                    .into_iter()
+                    .filter(|table| mapped.iter().all(|(_, mapped_table)| mapped_table != table))
+                    .collect();
                 match unmapped.len() {
                     0 => return Ok(false),
                     1 => unmapped.swap_remove(0),

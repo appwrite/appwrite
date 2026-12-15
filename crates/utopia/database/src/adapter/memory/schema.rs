@@ -872,11 +872,11 @@ impl Store {
     /// `getSharedIndexes($collection, $owner)`: the keys the definitions of
     /// the collection, its id matched case-insensitively, list when a
     /// tenant not identical to `owner` holds them.
-    pub(crate) fn shared_indexes(&self, ctx: &Ctx, collection: &str, owner: &Value) -> Vec<String> {
-        if !ctx.shared {
+    pub(crate) fn shared_indexes(&self, context: &Ctx, collection: &str, owner: &Value) -> Vec<String> {
+        if !context.shared {
             return Vec::new();
         }
-        let Some(rows) = store::get_array(&self.data, &[Self::key(ctx, METADATA), k("documents")]) else {
+        let Some(rows) = store::get_array(&self.data, &[Self::key(context, METADATA), k("documents")]) else {
             return Vec::new();
         };
         let mut keys = Vec::new();
