@@ -63,27 +63,37 @@ final class AbuseTest extends Scope
         // Two users start at opposite servers so each server receives request 121.
         $this->startCountingInOneWindow(60);
         $reset = (\intdiv(\time(), 60) + 1) * 60;
-        for ($attempt = 1; $attempt <= 121; $attempt++) {
-            $servers = $attempt % 2 === 1 ? ['php' => $this->client, 'rust' => $rust] : ['php' => $rust, 'rust' => $this->client];
+        // Test for SUCCESS
+        $batchSize = 10;
+        $servers = ['php' => $this->client, 'rust' => $rust];
+        for ($sent = 0; $sent < 120; $sent += $batchSize) {
             foreach ($servers as $first => $server) {
-                $response = $server->call(Client::METHOD_POST, '/account/jwts', $headers[$first]);
-                $context = "Starting on $first, request $attempt";
-
-                // Test for FAILURE
-                if ($attempt === 121) {
-                    $this->assertSame(429, $response['headers']['status-code'], $context);
-                    $this->assertSame('general_rate_limit_exceeded', $response['body']['type'], $context);
-                    $this->assertNotContains('jwt', \array_keys($response['body']), $context);
-                    continue;
+                $context = "Starting on $first, after $sent requests";
+                $requests = \array_fill(0, $batchSize, [Client::METHOD_POST, '/account/jwts', $headers[$first], []]);
+                $remaining = [];
+                foreach ($server->callConcurrently($requests) as $response) {
+                    $this->assertSame(201, $response['headers']['status-code'], $context);
+                    $this->assertNotEmpty($response['body']['jwt'], $context);
+                    $this->assertSame('120', $response['headers']['x-ratelimit-limit'], $context);
+                    $this->assertSame((string) $reset, $response['headers']['x-ratelimit-reset'], $context);
+                    $remaining[] = $response['headers']['x-ratelimit-remaining'];
                 }
 
-                // Test for SUCCESS
-                $this->assertSame(201, $response['headers']['status-code'], $context);
-                $this->assertNotEmpty($response['body']['jwt'], $context);
-                $this->assertSame('120', $response['headers']['x-ratelimit-limit'], $context);
-                $this->assertSame((string) (120 - $attempt), $response['headers']['x-ratelimit-remaining'], $context);
-                $this->assertSame((string) $reset, $response['headers']['x-ratelimit-reset'], $context);
+                // Requests can reach the counter in any order within a batch.
+                \rsort($remaining, SORT_NUMERIC);
+                $expected = \range(119 - $sent, 120 - $sent - $batchSize);
+                $this->assertSame(\array_map('strval', $expected), $remaining, $context);
             }
+            $servers = ['php' => $servers['rust'], 'rust' => $servers['php']];
+        }
+
+        // Test for FAILURE
+        foreach ($servers as $first => $server) {
+            $response = $server->call(Client::METHOD_POST, '/account/jwts', $headers[$first]);
+            $context = "Starting on $first, request 121";
+            $this->assertSame(429, $response['headers']['status-code'], $context);
+            $this->assertSame('general_rate_limit_exceeded', $response['body']['type'], $context);
+            $this->assertNotContains('jwt', \array_keys($response['body']), $context);
         }
 
         \time_sleep_until($reset + 0.5);
