@@ -61,7 +61,7 @@ impl Receipt {
             database_sequence = self.database,
             table_sequence = self.table,
             row_sequence = row,
-            sequence_missing = row.is_none(),
+            sequence_missing = self.project.is_none() || self.database.is_none() || self.table.is_none() || row.is_none(),
             outcome,
             "database write receipt"
         );

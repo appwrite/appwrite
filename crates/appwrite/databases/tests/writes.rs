@@ -97,6 +97,24 @@ async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
 #[derive(Clone, Default)]
 struct ReceiptLog(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
+impl ReceiptLog {
+    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    fn lines(&self) -> Vec<String> {
+        String::from_utf8(self.0.lock().unwrap().clone())
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("database write receipt"))
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
 impl std::io::Write for ReceiptLog {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(data);
@@ -112,10 +130,7 @@ impl std::io::Write for ReceiptLog {
 /// names it.
 #[utopia_async::test]
 async fn unique_ids_and_duplicates() {
-    let log = ReceiptLog::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("create-unique").await;
     let created = keyed(&stack, "POST", BOOKS, json!({"documentId": "unique()", "data": {"title": "Emma"}})).await;
     assert_eq!(created.status, 201, "{}", created.raw);
@@ -133,11 +148,10 @@ async fn unique_ids_and_duplicates() {
     );
     let row = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r1", "data": {"name": "Ada"}})).await;
     assert_eq!(row.kind(), "row_already_exists", "{}", row.raw);
-    let captured = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    let lines: Vec<_> = captured.lines().filter(|line| line.contains("database write receipt")).collect();
+    let lines = log.lines();
     // Two duplicate attempts rolled back. Only the generated document committed.
     assert_eq!(lines.len(), 1, "{lines:?}");
-    let line = lines[0];
+    let line = &lines[0];
     assert!(line.contains("createDocument") && line.contains("committed"), "{line}");
     assert!(!line.contains(id) && !line.contains("Emma") && !line.contains("legacy"));
     let sequence = |field: &str| line.split_whitespace().find_map(|part| part.strip_prefix(field)).unwrap().to_owned();
@@ -187,6 +201,7 @@ async fn a_create_without_data_or_id_is_refused() {
 /// of a collection with relationships.
 #[utopia_async::test]
 async fn bulk_and_staged_writes_are_left_to_php() {
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("create-bulk").await;
     let bulk = keyed(&stack, "POST", BOOKS, json!({"documents": [{"$id": "b8", "title": "Dune"}]})).await;
     assert_eq!(bulk.status, 405, "{}", bulk.raw);
@@ -196,6 +211,7 @@ async fn bulk_and_staged_writes_are_left_to_php() {
     let post = "/v1/databases/legacy/collections/posts/documents/p1";
     let staged = keyed(&stack, "PATCH", post, json!({"data": {"title": "Hi"}, "transactionId": "t1"})).await;
     assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    assert!(log.lines().is_empty());
     remove_databases("create-bulk");
 }
 
@@ -582,6 +598,7 @@ async fn a_key_deletes_a_document() {
 /// `testCreateRow`, `testUpdateRow`: TablesDB's names for the same writes.
 #[utopia_async::test]
 async fn rows_are_created_and_updated() {
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("rows-write").await;
     let created = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r2", "data": {"name": "Grace"}})).await;
     assert_eq!(created.status, 201, "{}", created.raw);
@@ -591,6 +608,14 @@ async fn rows_are_created_and_updated() {
     let updated = keyed(&stack, "PATCH", &format!("{PEOPLE}/r2"), json!({"data": {"name": "Grace Hopper"}})).await;
     assert_eq!(updated.status, 200, "{}", updated.raw);
     assert_eq!(updated.body["name"], "Grace Hopper");
+    let lines = log.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("createRow") && lines[1].contains("updateRow"), "{lines:?}");
+    let target = |line: &str| {
+        line.split_whitespace().filter(|part| part.contains("_sequence=")).map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(target(&lines[0]).len(), 4, "{lines:?}");
+    assert_eq!(target(&lines[0]), target(&lines[1]));
     remove_databases("rows-write");
 }
 

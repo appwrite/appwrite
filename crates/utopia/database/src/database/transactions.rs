@@ -112,6 +112,11 @@ impl Context {
     pub(crate) fn state(&self) -> MutexGuard<'_, ContextState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn checkpoint(&self) -> (usize, Option<Value>) {
+        let state = self.state();
+        (state.document_purge_events.len(), state.observed.clone())
+    }
 }
 
 /// Result of the outer transaction for a write that reached commit.
@@ -219,8 +224,7 @@ impl Database {
         GFut: Future<Output = Result<T>>,
     {
         let context = self.context();
-        let queued = context.as_ref().map_or(0, |c| c.state().document_purge_events.len());
-        let observed = context.as_ref().and_then(|c| c.state().observed.clone());
+        let (queued, observed) = context.as_deref().map(Context::checkpoint).unwrap_or_default();
         let adapter = &self.inner.adapter;
         adapter.start_transaction().await?;
         match callback().await {
@@ -281,8 +285,7 @@ impl Database {
         T: Send,
     {
         let context = self.context();
-        let queued = context.as_ref().map_or(0, |c| c.state().document_purge_events.len());
-        let observed = context.as_ref().and_then(|c| c.state().observed.clone());
+        let (queued, observed) = context.as_deref().map(Context::checkpoint).unwrap_or_default();
         let discard = || {
             if let Some(c) = &context {
                 let mut state = c.state();
