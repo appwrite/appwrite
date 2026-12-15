@@ -2,6 +2,7 @@
 
 namespace Utopia\Migration\Sources;
 
+use Psr\Http\Message\ResponseInterface;
 use Utopia\Migration\Exception;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Resources\Auth\Hash;
@@ -93,13 +94,16 @@ class Firebase extends Source
         }
 
         try {
-            $response = parent::call('POST', 'https://oauth2.googleapis.com/token', [
+            $response = $this->decode(parent::send('POST', 'https://oauth2.googleapis.com/token', [
                 'Content-Type' => 'application/x-www-form-urlencoded',
             ], [
                 'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
                 'assertion' => $this->calculateJWT(),
-            ]);
+            ]));
 
+            if (! \is_array($response) || ! \is_string($response['access_token'] ?? null) || ! \is_int($response['expires_in'] ?? null)) {
+                throw new \UnexpectedValueException('Invalid Firebase token response');
+            }
             $this->currentToken = $response['access_token'];
             $this->tokenExpires = time() + $response['expires_in'];
             $this->headers['Authorization'] = 'Bearer '.$this->currentToken;
@@ -108,11 +112,12 @@ class Firebase extends Source
         }
     }
 
-    protected function call(string $method, string $path = '', array $headers = [], array $params = [], array &$responseHeaders = [], bool $raw = false): array|string
+    #[\Override]
+    protected function send(string $method, string $path, array $headers, array $params, array &$responseHeaders = []): ResponseInterface
     {
         $this->authenticate();
 
-        return parent::call($method, $path, $headers, $params, $responseHeaders, $raw);
+        return parent::send($method, $path, $headers, $params, $responseHeaders);
     }
 
     /**
@@ -761,7 +766,14 @@ class Firebase extends Source
                 }
 
                 foreach ($result['items'] as $item) {
-                    $this->exportFile(new File($item['name'], $bucket, $item['name']));
+                    if (! \is_array($item) || ! \is_string($item['name'] ?? null)) {
+                        throw new \UnexpectedValueException('Missing or invalid Firebase file name');
+                    }
+                    $size = \filter_var($item['size'] ?? null, FILTER_VALIDATE_INT);
+                    if ($size === false || $size < 0) {
+                        throw new \UnexpectedValueException('Missing or invalid Firebase file size');
+                    }
+                    $this->exportFile(new File($item['name'], $bucket, $item['name'], size: $size));
                 }
 
                 if (count($result['items']) < $batchsize) {
@@ -776,30 +788,8 @@ class Firebase extends Source
     private function exportFile(File $file): void
     {
         $endpoint = 'https://storage.googleapis.com/storage/v1/b/'.$file->getBucket()->getOriginalId().'/o/'.$file->getId().'?alt=media';
-        $start = 0;
-        $end = Transfer::STORAGE_MAX_CHUNK_SIZE - 1;
-
-        while (true) {
-            $result = $this->call('GET', $endpoint, [
-                'Range' => 'bytes='.$start.'-'.$end,
-            ], raw: true);
-
-            if ($result === '') {
-                break;
-            }
-
-            $file->setData($result)
-                ->setStart($start)
-                ->setEnd($end);
-
-            $this->callback([$file]);
-
-            if (strlen($result) < Transfer::STORAGE_MAX_CHUNK_SIZE) {
-                break;
-            }
-
-            $start += Transfer::STORAGE_MAX_CHUNK_SIZE;
-            $end += Transfer::STORAGE_MAX_CHUNK_SIZE;
+        foreach ($file->ranges() as $start => $end) {
+            $this->exportFileChunk($file, $endpoint, $start, $end);
         }
     }
 

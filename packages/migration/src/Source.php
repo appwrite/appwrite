@@ -2,6 +2,8 @@
 
 namespace Utopia\Migration;
 
+use Utopia\Migration\Resources\Storage\File;
+
 abstract class Source extends Target
 {
     protected static int $defaultBatchSize = 100;
@@ -78,6 +80,19 @@ abstract class Source extends Target
     public function callback(array $resources): void
     {
         ($this->transferCallback)($resources);
+    }
+
+    protected function exportFileChunk(File $file, string $url, int $start, int $end): void
+    {
+        $bytes = $this->download($url, ['range' => "bytes=$start-$end"]);
+        $expected = $end - $start + 1;
+        $received = \strlen($bytes);
+        if ($received !== $expected) {
+            throw new \UnexpectedValueException("Expected $expected bytes, received $received for range $start-$end");
+        }
+
+        $file->setData($bytes)->setStart($start)->setEnd($end);
+        $this->callback([$file]);
     }
 
     /**

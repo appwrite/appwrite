@@ -3553,24 +3553,6 @@ parameters:
 			path: src/Sources/Appwrite.php
 
 		-
-			message: '#^Parameter \#1 \$data of method Utopia\\Migration\\Resources\\Functions\\Deployment\:\:setData\(\) expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
-			message: '#^Parameter \#1 \$data of method Utopia\\Migration\\Resources\\Sites\\Deployment\:\:setData\(\) expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
-			message: '#^Parameter \#1 \$data of method Utopia\\Migration\\Resources\\Storage\\File\:\:setData\(\) expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
 			message: '#^Parameter \#1 \$databaseType of static method Utopia\\Migration\\Sources\\Appwrite\:\:getDatabase\(\) expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -3742,12 +3724,6 @@ parameters:
 			message: '#^Parameter \#1 \$resource of method Utopia\\Migration\\Sources\\Appwrite\\Reader\<mixed\>\:\:listColumns\(\) expects Utopia\\Migration\\Resources\\Database\\Table, array\<Utopia\\Migration\\Resources\\Database\\Table\>\|Utopia\\Migration\\Resources\\Database\\Table given\.$#'
 			identifier: argument.type
 			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
-			message: '#^Parameter \#1 \$string of function strlen expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
-			count: 2
 			path: src/Sources/Appwrite.php
 
 		-
@@ -3985,12 +3961,6 @@ parameters:
 			path: src/Sources/Appwrite.php
 
 		-
-			message: '#^Parameter \#6 \$data of class Utopia\\Migration\\Resources\\Sites\\Deployment constructor expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
 			message: '#^Parameter \#6 \$events of class Utopia\\Migration\\Resources\\Functions\\Func constructor expects array\<string\>, array given\.$#'
 			identifier: argument.type
 			count: 1
@@ -4028,12 +3998,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#7 \$allowedFileExtensions of class Utopia\\Migration\\Resources\\Storage\\Bucket constructor expects array\<string\>, array given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
-			message: '#^Parameter \#7 \$data of class Utopia\\Migration\\Resources\\Functions\\Deployment constructor expects string, array\<mixed\>\|string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Sources/Appwrite.php
@@ -5629,12 +5593,6 @@ parameters:
 			path: src/Sources/Firebase.php
 
 		-
-			message: '#^Binary operation "\+" between int\<1, max\> and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
 			message: '#^Cannot access offset ''details'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 3
@@ -5667,7 +5625,7 @@ parameters:
 		-
 			message: '#^Cannot access offset ''name'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
-			count: 3
+			count: 1
 			path: src/Sources/Firebase.php
 
 		-
@@ -5767,19 +5725,7 @@ parameters:
 			path: src/Sources/Firebase.php
 
 		-
-			message: '#^Offset ''access_token'' might not exist on array\<mixed\>\|string\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
 			message: '#^Offset ''documents'' might not exist on non\-empty\-array\<mixed\>\|non\-falsy\-string\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
-			message: '#^Offset ''expires_in'' might not exist on array\<mixed\>\|string\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Sources/Firebase.php
@@ -5799,12 +5745,6 @@ parameters:
 		-
 			message: '#^Parameter \#1 \$array \(list\) of array_values is already a list, call has no effect\.$#'
 			identifier: arrayValues.list
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
-			message: '#^Parameter \#1 \$data of method Utopia\\Migration\\Resources\\Storage\\File\:\:setData\(\) expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Sources/Firebase.php
 
@@ -5851,19 +5791,7 @@ parameters:
 			path: src/Sources/Firebase.php
 
 		-
-			message: '#^Parameter \#1 \$id of class Utopia\\Migration\\Resources\\Storage\\File constructor expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
 			message: '#^Parameter \#1 \$originalId of method Utopia\\Migration\\Resource\:\:setOriginalId\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
-			message: '#^Parameter \#1 \$string of function strlen expects string, array\<mixed\>\|string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Sources/Firebase.php
@@ -5995,12 +5923,6 @@ parameters:
 			path: src/Sources/Firebase.php
 
 		-
-			message: '#^Parameter \#3 \$name of class Utopia\\Migration\\Resources\\Storage\\File constructor expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Firebase.php
-
-		-
 			message: '#^Parameter \#3 \$private_key of function openssl_sign expects array\|OpenSSLAsymmetricKey\|OpenSSLCertificate\|string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -6046,12 +5968,6 @@ parameters:
 			message: '#^Possibly invalid array key type mixed\.$#'
 			identifier: offsetAccess.invalidOffset
 			count: 4
-			path: src/Sources/Firebase.php
-
-		-
-			message: '#^Property Utopia\\Migration\\Sources\\Firebase\:\:\$currentToken \(string\) does not accept mixed\.$#'
-			identifier: assign.propertyType
-			count: 1
 			path: src/Sources/Firebase.php
 
 		-
@@ -6107,12 +6023,6 @@ parameters:
 			identifier: property.onlyWritten
 			count: 1
 			path: src/Sources/JSON.php
-
-		-
-			message: '#^Binary operation "\+" between int\<1, max\> and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 2
-			path: src/Sources/NHost.php
 
 		-
 			message: '#^Binary operation "\." between '' Error\: '' and mixed results in an error\.$#'
@@ -6217,25 +6127,7 @@ parameters:
 			path: src/Sources/NHost.php
 
 		-
-			message: '#^Offset ''expiration'' might not exist on array\<mixed\>\|string\.$#'
-			identifier: offsetAccess.notFound
-			count: 2
-			path: src/Sources/NHost.php
-
-		-
-			message: '#^Offset ''url'' might not exist on array\<mixed\>\|string\.$#'
-			identifier: offsetAccess.notFound
-			count: 2
-			path: src/Sources/NHost.php
-
-		-
 			message: '#^Parameter \#1 \$column of method Utopia\\Migration\\Sources\\NHost\:\:convertColumn\(\) expects array, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/NHost.php
-
-		-
-			message: '#^Parameter \#1 \$data of method Utopia\\Migration\\Resources\\Storage\\File\:\:setData\(\) expects string, array\<mixed\>\|string given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Sources/NHost.php
@@ -6356,12 +6248,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#2 \$name of class Utopia\\Migration\\Resources\\Storage\\Bucket constructor expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/NHost.php
-
-		-
-			message: '#^Parameter \#2 \$path of method Utopia\\Migration\\Target\:\:call\(\) expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Sources/NHost.php
@@ -6559,12 +6445,6 @@ parameters:
 			path: src/Sources/Supabase.php
 
 		-
-			message: '#^Parameter \#1 \$data of method Utopia\\Migration\\Resources\\Storage\\File\:\:setData\(\) expects string, array\<mixed\>\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Sources/Supabase.php
-
-		-
 			message: '#^Parameter \#1 \$errorInfo of static method Utopia\\Migration\\Sources\\NHost\:\:statusCodeFromErrorInfo\(\) expects array\<int, mixed\>\|null, array given\.$#'
 			identifier: argument.type
 			count: 7
@@ -6673,24 +6553,6 @@ parameters:
 			path: src/Sources/Supabase.php
 
 		-
-			message: '#^Binary operation "\." between non\-falsy\-string and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: src/Target.php
-
-		-
-			message: '#^Method Utopia\\Migration\\Target\:\:call\(\) should return array\<mixed\>\|string but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Target.php
-
-		-
-			message: '#^Method Utopia\\Migration\\Target\:\:getErrors\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Target.php
-
-		-
 			message: '#^Method Utopia\\Migration\\Target\:\:getSupportedResources\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -6709,12 +6571,6 @@ parameters:
 			path: src/Target.php
 
 		-
-			message: '#^Parameter \#1 \$message of class Exception constructor expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Target.php
-
-		-
 			message: '#^Binary operation "\-\=" between mixed and mixed results in an error\.$#'
 			identifier: assignOp.invalid
 			count: 1
@@ -6724,12 +6580,6 @@ parameters:
 			message: '#^Cannot call method getName\(\) on string\|Utopia\\Migration\\Resource\.$#'
 			identifier: method.nonObject
 			count: 1
-			path: src/Transfer.php
-
-		-
-			message: '#^Cannot call method getResourceGroup\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 4
 			path: src/Transfer.php
 
 		-
@@ -6777,7 +6627,7 @@ parameters:
 		-
 			message: '#^Possibly invalid array key type mixed\.$#'
 			identifier: offsetAccess.invalidOffset
-			count: 5
+			count: 1
 			path: src/Transfer.php
 
 		-
@@ -6943,12 +6793,6 @@ parameters:
 			path: tests/Adapters/RecordingFunctions.php
 
 		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteBigIntSpellingTest.php
-
-		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2
@@ -6967,34 +6811,16 @@ parameters:
 			path: tests/Destinations/AppwriteCheckAttributeTest.php
 
 		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteCheckAttributeTest.php
-
-		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2
 			path: tests/Destinations/AppwriteCheckAttributeTest.php
 
 		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteColumnLimitTest.php
-
-		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2
 			path: tests/Destinations/AppwriteColumnLimitTest.php
-
-		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteColumnOverwriteTest.php
 
 		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
@@ -7009,46 +6835,10 @@ parameters:
 			path: tests/Destinations/AppwriteDatabaseStatusTest.php
 
 		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteDatabaseStatusTest.php
-
-		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Utopia\\Migration\\Exception\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteDatabaseStatusTest.php
-
-		-
-			message: '#^Anonymous function should return string but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: tests/Destinations/AppwriteDestinationDsnTest.php
-
-		-
-			message: '#^Cannot call method getMessage\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Destinations/AppwriteDestinationDsnTest.php
-
-		-
 			message: '#^Cannot call method getResourceId\(\) on mixed\.$#'
 			identifier: method.nonObject
 			count: 1
 			path: tests/Destinations/AppwriteFunctionIntervalTest.php
-
-		-
-			message: '#^Anonymous function should return string but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: tests/Destinations/AppwriteIndexLengthsTest.php
-
-		-
-			message: '#^Cannot call method getMessage\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Destinations/AppwriteIndexLengthsTest.php
 
 		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
@@ -7063,12 +6853,6 @@ parameters:
 			path: tests/Destinations/AppwriteIndexLengthsTest.php
 
 		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteLegacyAttributeMetadataTest.php
-
-		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2
@@ -7077,12 +6861,6 @@ parameters:
 		-
 			message: '#^Offset int\<0, max\>\|null might not exist on list\<Utopia\\Migration\\Resources\\Database\\Column\|Utopia\\Migration\\Resources\\Database\\Index\>\.$#'
 			identifier: offsetAccess.notFound
-			count: 1
-			path: tests/Destinations/AppwriteLegacyIndexMetadataTest.php
-
-		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
 			count: 1
 			path: tests/Destinations/AppwriteLegacyIndexMetadataTest.php
 
@@ -7117,12 +6895,6 @@ parameters:
 			path: tests/Destinations/AppwriteRelationshipOnDeleteTest.php
 
 		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteRelationshipOnDeleteTest.php
-
-		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
 			identifier: argument.type
 			count: 2
@@ -7141,18 +6913,6 @@ parameters:
 			path: tests/Destinations/AppwriteRunCompletionTest.php
 
 		-
-			message: '#^Cannot call method getMessage\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Destinations/AppwriteRunCompletionTest.php
-
-		-
-			message: '#^Parameter \#1 \$errors of method Utopia\\Migration\\Tests\\Destinations\\AppwriteRunCompletionTest\:\:subjects\(\) expects array\<Utopia\\Migration\\Exception\>, array given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteRunCompletionTest.php
-
-		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
 			identifier: argument.type
 			count: 1
@@ -7163,12 +6923,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: tests/Destinations/AppwriteSdkCoverageTest.php
-
-		-
-			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Destinations/AppwriteSpatialIndexTest.php
 
 		-
 			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'

@@ -107,6 +107,18 @@ class File extends Resource
         return $this->size;
     }
 
+    /**
+     * Inclusive HTTP byte ranges for a file of known size.
+     *
+     * @return \Generator<int, int> start => end
+     */
+    public function ranges(): \Generator
+    {
+        for ($start = 0; $start < $this->size; $start += Transfer::STORAGE_MAX_CHUNK_SIZE) {
+            yield $start => \min($start + Transfer::STORAGE_MAX_CHUNK_SIZE, $this->size) - 1;
+        }
+    }
+
     public function getSignature(): string
     {
         return $this->signature;

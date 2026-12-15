@@ -44,11 +44,12 @@ final class RequestTarget extends Target
         return $this->call($method, $path, [], $params);
     }
 
-    public function download(string $path): string
+    /**
+     * @param  array<string, string>  $headers
+     * @param  array<string, string>  $responseHeaders
+     */
+    public function file(string $path, array $headers = [], array &$responseHeaders = []): string
     {
-        $response = $this->call('GET', $path, raw: true);
-        \assert(\is_string($response));
-
-        return $response;
+        return $this->download($path, $headers, $responseHeaders);
     }
 }

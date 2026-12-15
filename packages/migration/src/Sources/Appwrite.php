@@ -1730,41 +1730,9 @@ class Appwrite extends Source
      */
     private function exportFileData(File $file): void
     {
-        // Set the chunk size (5MB)
-        $start = 0;
-        $end = Transfer::STORAGE_MAX_CHUNK_SIZE - 1;
-
-        // Get the file size
-        $fileSize = $file->getSize();
-
-        if ($end >= $fileSize) {
-            $end = $fileSize - 1;
-        }
-
-        // Loop until the entire file is downloaded
-        while ($start < $fileSize) {
-            $chunkData = $this->call(
-                'GET',
-                "/storage/buckets/{$file->getBucket()->getId()}/files/{$file->getId()}/download",
-                ['range' => "bytes=$start-$end"],
-                raw: true
-            );
-
-            // Send the chunk to the callback function
-            $file
-                ->setData($chunkData)
-                ->setStart($start)
-                ->setEnd($end);
-
-            $this->callback([$file]);
-
-            // Update the range
-            $start += Transfer::STORAGE_MAX_CHUNK_SIZE;
-            $end += Transfer::STORAGE_MAX_CHUNK_SIZE;
-
-            if ($end >= $fileSize) {
-                $end = $fileSize - 1;
-            }
+        $path = "/storage/buckets/{$file->getBucket()->getId()}/files/{$file->getId()}/download";
+        foreach ($file->ranges() as $start => $end) {
+            $this->exportFileChunk($file, $path, $start, $end);
         }
     }
 
@@ -2534,11 +2502,9 @@ class Appwrite extends Source
         if (!array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
             $rangeHeaders = [];
 
-            $this->call(
-                'GET',
+            $this->download(
                 "/functions/{$func->getId()}/deployments/{$deployment->id}/download",
                 ['range' => 'bytes=0-0'],
-                [],
                 $rangeHeaders
             );
 
@@ -2546,13 +2512,8 @@ class Appwrite extends Source
         }
 
         if (!array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
-            $file = $this->call(
-                'GET',
+            $file = $this->download(
                 "/functions/{$func->getId()}/deployments/{$deployment->id}/download",
-                [],
-                [],
-                $responseHeaders,
-                raw: true
             );
 
             $size = strlen($file);
@@ -2597,11 +2558,9 @@ class Appwrite extends Source
 
         // Loop until the entire file is downloaded
         while ($start < $fileSize) {
-            $chunkData = $this->call(
-                'GET',
+            $chunkData = $this->download(
                 "/functions/{$func->getId()}/deployments/{$deployment->getSequence()}/download",
                 ['range' => "bytes=$start-$end"],
-                raw: true
             );
 
             // Send the chunk to the callback function
@@ -3141,11 +3100,9 @@ class Appwrite extends Source
         if (!\array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
             $rangeHeaders = [];
 
-            $this->call(
-                'GET',
+            $this->download(
                 "/sites/{$site->getId()}/deployments/{$deployment->id}/download",
                 ['range' => 'bytes=0-0'],
-                [],
                 $rangeHeaders
             );
 
@@ -3153,13 +3110,8 @@ class Appwrite extends Source
         }
 
         if (!\array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
-            $file = $this->call(
-                'GET',
+            $file = $this->download(
                 "/sites/{$site->getId()}/deployments/{$deployment->id}/download",
-                [],
-                [],
-                $responseHeaders,
-                raw: true
             );
 
             $size = strlen($file);
@@ -3201,11 +3153,9 @@ class Appwrite extends Source
         $siteDeployment->setSequence($siteDeployment->getId());
 
         while ($start < $fileSize) {
-            $chunkData = $this->call(
-                'GET',
+            $chunkData = $this->download(
                 "/sites/{$site->getId()}/deployments/{$siteDeployment->getSequence()}/download",
                 ['range' => "bytes=$start-$end"],
-                raw: true
             );
 
             $siteDeployment
