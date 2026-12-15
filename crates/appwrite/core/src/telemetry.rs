@@ -27,6 +27,7 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     let instance = utopia_system::env("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
     match utopia_telemetry::OpenTelemetry::new(endpoint, &config.edition, &config.telemetry_service, &instance) {
         Ok(telemetry) => {
+            telemetry.install();
             tracing::info!(
                 endpoint,
                 namespace = config.edition,
