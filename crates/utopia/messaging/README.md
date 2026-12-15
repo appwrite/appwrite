@@ -42,3 +42,15 @@ async fn send_sms(provider: Provider, number: String, content: String) -> Result
     send(&sender, &Sms { content, ..Default::default() }, &[number]).await
 }
 ```
+
+## Push
+
+Enable the `push` feature for `push::Apns`, `push::Fcm` and the local
+`push::Mock` request catcher. APNS uses HTTP/2 and a P-256 signing key.
+FCM accepts service account JSON and caches each access token until shortly before expiry. APNS reuses
+its signed token for up to 59 minutes. Both accept up to 5000 devices and send at most 25 requests at once.
+An expired device gets `Status::Expired`. A lost reply gets
+`Status::Unconfirmed`. Neither is retried.
+
+Run `cargo test -p utopia-messaging --features push` to exercise local
+HTTP/2 negotiation, generated signing keys and recorded requests.

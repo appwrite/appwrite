@@ -1,0 +1,291 @@
+//! APNS and FCM single-device requests, with at most 25 requests in flight.
+//! Only provider refusals can be retried. A lost reply is unconfirmed.
+mod payload;
+mod sign;
+
+use crate::{Adapter, Channel, Error, Failure, Push, Status, api};
+use async_trait::async_trait;
+use futures_util::{StreamExt, stream};
+use php_std::{datetime::time, encoding::rawurlencode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use utopia_async::sync::Mutex;
+
+struct Token {
+    bearer: Arc<str>,
+    refresh_at: i64,
+}
+
+impl Token {
+    fn new(value: &str, now: i64, lifetime: i64) -> Self {
+        Self { bearer: format!("Bearer {value}").into(), refresh_at: now + lifetime.clamp(0, 3600) - 60 }
+    }
+}
+
+#[derive(Deserialize)]
+struct AccessToken {
+    access_token: String,
+    expires_in: Option<i64>,
+}
+
+use utopia_client::{Bytes, Client, HyperAdapter, PublicInternet, Request};
+
+const TOKEN_URL: &str = "https://www.googleapis.com/oauth2/v4/token";
+
+pub struct Apns {
+    token: Mutex<Option<Token>>,
+    key: String,
+    key_id: String,
+    team: String,
+    bundle: String,
+    sandbox: bool,
+    client: Client,
+}
+
+impl Apns {
+    pub fn new(key: String, key_id: String, team: String, bundle: String, sandbox: bool) -> Self {
+        let client = Client::with_adapter(HyperAdapter::http2())
+            .with_destinations(Arc::new(PublicInternet::new()))
+            .with_timeout(Duration::from_secs(30))
+            .with_connect_timeout(Duration::from_secs(10))
+            .with_follow_redirects(false)
+            .with_connection_reuse(true);
+        Self { key, key_id, team, bundle, sandbox, client, token: Mutex::default() }
+    }
+
+    pub fn with_client(mut self, client: Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    fn request(&self, message: &Push, body: Bytes, token: &str, authorization: &str) -> Result<Request<Bytes>, Error> {
+        let host = if self.sandbox { "api.development.push.apple.com" } else { "api.push.apple.com" };
+        let url = format!("https://{host}/3/device/{}", rawurlencode(token.as_bytes()));
+        let background = payload::background(message);
+        let mut request = self
+            .client
+            .post(url)
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .body(body)
+            .header("user-agent", "Appwrite APNS Message Sender")
+            .header("authorization", authorization)
+            .header("apns-topic", self.bundle.as_str())
+            .header("apns-push-type", if background { "background" } else { "alert" });
+        if let Some(priority) = if background { Some("5") } else { message.priority.map(payload::priority) } {
+            request = request.header("apns-priority", priority);
+        }
+        if let Some(tag) = message.tag.as_deref().filter(|s| s.len() <= 64) {
+            request = request.header("apns-collapse-id", tag);
+        }
+        request.build().map_err(|_| Error::Request)
+    }
+}
+
+fn apple_error(body: &Value, _: u16) -> Status {
+    match body["reason"].as_str() {
+        Some("ExpiredToken" | "BadDeviceToken" | "Unregistered") => Status::Expired,
+        Some(reason) => Status::Failure(Failure::rejected("APNS rejected message", reason)),
+        None => Status::Failure(Failure::rejected("Unknown error", "")),
+    }
+}
+
+fn google_error(body: &Value, code: u16) -> Status {
+    let error = &body["error"];
+    if matches!(error["status"].as_str(), Some("UNREGISTERED" | "NOT_FOUND")) {
+        return Status::Expired;
+    }
+    let message = error["message"].as_str().filter(|s| !s.is_empty());
+    let mut failure = Failure::rejected("FCM request failed", message.unwrap_or_default());
+    if message.is_none() {
+        failure.retryable = matches!(code, 429 | 503);
+    }
+    Status::Failure(failure)
+}
+
+async fn multi(client: &Client, requests: Vec<Request<Bytes>>, parse: fn(&Value, u16) -> Status) -> Vec<Status> {
+    // Fill each freed slot immediately, preserving input order in the report.
+    let mut statuses = vec![Status::Unconfirmed("Push delivery unconfirmed"); requests.len()];
+    let mut replies = stream::iter(
+        requests.into_iter().enumerate().map(|(index, request)| async move { (index, client.send(request).await) }),
+    )
+    .buffer_unordered(25);
+    while let Some((index, result)) = replies.next().await {
+        let Ok(reply) = result else {
+            continue;
+        };
+        statuses[index] = if reply.status().as_u16() == 200 {
+            Status::Success
+        } else {
+            parse(&serde_json::from_slice(reply.body()).unwrap_or_default(), reply.status().as_u16())
+        };
+    }
+    statuses
+}
+
+#[async_trait]
+impl Adapter<Push> for Apns {
+    fn name(&self) -> &'static str {
+        "APNS"
+    }
+    fn channel(&self) -> Channel {
+        Channel::Push
+    }
+    fn max_messages_per_request(&self) -> usize {
+        5000
+    }
+    async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        message.validate()?;
+        let body = Bytes::from(
+            php_std::json::to_vec(&payload::apple(message), php_std::json::Flags::NONE).map_err(|_| Error::Request)?,
+        );
+        let authorization = {
+            let mut slot = self.token.lock().await;
+            let now = time();
+            if let Some(token) = slot.as_ref().filter(|t| t.refresh_at > now) {
+                token.bearer.clone()
+            } else {
+                let jwt = sign::apple(&self.key, &self.key_id, &self.team, now)?;
+                slot.insert(Token::new(&jwt, now, 3600)).bearer.clone()
+            }
+        };
+        let requests = to
+            .iter()
+            .map(|token| self.request(message, body.clone(), token, &authorization))
+            .collect::<Result<_, _>>()?;
+        Ok(multi(&self.client, requests, apple_error).await)
+    }
+}
+
+pub struct Fcm {
+    client: Client,
+    endpoint: String,
+    token: Mutex<Option<Token>>,
+    key: String,
+    email: String,
+}
+
+impl Fcm {
+    pub fn new(service_account: &str) -> Result<Self, Error> {
+        let credentials: Value = serde_json::from_str(service_account).map_err(|_| Error::Configuration)?;
+        let field = |name: &str| {
+            credentials[name].as_str().filter(|s| !s.is_empty()).map(str::to_owned).ok_or(Error::Configuration)
+        };
+        Ok(Self {
+            client: api::client().with_connection_reuse(true),
+            endpoint: format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", field("project_id")?),
+            token: Mutex::default(),
+            key: field("private_key")?,
+            email: field("client_email")?,
+        })
+    }
+
+    pub fn with_client(mut self, client: Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    async fn exchange(&self, jwt: &str) -> Result<AccessToken, Failure> {
+        let body = format!("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={jwt}");
+        let failure = |reason: &str| Failure::rejected("Failed to obtain FCM access token", reason);
+        let response = self
+            .client
+            .post(TOKEN_URL)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("user-agent", "Appwrite FCM Message Sender")
+            .body(body)
+            .send()
+            .await
+            .map_err(|error| failure(&error.to_string()))?;
+        if response.status().as_u16() != 200 {
+            return Err(failure(response.status().as_str()));
+        }
+        let token: AccessToken = serde_json::from_slice(response.body()).map_err(|_| failure(""))?;
+        if token.access_token.is_empty() {
+            return Err(failure(""));
+        }
+        Ok(token)
+    }
+
+    async fn submit(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        // Serialize refresh, never hold the token lock during device sends.
+        let authorization = {
+            let mut slot = self.token.lock().await;
+            let now = time();
+            if let Some(token) = slot.as_ref().filter(|t| t.refresh_at > now) {
+                token.bearer.clone()
+            } else {
+                let jwt = sign::google(&self.key, &self.email, now)?;
+                let access = match self.exchange(&jwt).await {
+                    Ok(access) => access,
+                    Err(error) => return Ok(vec![Status::Failure(error); to.len()]),
+                };
+                slot.insert(Token::new(&access.access_token, now, access.expires_in.unwrap_or(3600))).bearer.clone()
+            }
+        };
+        let mut body = json!({"message":payload::google(message)});
+        let mut requests = Vec::with_capacity(to.len());
+        for token in to {
+            body["message"]["token"] = json!(token);
+            requests.push(
+                api::json(self.client.post(&self.endpoint), &body)?
+                    .header("authorization", authorization.as_ref())
+                    .header("user-agent", "Appwrite FCM Message Sender")
+                    .build()
+                    .map_err(|_| Error::Request)?,
+            );
+        }
+        Ok(multi(&self.client, requests, google_error).await)
+    }
+}
+
+#[async_trait]
+impl Adapter<Push> for Fcm {
+    fn name(&self) -> &'static str {
+        "FCM"
+    }
+    fn channel(&self) -> Channel {
+        Channel::Push
+    }
+    fn max_messages_per_request(&self) -> usize {
+        5000
+    }
+    async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        message.validate()?;
+        self.submit(message, to).await
+    }
+}
+
+/// Local request catcher. Only use with a trusted test endpoint.
+pub struct Mock {
+    pub client: Client,
+    pub endpoint: String,
+}
+
+#[async_trait]
+impl Adapter<Push> for Mock {
+    fn name(&self) -> &'static str {
+        "Mock"
+    }
+    fn channel(&self) -> Channel {
+        Channel::Push
+    }
+    fn max_messages_per_request(&self) -> usize {
+        1000
+    }
+    async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        message.validate()?;
+        let result = api::json(self.client.post(&self.endpoint), &payload::mock(message, to))?
+            .header("user-agent", "Appwrite Mock Message Sender")
+            .send()
+            .await;
+        let status = match result {
+            Ok(reply) if reply.status().as_u16() == 200 => Status::Success,
+            Ok(_) => Status::Failure(Failure::rejected("Unknown Error.", "")),
+            Err(_) => Status::Unconfirmed("Unknown Error."),
+        };
+        Ok(to.iter().map(|token| if token.starts_with("expired-") { Status::Expired } else { status }).collect())
+    }
+}

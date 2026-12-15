@@ -38,6 +38,8 @@ type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 ///   timer and executor when `reuse_connections` is enabled.
 #[derive(Clone)]
 pub struct HyperAdapter {
+    #[cfg(feature = "http2")]
+    http2_only: bool,
     config: TransportConfig,
     /// Shared across clones that keep the same `TransportConfig` so cloned
     /// clients reuse the same connection pool; re-allocated on `with_config`.
@@ -64,7 +66,18 @@ impl HyperAdapter {
 
     /// Creates a new adapter with an explicit [`TransportConfig`].
     pub fn from_config(config: TransportConfig) -> Self {
-        Self { config, inner: Arc::new(OnceLock::new()) }
+        Self {
+            #[cfg(feature = "http2")]
+            http2_only: false,
+            config,
+            inner: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// Create a dedicated HTTP/2 pool for services that require it, such as APNS.
+    #[cfg(feature = "http2")]
+    pub fn http2() -> Self {
+        Self { http2_only: true, ..Self::new() }
     }
 
     fn client(&self) -> Result<&InnerClient, Error> {
@@ -83,14 +96,22 @@ impl HyperAdapter {
             nodelay: true,
             keepalive: if self.config.reuse_connections { Some(Duration::from_secs(60)) } else { None },
         };
-        let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_tls_config(tls_config)
-            .https_or_http()
-            .enable_http1()
-            .wrap_connector(connector);
+        let https = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls_config).https_or_http();
+        #[cfg(feature = "http2")]
+        let https = if self.http2_only {
+            https.enable_http2().wrap_connector(connector)
+        } else {
+            https.enable_http1().wrap_connector(connector)
+        };
+        #[cfg(not(feature = "http2"))]
+        let https = https.enable_http1().wrap_connector(connector);
 
         let mut builder = LegacyClient::builder(Executor);
         builder.timer(Timer);
+        #[cfg(feature = "http2")]
+        if self.http2_only {
+            builder.http2_only(true).retry_canceled_requests(false);
+        }
         if self.config.reuse_connections {
             builder.pool_idle_timeout(self.config.pool_idle_timeout);
         } else {
@@ -226,7 +247,12 @@ impl Adapter for HyperAdapter {
     }
 
     fn with_config(&self, config: TransportConfig) -> Arc<dyn Adapter> {
-        Arc::new(Self::from_config(config))
+        Arc::new(Self {
+            #[cfg(feature = "http2")]
+            http2_only: self.http2_only,
+            config,
+            inner: Arc::new(OnceLock::new()),
+        })
     }
 }
 

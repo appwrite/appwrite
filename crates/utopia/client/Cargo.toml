@@ -9,6 +9,7 @@ repository = "https://github.com/utopia-rs/client"
 publish.workspace = true
 
 [features]
+http2 = ["hyper/http2", "hyper-rustls/http2", "hyper-util/http2"]
 default = ["span"]
 # Propagate the active utopia-span trace as a W3C traceparent header.
 span = ["dep:utopia-span"]
