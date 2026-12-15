@@ -57,8 +57,6 @@ fn fixture(id: &str, attributes: Vec<Attribute>, capabilities: &[Capability]) ->
     f
 }
 
-// ---- ObjectAttributeValidationTest -------------------------------------
-
 #[test]
 fn object_attributes_refuse_scalars() {
     block_on(async {
@@ -101,8 +99,6 @@ fn object_attributes_take_their_defaults() {
         assert_eq!(created.get("misc"), None);
     });
 }
-
-// ---- SpatialValidationTest -----------------------------------------------
 
 #[test]
 fn invalid_spatial_values_are_refused() {
@@ -184,8 +180,6 @@ fn spatial_indexes_take_one_spatial_attribute_and_other_indexes_none() {
         }
     });
 }
-
-// ---- VectorValidationTest ------------------------------------------------
 
 fn vectors(id: &str, extra: Vec<Attribute>) -> Fixture {
     let mut attributes = vec![Attribute::vector("embedding", 3).required(true)];
@@ -273,8 +267,6 @@ fn a_vector_index_on_a_non_vector_attribute_is_refused() {
         assert!(error.message().to_lowercase().contains("vector"), "{error:?}");
     });
 }
-
-// ---- SchemalessValidationTest --------------------------------------------
 
 fn schemaless(id: &str) -> Fixture {
     let f = Fixture::new(vec![definition(id, Vec::new(), Vec::new())]);

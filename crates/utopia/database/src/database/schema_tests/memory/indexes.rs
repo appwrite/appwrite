@@ -32,8 +32,6 @@ fn s(v: &str) -> Value {
     Value::Str(Str::from(v))
 }
 
-// ---- CreateIndexesTest --------------------------------------------------
-
 async fn users() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
     let any = Role::any();
@@ -144,8 +142,6 @@ fn an_engine_failure_part_way_drops_the_indexes_already_created() {
     });
 }
 
-// ---- CreateReturnsStoredTest -------------------------------------------
-
 async fn books() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
     let books = Collection::create(
@@ -207,8 +203,6 @@ fn rename_and_delete_index_update_the_metadata() {
     });
 }
 
-// ---- UniqueIndexOverDuplicatesTest (Memory) ----------------------------
-
 #[test]
 fn a_unique_index_over_duplicate_values_is_refused_without_metadata() {
     block_on(async {
@@ -247,8 +241,6 @@ fn a_unique_index_over_duplicate_values_is_refused_without_metadata() {
         assert_eq!(db.count("pets", Vec::new(), None).await.unwrap(), 3);
     });
 }
-
-// ---- IndexSchemaReconciliationTest (Memory) ----------------------------
 
 async fn catalog() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
