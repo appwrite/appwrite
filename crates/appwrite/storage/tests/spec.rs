@@ -115,6 +115,22 @@ fn every_route_is_its_php_action() {
             "getFile" => &["bucketId", "fileId"],
             "listFiles" => &["bucketId", "queries", "search", "total"],
             "getFileDownload" | "getFileView" => &["bucketId", "fileId", "token"],
+            "getFilePreview" => &[
+                "bucketId",
+                "fileId",
+                "width",
+                "height",
+                "gravity",
+                "quality",
+                "borderWidth",
+                "borderColor",
+                "borderRadius",
+                "opacity",
+                "rotation",
+                "background",
+                "output",
+                "token",
+            ],
             other => panic!("{other}"),
         };
         assert_eq!(action.params, params, "{at}");
@@ -134,7 +150,6 @@ fn the_routes_left_on_php_are_known() {
     let expected = [
         "DELETE /v1/storage/buckets/:bucketId",
         "DELETE /v1/storage/buckets/:bucketId/files/:fileId",
-        "GET /v1/storage/buckets/:bucketId/files/:fileId/preview",
         "GET /v1/storage/buckets/:bucketId/files/:fileId/push",
         "POST /v1/storage/buckets",
         "POST /v1/storage/buckets/:bucketId/files",

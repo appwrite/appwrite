@@ -159,7 +159,7 @@ export interface ShortcutGroup {
 
 export function buildShortcutRefGroup(
   label: string,
-  shortcuts: Array<{ id: string; description: string; raw: string }>,
+  shortcuts: ReadonlyArray<{ id: string; description: string; raw: string }>,
   isMac: boolean,
 ): ShortcutGroup {
   return {

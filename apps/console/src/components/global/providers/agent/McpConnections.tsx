@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
@@ -152,7 +153,7 @@ function useMcpConnectionsController(options?: {
     updateMutation.isPending ||
     deleteMutation.isPending
 
-  const persistConnectedCredentials = async (code: string) => {
+  const persistConnectedCredentials = useEventCallback(async (code: string) => {
     const result = await completeMcpOAuthConnect({ code })
     await upsertMutation.mutateAsync({
       mcpId: result.mcpId,
@@ -167,7 +168,7 @@ function useMcpConnectionsController(options?: {
     })
     toast.success(t('Appwrite MCP connected'))
     onConnectedRef.current?.()
-  }
+  })
 
   const persistSilentResult = async () => {
     const result = await connectMcpOAuthSilently(
@@ -224,8 +225,7 @@ function useMcpConnectionsController(options?: {
       .finally(() => {
         setConnecting(false)
       })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot resume on mount
-  }, [])
+  }, [persistConnectedCredentials, t])
 
   const handleConnectAppwrite = async () => {
     if (isBusy) return

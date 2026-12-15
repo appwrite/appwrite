@@ -131,18 +131,15 @@ export function View() {
       limit: parsed.limit,
       filterMap: parsed.filterMap,
     }
-  }, [
-    isDatabasesIndex,
-    search?.search,
-    search?.query,
-    search?.page,
-    search?.limit,
-  ])
+  }, [isDatabasesIndex, search])
 
   const urlPage = databaseListParams?.page ?? 1
   const urlLimit = databaseListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
   const urlSearch = databaseListParams?.search
-  const filterMap = databaseListParams?.filterMap ?? new Map()
+  const filterMap = useMemo(
+    () => databaseListParams?.filterMap ?? new Map(),
+    [databaseListParams],
+  )
   const filterQueries =
     filterMap.size > 0 ? Array.from(filterMap.values()) : undefined
   const filterQueryString = filterMap.size > 0 ? mapToQueryParam(filterMap) : ''
@@ -156,7 +153,7 @@ export function View() {
   )
   const selectedDatabaseTypes = useMemo(
     () => getSelectedDatabaseTypesFromFilterMap(filterMap),
-    [filterQueryString],
+    [filterMap],
   )
   const [searchInput, setSearchInput] = useState('')
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -224,7 +221,7 @@ export function View() {
       if (trimmed === (urlSearch ?? '')) return
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
       navigate({
-        to: '/projects/$projectId/databases/',
+        to: '/projects/$projectId/databases',
         params: { projectId: projectId! },
         search: (prev: Record<string, unknown>) => {
           const next = {
@@ -260,7 +257,7 @@ export function View() {
   ) => {
     const newMap = setSelectedDatabaseTypesInFilterMap(filterMap, types)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -346,7 +343,7 @@ export function View() {
     }
     newMap.set(compactKey, queryStr)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => ({
         ...prev,
@@ -365,7 +362,7 @@ export function View() {
     const newMap = new Map(filterMap)
     newMap.delete(key)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -386,7 +383,7 @@ export function View() {
 
   const clearAllFilters = () => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -429,7 +426,7 @@ export function View() {
 
   const handlePageChange = (page: number) => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => ({
         ...prev,
@@ -446,7 +443,7 @@ export function View() {
 
   const handlePageSizeChange = (newPageSize: number) => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -521,7 +518,7 @@ export function View() {
                 filterScope="databases"
                 onApplyQuery={(queryParam) => {
                   navigate({
-                    to: '/projects/$projectId/databases/',
+                    to: '/projects/$projectId/databases',
                     params: { projectId: projectId! },
                     search: (prev: Record<string, unknown>) => ({
                       ...prev,

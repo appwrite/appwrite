@@ -50,6 +50,8 @@ use crate::platform::{Finished, Group, Route, State};
 #[derive(Clone)]
 pub(in crate::platform) struct Job {
     state: Arc<State>,
+    /// The request's `scope` ([`Context::scope`]), for the databases the job opens.
+    scope: String,
     authorization: Arc<Authorization>,
     /// The request's `geo` ([`Context::geo`]): the state's when `None`.
     geo: Option<Arc<Geo>>,
@@ -202,6 +204,7 @@ pub(in crate::platform) fn prepare(
     let abuse_trusted = context.is_key() || privileged;
     Job {
         state: context.state.clone(),
+        scope: context.scope(),
         authorization: context.authorization.clone(),
         geo: context.geo.clone(),
         project: context.project.clone(),

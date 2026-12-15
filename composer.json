@@ -73,6 +73,7 @@
             "Utopia\\UserAgent\\": "packages/user-agent/src",
             "Utopia\\Validator\\": "packages/validators/src",
             "Utopia\\VCS\\": "packages/vcs/src",
+            "Utopia\\Video\\": "packages/video/src",
             "Utopia\\WebSocket\\": "packages/websocket/src"
         },
         "files": [
@@ -132,6 +133,7 @@
             "Utopia\\UserAgent\\Tests\\": "packages/user-agent/tests",
             "Utopia\\Validator\\Tests\\": "packages/validators/tests",
             "Utopia\\VCS\\Tests\\": "packages/vcs/tests",
+            "Utopia\\Video\\Tests\\": "packages/video/tests",
             "Utopia\\WebSocket\\Tests\\": "packages/websocket/tests"
         }
     },
@@ -176,7 +178,6 @@
         "psr/http-message": "^2.0",
         "psr/container": "^2.0",
         "appwrite/appwrite": "^34.0.0",
-        "utopia-php/video": "0.0.7",
         "captioning/captioning": "^3.0",
         "halaxa/json-machine": "^1.2",
         "web-auth/webauthn-lib": "^5.3"
@@ -257,6 +258,7 @@
         "utopia-php/user-agent": "*",
         "utopia-php/validators": "*",
         "utopia-php/vcs": "*",
+        "utopia-php/video": "*",
         "utopia-php/websocket": "*"
     }
 }

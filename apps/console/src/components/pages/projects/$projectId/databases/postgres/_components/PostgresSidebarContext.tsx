@@ -697,6 +697,7 @@ export function PostgresSidebarProvider({
       duplicateQueryTab,
       reorderTabs,
       renameTab,
+      setActiveTabId,
       updateActiveTabSql,
       setActiveTabResult,
     ],

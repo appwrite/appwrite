@@ -447,6 +447,11 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Verified but could not open the console':
     'האימות הצליח אך לא ניתן היה לפתוח את הקונסולה',
   Verify: 'אימות',
+  'Change email': 'שינוי אימייל',
+  'Change your email': 'שנו את האימייל שלכם',
+  'Enter the right address and your password. We will send a new verification link there.':
+    'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
+  'Wrong email?': 'האימייל שגוי?',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret

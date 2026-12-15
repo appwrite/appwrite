@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowRight,
   BadgeCheck,
   ChevronRight,
   DatabaseBackup,
@@ -8,7 +7,6 @@ import {
   HeartPulse,
   LockKeyhole,
   Pentagon,
-  Megaphone,
   Scale,
   ShieldCheck,
 } from 'lucide-react'
@@ -194,24 +192,7 @@ export function View({
           <section className="relative isolate overflow-hidden border-b border-border bg-background">
             <HomeSoftLights variant="home" />
             <div className="relative z-[1] mx-auto flex w-full max-w-7xl flex-col items-center px-4 pb-0 pt-14 text-center sm:px-6 sm:pt-20">
-              <Button
-                variant="outline"
-                size="sm"
-                className="group h-7 rounded-full bg-background/70 px-3 text-[12px] backdrop-blur-sm"
-                asChild
-              >
-                <MarketingSiteLink href="/init">
-                  <SpriteIcon icon={Megaphone} className="size-3.5" />
-                  <span className="text-[var(--brand-cta)]">{homeCopy.announcementNew}</span>
-                  {homeCopy.announcementText}
-                  <SpriteIcon
-                    icon={ArrowRight}
-                    className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5"
-                  />
-                </MarketingSiteLink>
-              </Button>
-
-              <h1 className="font-aeonik-pro text-gradient-brand mt-6 max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
+              <h1 className="font-aeonik-pro text-gradient-brand max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
                 {heroTitleLineOne}
                 <br />
                 {heroTitleLineTwo}
