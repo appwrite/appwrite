@@ -6,7 +6,6 @@ namespace Tests\E2E\Services\Projects;
 
 use Appwrite\Event\Event;
 use Appwrite\Maintenance\Cohort;
-use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
@@ -17,10 +16,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
-use Utopia\Database\Validator\Authorization;
 use Utopia\System\System;
-
-use function Swoole\Coroutine\run;
 
 /**
  * Every project gets maintenance on one cycle for projects accessed in the last 30 days (enqueued directly from
@@ -35,6 +31,7 @@ use function Swoole\Coroutine\run;
 final class ProjectMaintenanceTest extends Scope
 {
     use ProjectCustom;
+    use ProjectDatabase;
     use SideServer;
 
     private const string SCHEDULER = 'appwrite-task-scheduler';
@@ -236,25 +233,5 @@ final class ProjectMaintenanceTest extends Scope
         });
 
         return $count;
-    }
-
-    /**
-     * @param callable(mixed): void $callback receives the server's database factory, untyped as an edition may register its own
-     */
-    private function withFactory(callable $callback): void
-    {
-        $read = function () use ($callback): void {
-            global $register;
-            $authorization = new Authorization();
-            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
-
-            $authorization->skip(fn () => $callback($factory));
-        };
-
-        if (Coroutine::getCid() >= 0) {
-            $read();
-        } else {
-            run($read);
-        }
     }
 }

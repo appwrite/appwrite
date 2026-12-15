@@ -77,6 +77,8 @@ test('stage actions reach the Project tests as well as Projects', () => {
 });
 
 for (const path of [
+    'src/Appwrite/Platform/Modules/Project/Http/Project/Delete.php',
+    'tests/e2e/Services/Projects/ProjectDeletionTest.php',
     'src/Appwrite/Platform/Workers/Deletes.php',
     'src/Appwrite/Database/Factory.php',
     'app/config/collections/projects.php',

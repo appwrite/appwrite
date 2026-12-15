@@ -11,6 +11,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
@@ -23,6 +24,7 @@ final class ProjectsConsoleClientTest extends Scope
 {
     use ProjectsBase;
     use ProjectConsole;
+    use ProjectDatabase;
     use SideClient;
     use Async;
 
@@ -205,6 +207,26 @@ final class ProjectsConsoleClientTest extends Scope
         ]);
         $this->assertEquals(201, $vectorCollection['headers']['status-code']);
 
+        // Keep the database locations before the project and its catalog disappear.
+        $collections = [
+            $databaseId => $collection['body']['$id'],
+            $documentsDbId => $documentsCollection['body']['$id'],
+            $vectorDbId => $vectorCollection['body']['$id'],
+        ];
+        [$deleted, $tables] = $this->withFactory(function ($factory) use ($projectId, $collections): array {
+            $project = $factory->platform()->getDocument('projects', $projectId);
+            $dbForProject = $factory->project($project);
+            $tables = [];
+            foreach ($collections as $id => $collectionId) {
+                $database = $dbForProject->getDocument('databases', $id);
+                $catalog = 'database_' . $database->getSequence();
+                $table = $catalog . '_collection_' . $dbForProject->getDocument($catalog, $collectionId)->getSequence();
+                $this->assertTrue($factory->tenant($database, $project)->collectionExists($table));
+                $tables[$table] = $database;
+            }
+            return [$project, $tables];
+        });
+
         // Delete project
         $delete = $this->client->call(Client::METHOD_DELETE, '/projects/' . $projectId, array_merge([
             'content-type' => 'application/json',
@@ -221,6 +243,16 @@ final class ProjectsConsoleClientTest extends Scope
         ], $this->getHeaders()));
 
         $this->assertEquals(404, $getProject['headers']['status-code']);
+
+        $this->assertEventually(function () use ($deleted, $tables): void {
+            $this->withFactory(function ($factory) use ($deleted, $tables): void {
+                foreach ($tables as $table => $database) {
+                    $connection = $factory->tenant($database, $deleted);
+                    $this->assertFalse($connection->collectionExists($table), $table);
+                    $this->assertSame($connection->hasSharedTables(), $connection->collectionExists(Database::METADATA), $table);
+                }
+            });
+        }, 30_000, 500);
     }
 
     public function testCreateDuplicateProject(): void

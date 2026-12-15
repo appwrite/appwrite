@@ -167,6 +167,7 @@ Documents:
   - 'tests/e2e/Services/Migrations/**'
 
 Projects:
+  - 'src/Appwrite/Platform/Modules/Project/Http/Project/Delete.php'
   - 'src/Executor/**'
   - 'src/Appwrite/Schedule/Source/{Database,MaintenanceProjects}.php'
   - 'src/Appwrite/Platform/Modules/Projects/**'
@@ -360,6 +361,9 @@ extension:
   - 'app/assets/security/**'
 
 projectCleanup:
+  - 'src/Appwrite/Platform/Modules/Project/Http/Project/Delete.php'
+  - 'tests/e2e/Services/Projects/Project{Database,DeletionTest}.php'
+  - 'tests/e2e/Services/Projects/ProjectsConsoleClientTest.php'
   - 'src/Appwrite/Platform/Workers/Deletes.php'
   - 'src/Appwrite/Database/Factory.php'
   - 'app/config/collections.php'
