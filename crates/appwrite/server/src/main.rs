@@ -304,6 +304,22 @@ mod tests {
                         | "upsertRow"
                         | "incrementRowColumn"
                         | "decrementRowColumn"
+                        | "listDatabases"
+                        | "getDatabase"
+                        | "listTablesDatabases"
+                        | "getTablesDatabase"
+                        | "listCollections"
+                        | "getCollection"
+                        | "listTables"
+                        | "getTable"
+                        | "listAttributes"
+                        | "getAttribute"
+                        | "listColumns"
+                        | "getColumn"
+                        | "listIndexes"
+                        | "getIndex"
+                        | "listColumnIndexes"
+                        | "getColumnIndex"
                 )
             })
             .map(|route| (route.method.to_string(), route.path))
@@ -313,6 +329,10 @@ mod tests {
     #[test]
     fn the_compose_rule_matches_live_and_test_routes() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
+        let live = super::traefik();
+        for path in ["/v1/databases", "/v1/tablesdb"] {
+            assert!(!live.contains(path), "{path} must stay out of the live matcher");
+        }
         let mut routes = super::live_routes();
         routes.extend(compose_only());
         let printed = super::matcher(&routes).replace('$', "$$");
@@ -337,7 +357,7 @@ mod tests {
         let test_routes = compose_only();
         let rule = traefik_rule();
         assert!(!rule.methods.is_empty(), "the rule matches no path");
-        let php: BTreeSet<(String, String)> =
+        let mut php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
         let mut rust = BTreeSet::new();
         for &(module, routing) in MODULES {
@@ -350,6 +370,11 @@ mod tests {
                     assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
                 }
             }
+        }
+        // PHP gives these literal paths precedence over :databaseId. The schema handler
+        // declines them before authentication (covered by the schema HTTP tests).
+        for path in ["/v1/databases/transactions", "/v1/tablesdb/transactions"] {
+            assert!(php.remove(&("GET".to_owned(), path.to_owned())), "missing PHP fallback for {path}");
         }
         assert!(!php.is_empty(), "no PHP route under the rule");
         assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
