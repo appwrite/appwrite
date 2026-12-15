@@ -5,6 +5,7 @@ import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { MongoCollationLocalePicker } from './MongoCollationLocalePicker'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -58,6 +59,8 @@ const TEXT_LANGUAGES = [
   'norwegian',
   'finnish',
   'turkish',
+  'hungarian',
+  'romanian',
 ] as const
 
 type KeyRow = { id: number; field: string; kind: KeyKind }
@@ -513,12 +516,10 @@ export function MongoIndexDrawer({
                 >
                   {t('Collation locale')}
                 </Label>
-                <Input
+                <MongoCollationLocalePicker
                   id="mongo-index-collation"
                   value={collationLocale}
-                  onChange={(event) => setCollationLocale(event.target.value)}
-                  placeholder="en"
-                  className="h-9 font-mono text-[13px]"
+                  onChange={setCollationLocale}
                 />
               </div>
               <div className="space-y-2">

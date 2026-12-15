@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { MongoCollationLocalePicker } from './MongoCollationLocalePicker'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -484,17 +485,15 @@ export function MongoCreateCollectionDialog({
                   >
                     {t('Collation locale')}
                   </Label>
-                  <Input
+                  <MongoCollationLocalePicker
                     id="mongo-collation-locale"
                     value={collationLocale}
-                    onChange={(event) => setCollationLocale(event.target.value)}
-                    placeholder="en"
-                    className="font-mono"
+                    onChange={setCollationLocale}
                     disabled={pending}
                   />
                   <p className="text-[12px] text-muted-foreground">
                     {t(
-                      'Sets how strings compare and sort by default. Leave empty for binary comparison.',
+                      'Sets how strings compare and sort by default. Choose none for binary comparison.',
                     )}
                   </p>
                 </div>

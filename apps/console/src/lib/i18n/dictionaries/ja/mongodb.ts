@@ -573,6 +573,14 @@ export const jaMongoDictionary: Record<string, string> = {
   'Choose a collection': 'コレクションを選択',
   'Sets how strings compare and sort by default. Leave empty for binary comparison.':
     '文字列の比較と並べ替えのデフォルトの方法を設定します。バイナリ比較にする場合は空のままにします。',
+  'Sets how strings compare and sort by default. Choose none for binary comparison.':
+    '文字列の既定の比較と並べ替えの方法を設定します。バイナリ比較にするには「なし」を選択してください。',
+  'None (binary comparison)':
+    'なし（バイナリ比較）',
+  'Search locales...':
+    'ロケールを検索...',
+  'No locales found':
+    'ロケールが見つかりません',
   'Case insensitive': '大文字と小文字を区別しない',
   'Compare strings without regard to case (strength 2).':
     '大文字と小文字を区別せずに文字列を比較します (strength 2)。',

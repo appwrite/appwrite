@@ -554,6 +554,14 @@ export const heMongoDictionary: Record<string, string> = {
   'Choose a collection': 'בחירת אוסף',
   'Sets how strings compare and sort by default. Leave empty for binary comparison.':
     'קובע כיצד מחרוזות מושוות וממוינות כברירת מחדל. השאירו ריק להשוואה בינארית.',
+  'Sets how strings compare and sort by default. Choose none for binary comparison.':
+    "קובע כיצד מחרוזות מושוות וממוינות כברירת מחדל. בחרו 'ללא' להשוואה בינארית.",
+  'None (binary comparison)':
+    'ללא (השוואה בינארית)',
+  'Search locales...':
+    'חיפוש לוקאלים...',
+  'No locales found':
+    'לא נמצאו לוקאלים',
   'Case insensitive': 'ללא תלות ברישיות',
   'Compare strings without regard to case (strength 2).':
     'השוואת מחרוזות בלי להתחשב ברישיות (עוצמה 2).',
