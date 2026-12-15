@@ -178,10 +178,10 @@ async fn waits_for_an_owner_read_that_gets_no_answer_and_publishes_once() {
     });
     let payload = json!({ "n": 1 });
     let published = tokio::time::timeout(Duration::from_secs(15), publisher.publish(&queue, &payload)).await;
-    let published = published.expect("the publish did not end");
+    let published = published.expect("the publish did not end").unwrap();
 
     let stored = last(&js, &stream).await;
-    assert_eq!(stored.headers.get("Nats-Msg-Id").unwrap().as_str(), published.unwrap());
+    assert_eq!(stored.headers.get("Nats-Msg-Id").unwrap().as_str(), published);
     assert_eq!(js.get_stream(&stream).await.unwrap().info().await.unwrap().state.messages, 1);
 }
 
