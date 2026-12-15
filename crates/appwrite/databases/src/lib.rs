@@ -1,5 +1,5 @@
 //! The Databases module (`src/Appwrite/Platform/Modules/Databases`): the document reads and the
-//! single document writes (create, update, delete) of the legacy Databases API
+//! single document writes of the legacy Databases API
 //! (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
 //!
 //! PHP serves both APIs with the same actions: each TablesDB action extends the legacy one and
@@ -148,11 +148,47 @@ mod tests {
                 "databases",
                 "deleteDocument",
             ),
+            (
+                "PUT",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+                "upsertDocument",
+                "databases",
+                "upsertDocument",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+                "incrementDocumentAttribute",
+                "databases",
+                "incrementDocumentAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+                "decrementDocumentAttribute",
+                "databases",
+                "decrementDocumentAttribute",
+            ),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "listRows", "tablesDB", "listRows"),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "getRow", "tablesDB", "getRow"),
             ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "createRow", "tablesDB", "createRow"),
             ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "updateRow", "tablesDB", "updateRow"),
             ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "deleteRow", "tablesDB", "deleteRow"),
+            ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "upsertRow", "tablesDB", "upsertRow"),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment",
+                "incrementRowColumn",
+                "tablesDB",
+                "incrementRowColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
+                "decrementRowColumn",
+                "tablesDB",
+                "decrementRowColumn",
+            ),
         ];
         assert_eq!(routes, expected);
     }
