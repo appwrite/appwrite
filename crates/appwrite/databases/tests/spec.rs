@@ -141,7 +141,12 @@ fn every_route_is_its_php_action() {
             }
             "GET" => vec!["databaseId", group, resource, "queries", "transactionId"],
             "POST" => vec!["databaseId", resource, group, "data", "permissions", api.sdk_group(), "transactionId"],
-            "PATCH" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
+            "PATCH" if route.name.starts_with("increment") || route.name.starts_with("decrement") => {
+                let field = if api == Api::Collections { "attribute" } else { "column" };
+                let limit = if route.name.starts_with("increment") { "max" } else { "min" };
+                vec!["databaseId", group, resource, field, "value", limit, "transactionId"]
+            }
+            "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
             _ => vec!["databaseId", group, resource, "transactionId"],
         };
         assert_eq!(action.params, params, "{at}");
