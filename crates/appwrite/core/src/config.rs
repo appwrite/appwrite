@@ -287,7 +287,8 @@ pub struct Config {
     /// `_APP_RUST_FALLBACK_RETIRED`: modules (`users`) and routes (`GET /v1/users/:userId`)
     /// whose declined requests this process answers itself rather than sending to the
     /// fallback, comma-separated as `_APP_RUST_ROUTES_DISABLED`: a route family past its
-    /// fallback's expiry ([`crate::fallback`]). Empty, the default, retires nothing.
+    /// fallback's expiry ([`crate::fallback`]). A request declined for its host is still sent on.
+    /// Empty, the default, retires nothing.
     pub fallback_retired: Vec<String>,
     /// `_APP_RUST_ROUTES_DISABLED`: modules (`databases`) and routes
     /// (`GET /v1/functions/:functionId`) declined as not implemented

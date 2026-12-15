@@ -1,11 +1,11 @@
 //! `GET /v1/users` end to end: the user its cursor names is read to order the list, so none of the
 //! user sub-queries runs for it, and the list after it is what the cursor selects; the page and its
-//! total are read at once.
+//! total are read at once; a project's lists hold a quarter of its pool.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::event::Domain;
 use utopia_database::{Attribute, Collection, Database, Document, Value};
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const KEY: &str = "standard_0123456789abcdef";
 
@@ -93,10 +94,15 @@ fn sub_query(key: &str, filter: &str) -> Attribute {
     attribute
 }
 
-/// The platform database (`console`), with project `p1` and a key of it that reads users, and
-/// the project's database (`database_db_main`), with users `u1` to `u3`, whose `sessions` and
+/// The platform database (`console`), with projects `p1` and `p2` and a key of each that reads
+/// users, and the projects' database (`database_db_main`), with, for each, users `u1` to `u3`, whose `sessions` and
 /// `targets` are sub-queries, and a session and a target of each.
 async fn pools(test: &str) -> HashMap<String, Connections> {
+    pools_of(test, 1).await
+}
+
+/// [`pools`] of `size` connections each.
+async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
         let path = database_file(test, name);
@@ -105,7 +111,7 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
         let pool = utopia_pools::Pool::new(
             utopia_pools::Channel::new(),
             name,
-            1,
+            size,
             move || {
                 let path = path.clone();
                 async move {
@@ -142,47 +148,49 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
         Attribute::string("sdks", 128).array(true),
     ];
     platform.create_collection(collection("keys", attributes)).await.unwrap();
-    let project = document(&[
-        ("$id", Value::from("p1")),
-        ("name", Value::from("Cursor")),
-        ("database", Value::from("database_db_main")),
-        ("region", Value::from("default")),
-    ]);
-    let project = platform.create_document("projects", project).await.unwrap();
-    let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
-    let key = document(&[
-        ("$id", Value::from("k1")),
-        ("resourceType", Value::from("projects")),
-        ("resourceInternalId", Value::from(sequence.as_str())),
-        ("name", Value::from("Server")),
-        ("secret", Value::from(KEY)),
-        ("scopes", utopia_database::value::list([Value::from("users.read")])),
-        ("sdks", utopia_database::value::list(Vec::<Value>::new())),
-    ]);
-    platform.create_document("keys", key).await.unwrap();
+    for id in ["p1", "p2"] {
+        let project = document(&[
+            ("$id", Value::from(id)),
+            ("name", Value::from("Cursor")),
+            ("database", Value::from("database_db_main")),
+            ("region", Value::from("default")),
+        ]);
+        let project = platform.create_document("projects", project).await.unwrap();
+        let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+        let key = document(&[
+            ("$id", Value::from(format!("key-{id}").as_str())),
+            ("resourceType", Value::from("projects")),
+            ("resourceInternalId", Value::from(sequence.as_str())),
+            ("name", Value::from("Server")),
+            ("secret", Value::from(KEY)),
+            ("scopes", utopia_database::value::list([Value::from("users.read")])),
+            ("sdks", utopia_database::value::list(Vec::<Value>::new())),
+        ]);
+        platform.create_document("keys", key).await.unwrap();
 
-    let mut p1 = Project::empty();
-    p1.id = "p1".to_owned();
-    p1.sequence = sequence;
-    p1.database = "database_db_main".to_owned();
-    let project = databases.project(&p1, Databases::unchecked()).unwrap();
-    project.create(None).await.unwrap();
-    let attributes = vec![
-        Attribute::string("name", 128),
-        sub_query("sessions", "subQuerySessions"),
-        sub_query("targets", "subQueryTargets"),
-    ];
-    project.create_collection(collection("users", attributes)).await.unwrap();
-    for owned in ["sessions", "targets"] {
-        project.create_collection(collection(owned, vec![Attribute::string("userInternalId", 64)])).await.unwrap();
-    }
-    for id in ["u1", "u2", "u3"] {
-        let user = document(&[("$id", Value::from(id)), ("name", Value::from(id))]);
-        let user = project.create_document("users", user).await.unwrap();
-        let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+        let mut owner = Project::empty();
+        owner.id = id.to_owned();
+        owner.sequence = sequence;
+        owner.database = "database_db_main".to_owned();
+        let project = databases.project(&owner, Databases::unchecked()).unwrap();
+        project.create(None).await.unwrap();
+        let attributes = vec![
+            Attribute::string("name", 128),
+            sub_query("sessions", "subQuerySessions"),
+            sub_query("targets", "subQueryTargets"),
+        ];
+        project.create_collection(collection("users", attributes)).await.unwrap();
         for owned in ["sessions", "targets"] {
-            let of_user = document(&[("userInternalId", Value::from(sequence.as_str()))]);
-            project.create_document(owned, of_user).await.unwrap();
+            project.create_collection(collection(owned, vec![Attribute::string("userInternalId", 64)])).await.unwrap();
+        }
+        for user in ["u1", "u2", "u3"] {
+            let user = document(&[("$id", Value::from(user)), ("name", Value::from(user))]);
+            let user = project.create_document("users", user).await.unwrap();
+            let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+            for owned in ["sessions", "targets"] {
+                let of_user = document(&[("userInternalId", Value::from(sequence.as_str()))]);
+                project.create_document(owned, of_user).await.unwrap();
+            }
         }
     }
     pools
@@ -240,6 +248,15 @@ async fn platform<T: utopia_database::hook::Lifecycle + 'static>(
     pools: &HashMap<String, Connections>,
     hook: Arc<T>,
 ) -> Platform {
+    platform_with(pools, Arc::new(Watching(hook)), Arc::new(MemoryTelemetry::new())).await
+}
+
+/// The Users service over `pools` with the edition's `hooks`, recording into `telemetry`.
+async fn platform_with(
+    pools: &HashMap<String, Connections>,
+    hooks: Arc<dyn Hooks>,
+    telemetry: Arc<MemoryTelemetry>,
+) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = Duration::ZERO;
@@ -253,15 +270,20 @@ async fn platform<T: utopia_database::hook::Lifecycle + 'static>(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, Arc::new(Watching(hook)), None, backends).await.unwrap();
+    let state = State::with_backends(config, hooks, None, backends).await.unwrap().with_telemetry(telemetry);
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
 /// `GET /v1/users` in project `p1` with `query`: the status and the body.
 async fn list(platform: &Platform, query: &str) -> (u16, serde_json::Value) {
+    list_of(platform, "p1", query).await
+}
+
+/// [`list`] in `project`.
+async fn list_of(platform: &Platform, project: &str, query: &str) -> (u16, serde_json::Value) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
-    let headers = [("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", KEY)];
+    let headers = [("host", "localhost"), ("x-appwrite-project", project), ("x-appwrite-key", KEY)];
     let request = utopia_http::Request::new("GET", &format!("/v1/users?{query}"), headers, Bytes::new());
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
@@ -297,7 +319,8 @@ async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
 
 #[utopia_async::test]
 async fn a_users_list_counts_its_total_while_it_reads_the_page() {
-    let pools = pools("total").await;
+    // A quarter of 8 connections: one for the page and one for the total.
+    let pools = pools_of("total", 8).await;
     let overlap = Arc::new(Overlap::default());
     let platform = platform(&pools, overlap.clone()).await;
 
@@ -309,4 +332,145 @@ async fn a_users_list_counts_its_total_while_it_reads_the_page() {
     assert!(overlap.overlapped.load(Ordering::SeqCst), "the total was counted only after the page was read");
 
     remove_databases("total");
+}
+
+/// Holds each page of `users` project `p1` reads back until let go, with a connection of the pool
+/// as a slow statement would, and counts those reached.
+struct Slow {
+    pool: Connections,
+    reached: AtomicUsize,
+    go: utopia_async::sync::Semaphore,
+}
+
+impl Slow {
+    fn new(pools: &HashMap<String, Connections>) -> Arc<Self> {
+        let pool = pools["database_db_main"].clone();
+        Arc::new(Slow { pool, reached: AtomicUsize::new(0), go: utopia_async::sync::Semaphore::new(0) })
+    }
+
+    fn reached(&self) -> usize {
+        self.reached.load(Ordering::SeqCst)
+    }
+}
+
+struct SlowIn(Arc<Slow>);
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for SlowIn {
+    async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+        if let Domain::DocumentFound { collection, .. } = event
+            && collection == "users"
+        {
+            let connection = self.0.pool.pool.pop().await.unwrap();
+            self.0.reached.fetch_add(1, Ordering::SeqCst);
+            self.0.go.acquire().await.unwrap().forget();
+            connection.reclaim();
+        }
+        Ok(())
+    }
+}
+
+/// Slows the lists of `p1` alone.
+struct SlowProject(Arc<Slow>);
+
+impl Hooks for SlowProject {
+    fn database(&self, context: &Context, db: &Database) -> appwrite_core::Result<()> {
+        if context.project.id != "p1" {
+            return Ok(());
+        }
+        db.add_hook(utopia_database::database::Hook::lifecycle(Arc::new(SlowIn(self.0.clone()))))
+            .map(drop)
+            .map_err(|e| appwrite_core::Error::internal(e.to_string()))
+    }
+}
+
+async fn until(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        utopia_async::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never: {what}");
+}
+
+/// The lists that waited and that timed out waiting (`project.share.waits`).
+fn waits(telemetry: &MemoryTelemetry) -> (f64, f64) {
+    let points = telemetry.points(Kind::Counter, "project.share.waits").unwrap_or_default();
+    let of = |outcome: &str| {
+        let of_outcome = points.iter().filter(|point| {
+            let attributes: Vec<_> = point.attributes.iter().map(|(k, v)| (k.to_string(), format!("{v:?}"))).collect();
+            assert!(attributes.iter().all(|(k, _)| ["http.route", "outcome"].contains(&k.as_str())), "{attributes:?}");
+            attributes.iter().any(|(k, v)| k == "outcome" && v.contains(outcome))
+        });
+        of_outcome.map(|point| point.value.as_f64()).sum()
+    };
+    (of("waited"), of("timeout"))
+}
+
+/// Six slow lists of one project at once, on a pool of four: one reads, the others wait without
+/// a connection and are refused as by an exhausted pool, and another project's list is served.
+#[utopia_async::test]
+async fn a_project_with_slow_lists_leaves_the_pool_to_the_others() {
+    let pools = pools_of("share", 4).await;
+    let slow = Slow::new(&pools);
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone()).await;
+
+    let lists: Vec<_> = (0..6)
+        .map(|_| {
+            let platform = platform.clone();
+            utopia_async::spawn(async move { list(&platform, "total=false").await.0 })
+        })
+        .collect();
+    until("five lists wait", || slow.reached() == 1 && waits(&telemetry).0 == 5.0).await;
+
+    let (status, body) = list_of(&platform, "p2", "").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["total"], 3, "{body}");
+    assert_eq!(slow.reached(), 1, "a list past the project's share read");
+
+    until("five lists time out", || waits(&telemetry) == (5.0, 5.0)).await;
+    slow.go.add_permits(1);
+    let mut statuses = Vec::new();
+    for list in lists {
+        statuses.push(list.await.unwrap());
+    }
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 500, 500, 500, 500, 500]);
+
+    remove_databases("share");
+}
+
+/// A list whose client leaves while its statement runs keeps its share until the statement ends;
+/// one whose client leaves while it waits never reads.
+#[utopia_async::test]
+async fn a_list_left_by_its_client_keeps_its_share_until_its_statement_ends() {
+    let pools = pools_of("left", 4).await;
+    let slow = Slow::new(&pools);
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone()).await;
+    let reading = || {
+        let platform = platform.clone();
+        utopia_async::spawn(async move { list(&platform, "total=false").await.0 })
+    };
+
+    let running = reading();
+    until("the list reads", || slow.reached() == 1).await;
+    let queued = reading();
+    until("the next one waits", || waits(&telemetry).0 == 1.0).await;
+    for left in [running, queued] {
+        left.abort();
+        assert!(left.await.is_err());
+    }
+
+    assert_eq!(list(&platform, "total=false").await.0, 500, "the share was given back before the statement ended");
+    assert_eq!(slow.reached(), 1);
+
+    slow.go.add_permits(2);
+    assert_eq!(list(&platform, "total=false").await.0, 200);
+    assert_eq!(slow.reached(), 2, "the list that left the queue read");
+    assert_eq!(waits(&telemetry).1, 1.0);
+
+    remove_databases("left");
 }

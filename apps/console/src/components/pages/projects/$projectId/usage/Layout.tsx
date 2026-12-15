@@ -770,7 +770,7 @@ function UsageLayoutContent({
                 {t('Usage')}
               </h1>
 
-              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:gap-3">
                 {showUsageFilters ? (
                   <FiltersPopover
                     open={filtersOpen}

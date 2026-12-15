@@ -75,15 +75,20 @@ impl Hooks for Edition {
 }
 
 /// Serves project `env` in place of `active` when the request names it with `x-environment`, as
-/// Cloud's environments do; `init` answers whether the action would run there, in default mode.
+/// Cloud's environments do, and no project when it names any other; `init` answers whether the
+/// action would run there, in default mode.
 struct Environments;
 
 impl Hooks for Environments {
     fn project<'a>(&'a self, mut phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if phase.request.header_or_empty("x-environment") == "env" {
-                let env = phase.lookup_project("env").await?.expect("env");
-                phase.serve_project(env);
+            match phase.request.header_or_empty("x-environment") {
+                "" => {}
+                "env" => {
+                    let env = phase.lookup_project("env").await?.expect("env");
+                    phase.serve_project(env);
+                }
+                _ => phase.serve_unknown(),
             }
             Ok(())
         })
@@ -251,7 +256,7 @@ async fn platform_with(
         pools: pools.clone(),
     };
     let state = State::with_backends(config, hooks, None, backends).await.unwrap();
-    Platform::new(Arc::new(state)).module(&appwrite_users::Users)
+    Platform::new(Arc::new(state)).module(&appwrite_users::Users).module(&appwrite_account::Account)
 }
 
 /// `GET /v1/users` in `project`, with `key` or as a guest: the status and the error type.
@@ -312,6 +317,9 @@ async fn a_project_served_in_place_of_the_named_one_keeps_the_mode_and_its_keys(
     // Named directly, nothing is swapped and the key is checked as CE checks it.
     assert_eq!(list_in(&edition, "env", "", &ephemeral_key("env")).await, served);
     assert_eq!(list_in(&edition, "active", "", &ephemeral_key("env")).await.0, 401);
+
+    // Served no project, the request is an unknown project's: the named one's key opens nothing.
+    assert_eq!(list_in(&edition, "active", "missing", KEY).await, (404, "project_not_found".to_owned()));
 
     remove_files("served");
 }
@@ -420,11 +428,17 @@ async fn the_project_is_named_by_the_query_or_the_header_never_the_body() {
     // A body that names a project while the request names none acts in the console's.
     assert_ne!(named(&edition, "POST", "/v1/users", &[], user("paused")).await, paused);
 
-    // A read with the query parameter and no header acts in the query's project.
-    assert_eq!(named(&edition, "GET", "/v1/users?project=paused", &[], Json::Null).await, paused);
-    // The query parameter wins over the header, on a write too.
     let header = [("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
-    assert_eq!(named(&edition, "GET", "/v1/users?project=paused", &header, Json::Null).await, paused);
+    for path in ["/v1/users", "/v1/account", "/v1/account/prefs", "/v1/account/sessions"] {
+        // A read with the query parameter and no header acts in the query's project.
+        let target = format!("{path}?project=paused");
+        assert_eq!(named(&edition, "GET", &target, &[], Json::Null).await, paused, "{target}");
+        let target = format!("{path}?project=active");
+        assert_eq!(named(&edition, "GET", &target, &[], Json::Null).await, active, "{target}");
+        // The query parameter wins over the header, on a write too.
+        let target = format!("{path}?project=paused");
+        assert_eq!(named(&edition, "GET", &target, &header, Json::Null).await, paused, "{target}");
+    }
     assert_eq!(named(&edition, "POST", "/v1/users?project=paused", &header, user("active")).await, paused);
 
     remove_files("named");
