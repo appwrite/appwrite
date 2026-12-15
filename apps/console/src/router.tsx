@@ -77,8 +77,8 @@ async function buildRouter() {
     // Fires when any route CatchBoundary catches - before the error UI mounts.
     // Critical for max-update-depth and other crashes that can break the error page.
     defaultOnCatch: (error, errorInfo) => {
-      // Stale hashed chunks often surface here as a generic TypeError from
-      // lazyRouteComponent, not as an unhandled import rejection.
+      // A failed route chunk load surfaces here as the rejected import, which
+      // names the hashed /assets/ URL, not as an unhandled rejection.
       if (tryReloadForStaleChunk(error)) return
       reportRouterCaughtError(error, errorInfo, {
         source: 'router-defaultOnCatch',
