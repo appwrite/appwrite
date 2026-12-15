@@ -4,7 +4,7 @@ Consumes the `v1-screenshots` queue, captures light and dark site deployment pre
 
 ## Parity with PHP (`Appwrite\Platform\Modules\Functions\Workers\Screenshots`)
 
-- **Ephemeral JWT auth:** signs HS256 `ephemeral_<jwt>` tokens with `_APP_OPENSSL_KEY_V{_APP_OPENSSL_KEY_CURRENT}` (`purpose: "key"`, `hostnameOverride`, `disabledMetrics`, `bannerDisabled`, `previewAuthDisabled`, `deploymentStatusIgnored`, `runtimeEphemeral`, 900s TTL).
+- **Ephemeral JWT auth:** signs HS256 `ephemeral_<jwt>` tokens with `_APP_SIGNING_KEY_V{_APP_SIGNING_KEY_CURRENT}` (`purpose: "key"`, `hostnameOverride`, `disabledMetrics`, `bannerDisabled`, `previewAuthDisabled`, `deploymentStatusIgnored`, `runtimeEphemeral`, 900s TTL).
 - **Cloud Zero preview auth:** when `_APP_EDITION=cloud` and the project carries the `zero` label under a `zero`-plan team with a pending transfer secret, sends `x-appwrite-zero-token` (`HMAC-SHA256("zero-access", secret)`).
 - **Concurrent theme capture:** requests `light` and `dark` themes in parallel (`1280×720`, `deviceScaleFactor: 1.5`, framework-aware sleep: `5000ms` for `vue`/`lynx`/`flutter`, `3000ms` otherwise).
 - **Rollback & abandonment:** deletes any uploaded screenshot files and `bucket_{seq}` rows if saving or updating fails; abandons (acks without dead-lettering) missing deployments/sites, missing rules/buckets, unroutable-host errors, or the final NATS attempt.
