@@ -574,6 +574,31 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(['bob', 9], [$document->getAttribute('customerId'), $document->getAttribute('total')]);
     }
 
+    /**
+     * @return array<string, array{array<string, mixed>, int}>
+     */
+    public static function upsertsAfterAnIncrement(): array
+    {
+        return [
+            'of another attribute keeps the increment' => [['customerId' => 'cy'], 20],
+            'of the incremented attribute replaces it' => [['total' => 30], 30],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    #[DataProvider('upsertsAfterAnIncrement')]
+    public function testUpsertAfterAStagedIncrement(array $data, int $total): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', $order, $data, self::ORDERS_INTERNAL_ID);
+
+        $this->assertSame($total, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId())->getAttribute('total'));
+    }
+
     public function testUpsertOfANewDocumentCarriesItsId(): void
     {
         $transaction = $this->shop();
