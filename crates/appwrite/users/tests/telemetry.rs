@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -568,10 +569,37 @@ impl Module for Commits {
     }
 }
 
+static ACCEPTED: AtomicUsize = AtomicUsize::new(0);
+
 async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
     let commit = context.request.query_value("commit").map(str::to_owned);
     if commit.as_deref() == Some("before") {
         context.commit();
+    }
+    if matches!(commit.as_deref(), Some("early" | "late")) {
+        if commit.as_deref() == Some("late") {
+            context.commit();
+        }
+        context.response_headers.push((unported::HEADER, "extension".into()));
+        return Err(appwrite_core::Error::with_message(appwrite_core::ErrorType::GeneralNotImplemented, "declined"));
+    }
+    if let Some(case @ ("panic" | "cancel" | "lost" | "drop")) = commit.as_deref() {
+        context.commit();
+        // An extension can signal a decline directly, even during error recovery.
+        context.response_headers.push((unported::HEADER, "extension".into()));
+        let publish = async {
+            ACCEPTED.fetch_add(1, Ordering::SeqCst);
+            match case {
+                "panic" => panic!("panic after acceptance"),
+                "cancel" | "drop" => std::future::pending().await,
+                _ => Err(appwrite_core::Error::internal("lost acknowledgement")),
+            }
+        };
+        if case == "drop" {
+            return publish.await;
+        }
+        let result = utopia_async::timeout(Duration::from_millis(10), publish).await;
+        return result.unwrap_or_else(|_| Err(appwrite_core::Error::internal("cancelled")));
     }
     let error = unported::refuse(context, unported::Disabled);
     if commit.as_deref() == Some("after") {
@@ -586,17 +614,41 @@ async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
 async fn a_committed_request_is_never_sent_to_php() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("commits", &*telemetry).await;
-    let (php, _) = fake_php();
+    let (php, received) = fake_php();
     let platform =
         platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| config.fallback = Some(php)).await;
     let platform = platform.module(&Commits);
     let forwarded = || telemetry.points(Kind::Counter, "fallback.requests").map_or(0, |points| points.len());
 
     assert_eq!(send(&platform, "POST", "/v1/commits", "{}").await, 200);
-    assert_eq!(forwarded(), 1);
+    assert_eq!(received.try_recv().unwrap().as_slice(), b"{}");
     assert_eq!(send(&platform, "POST", "/v1/commits?commit=before", "{}").await, 500);
     assert_ne!(send(&platform, "POST", "/v1/commits?commit=after", "{}").await, 200);
-    assert_eq!(forwarded(), 1);
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=early", "{}").await, 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), b"{}");
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=late", "{}").await, 405);
+    for case in ["lost", "cancel", "panic"] {
+        let before = ACCEPTED.load(Ordering::SeqCst);
+        let path = format!("/v1/commits?commit={case}");
+        assert_eq!(send(&platform, "POST", &path, "{}").await, 500, "{case}");
+        assert_eq!(ACCEPTED.load(Ordering::SeqCst), before + 1, "{case}");
+    }
+    // A disconnect drops the whole service future while the publisher still awaits its reply.
+    let before = ACCEPTED.load(Ordering::SeqCst);
+    {
+        let mut call = std::pin::pin!(send(&platform, "POST", "/v1/commits?commit=drop", "{}"));
+        std::future::poll_fn(|cx| {
+            assert!(call.as_mut().poll(cx).is_pending());
+            if ACCEPTED.load(Ordering::SeqCst) == before {
+                return std::task::Poll::Pending;
+            }
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+    assert_eq!(ACCEPTED.load(Ordering::SeqCst), before + 1);
+    assert!(received.try_recv().is_err());
+    assert_eq!(forwarded(), 2);
 
     remove_databases("commits");
 }

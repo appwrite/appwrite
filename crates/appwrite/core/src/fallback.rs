@@ -77,6 +77,10 @@ pub fn serves(state: &crate::platform::State, request: &Request) -> bool {
     !state.is_shadow() && state.config.fallback.is_some() && !request.has_header(MARKER)
 }
 
+/// Carries the action's decision past the lifetime of its context, out of band from HTTP headers.
+#[derive(Clone, Copy)]
+pub(crate) struct Committed;
+
 /// Left in the extensions of PHP's answer to a declined request: the reason it was declined, so
 /// the slow-request log tells the time PHP took from this process's own.
 #[derive(Debug, Clone)]
@@ -138,6 +142,11 @@ impl Fallback {
     /// itself for a write to a path with no route, a request from a fallback, or when PHP cannot
     /// be reached.
     pub async fn forward(&self, request: &Request, mut declined: Response, start: Instant) -> Response {
+        // A layer can add a refusal header after the action committed. Never replay that write.
+        if declined.extensions().get::<Committed>().is_some() {
+            declined.remove_header(HEADER);
+            return declined;
+        }
         let reason = declined.header_line(HEADER).unwrap_or_default();
         if reason == NotFound.name() && !matches!(request.method(), "GET" | "HEAD") {
             return declined;
