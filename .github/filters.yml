@@ -242,6 +242,18 @@ Videos:
   - 'app/config/videos-*'
   - 'tests/e2e/Services/Videos/**'
 
+Distribution:
+  - 'src/Appwrite/Platform/Modules/Distribution/**'
+  - 'src/Appwrite/Platform/Modules/Compute/Validator/VariableKey.php'
+  - 'src/Appwrite/Distribution/**'
+  - 'packages/distribution/**'
+  - 'src/Appwrite/Usage/Distribution.php'
+  - 'src/Appwrite/Platform/Modules/Mock/Http/Mock/Distribution/**'
+  - 'src/Appwrite/Utopia/Response/Model/Distribution*'
+  - 'src/Appwrite/Utopia/Database/Validator/Queries/Distribution*'
+  - 'app/config/distribution.php'
+  - 'tests/e2e/Services/Distribution/**'
+
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'
   - 'src/Appwrite/Platform/Modules/Functions/Workers/Builds.php'

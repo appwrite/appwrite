@@ -215,6 +215,12 @@
       "processes": null
     },
     {
+      "name": "Distribution",
+      "runner": "e2e",
+      "functional": true,
+      "processes": null
+    },
+    {
       "name": "VCSGitea",
       "runner": "e2e",
       "functional": false,
