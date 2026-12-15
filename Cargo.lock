@@ -402,6 +402,7 @@ dependencies = [
 name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
+ "appwrite-account",
  "appwrite-core",
  "appwrite-logging",
  "async-trait",

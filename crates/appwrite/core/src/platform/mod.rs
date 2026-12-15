@@ -437,6 +437,13 @@ impl ProjectPhase<'_> {
         *self.project = project;
         *self.found = true;
     }
+
+    /// Serve no project for the rest of the request, as for an ID no project has (PHP's empty
+    /// `project`): the named project's users and keys open nothing.
+    pub fn serve_unknown(&mut self) {
+        *self.project = Arc::new(Project::empty());
+        *self.found = false;
+    }
 }
 
 /// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
