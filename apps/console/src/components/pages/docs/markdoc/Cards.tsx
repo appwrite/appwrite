@@ -39,10 +39,11 @@ function getCardLightVariant(seed: string, fallbackIndex: number): number {
 }
 
 export function Cards({ children }: { children: ReactNode }) {
-  const items = Children.toArray(children).flatMap((child, index) => {
-    if (!isValidElement(child)) return [child]
-    return [cloneElement(child, { cardIndex: index } as { cardIndex: number })]
-  })
+  const items = Children.toArray(children).map((child, index) =>
+    isValidElement<{ cardIndex?: number }>(child)
+      ? cloneElement(child, { cardIndex: index })
+      : child,
+  )
 
   if (items.length === 0) return null
 

@@ -255,7 +255,8 @@ export function isPostgresColumnInlineEditable(
 ): boolean {
   if (isPostgresColumnSystemGenerated(column)) return false
   const meta = getPostgresColumnEditMeta(column)
-  if (NON_INLINE_EDITABLE_TYPES.has(meta.typeId)) return false
+  // The row drawer has a dedicated array editor. The inline input edits scalars.
+  if (meta.isArray || NON_INLINE_EDITABLE_TYPES.has(meta.typeId)) return false
   return true
 }
 

@@ -54,22 +54,6 @@ export function MysqlDatabaseHeaderSlotProvider({
   )
 }
 
-function headerSlotEffectDeps(slot: MysqlDatabaseHeaderSlotProps) {
-  return [
-    slot.searchPlaceholder,
-    slot.searchValue,
-    slot.onSearchChange,
-    slot.createLabel,
-    slot.onCreate,
-    slot.createDisabled,
-    slot.createDisabledTooltip,
-    slot.showRefresh,
-    slot.onRefresh,
-    slot.isRefreshing,
-    slot.filterTrigger,
-  ] as const
-}
-
 export function useMysqlDatabaseHeaderSlot(
   slot: MysqlDatabaseHeaderSlotProps,
 ) {
@@ -83,5 +67,18 @@ export function useMysqlDatabaseHeaderSlot(
     return () => {
       context.setSlot({})
     }
-  }, [context, ...headerSlotEffectDeps(slot)])
+  }, [
+    context,
+    slot.searchPlaceholder,
+    slot.searchValue,
+    slot.onSearchChange,
+    slot.createLabel,
+    slot.onCreate,
+    slot.createDisabled,
+    slot.createDisabledTooltip,
+    slot.showRefresh,
+    slot.onRefresh,
+    slot.isRefreshing,
+    slot.filterTrigger,
+  ])
 }

@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useState } from 'react'
 import {
   useIsMutating,
@@ -23,6 +24,7 @@ import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
 import {
   ensureConsoleAccountQueryData,
   refreshConsoleAccountAfterAuth,
+  syncConsoleAccountAfterMutation,
 } from '@/lib/react-query/hooks/auth'
 import { CONSOLE_ENTRY_PATH } from '@/lib/root-guest-redirect'
 import {
@@ -291,10 +293,34 @@ function VerifyEmailPage() {
 
   // The wait starts before the request, synchronously, so neither a burst of
   // clicks nor a second mount can send another email while one is in flight.
-  const sendVerification = () => {
+  const sendVerification = useEventCallback(() => {
     cooldown.start()
     resendMutation.mutate()
-  }
+  })
+
+  // A mistyped address leaves no way to receive the link, so the account can
+  // move to another one here; the new address gets its own link at once.
+  const changeEmailMutation = useMutation({
+    mutationFn: async (params: { email: string; password: string }) => {
+      return await sdk.forConsole.account.updateEmail(params)
+    },
+    onSuccess: (updatedAccount, { email }) => {
+      syncConsoleAccountAfterMutation(queryClient, {
+        apiResult: updatedAccount,
+        patch: { email },
+      })
+      toast.success(t('Email has been updated'))
+      cooldown.clear()
+      sendVerification()
+    },
+    onError: (error: unknown) => {
+      const message =
+        error instanceof AppwriteException
+          ? error.message
+          : t('Failed to update email')
+      toast.error(message)
+    },
+  })
 
   // A remount gives this component a new observer that reports an in-flight
   // send as idle, so the button reads pending state from the mutation cache.
@@ -306,17 +332,18 @@ function VerifyEmailPage() {
     if (!accountId || readSentAt(accountId) !== null) return
     if (hasConsoleImpersonationSessionTarget()) return
     sendVerification()
-  }, [accountId])
+  }, [accountId, sendVerification])
 
   // When landing with userId + secret (from email link), confirm and redirect.
   // Read from URL directly so the long secret is not altered by router/search parsing.
+  const { mutate: confirmEmail } = confirmMutation
   useEffect(() => {
     const params = getVerificationParamsFromUrl()
     if (params && !attemptedSecrets.has(params.secret)) {
       attemptedSecrets.add(params.secret)
-      confirmMutation.mutate(params)
+      confirmEmail(params)
     }
-  }, [])
+  }, [confirmEmail])
 
   const urlParams =
     typeof window !== 'undefined' ? getVerificationParamsFromUrl() : null
@@ -340,6 +367,11 @@ function VerifyEmailPage() {
     >
       <VerifyEmail
         onResend={sendVerification}
+        onChangeEmail={
+          hasConsoleImpersonationSessionTarget()
+            ? undefined
+            : changeEmailMutation.mutateAsync
+        }
         isResendLoading={isResending}
         resendCooldown={cooldown.secondsLeft}
         redirect={search.redirect}

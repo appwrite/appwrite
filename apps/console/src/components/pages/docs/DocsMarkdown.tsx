@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo } from 'react'
+import { useMemo } from 'react'
 import {
   DOCS_PROSE_DETAIL_CLASSES,
   DOCS_PROSE_WRAPPER_CLASS,

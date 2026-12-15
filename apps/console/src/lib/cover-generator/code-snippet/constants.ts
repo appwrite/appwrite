@@ -152,7 +152,7 @@ export function getCoverCodeSnippetMaxCharsForLine(
 export function getCoverCodeSnippetMaxLines(
   canvasHeight: number,
   hasTitle = true,
-  codeFontSize = COVER_CODE_SNIPPET_FONT_SIZE.default,
+  codeFontSize: number = COVER_CODE_SNIPPET_FONT_SIZE.default,
 ): number {
   const titleHeight = hasTitle ? COVER_CODE_SNIPPET.titleLineHeight : 0
   const titleCardGap = hasTitle ? COVER_CODE_SNIPPET.titleCardGap : 0
@@ -174,7 +174,7 @@ export function getCoverCodeSnippetMaxLines(
 
 export function parseCoverCodeSnippetLines(
   code: string | undefined,
-  maxLines = COVER_CODE_SNIPPET.maxLines,
+  maxLines: number = COVER_CODE_SNIPPET.maxLines,
   maxCharsPerLine: number | ((line: string) => number) = 120,
 ): string[] {
   const rawLines = (code ?? '')

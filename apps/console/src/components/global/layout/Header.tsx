@@ -167,8 +167,6 @@ import {
   MarketingSolutionsNavPopover,
 } from '@/components/pages/marketing/MarketingSolutionsNavMenu'
 import { MarketingGitHubStarsLink } from '@/components/pages/marketing/MarketingGitHubStarsLink'
-import { InitWordmark } from '@/components/pages/init/_components/InitWordmark'
-import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 
@@ -518,27 +516,6 @@ function MarketingMobileNavLink({
   )
 }
 
-/** Init week wordmark linking to `/init`; sits before the GitHub stars link. */
-function MarketingInitLink({ mobile = false }: { mobile?: boolean }) {
-  const link = (
-    <Link
-      to="/init"
-      aria-label="Appwrite Init"
-      {...analyticsAttrs('marketing-nav-init')}
-      className={
-        mobile
-          ? 'link-unstyled flex h-10 w-full items-center justify-start rounded-md px-3 text-foreground transition-colors hover:bg-accent'
-          : cn(MARKETING_NAV_LINK_CLASS, 'text-foreground')
-      }
-      activeProps={{ className: MARKETING_NAV_LINK_ACTIVE_CLASS }}
-    >
-      <InitWordmark className="h-3.5" />
-    </Link>
-  )
-
-  return mobile ? <SheetClose asChild>{link}</SheetClose> : link
-}
-
 interface ConsoleHeaderProps {
   onMenuClick?: () => void
   className?: string
@@ -727,16 +704,10 @@ export function ConsoleHeader({
   // Format member since date using consistent formatting
   // Account registration can be in various formats (Unix timestamp, ISO string, etc.)
   const memberSince = formatDateMonthYear(
-    headerAccount?.registration ||
-      headerAccount?.createdAt ||
-      headerAccount?.$createdAt,
+    headerAccount?.registration || headerAccount?.$createdAt,
   )
 
-  // Check if 2FA is enabled
-  // Appwrite account object may have mfa or twoFactorAuthenticatorEnabled property
-  const is2FAEnabled =
-    headerAccount?.mfa === true ||
-    headerAccount?.twoFactorAuthenticatorEnabled === true
+  const is2FAEnabled = headerAccount?.mfa === true
 
   const isPasswordPwned = headerAccount?.passwordPwned === true
   const twoFactorLabel = is2FAEnabled
@@ -1012,7 +983,6 @@ export function ConsoleHeader({
                       />
                     ),
                   )}
-                  {isInitSurfaceEnabled() ? <MarketingInitLink mobile /> : null}
                   <MarketingGitHubStarsLink mobile />
                 </nav>
               </SheetContent>
@@ -1263,10 +1233,7 @@ export function ConsoleHeader({
                               navigate({
                                 to: '/organizations/$orgId',
                                 params: { orgId },
-                                search: { create: 'project' } as Record<
-                                  string,
-                                  unknown
-                                >,
+                                search: { create: 'project' },
                               })
                             }
                           }}
@@ -1364,10 +1331,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/databases',
                                   params: { projectId },
-                                  search: { create: 'database' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'database' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1400,10 +1364,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/auth/users',
                                   params: { projectId },
-                                  search: { create: 'user' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'user' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1436,12 +1397,9 @@ export function ConsoleHeader({
                               {...analyticsAttrs('create-bucket')}
                               onClick={() => {
                                 navigate({
-                                  to: '/projects/$projectId/storage/',
+                                  to: '/projects/$projectId/storage',
                                   params: { projectId },
-                                  search: { create: 'bucket' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'bucket' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1510,10 +1468,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/messaging',
                                   params: { projectId },
-                                  search: { create: 'topic' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'topic' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1654,7 +1609,6 @@ export function ConsoleHeader({
                   />
                 ),
               )}
-              {isInitSurfaceEnabled() ? <MarketingInitLink /> : null}
               <MarketingGitHubStarsLink />
             </nav>
           </div>
