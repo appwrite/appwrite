@@ -1,4 +1,12 @@
-import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test'
 import { registerDom, unregisterDom } from './dom.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import * as actualRouter from '@tanstack/react-router'
@@ -9,7 +17,9 @@ import * as actualConsoleProfile from '../../src/hooks/use-console-profile.ts'
 import * as actualHooks from '../../src/lib/react-query/hooks/index.ts'
 
 registerDom({ url: 'http://localhost/' })
-const { cleanup, render } = await import('@testing-library/react')
+const { cleanup, fireEvent, render, waitFor } = await import(
+  '@testing-library/react'
+)
 
 const consoleRoot = join(import.meta.dir, '../..')
 const children = ({ children }: { children?: ReactNode }) =>
@@ -47,7 +57,13 @@ mock.module(
     consoleRoot,
     'src/components/pages/projects/$projectId/shared/ServiceHeader.tsx',
   ),
-  () => ({ ServiceHeader: () => null }),
+  () => ({
+    ServiceHeader: ({
+      contentAfterBorder,
+    }: {
+      contentAfterBorder?: ReactNode
+    }) => createElement('div', null, contentAfterBorder),
+  }),
 )
 
 const query = { data: undefined, isLoading: false, refetch: async () => ({}) }
@@ -60,6 +76,9 @@ mock.module(join(consoleRoot, 'src/lib/react-query/hooks/index.ts'), () => ({
   useOrganizations: () => ({ organizations: [], isLoading: false }),
 }))
 
+const { toast } = await import('sonner')
+const { sdk } = await import('../../src/lib/appwrite/sdk.ts')
+
 const { View } = await import(
   join(
     consoleRoot,
@@ -67,13 +86,15 @@ const { View } = await import(
   )
 )
 
-function renderView(nameservers: string) {
+function renderView(nameservers: string, deadline?: string | null) {
   const domain = {
     $id: 'domain1',
     domain: 'example.com',
     nameservers,
     registrar: '',
     autoRenewal: false,
+    registrantVerificationEmail: 'owner@example.com',
+    registrantVerificationDeadline: deadline,
   } as unknown as Models.Domain
   return render(
     createElement(
@@ -111,5 +132,65 @@ describe('organization domain nameservers', () => {
     expect(view.queryByText('Verify')).toBeNull()
     expect(view.queryByText('Status')).toBeNull()
     expect(view.queryByText('Pending')).toBeNull()
+  })
+})
+
+describe('organization domain registrant verification', () => {
+  const DAY = 86_400_000
+  const pending = "Verify the registrant's email address"
+  const overdue = 'Registrant verification overdue'
+
+  test.each([
+    ['a future deadline', new Date(Date.now() + DAY).toISOString(), pending],
+    ['a past deadline', new Date(Date.now() - DAY).toISOString(), overdue],
+    ['no deadline', null, null],
+    ['a field the server does not send', undefined, null],
+    ['a malformed deadline', 'soon', null],
+  ])('%s', (_, deadline, title) => {
+    const view = renderView('Appwrite', deadline)
+
+    for (const banner of [pending, overdue]) {
+      expect(view.queryByText(banner) !== null).toBe(banner === title)
+    }
+    expect(view.queryByText(/owner@example\.com/) !== null).toBe(title !== null)
+  })
+
+  test('sends the email again, and shows why the API refused', async () => {
+    const { client } = sdk.forConsole.domains
+    let answer = () => Promise.resolve({})
+    const call = spyOn(client, 'call').mockImplementation(() => answer())
+    const success = spyOn(toast, 'success')
+    const error = spyOn(toast, 'error')
+    const view = renderView(
+      'Appwrite',
+      new Date(Date.now() + DAY).toISOString(),
+    )
+    const button = view.getByRole('button', {
+      name: 'Resend verification email',
+    }) as HTMLButtonElement
+
+    let finish = () => {}
+    answer = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({})
+      })
+    fireEvent.click(button)
+    await waitFor(() => expect(button.disabled).toBe(true))
+    fireEvent.click(button)
+    finish()
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith('Verification email sent'),
+    )
+    expect(call).toHaveBeenCalledTimes(1)
+    const [method, url] = call.mock.calls[0]
+    expect(method).toBe('post')
+    expect(url.pathname).toEndWith('/domains/domain1/registrant/verification')
+
+    answer = () => Promise.reject(new Error('Please try again in 15 minutes.'))
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith('Please try again in 15 minutes.'),
+    )
   })
 })

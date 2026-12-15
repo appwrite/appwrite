@@ -22,11 +22,18 @@ import {
 } from '@/lib/date-range-retention'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import type { DateRange } from 'react-day-picker'
-import type { Models, UsageEventDimension } from '@appwrite.io/console'
+import { z } from 'zod'
+import {
+  type Models,
+  UsageEventDimension,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
-import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import {
+  DEFAULT_USAGE_CHART_INTERVAL,
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
 import {
   isFullCalendarDayRange,
   resolveUsageDateBounds,
@@ -93,14 +100,14 @@ export type UsageEventBreakdownDimension =
   | 'sdk'
 
 export const USAGE_RESOURCE_BREAKDOWN_DIMENSIONS = [
-  'resourceId',
-  'resourceType',
+  UsageEventDimension.ResourceId,
+  UsageEventDimension.ResourceType,
 ] as const
 
-export const USAGE_SDK_BREAKDOWN_DIMENSIONS = ['sdk', 'sdkVersion'] as const
-
-/** Closed listEvents dimension contract used at the SDK boundary. */
-export type UsageEventApiDimension = `${UsageEventDimension}`
+export const USAGE_SDK_BREAKDOWN_DIMENSIONS = [
+  UsageEventDimension.Sdk,
+  UsageEventDimension.SdkVersion,
+] as const
 
 export interface UsageBreakdownItem {
   id: string
@@ -316,7 +323,7 @@ export async function fetchProjectUsageEventBreakdown(
       ? [...USAGE_RESOURCE_BREAKDOWN_DIMENSIONS]
       : dimension === 'sdk'
         ? [...USAGE_SDK_BREAKDOWN_DIMENSIONS]
-        : [dimension]
+        : [z.enum(UsageEventDimension).parse(dimension)]
 
   const groups = await listUsageEventGroupsForMetric(projectId, metric, {
     dimensions,
@@ -665,7 +672,7 @@ interface ListUsageEventGroupsParams {
   interval?: UsageChartInterval
   startAt: string
   endAt: string
-  dimensions?: UsageEventApiDimension[]
+  dimensions?: UsageEventDimension[]
   queries?: string[]
   resourceId?: string
   resourceType?: string
@@ -795,7 +802,7 @@ interface UsageMetricSeriesResult {
 
 export type { UsageMetricSeriesResult }
 
-const TOP_ENDPOINTS_DIMENSIONS = ['path'] as const
+export const TOP_ENDPOINTS_DIMENSIONS = [UsageEventDimension.Path] as const
 
 function mapBreakdownGroupsToEndpoints(
   groups: Models.UsageDataPoint[],
@@ -1015,7 +1022,7 @@ export async function fetchUsageMetricsBreakdownByMetric(
   projectId: string,
   metrics: readonly string[],
   dateRange: DateRange | undefined,
-  dimensions: readonly UsageEventApiDimension[],
+  dimensions: readonly UsageEventDimension[],
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   queries?: string[],
   resourceId?: string,
@@ -1091,7 +1098,7 @@ async function fetchUsageMetricBreakdown(
   projectId: string,
   metric: string,
   dateRange: DateRange | undefined,
-  dimensions: readonly UsageEventApiDimension[],
+  dimensions: readonly UsageEventDimension[],
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   queries?: string[],
   resourceId?: string,
@@ -1116,7 +1123,7 @@ async function fetchUsageMetricSeries(
   metric: string,
   dateRange: DateRange | undefined,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
+  dimensions: readonly UsageEventDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
 ): Promise<UsageMetricSeriesResult> {
@@ -1165,7 +1172,7 @@ export async function fetchProjectUsageMetricsOverview(
   dateRange: DateRange | undefined,
   metrics: readonly string[],
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
+  dimensions: readonly UsageEventDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
 ): Promise<ProjectUsageMetricOverview> {
@@ -1235,7 +1242,7 @@ export async function fetchProjectUsageMetricSeriesOverview(
   metric: string,
   dateRange: DateRange | undefined,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
+  dimensions: readonly UsageEventDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
 ): Promise<UsageMetricSeriesResult & { changePercent: number }> {
@@ -1458,36 +1465,17 @@ async function listUsageEventGroupsByMetric(
     hasDimensions: (params.dimensions?.length ?? 0) > 0,
     limit: params.limit,
   })
-  const request: {
-    metrics: string[]
-    interval?: UsageChartInterval
-    startAt: string
-    endAt: string
-    dimensions?: UsageEventApiDimension[]
-    queries?: string[]
-    orderBy?: 'time' | 'value'
-    orderDir?: 'asc' | 'desc'
-    limit?: number
-  } = {
+  const response = await projectSdk.usage.listEvents({
     metrics: [...params.metrics],
     startAt: params.startAt,
     endAt: params.endAt,
     orderBy,
     orderDir,
     limit,
-  }
-
-  if (params.interval) {
-    request.interval = params.interval
-  }
-  if (params.dimensions?.length) {
-    request.dimensions = params.dimensions
-  }
-  if (queries?.length) {
-    request.queries = queries
-  }
-
-  const response = await projectSdk.usage.listEvents(request)
+    interval: params.interval && toUsageInterval(params.interval),
+    dimensions: params.dimensions?.length ? params.dimensions : undefined,
+    queries: queries?.length ? queries : undefined,
+  })
   const result = new Map<string, Models.UsageDataPoint[]>()
 
   for (const metric of params.metrics) {

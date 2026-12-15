@@ -361,6 +361,7 @@ import { Route as PublicProjectsProjectIdAuthTeamsTeamIdRouteImport } from './ro
 import { Route as PublicProjectsProjectIdAuthUsersIndexRouteImport } from './routes/_public/projects.$projectId.auth.users.index'
 import { Route as PublicProjectsProjectIdAuthUsersUserIdRouteImport } from './routes/_public/projects.$projectId.auth.users.$userId'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId'
 import { Route as PublicProjectsProjectIdDistributionAppIdIndexRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.index'
@@ -448,6 +449,13 @@ import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdSecurityRouteI
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.settings'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.tables'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.visualizer'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.index'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.backups'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.connections'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.monitor'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.performance'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.shell'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.index'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.backups'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.connect'
@@ -514,6 +522,14 @@ import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsReplic
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSecurityRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.settings.security'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSpecificationRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.settings.specification'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.tables.$tableId'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.index'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.compute'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.maintenance'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.network'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.pitr'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.replication'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.settings.storage'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsIndexRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.settings.index'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsComputeRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.settings.compute'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsMaintenanceRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.settings.maintenance'
@@ -560,6 +576,13 @@ import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdR
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSecurityRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.tables.$tableId.security'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSettingsRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.tables.$tableId.settings'
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdVisualizerRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.tables.$tableId.visualizer'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.index'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.aggregations'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.documents'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.indexes'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.schema'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.settings'
+import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId.collections.$collectionId.validation'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdColumnsRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.tables.$tableId.columns'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdIndexesRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.tables.$tableId.indexes'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdRowsRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.tables.$tableId.rows'
@@ -2537,6 +2560,12 @@ const PublicProjectsProjectIdDatabasesDbKindDatabaseIdRoute =
     path: '/$dbKind/$databaseId',
     getParentRoute: () => PublicProjectsProjectIdDatabasesRoute,
   } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteImport.update({
+    id: '/mongo/$databaseId',
+    path: '/mongo/$databaseId',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesRoute,
+  } as any)
 const PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute =
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteImport.update({
     id: '/mysql/$databaseId',
@@ -3065,6 +3094,48 @@ const PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute =
     path: '/visualizer',
     getParentRoute: () => PublicProjectsProjectIdDatabasesDbKindDatabaseIdRoute,
   } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRouteImport.update({
+    id: '/backups',
+    path: '/backups',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRouteImport.update({
+    id: '/connections',
+    path: '/connections',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRouteImport.update({
+    id: '/monitor',
+    path: '/monitor',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRouteImport.update({
+    id: '/performance',
+    path: '/performance',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRouteImport.update({
+    id: '/shell',
+    path: '/shell',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+  } as any)
 const PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute =
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRouteImport.update({
     id: '/',
@@ -3522,6 +3593,78 @@ const PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRoute =
         PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRoute,
     } as any,
   )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteImport.update(
+    {
+      id: '/collections/$collectionId',
+      path: '/collections/$collectionId',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRouteImport.update(
+    {
+      id: '/',
+      path: '/',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRouteImport.update(
+    {
+      id: '/compute',
+      path: '/compute',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRouteImport.update(
+    {
+      id: '/maintenance',
+      path: '/maintenance',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRouteImport.update(
+    {
+      id: '/network',
+      path: '/network',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRouteImport.update(
+    {
+      id: '/pitr',
+      path: '/pitr',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRouteImport.update(
+    {
+      id: '/replication',
+      path: '/replication',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRouteImport.update(
+    {
+      id: '/storage',
+      path: '/storage',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute,
+    } as any,
+  )
 const PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsIndexRoute =
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsIndexRouteImport.update(
     {
@@ -3933,6 +4076,69 @@ const PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdVisualizerRou
       path: '/visualizer',
       getParentRoute: () =>
         PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRouteImport.update(
+    {
+      id: '/',
+      path: '/',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRouteImport.update(
+    {
+      id: '/aggregations',
+      path: '/aggregations',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRouteImport.update(
+    {
+      id: '/documents',
+      path: '/documents',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRouteImport.update(
+    {
+      id: '/indexes',
+      path: '/indexes',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRouteImport.update(
+    {
+      id: '/schema',
+      path: '/schema',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRouteImport.update(
+    {
+      id: '/settings',
+      path: '/settings',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
+    } as any,
+  )
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRouteImport.update(
+    {
+      id: '/validation',
+      path: '/validation',
+      getParentRoute: () =>
+        PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute,
     } as any,
   )
 const PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdColumnsRoute =
@@ -4368,6 +4574,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/auth/teams/$teamId': typeof PublicProjectsProjectIdAuthTeamsTeamIdRouteWithChildren
   '/projects/$projectId/auth/users/$userId': typeof PublicProjectsProjectIdAuthUsersUserIdRouteWithChildren
   '/projects/$projectId/databases/$dbKind/$databaseId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteWithChildren
+  '/projects/$projectId/databases/mongo/$databaseId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren
   '/projects/$projectId/databases/mysql/$databaseId': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteWithChildren
   '/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
   '/projects/$projectId/distribution/$appId/artifacts': typeof PublicProjectsProjectIdDistributionAppIdArtifactsRoute
@@ -4461,6 +4668,12 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/$dbKind/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsRouteWithChildren
   '/projects/$projectId/databases/$dbKind/$databaseId/tables': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteWithChildren
   '/projects/$projectId/databases/$dbKind/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute
+  '/projects/$projectId/databases/mongo/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/monitor': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute
+  '/projects/$projectId/databases/mongo/$databaseId/performance': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteWithChildren
+  '/projects/$projectId/databases/mongo/$databaseId/shell': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute
   '/projects/$projectId/databases/mysql/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
   '/projects/$projectId/databases/mysql/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   '/projects/$projectId/databases/mysql/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
@@ -4507,6 +4720,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/videos/$videoId/captions/$captionId': typeof PublicProjectsProjectIdVideosVideoIdCaptionsCaptionIdRoute
   '/projects/$projectId/videos/$videoId/captions/create': typeof PublicProjectsProjectIdVideosVideoIdCaptionsCreateRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdIndexRoute
+  '/projects/$projectId/databases/mongo/$databaseId/': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute
   '/projects/$projectId/databases/mysql/$databaseId/': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute
   '/projects/$projectId/databases/postgres/$databaseId/': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRoute
   '/projects/$projectId/distribution/$appId/builds/': typeof PublicProjectsProjectIdDistributionAppIdBuildsIndexRoute
@@ -4526,6 +4740,13 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/$dbKind/$databaseId/settings/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSecurityRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/settings/specification': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSpecificationRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRouteWithChildren
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteWithChildren
+  '/projects/$projectId/databases/mongo/$databaseId/settings/compute': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/maintenance': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/network': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/pitr': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/replication': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/storage': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/compute': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsComputeRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/maintenance': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsMaintenanceRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/network': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsNetworkRoute
@@ -4544,6 +4765,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/sites/create/repositories/$installationId/$repositoryId': typeof PublicProjectsProjectIdSitesCreateRepositoriesInstallationIdRepositoryIdRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/overview/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdOverviewIndexRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsIndexRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsIndexRoute
   '/projects/$projectId/databases/postgres/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdSettingsIndexRoute
   '/projects/$projectId/functions/$functionId/deployments/$deploymentId/': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsDeploymentIdIndexRoute
@@ -4572,6 +4794,12 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSecurityRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/settings': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSettingsRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdVisualizerRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute
   '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdColumnsRoute
   '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/indexes': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdIndexesRoute
   '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/rows': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdRowsRoute
@@ -4584,6 +4812,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/postgres/$databaseId/tables/$tableId/settings': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdTablesTableIdSettingsRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdCollectionsCollectionIdIndexRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdIndexRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof MarketingIndexRoute
@@ -4963,6 +5192,11 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/$dbKind/$databaseId/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSecurityRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteWithChildren
   '/projects/$projectId/databases/$dbKind/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute
+  '/projects/$projectId/databases/mongo/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/monitor': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute
+  '/projects/$projectId/databases/mongo/$databaseId/performance': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute
+  '/projects/$projectId/databases/mongo/$databaseId/shell': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute
   '/projects/$projectId/databases/mysql/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
   '/projects/$projectId/databases/mysql/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   '/projects/$projectId/databases/mysql/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
@@ -5006,6 +5240,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/videos/$videoId/captions/$captionId': typeof PublicProjectsProjectIdVideosVideoIdCaptionsCaptionIdRoute
   '/projects/$projectId/videos/$videoId/captions/create': typeof PublicProjectsProjectIdVideosVideoIdCaptionsCreateRoute
   '/projects/$projectId/databases/$dbKind/$databaseId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdIndexRoute
+  '/projects/$projectId/databases/mongo/$databaseId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute
   '/projects/$projectId/databases/mysql/$databaseId': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute
   '/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRoute
   '/projects/$projectId/distribution/$appId/builds': typeof PublicProjectsProjectIdDistributionAppIdBuildsIndexRoute
@@ -5023,6 +5258,12 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/$dbKind/$databaseId/settings/replication': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsReplicationRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/settings/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSecurityRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/settings/specification': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSpecificationRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/compute': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/maintenance': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/network': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/pitr': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/replication': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings/storage': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/compute': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsComputeRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/maintenance': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsMaintenanceRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings/network': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsNetworkRoute
@@ -5041,6 +5282,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/sites/create/repositories/$installationId/$repositoryId': typeof PublicProjectsProjectIdSitesCreateRepositoriesInstallationIdRepositoryIdRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/overview': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdOverviewIndexRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsIndexRoute
+  '/projects/$projectId/databases/mongo/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute
   '/projects/$projectId/databases/mysql/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsIndexRoute
   '/projects/$projectId/databases/postgres/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdSettingsIndexRoute
   '/projects/$projectId/functions/$functionId/deployments/$deploymentId': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsDeploymentIdIndexRoute
@@ -5069,6 +5311,12 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSecurityRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/settings': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSettingsRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdVisualizerRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute
   '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdColumnsRoute
   '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/indexes': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdIndexesRoute
   '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/rows': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdRowsRoute
@@ -5081,6 +5329,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/postgres/$databaseId/tables/$tableId/settings': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdTablesTableIdSettingsRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdCollectionsCollectionIdIndexRoute
   '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdIndexRoute
+  '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -5429,6 +5678,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/auth/teams/$teamId': typeof PublicProjectsProjectIdAuthTeamsTeamIdRouteWithChildren
   '/_public/projects/$projectId/auth/users/$userId': typeof PublicProjectsProjectIdAuthUsersUserIdRouteWithChildren
   '/_public/projects/$projectId/databases/$dbKind/$databaseId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteWithChildren
+  '/_public/projects/$projectId/databases/mongo/$databaseId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren
   '/_public/projects/$projectId/databases/mysql/$databaseId': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteWithChildren
   '/_public/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
   '/_public/projects/$projectId/distribution/$appId/artifacts': typeof PublicProjectsProjectIdDistributionAppIdArtifactsRoute
@@ -5522,6 +5772,12 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsRouteWithChildren
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteWithChildren
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/monitor': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/performance': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteWithChildren
+  '/_public/projects/$projectId/databases/mongo/$databaseId/shell': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
@@ -5568,6 +5824,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/videos/$videoId/captions/$captionId': typeof PublicProjectsProjectIdVideosVideoIdCaptionsCaptionIdRoute
   '/_public/projects/$projectId/videos/$videoId/captions/create': typeof PublicProjectsProjectIdVideosVideoIdCaptionsCreateRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdIndexRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRoute
   '/_public/projects/$projectId/distribution/$appId/builds/': typeof PublicProjectsProjectIdDistributionAppIdBuildsIndexRoute
@@ -5587,6 +5844,13 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSecurityRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings/specification': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsSpecificationRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRouteWithChildren
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteWithChildren
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/compute': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/maintenance': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/network': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/pitr': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/replication': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/storage': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/settings/compute': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsComputeRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/settings/maintenance': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsMaintenanceRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/settings/network': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsNetworkRoute
@@ -5605,6 +5869,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/sites/create/repositories/$installationId/$repositoryId': typeof PublicProjectsProjectIdSitesCreateRepositoriesInstallationIdRepositoryIdRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/overview/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdOverviewIndexRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdSettingsIndexRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsIndexRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/settings/': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdSettingsIndexRoute
   '/_public/projects/$projectId/functions/$functionId/deployments/$deploymentId/': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsDeploymentIdIndexRoute
@@ -5633,6 +5898,12 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/security': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSecurityRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/settings': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdSettingsRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdVisualizerRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdColumnsRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/indexes': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdIndexesRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/rows': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdRowsRoute
@@ -5645,6 +5916,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/postgres/$databaseId/tables/$tableId/settings': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdTablesTableIdSettingsRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdCollectionsCollectionIdIndexRoute
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdIndexRoute
+  '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -5990,6 +6262,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/auth/teams/$teamId'
     | '/projects/$projectId/auth/users/$userId'
     | '/projects/$projectId/databases/$dbKind/$databaseId'
+    | '/projects/$projectId/databases/mongo/$databaseId'
     | '/projects/$projectId/databases/mysql/$databaseId'
     | '/projects/$projectId/databases/postgres/$databaseId'
     | '/projects/$projectId/distribution/$appId/artifacts'
@@ -6083,6 +6356,12 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables'
     | '/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
+    | '/projects/$projectId/databases/mongo/$databaseId/backups'
+    | '/projects/$projectId/databases/mongo/$databaseId/connections'
+    | '/projects/$projectId/databases/mongo/$databaseId/monitor'
+    | '/projects/$projectId/databases/mongo/$databaseId/performance'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings'
+    | '/projects/$projectId/databases/mongo/$databaseId/shell'
     | '/projects/$projectId/databases/mysql/$databaseId/backups'
     | '/projects/$projectId/databases/mysql/$databaseId/connect'
     | '/projects/$projectId/databases/mysql/$databaseId/connections'
@@ -6129,6 +6408,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/videos/$videoId/captions/$captionId'
     | '/projects/$projectId/videos/$videoId/captions/create'
     | '/projects/$projectId/databases/$dbKind/$databaseId/'
+    | '/projects/$projectId/databases/mongo/$databaseId/'
     | '/projects/$projectId/databases/mysql/$databaseId/'
     | '/projects/$projectId/databases/postgres/$databaseId/'
     | '/projects/$projectId/distribution/$appId/builds/'
@@ -6148,6 +6428,13 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings/security'
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings/specification'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/compute'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/maintenance'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/network'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/pitr'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/replication'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/storage'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/compute'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/maintenance'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/network'
@@ -6166,6 +6453,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/sites/create/repositories/$installationId/$repositoryId'
     | '/projects/$projectId/databases/$dbKind/$databaseId/overview/'
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings/'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/'
     | '/projects/$projectId/databases/postgres/$databaseId/settings/'
     | '/projects/$projectId/functions/$functionId/deployments/$deploymentId/'
@@ -6194,6 +6482,12 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/security'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/settings'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation'
     | '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns'
     | '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/indexes'
     | '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/rows'
@@ -6206,6 +6500,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/postgres/$databaseId/tables/$tableId/settings'
     | '/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -6585,6 +6880,11 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/security'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables'
     | '/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
+    | '/projects/$projectId/databases/mongo/$databaseId/backups'
+    | '/projects/$projectId/databases/mongo/$databaseId/connections'
+    | '/projects/$projectId/databases/mongo/$databaseId/monitor'
+    | '/projects/$projectId/databases/mongo/$databaseId/performance'
+    | '/projects/$projectId/databases/mongo/$databaseId/shell'
     | '/projects/$projectId/databases/mysql/$databaseId/backups'
     | '/projects/$projectId/databases/mysql/$databaseId/connect'
     | '/projects/$projectId/databases/mysql/$databaseId/connections'
@@ -6628,6 +6928,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/videos/$videoId/captions/$captionId'
     | '/projects/$projectId/videos/$videoId/captions/create'
     | '/projects/$projectId/databases/$dbKind/$databaseId'
+    | '/projects/$projectId/databases/mongo/$databaseId'
     | '/projects/$projectId/databases/mysql/$databaseId'
     | '/projects/$projectId/databases/postgres/$databaseId'
     | '/projects/$projectId/distribution/$appId/builds'
@@ -6645,6 +6946,12 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings/replication'
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings/security'
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings/specification'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/compute'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/maintenance'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/network'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/pitr'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/replication'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings/storage'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/compute'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/maintenance'
     | '/projects/$projectId/databases/mysql/$databaseId/settings/network'
@@ -6663,6 +6970,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/sites/create/repositories/$installationId/$repositoryId'
     | '/projects/$projectId/databases/$dbKind/$databaseId/overview'
     | '/projects/$projectId/databases/$dbKind/$databaseId/settings'
+    | '/projects/$projectId/databases/mongo/$databaseId/settings'
     | '/projects/$projectId/databases/mysql/$databaseId/settings'
     | '/projects/$projectId/databases/postgres/$databaseId/settings'
     | '/projects/$projectId/functions/$functionId/deployments/$deploymentId'
@@ -6691,6 +6999,12 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/security'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/settings'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation'
     | '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns'
     | '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/indexes'
     | '/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/rows'
@@ -6703,6 +7017,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/postgres/$databaseId/tables/$tableId/settings'
     | '/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId'
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId'
+    | '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId'
   id:
     | '__root__'
     | '/_auth'
@@ -7050,6 +7365,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/auth/teams/$teamId'
     | '/_public/projects/$projectId/auth/users/$userId'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId'
     | '/_public/projects/$projectId/databases/mysql/$databaseId'
     | '/_public/projects/$projectId/databases/postgres/$databaseId'
     | '/_public/projects/$projectId/distribution/$appId/artifacts'
@@ -7143,6 +7459,12 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/backups'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/connections'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/monitor'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/performance'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/shell'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/backups'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/connect'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/connections'
@@ -7189,6 +7511,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/videos/$videoId/captions/$captionId'
     | '/_public/projects/$projectId/videos/$videoId/captions/create'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/'
     | '/_public/projects/$projectId/distribution/$appId/builds/'
@@ -7208,6 +7531,13 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings/security'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings/specification'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/compute'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/maintenance'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/network'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/pitr'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/replication'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/storage'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/settings/compute'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/settings/maintenance'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/settings/network'
@@ -7226,6 +7556,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/sites/create/repositories/$installationId/$repositoryId'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/overview/'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/settings/'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/settings/'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/settings/'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/settings/'
     | '/_public/projects/$projectId/functions/$functionId/deployments/$deploymentId/'
@@ -7254,6 +7585,12 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/security'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/settings'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/indexes'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/rows'
@@ -7266,6 +7603,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/postgres/$databaseId/tables/$tableId/settings'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/'
+    | '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -9794,6 +10132,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesRoute
     }
+    '/_public/projects/$projectId/databases/mongo/$databaseId': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId'
+      path: '/mongo/$databaseId'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesRoute
+    }
     '/_public/projects/$projectId/databases/mysql/$databaseId': {
       id: '/_public/projects/$projectId/databases/mysql/$databaseId'
       path: '/mysql/$databaseId'
@@ -10403,6 +10748,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdRoute
     }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/'
+      path: '/'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/backups': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/backups'
+      path: '/backups'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/backups'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/connections': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/connections'
+      path: '/connections'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/connections'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/monitor': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/monitor'
+      path: '/monitor'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/monitor'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/performance': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/performance'
+      path: '/performance'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/performance'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings'
+      path: '/settings'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/shell': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/shell'
+      path: '/shell'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/shell'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
     '/_public/projects/$projectId/databases/mysql/$databaseId/': {
       id: '/_public/projects/$projectId/databases/mysql/$databaseId/'
       path: '/'
@@ -10865,6 +11259,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRoute
     }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId'
+      path: '/collections/$collectionId'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/'
+      path: '/'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/compute': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/compute'
+      path: '/compute'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/compute'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/maintenance': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/maintenance'
+      path: '/maintenance'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/maintenance'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/network': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/network'
+      path: '/network'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/network'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/pitr': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/pitr'
+      path: '/pitr'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/pitr'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/replication': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/replication'
+      path: '/replication'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/replication'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/settings/storage': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/settings/storage'
+      path: '/storage'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/settings/storage'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute
+    }
     '/_public/projects/$projectId/databases/mysql/$databaseId/settings/': {
       id: '/_public/projects/$projectId/databases/mysql/$databaseId/settings/'
       path: '/'
@@ -11186,6 +11636,55 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/visualizer'
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdVisualizerRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesTableIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/'
+      path: '/'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations'
+      path: '/aggregations'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/aggregations'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents'
+      path: '/documents'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/documents'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes'
+      path: '/indexes'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/indexes'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema'
+      path: '/schema'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/schema'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings'
+      path: '/settings'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/settings'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
+    }
+    '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation': {
+      id: '/_public/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation'
+      path: '/validation'
+      fullPath: '/projects/$projectId/databases/mongo/$databaseId/collections/$collectionId/validation'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute
     }
     '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns': {
       id: '/_public/projects/$projectId/databases/mysql/$databaseId/tables/$tableId/columns'
@@ -12207,6 +12706,108 @@ const PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteWithChildren =
     PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteChildren,
   )
 
+interface PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteChildren {
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute
+}
+
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteChildren: PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteChildren =
+  {
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsComputeRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsMaintenanceRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsNetworkRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsPitrRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsReplicationRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsStorageRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsIndexRoute,
+  }
+
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteWithChildren =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute._addFileChildren(
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteChildren,
+  )
+
+interface PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteChildren {
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute
+}
+
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteChildren: PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteChildren =
+  {
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdAggregationsRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdDocumentsRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexesRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSchemaRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdSettingsRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdValidationRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdIndexRoute,
+  }
+
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteWithChildren =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute._addFileChildren(
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteChildren,
+  )
+
+interface PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteChildren {
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteWithChildren
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteWithChildren
+}
+
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteChildren: PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteChildren =
+  {
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdBackupsRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdConnectionsRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdMonitorRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdPerformanceRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdSettingsRouteWithChildren,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdShellRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdIndexRoute,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdCollectionsCollectionIdRouteWithChildren,
+  }
+
+const PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren =
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute._addFileChildren(
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteChildren,
+  )
+
 interface PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsRouteChildren {
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsComputeRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsComputeRoute
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsMaintenanceRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSettingsMaintenanceRoute
@@ -12425,6 +13026,7 @@ interface PublicProjectsProjectIdDatabasesRouteChildren {
   PublicProjectsProjectIdDatabasesCreateRoute: typeof PublicProjectsProjectIdDatabasesCreateRoute
   PublicProjectsProjectIdDatabasesIndexRoute: typeof PublicProjectsProjectIdDatabasesIndexRoute
   PublicProjectsProjectIdDatabasesDbKindDatabaseIdRoute: typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteWithChildren
+  PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute: typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteWithChildren
   PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
 }
@@ -12439,6 +13041,8 @@ const PublicProjectsProjectIdDatabasesRouteChildren: PublicProjectsProjectIdData
       PublicProjectsProjectIdDatabasesIndexRoute,
     PublicProjectsProjectIdDatabasesDbKindDatabaseIdRoute:
       PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteWithChildren,
+    PublicProjectsProjectIdDatabasesMongoDatabaseIdRoute:
+      PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren,
     PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute:
       PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteWithChildren,
     PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute:

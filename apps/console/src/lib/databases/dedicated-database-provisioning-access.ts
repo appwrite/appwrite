@@ -3,6 +3,7 @@ import { isDedicatedDatabaseProvisioning } from '@/lib/databases/dedicated-datab
 
 const RESTRICTED_DATABASE_LEVEL_SEGMENTS = new Set([
   'monitor',
+  'performance',
   'roles',
   'backups',
   'settings',
@@ -61,14 +62,12 @@ export function throwRedirectIfDedicatedDatabaseProvisioning(
   fallback: {
     to: string
     params: Record<string, string>
-    search?: Record<string, never> | Record<string, unknown>
+    search?: Record<string, never>
   },
 ): void {
   if (!shouldRedirectDedicatedDatabaseProvisioning(status, pathname)) return
   throw redirect({
-    to: fallback.to as never,
-    params: fallback.params as never,
-    ...(fallback.search !== undefined ? { search: fallback.search } : {}),
+    ...fallback,
     replace: true,
   })
 }

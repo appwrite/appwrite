@@ -5,10 +5,60 @@
  * All Appwrite operations are handled client-side.
  */
 
-import { Account, Activities, Admin, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos, Alerts, Monitors, Reviews } from '@appwrite.io/console'
+import {
+  Account,
+  Activities,
+  Admin,
+  Affiliates,
+  Analytics,
+  Apps,
+  Avatars,
+  Backups,
+  Client,
+  Console,
+  Functions,
+  Growth,
+  ImageFormat,
+  Locale,
+  Logs,
+  Manager,
+  Messaging,
+  Migrations,
+  Oauth2,
+  Project,
+  Project as ProjectApi,
+  Projects,
+  Proxy,
+  Realtime,
+  Storage,
+  Teams,
+  Users,
+  Vcs,
+  Sites,
+  Tokens,
+  TablesDB,
+  DocumentsDB,
+  VectorsDB,
+  Embeddings,
+  Postgresql,
+  Mysql,
+  Domains,
+  Organization,
+  Organizations,
+  Presences,
+  Usage,
+  Webhooks,
+  Notifications,
+  Waf,
+  Videos,
+  Alerts,
+  Monitors,
+  Reviews,
+} from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
 import { Distribution } from '@/lib/appwrite/distribution'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
+import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
 import { subscribeToDebugEndpointChange } from '@/lib/debug-endpoint'
 import {
@@ -473,6 +523,8 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   backups: new Backups(clientProject),
   postgresql: new Postgresql(clientProject),
   mysql: new Mysql(clientProject),
+  // Generated service plus a hand-written createExecution, until a Console
+  // SDK release carries it.
   mongo: new Mongo(clientProject),
   functions: new Functions(clientProject),
   locale: new Locale(clientProject),
@@ -495,6 +547,7 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   tablesDB: new TablesDB(clientProject),
   documentsDB: new DocumentsDB(clientProject),
   vectorsDB: new VectorsDB(clientProject),
+  embeddings: new Embeddings(clientProject),
   waf: new Waf(clientProject),
   console: new Console(clientProject), // suggestions API, unified database list
   usage: new Usage(clientProject),

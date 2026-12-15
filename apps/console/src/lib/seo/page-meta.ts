@@ -42,7 +42,14 @@ function inferOgImageMimeType(ogImage: string): string | undefined {
   return undefined
 }
 
-export function getPageMetaTags(options: PageSeoOptions) {
+type PageMetaTag =
+  | { title: string }
+  | { name: string; content: string }
+  | { property: string; content: string }
+
+export function getPageMetaTags(
+  options: PageSeoOptions,
+): readonly PageMetaTag[] {
   const siteOrigin = getSeoSiteOrigin(options.siteOrigin)
   const ogImage =
     options.ogImage ??
@@ -77,5 +84,5 @@ export function getPageMetaTags(options: PageSeoOptions) {
       ? [{ name: 'twitter:description', content: options.description }]
       : []),
     { name: 'twitter:image', content: ogImage },
-  ] as const
+  ]
 }

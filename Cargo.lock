@@ -252,10 +252,12 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-runtimes",
  "bytes",
  "http-body-util",
  "serde_json",
  "tower",
+ "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
@@ -302,6 +304,13 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
 ]
 
 [[package]]
@@ -352,13 +361,16 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "crc32fast",
  "futures-util",
  "hex",
  "http",
  "http-body-util",
  "libc",
+ "md-5 0.10.6",
  "serde_json",
  "sha2 0.10.9",
+ "time",
  "tower",
  "tracing",
  "utopia-async",
@@ -367,6 +379,7 @@ dependencies = [
  "utopia-database",
  "utopia-dsn",
  "utopia-http",
+ "utopia-image",
  "utopia-php-std",
  "utopia-pools",
  "utopia-storage",
@@ -398,6 +411,7 @@ dependencies = [
 name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
+ "appwrite-account",
  "appwrite-core",
  "appwrite-logging",
  "async-trait",
@@ -1528,9 +1542,9 @@ dependencies = [
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der 0.8.3",
  "digest 0.11.3",
@@ -1670,9 +1684,9 @@ dependencies = [
 
 [[package]]
 name = "ext-php-rs"
-version = "0.16.5"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1d72e0a34c9c88383f784dc538404d5ed1b3a3451245fe7a3c05b78a859c8f1"
+checksum = "6f1d7fa5290cf90bfe11a1d54cc7220caaf6601e2064bad9b8e65c43ad21387e"
 dependencies = [
  "anyhow",
  "bindgen",
@@ -1694,18 +1708,19 @@ dependencies = [
 
 [[package]]
 name = "ext-php-rs-build"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5f815ea2c4c677aecd7d74a6078ad56dd2a63d6d58aa87b75fd44852f48777f"
+checksum = "67985f7bc2de9839a3a47c235de7d9f260c451260d3b08a0a43b4d272d6721a4"
 dependencies = [
  "anyhow",
+ "cc",
 ]
 
 [[package]]
 name = "ext-php-rs-derive"
-version = "0.12.5"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a28870f7a35eada8b2571d2db76dda8d8ab786c9d645282cb8a8a6c9d9fd4855"
+checksum = "782ea5e6d4b97a6af8a785440fcd1632c1d367fca007a07b4e9a92709144d8e6"
 dependencies = [
  "convert_case",
  "darling",
@@ -5544,7 +5559,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5783,7 +5798,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "argon2",
  "blake2",
@@ -5833,7 +5848,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-queue"
-version = "0.3.0"
+version = "0.1.1"
 dependencies = [
  "async-nats",
  "bytes",

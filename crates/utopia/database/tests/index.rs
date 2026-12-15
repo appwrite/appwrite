@@ -278,6 +278,18 @@ fn test_with_key_returns_a_renamed_copy() {
 }
 
 #[test]
+fn test_with_attributes_returns_a_copy_with_new_attributes() {
+    let index = Index::unique("by_city", ["city", "name"], vec![Some(32), None], vec![DESC, None]).unwrap();
+    let changed = index.with_attributes(vec!["town".to_owned(), "name".to_owned()]);
+    assert_eq!(changed.attributes, ["town", "name"]);
+    assert_eq!(changed.key, "by_city");
+    assert_eq!(changed.kind, IndexType::Unique);
+    assert_eq!(changed.lengths, [Some(32), None]);
+    assert_eq!(changed.orders, [DESC, None]);
+    assert_eq!(index.attributes, ["city", "name"]);
+}
+
+#[test]
 fn test_with_lengths_returns_a_copy_with_new_lengths() {
     let index = Index::key("by_name", ["first", "last"], vec![Some(16), Some(16)], vec![]).unwrap();
     let changed = index.with_lengths(vec![None, Some(64)]).unwrap();

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 use serde_json::value::RawValue;
 use utopia_database::database::Hook;
-use utopia_database::{Document, Kind, Value};
+use utopia_database::{Array, Document, Kind, Value};
 use utopia_http::Response;
 use utopia_validators::object::Nullable;
 
@@ -17,6 +17,7 @@ use appwrite_core::{Error, ErrorType, Result, event};
 
 use crate::api::{self, Parents};
 use crate::metadata::{Graph, Metadata};
+use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, DELETE_LIMITS, RelatedUpdates};
 use crate::{Api, DOCUMENTS_WRITE, model};
@@ -43,7 +44,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 }
 
 /// `Documents\Delete::action()`: the document `documentId` (`rowId`) deleted, each of its
-/// relationships' `onDelete` applied.
+/// relationships' `onDelete` applied; staged in `transactionId` when one is named.
 pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> {
     write::transaction_param(context)?;
     let db = context.db()?;
@@ -58,12 +59,29 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
-    if !transaction_id.is_null() {
+    if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
+
+    if let Json::String(transaction_id) = &transaction_id {
+        write::request_timestamp(context)?;
+        let transaction = staging::transaction(context, &db, transaction_id).await?;
+        let known = staging::known(&db, &transaction).await?;
+        if staging::document(context, &databases_db, &known, &parents.table, &document_id).await?.is_empty() {
+            return Err(api.not_found(&document_id));
+        }
+        let not_ready = || Error::new(ErrorType::TransactionNotReady);
+        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        // Whether the caller may delete the document is checked when the transaction commits.
+        let log = staging::log(&parents, &transaction, Some(&document_id), "delete", Array::new());
+        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        // `$queueForEvents->reset()`.
+        context.events.event = Some(String::new());
+        return Ok(context.no_content());
+    }
 
     // Read permission is not required to delete.
     let read = databases_db.get_document(&parents.table, &document_id, Vec::new(), false);

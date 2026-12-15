@@ -11,6 +11,7 @@ import {
   MYSQL_BACKUPS_PAGE_SIZE,
   mysqlBackupPoliciesQueryOptions,
   mysqlBackupsQueryOptions,
+  mysqlLatestPolicyBackupsQueryOptions,
 } from '@/lib/react-query/hooks'
 
 export const Route = createFileRoute(
@@ -44,9 +45,17 @@ export const Route = createFileRoute(
       databaseId,
     )
     await Promise.all([
-      queryClient.ensureQueryData(
-        mysqlBackupPoliciesQueryOptions(projectId, databaseId),
-      ),
+      queryClient
+        .ensureQueryData(mysqlBackupPoliciesQueryOptions(projectId, databaseId))
+        .then(({ policies }) =>
+          queryClient.ensureQueryData(
+            mysqlLatestPolicyBackupsQueryOptions(
+              projectId,
+              databaseId,
+              policies,
+            ),
+          ),
+        ),
       queryClient.ensureQueryData(
         mysqlBackupsQueryOptions(
           projectId,

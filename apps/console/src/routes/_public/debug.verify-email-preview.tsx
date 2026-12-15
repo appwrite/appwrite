@@ -33,6 +33,9 @@ function VerifyEmailPreviewPage() {
           setIsResendLoading(true)
           window.setTimeout(() => setIsResendLoading(false), 1200)
         }}
+        onChangeEmail={() =>
+          new Promise((resolve) => window.setTimeout(resolve, 1200))
+        }
       />
     </AuthFlowPreviewLayout>
   )
