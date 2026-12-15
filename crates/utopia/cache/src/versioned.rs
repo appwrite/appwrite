@@ -59,13 +59,15 @@ pub const LUA_PURGE: &str = purge_script!("");
 
 // Expire the entire marker-only hash, including any lease taken during grace.
 // When siblings survive a field purge, Redis 7.4+ can expire just the field.
-// Older servers need a finite key TTL. Keep an existing one when possible.
+// A shorter key TTL would erase even a field with its own expiry. Keep a
+// longer TTL, and bound persistent hashes on servers without field expiry.
 const LUA_PURGE_WITH_EXPIRY: &str = purge_script!(
     "    if ARGV[1] == '' or redis.call('HLEN', KEYS[1]) == 1 then
         redis.call('PEXPIRE', KEYS[1], ARGV[2])
     else
         local expiry = redis.pcall('HPEXPIRE', KEYS[1], ARGV[2], 'FIELDS', 1, '__utopia_tomb__')
-        if expiry.err and redis.call('PTTL', KEYS[1]) == -1 then
+        local ttl = redis.call('PTTL', KEYS[1])
+        if (ttl >= 0 and ttl < window) or (expiry.err and ttl == -1) then
             redis.call('PEXPIRE', KEYS[1], ARGV[2])
         end
     end
@@ -331,7 +333,7 @@ mod tests {
 
     #[cfg(feature = "redis")]
     #[utopia_async::test]
-    async fn field_purge_expires_the_marker_and_preserves_existing_cache_ttls() {
+    async fn field_purge_expires_the_marker_and_preserves_longer_cache_ttls() {
         use crate::{Adapter, Redis};
         use php_std::Value;
 
@@ -360,5 +362,27 @@ mod tests {
         let ttl = redis::cmd("PTTL").arg(&key).query_async::<i64>(&mut connection).await.unwrap();
         assert!((1..=60_000).contains(&ttl));
         redis::cmd("DEL").arg(&persistent).arg(&key).query_async::<()>(&mut connection).await.unwrap();
+    }
+
+    #[cfg(feature = "redis")]
+    #[utopia_async::test]
+    async fn a_short_hash_ttl_cannot_end_grace_early() {
+        use crate::{Adapter, Redis};
+        use php_std::Value;
+
+        let Ok(url) = std::env::var("UTOPIA_CACHE_REDIS") else { return };
+        let mut connection = redis::Client::open(url).unwrap().get_connection_manager().await.unwrap();
+        let cache = Redis::new(connection.clone()).with_lease_grace_window(2000);
+        let key = fresh();
+        let value = Value::from("old");
+        assert!(cache.save(&key, &value, "other", 1).await.unwrap());
+        assert!(cache.save(&key, &value, "row", 1).await.unwrap());
+        assert!(cache.purge(&key, "row").await.unwrap());
+        let ttl = redis::cmd("PTTL").arg(&key).query_async::<i64>(&mut connection).await.unwrap();
+        assert!((1001..=2000).contains(&ttl));
+        utopia_async::sleep(std::time::Duration::from_millis(1050)).await;
+        assert!(cache.refill_blocked(&key).await.unwrap());
+        let version = cache.version(&key).await.unwrap();
+        assert!(cache.compare_and_swap(&key, &value, "row", &version).await.unwrap().is_none());
     }
 }
