@@ -1373,7 +1373,11 @@ Http::shutdown()
         $sdkLabel = $route->getLabel('sdk', false);
         $sdkName = $request->getHeaderLine('x-sdk-name', '');
         $sdkLanguage = $request->getHeaderLine('x-sdk-language', '');
-        if (($sdkLabel === false || $sdkLabel === null)
+        // A request from the project's own app or server code: the same callers that count
+        // towards the project's requests (RequestCompleted above), so not the Console team.
+        $appRequest = $project->getId() !== 'console' && ! $user->isPrivileged($authorization->getRoles());
+        if (! $appRequest
+            && ($sdkLabel === false || $sdkLabel === null)
             && ! \in_array($sdkName, ['mcp', 'cli', 'Command Line'], true)
             && $sdkLanguage !== 'cli') {
             return;
@@ -1412,6 +1416,10 @@ Http::shutdown()
         };
         if ($installKey !== null && isset($onboarding[$installKey])) {
             $methods[$installKey] = true;
+        }
+
+        if ($appRequest && isset($onboarding['app.request'])) {
+            $methods['app.request'] = true;
         }
 
         if ($methods === []) {
