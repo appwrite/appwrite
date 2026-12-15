@@ -5,6 +5,8 @@ mod api;
 pub mod chat;
 mod delivery;
 pub mod sms;
+#[cfg(feature = "push")]
+pub mod push;
 
 pub use delivery::{Adapter, Channel, Delivery, Error, Failure, Response, Status, deliver, send};
 use serde_json::Value;
