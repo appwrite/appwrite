@@ -279,6 +279,16 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(1, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
     }
 
+    public function testDistinctReadWithoutIdsOrderedByAnUnselectedAttributeIsRejected(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(15), ['total' => 5], self::ORDERS_INTERNAL_ID);
+
+        $this->expectException(QueryException::class);
+
+        $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::distinct(), Query::select(['customerId']), Query::orderAsc('total')]);
+    }
+
     public function testDistinctReadWithoutIdsOrdersAndPagesTheMergedValues(): void
     {
         $transaction = $this->shop();
