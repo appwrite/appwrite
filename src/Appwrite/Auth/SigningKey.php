@@ -70,6 +70,26 @@ final class SigningKey
     }
 
     /**
+     * The claims of a JWT signed with any accepted key, even when it has expired.
+     *
+     * @return array<string, mixed>
+     * @throws JWTException when no accepted key signed it, or it is malformed
+     */
+    public static function claims(string $token, string $algo = 'HS256'): array
+    {
+        try {
+            return self::decode($token, $algo);
+        } catch (JWTException $error) {
+            // The signature is checked before the expiry, so an expired token was signed by an accepted key
+            if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
+                throw $error;
+            }
+
+            return (new JWT('claims', $algo))->decode($token, false);
+        }
+    }
+
+    /**
      * Decode a JWT signed with any accepted key.
      *
      * @return array<string, mixed>

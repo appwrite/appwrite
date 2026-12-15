@@ -169,6 +169,28 @@ final class SigningKeyTest extends TestCase
         SigningKey::decode(self::token('first-key', issued: \time() - 7200));
     }
 
+    public function testClaimsOfExpiredTokenWithoutSigningKey(): void
+    {
+        $this->assertSame('user', SigningKey::claims(self::token('first-key', issued: \time() - 7200))['userId']);
+    }
+
+    public function testClaimsOfExpiredTokenSignedWithEitherKey(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->assertSame('user', SigningKey::claims(self::token('signing-one', issued: \time() - 7200))['userId']);
+        $this->assertSame('user', SigningKey::claims(self::token('first-key', issued: \time() - 7200))['userId']);
+    }
+
+    public function testClaimsRefuseExpiredTokenFromAnotherKey(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWT::ERROR_SIGNATURE_FAILED);
+        SigningKey::claims(self::token('other-key', issued: \time() - 7200));
+    }
+
     public function testPhpAndRustTokensVerifyEachOther(): void
     {
         \putenv('_APP_SIGNING_KEY_V1=parity-signing-key');
