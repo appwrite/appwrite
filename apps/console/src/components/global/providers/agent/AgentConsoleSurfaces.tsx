@@ -816,7 +816,10 @@ function ConsoleResourceListView({
   const t = useT()
   const { openPath, openInNewTab } = useConsoleResourceLink(linkMode)
   const [filter, setFilter] = useState('')
-  const items = Array.isArray(action.items) ? action.items : []
+  const items = useMemo(
+    () => (Array.isArray(action.items) ? action.items : []),
+    [action.items],
+  )
   const total = action.total ?? items.length
   const projectId = action.projectId || linkMode.projectId
   const filtered = useMemo(

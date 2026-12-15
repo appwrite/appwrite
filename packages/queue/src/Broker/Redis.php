@@ -65,6 +65,9 @@ class Redis implements Synchronous, Consumer
         // Claims published longer ago than this many seconds are parked on the
         // dead queue instead of re-run; null requeues them at any age.
         private readonly ?int $reapMaxAge = null,
+        // Failed jobs published longer ago than this many seconds are dropped by
+        // maintain(), payload included; null keeps them until retry() sweeps.
+        private readonly ?int $failedMaxAge = null,
     ) {
         if ($this->reapMaxAttempts !== null && $this->reapMaxAttempts < 1) {
             throw new \InvalidArgumentException('reapMaxAttempts must be at least 1, or null to requeue unbounded');
@@ -74,6 +77,10 @@ class Redis implements Synchronous, Consumer
         // or below it would park all of them and recover none.
         if ($this->reapMaxAge !== null && $this->reapMaxAge <= $this->reapAfter) {
             throw new \InvalidArgumentException(\sprintf('reapMaxAge (%d) must exceed reapAfter (%d), or be null to requeue at any age', $this->reapMaxAge, $this->reapAfter));
+        }
+
+        if ($this->failedMaxAge !== null && $this->failedMaxAge < 1) {
+            throw new \InvalidArgumentException('failedMaxAge must be at least 1, or null to keep failed jobs until retried');
         }
     }
 
@@ -292,6 +299,40 @@ class Redis implements Synchronous, Consumer
                 $this->script($this->commands, 'recover', [$registry, "{$queue->namespace}.queue.{$queue->name}", ...$expired], [self::REAP_LIMIT]);
             }
             $this->reap($queue, $this->reapAfter, limit: self::REAP_LIMIT, maxAttempts: $this->reapMaxAttempts, newerThan: $this->reapMaxAge, scan: self::REAP_LIMIT * 2);
+            if ($this->failedMaxAge !== null) {
+                $this->trim($queue, $this->failedMaxAge);
+            }
+        }
+    }
+
+    /**
+     * Drop failed jobs published more than $olderThan seconds ago, with their
+     * payloads. The list is in rejection order, not publish order, so each of
+     * the oldest entries is checked rather than stopping at the first recent one.
+     */
+    private function trim(Queue $queue, int $olderThan): void
+    {
+        $failed = "{$queue->namespace}.failed.{$queue->name}";
+        $cutoff = time() - $olderThan;
+
+        foreach (\array_reverse($this->commands->listRange($failed, self::REAP_LIMIT, -self::REAP_LIMIT)) as $pid) {
+            if (!\is_string($pid)) {
+                continue;
+            }
+
+            $payload = "{$queue->namespace}.jobs.{$queue->name}.{$pid}";
+            $job = $this->getJob($queue, $pid);
+
+            // Unreadable, so its age is unknown: left for retry() to park.
+            if ($job === false && \is_string($this->commands->get($payload))) {
+                continue;
+            }
+
+            if ($job !== false && $job->getTimestamp() >= $cutoff) {
+                continue;
+            }
+
+            $this->script($this->commands, 'trim', [$failed, $payload], [$pid]);
         }
     }
 

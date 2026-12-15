@@ -38,6 +38,8 @@ use Appwrite\Platform\Modules\Messaging\Http\Providers\Smtp\Create as CreateSmtp
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Smtp\Update as UpdateSmtpProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Telesign\Create as CreateTelesignProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Telesign\Update as UpdateTelesignProvider;
+use Appwrite\Platform\Modules\Messaging\Http\Providers\Telnyx\Create as CreateTelnyxProvider;
+use Appwrite\Platform\Modules\Messaging\Http\Providers\Telnyx\Update as UpdateTelnyxProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Textmagic\Create as CreateTextmagicProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Textmagic\Update as UpdateTextmagicProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Twilio\Create as CreateTwilioProvider;
@@ -79,6 +81,8 @@ class Http extends Service
         $this->addAction('updateMsg91Provider', UpdateMsg91Provider::class);
         $this->addAction('createTelesignProvider', CreateTelesignProvider::class);
         $this->addAction('updateTelesignProvider', UpdateTelesignProvider::class);
+        $this->addAction('createTelnyxProvider', CreateTelnyxProvider::class);
+        $this->addAction('updateTelnyxProvider', UpdateTelnyxProvider::class);
         $this->addAction('createTextmagicProvider', CreateTextmagicProvider::class);
         $this->addAction('updateTextmagicProvider', UpdateTextmagicProvider::class);
         $this->addAction('createTwilioProvider', CreateTwilioProvider::class);

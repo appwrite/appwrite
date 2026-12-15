@@ -1,40 +1,54 @@
-//! Cache loads started while the request's project is resolved: the session's user, and what
-//! the route's action reads ([`super::Labels::read_ahead`]). Their keys come from the copy of
+//! Cache loads started while the request's project is resolved: what the edition's hooks read
+//! ([`super::Hooks::read_ahead`]), the session's user, and what the route's action reads
+//! ([`super::Labels::read_ahead`]). Their keys come from the copy of
 //! the project kept in process, which the project's lookup confirms or replaces; a load whose
 //! key the request does not use again is not served (`utopia_cache::ReadAhead`).
 
 use std::num::NonZeroUsize;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use lru::LruCache;
 use utopia_cache::ReadAhead as Scope;
-use utopia_database::Document;
+use utopia_database::{Database, Document};
 
 use super::context::{Context, Mode};
 use super::hooks::resources::{query_or_header, user};
 use super::{BoxFuture, ReadAhead};
-use crate::database::Project;
+use crate::database::{Databases, Project};
 
-/// Starts the loads, in the request's read-ahead scope: nothing outside one, in admin mode (its
-/// users are the console's), for the console or an unknown project, and in a dry run (whose
-/// project database is a buffer of its own).
-pub(super) fn start(context: &Context) -> Option<BoxFuture<'static, ()>> {
+/// Starts the loads, in the request's read-ahead scope: nothing outside one, for the console or
+/// an unknown project, and in a dry run (whose project database is a buffer of its own).
+pub(super) fn start<'a>(context: &Context, platform_db: &'a Database) -> Option<BoxFuture<'a, ()>> {
     if !Scope::active() || crate::shadow::dry_run().is_some() {
         return None;
     }
-    let request = &context.request;
-    let mode = query_or_header(request, "mode", "x-appwrite-mode");
-    if mode == Mode::Admin.name() {
-        return None;
-    }
-    let project_id = query_or_header(request, "project", "x-appwrite-project");
+    let project_id = query_or_header(&context.request, "project", "x-appwrite-project");
     if project_id.is_empty() || project_id == Project::CONSOLE {
         return None;
     }
     let state = context.state.clone();
     let project = state.projects.peek(&project_id)?;
+    let own = in_project(context, project.clone());
+    Some(Box::pin(async move {
+        state.hooks.read_ahead(&project, platform_db).await;
+        if let Some(own) = own {
+            own.await;
+        }
+    }))
+}
+
+/// The loads from the project's own database: nothing in admin mode, whose users are the
+/// console's.
+fn in_project(context: &Context, project: Arc<Project>) -> Option<BoxFuture<'static, ()>> {
+    let request = &context.request;
+    if query_or_header(request, "mode", "x-appwrite-mode") == Mode::Admin.name() {
+        return None;
+    }
+    let state = context.state.clone();
     let authorization = context.authorization.clone();
     let db = state.databases.project(&project, authorization.clone()).ok()?;
+    let scope = context.scope();
+    Databases::scope(&db, &scope);
     let cookie = state.hooks.project_names(&project).session;
     let ((session_user, _), _) = user::session_in(request, &cookie, state.hooks.session_cookie(context));
     let route = context.route.labels.read_ahead;
@@ -44,8 +58,14 @@ pub(super) fn start(context: &Context) -> Option<BoxFuture<'static, ()>> {
             db.read_ahead_document("users", &session_user).await;
         }
         if let Some(route) = route {
-            let ahead =
-                ReadAhead { state: &state, project: &project, db: &db, authorization: &authorization, params: &params };
+            let ahead = ReadAhead {
+                state: &state,
+                project: &project,
+                db: &db,
+                authorization: &authorization,
+                params: &params,
+                scope: &scope,
+            };
             route(&ahead).await;
         }
     }))

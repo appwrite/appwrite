@@ -21,7 +21,7 @@ pub enum Api {
 
 /// `DATABASE_TYPE_LEGACY` and `DATABASE_TYPE_TABLESDB`: the database types both APIs serve
 /// (`getAllowedDatabaseTypes()`).
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+pub(crate) const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
 
 /// `METRIC_DATABASES_OPERATIONS_READS`, which both APIs record (`getDatabasesOperationReadMetric()`).
 pub(crate) const METRIC_READS: &str = "databases.operations.reads";
@@ -32,6 +32,14 @@ impl Api {
         match self {
             Api::Collections => "collection",
             Api::Tables => "table",
+        }
+    }
+
+    /// `getDatabaseType()`: the type the API creates.
+    pub fn database_type(self) -> &'static str {
+        match self {
+            Api::Collections => "legacy",
+            Api::Tables => "tablesdb",
         }
     }
 

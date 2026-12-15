@@ -13,7 +13,7 @@ import {
   queryOptions,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Query, ID, type Models } from '@appwrite.io/console'
 import {
@@ -63,6 +63,7 @@ import {
 } from './constants'
 import {
   applyScreenshotModeOrganizationName,
+  isScreenshotModeActive,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
 
@@ -1253,18 +1254,32 @@ export async function createDowngradeFeedback(params: {
   message: string
   fromPlanId: string
   toPlanId: string
+  /** Likelihood to recommend Appwrite, 1 to 5, null when skipped. */
+  score: number | null
 }) {
   if (!params.organizationId) {
     throw new Error('Organization ID is required')
   }
+  // Called directly: `score` is not in a released Console SDK yet.
+  const client = sdk.forConsole.client
   try {
-    return await sdk.forConsole.organizations.createDowngradeFeedback({
-      organizationId: params.organizationId,
-      reason: params.reason,
-      message: params.message,
-      fromPlanId: params.fromPlanId,
-      toPlanId: params.toPlanId,
-    })
+    return await client.call(
+      'post',
+      new URL(
+        `${client.config.endpoint}/organizations/${encodeURIComponent(params.organizationId)}/feedbacks/downgrade`,
+      ),
+      {
+        'X-Appwrite-Project': client.config.project,
+        'content-type': 'application/json',
+      },
+      {
+        reason: params.reason,
+        message: params.message,
+        fromPlanId: params.fromPlanId,
+        toPlanId: params.toPlanId,
+        ...(params.score === null ? {} : { score: params.score }),
+      },
+    )
   } catch {
     // Don't throw - feedback is optional
   }
@@ -1847,13 +1862,11 @@ export function useOrganizations() {
     refetch,
   } = useQuery(organizationsQueryOptions())
   const { plans: billingPlans } = useBillingPlans()
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
 
   // Map the API response to our Organization type
   const organizations = useMemo(() => {
@@ -1869,7 +1882,7 @@ export function useOrganizations() {
         billingPlanDowngrade?: unknown
         status?: string
       }
-      const mocked = applyScreenshotModeOrganizationName(o)
+      const mocked = screenshotMode ? applyScreenshotModeOrganizationName(o) : o
       const plan = resolveOrganizationCanonicalPlan({
         billingPlan: o.billingPlan,
         billingPlanId: o.billingPlanId,
@@ -1889,7 +1902,7 @@ export function useOrganizations() {
         billingPlanDowngrade: o.billingPlanDowngrade,
       }
     }) as Organization[]
-  }, [organizationsData, screenshotModeEpoch, billingPlans])
+  }, [organizationsData, screenshotMode, billingPlans])
 
   return {
     organizations,
@@ -1932,13 +1945,11 @@ export function useOrganizationById(orgId: string | null | undefined) {
     refetch,
   } = useQuery(organizationQueryOptions(orgId))
   const { plans: billingPlans } = useBillingPlans()
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
 
   // Map the API response to include plan information
   const organization = useMemo(() => {
@@ -1950,7 +1961,9 @@ export function useOrganizationById(orgId: string | null | undefined) {
       plans: billingPlans,
     })
     const planName = plan
-    const mocked = applyScreenshotModeOrganizationName(orgData)
+    const mocked = screenshotMode
+      ? applyScreenshotModeOrganizationName(orgData)
+      : orgData
 
     return {
       ...mocked,
@@ -1958,7 +1971,7 @@ export function useOrganizationById(orgId: string | null | undefined) {
       planName,
       billingPlan: orgData.billingPlan,
     }
-  }, [orgData, screenshotModeEpoch, billingPlans])
+  }, [orgData, screenshotMode, billingPlans])
 
   return {
     organization,
@@ -2280,6 +2293,32 @@ export function billingAddressQueryOptions(
     refetchOnReconnect: false, // Prevent refetch on network reconnect
     // Don't keep disabled queries in cache
     gcTime: billingAddressId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/**
+ * Query options for an organization's billing address (org-scoped, so every
+ * member reads it, not only the card owner it was copied for).
+ */
+export function organizationBillingAddressQueryOptions(
+  organizationId: string | null | undefined,
+  billingAddressId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: [
+      'billing-address',
+      'organization',
+      organizationId,
+      billingAddressId,
+    ],
+    queryFn: () =>
+      sdk.forConsole.organizations.getBillingAddress({
+        organizationId: organizationId!,
+        billingAddressId: billingAddressId!,
+      }),
+    enabled: !!organizationId && !!billingAddressId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
   })
 }
 

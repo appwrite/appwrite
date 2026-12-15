@@ -58,6 +58,7 @@ import {
   dedicatedDatabaseSourceKey,
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
   type DedicatedDatabaseSource,
 } from '@/lib/databases/dedicated-database-source'
 import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-write-lock'
@@ -825,7 +826,16 @@ export async function fetchProjectDatabases(
   const searchArg = search?.trim() || undefined
   const mergeQueries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(MERGED_DATABASE_LIST_LIMIT),
   ]
@@ -904,7 +914,16 @@ export async function fetchProjectProductDatabases(
   const searchArg = search?.trim() || undefined
   const queries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(limit),
     Query.offset(page * limit),
@@ -2080,6 +2099,7 @@ export {
   dedicatedDatabaseSourceFromRouteKind,
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
 }
 
 /** True when at least one native DB engine (PostgreSQL/MySQL/MongoDB) is available. */

@@ -119,9 +119,11 @@ let publisher = Publisher::connect("nats://user:password@nats:4222?replicas=3").
 publisher.publish("v1-audits", &serde_json::json!({ "events": [] })).await?;
 ```
 
-On NATS JetStream a message goes to `q.<name>.normal` with `Content-Type: application/json` and `Nats-Msg-Id` set to its `pid`, and the publish waits for the stream's acknowledgement. A publish the server could not take yet (no stream leader, a lost connection, an acknowledgement that never came) is repeated on `Broker\Nats`'s schedule, for up to 10 seconds, and the stream's duplicate window stores a repeat once. A stream that does not exist is created from the DSN's query, as a worker would create it, and one another queue owns is refused. The client connects in the background, so a server that is down when the publisher is made fails publishes, not the caller's start.
+On NATS JetStream a message goes to `q.<name>.normal` with `Content-Type: application/json` and `Nats-Msg-Id` set to its `pid`, and the publish waits for the stream's acknowledgement. A publish the server could not take yet (no stream leader, a lost connection, an acknowledgement that never came) is repeated on `Broker\Nats`'s schedule, for up to 10 seconds, and the stream's duplicate window stores a repeat once. So is the read of the stream's owner before a queue's first publish, when it gets no answer. A stream that does not exist is created from the DSN's query, as a worker would create it, and one another queue owns is refused. The client connects in the background, so a server that is down when the publisher is made fails publishes, not the caller's start.
 
 On Redis a message is pushed onto `utopia-queue.queue.<name>`.
+
+A message that could not be enqueued is returned as an error and counted in `messaging.publish.failures`, by queue (`messaging.destination.name`), on the process's global OpenTelemetry meter provider. Install the provider before making the publisher.
 
 ## What stays in PHP
 

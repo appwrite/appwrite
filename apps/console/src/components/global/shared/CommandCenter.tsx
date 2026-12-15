@@ -614,7 +614,6 @@ export function CommandCenter({
     return commands
   }, [
     isProjectContext,
-    isMobile,
     features.activity,
     navigate,
     projectId,

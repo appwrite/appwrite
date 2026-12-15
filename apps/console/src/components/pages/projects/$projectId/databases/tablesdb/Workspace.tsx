@@ -787,7 +787,7 @@ export function Workspace({
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isTableDataTab, search, location.pathname, location.search])
+  }, [isTableDataTab, search, location])
 
   const rowsUrlPage = rowsListParams?.page ?? 1
   const rowsUrlLimit = rowsListParams?.limit ?? ROWS_DEFAULT_PAGE_SIZE

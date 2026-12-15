@@ -3,6 +3,7 @@ import { isDedicatedDatabaseProvisioning } from '@/lib/databases/dedicated-datab
 
 const RESTRICTED_DATABASE_LEVEL_SEGMENTS = new Set([
   'monitor',
+  'performance',
   'roles',
   'backups',
   'branches',

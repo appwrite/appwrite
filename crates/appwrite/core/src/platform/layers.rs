@@ -653,6 +653,23 @@ mod tests {
     }
 
     #[utopia_async::test]
+    async fn a_late_header_cannot_forward_a_committed_request() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = fallback(&endpoint, &telemetry).unwrap();
+        let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
+        let mut response = Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "{}");
+        response.extensions_mut().insert(crate::fallback::Committed);
+        response.add_header(crate::fallback::HEADER, "extension");
+
+        let answer = fallback.forward(&request, response, Instant::now()).await;
+        assert_eq!(answer.status_code(), 500);
+        assert!(!answer.has_header(crate::fallback::HEADER));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(outcomes(&telemetry).is_empty());
+    }
+
+    #[utopia_async::test]
     async fn php_serves_a_declined_request_of_any_method() {
         let (endpoint, sent) = php();
         let telemetry = MemoryTelemetry::new();
@@ -703,6 +720,23 @@ mod tests {
         assert!(
             retired.unwrap().attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into())
         );
+    }
+
+    /// A site's own `/v1/users` page is not the retired route: its domain is what Rust declines.
+    #[utopia_async::test]
+    async fn a_retired_route_still_sends_php_a_request_declined_for_its_host() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+            .retiring([("get".to_owned(), "/v1/users")]);
+        let fallback = Some(Arc::new(fallback));
+
+        for reason in ["domainDeployment", "domainRedirect", "domainRuleType", "previewHostname"] {
+            let mut service = FallbackLayer::new(fallback.clone()).layer(Declining { reason });
+            assert_eq!(answer(&mut service, "GET", &[]).await, (200, false), "{reason}");
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 4);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 4]);
     }
 
     #[utopia_async::test]

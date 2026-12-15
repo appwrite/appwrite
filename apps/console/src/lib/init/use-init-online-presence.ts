@@ -746,7 +746,7 @@ export function useInitOnlinePresence(
       presencePrefsDirtyRef.current = false
     }
 
-    const accountPrefs = account?.prefs as Record<string, unknown> | undefined
+    const accountPrefs = accountPrefsRef.current
     const fromAccount = readInitPresencePrefsFromAccountPrefs(accountPrefs, eventId)
     const fromStorage = readInitPresencePrefsFromStorage(eventId, accountUserId)
     const shouldApplyStoredPrefs =

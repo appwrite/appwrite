@@ -2755,7 +2755,6 @@ export function useProjectListRequestsUsage(
   plan?: UsageChartIntervalPlan,
 ): Map<string, ProjectListRequestsUsageEntry> {
   const dateRange = useMemo(() => getProjectListRequestsChartDateRange(), [])
-  const planIntervalsKey = plan?.usageLogsIntervals?.join(',') ?? ''
   const chartInterval = useMemo(
     () =>
       resolveUsageChartInterval(
@@ -2763,7 +2762,7 @@ export function useProjectListRequestsUsage(
         dateRange,
         plan,
       ),
-    [dateRange, plan, planIntervalsKey],
+    [dateRange, plan],
   )
   const uniqueIds = useMemo(
     () => [...new Set(projectIds.filter(Boolean))],

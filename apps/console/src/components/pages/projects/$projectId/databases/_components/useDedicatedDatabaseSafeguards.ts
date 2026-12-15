@@ -6,8 +6,8 @@ import {
   type DedicatedDatabaseSafeguard,
 } from '@/lib/databases/dedicated-database-safeguards'
 import { isDedicatedDatabaseReady } from '@/lib/databases/dedicated-database-status'
-import type { NativeDedicatedEngine } from '@/lib/databases/native-dedicated-engine'
 import {
+  useMongoBackupPolicies,
   useMysqlBackupPolicies,
   useOrganizationPlan,
   usePostgresBackupPolicies,
@@ -24,11 +24,11 @@ type UseDedicatedDatabaseSafeguardsInput = {
   projectId: string
   databaseId: string
   database: SafeguardedDatabase | null | undefined
-  engine: NativeDedicatedEngine
+  engine: 'postgresql' | 'mysql' | 'mongodb'
 }
 
 /**
- * The protections a ready PostgreSQL or MySQL database is missing, on a plan
+ * The protections a ready PostgreSQL, MySQL or MongoDB database is missing, on a plan
  * that can add them. Empty otherwise. The banner and the nav warnings read
  * this, so they always agree.
  */
@@ -52,7 +52,16 @@ export function useDedicatedDatabaseSafeguards({
     backupsSupported && engine === 'mysql' ? projectId : null,
     databaseId,
   )
-  const policies = engine === 'postgresql' ? postgresPolicies : mysqlPolicies
+  const mongoPolicies = useMongoBackupPolicies(
+    backupsSupported && engine === 'mongodb' ? projectId : null,
+    databaseId,
+  )
+  const policies =
+    engine === 'postgresql'
+      ? postgresPolicies
+      : engine === 'mysql'
+        ? mysqlPolicies
+        : mongoPolicies
   const backupPolicyCount =
     backupsSupported && policies.isSuccess
       ? (policies.data?.policies.length ?? 0)

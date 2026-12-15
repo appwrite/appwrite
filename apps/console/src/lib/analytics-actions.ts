@@ -240,6 +240,7 @@ export const ANALYTICS_ACTIONS = {
   'postgres-spec-note-upgrade': 'Postgres Spec Note Upgrade Clicked',
   'mysql-spec-upgrade': 'MySQL Spec Upgrade Clicked',
   'mysql-spec-note-upgrade': 'MySQL Spec Note Upgrade Clicked',
+  'mongo-spec-note-upgrade': 'MongoDB Spec Note Upgrade Clicked',
   'site-build-spec-upgrade': 'Site Build Spec Upgrade Clicked',
   'site-runtime-spec-upgrade': 'Site Runtime Spec Upgrade Clicked',
   'function-build-spec-upgrade': 'Function Build Spec Upgrade Clicked',
@@ -257,6 +258,7 @@ export const ANALYTICS_ACTIONS = {
   'function-interval-below-minimum-upgrade':
     'Function Interval Below Minimum Upgrade Clicked',
   'function-runtime-spec-upgrade': 'Function Runtime Spec Upgrade Clicked',
+  'sandbox-spec-upgrade': 'Sandbox Spec Upgrade Clicked',
   'credits-expiry-banner-upgrade': 'Credits Expiry Banner Upgrade Clicked',
   'sso-addon-upgrade': 'SSO Addon Upgrade Clicked',
   'sso-addon-toast-upgrade': 'SSO Addon Toast Upgrade Clicked',
@@ -369,7 +371,6 @@ export const ANALYTICS_ACTIONS = {
   'marketing-nav-customers': 'Marketing Customers Nav Clicked',
   'marketing-nav-blog': 'Marketing Blog Nav Clicked',
   'marketing-nav-changelog': 'Marketing Changelog Nav Clicked',
-  'marketing-nav-init': 'Marketing Init Nav Clicked',
   'marketing-nav-github': 'Marketing GitHub Nav Clicked',
   'marketing-nav-github-hover': 'Marketing GitHub Nav Hovered',
   'marketing-nav-github-star': 'Marketing GitHub Star Clicked',

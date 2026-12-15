@@ -60,6 +60,14 @@ impl PermissionsParam {
     pub(crate) fn new() -> Self {
         PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &ALLOWED))
     }
+
+    /// The refusal of a staged document's permissions (`normalizePermissions()`).
+    pub(crate) fn check_value(&self, value: &Value) -> Result<()> {
+        if self.0.is_valid(value) {
+            return Ok(());
+        }
+        Err(Error::with_message(ErrorType::GeneralBadRequest, self.0.description()))
+    }
 }
 
 impl Validator for PermissionsParam {

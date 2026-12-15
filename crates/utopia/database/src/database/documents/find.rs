@@ -101,8 +101,14 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
     ) -> Result<Vec<Document>> {
-        let queries = self.rewrite_queries(Event::DocumentFind, definition, queries).await?;
-        self.fetch(definition, queries, for_permission, false).await
+        self.read_with_hooks(
+            Event::DocumentFind,
+            definition,
+            queries,
+            |hook, q| hook.split_find(definition, q),
+            |q| self.fetch(definition, q, for_permission, false),
+        )
+        .await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
@@ -614,19 +620,29 @@ impl Database {
         assert_max(max)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let queries = self.rewrite_queries(Event::DocumentCount, &collection, queries).await?;
-        let queries = Database::resolve_one_to_many_joins(&collection, queries)?;
+        self.read_with_hooks(
+            Event::DocumentCount,
+            &collection,
+            queries,
+            |hook, q| hook.split_count(&collection, q, max),
+            |q| self.count_in(&collection, q, max),
+        )
+        .await
+    }
+
+    async fn count_in(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
+        let queries = Database::resolve_one_to_many_joins(collection, queries)?;
 
         let mut joined: Option<Joined> = None;
         if self.is_validating() && !queries.is_empty() {
             let resolved = self.resolve_joined_collections(&queries).await?;
-            self.validate_documents_queries(&collection, &queries, Some(&resolved)).await?;
+            self.validate_documents_queries(collection, &queries, Some(&resolved)).await?;
             joined = Some(resolved);
         }
 
-        let collection_granted = self.assert_readable(&collection)?;
+        let collection_granted = self.assert_readable(collection)?;
 
-        let prepared = self.prepare_read(&collection, queries, collection_granted, joined).await?;
+        let prepared = self.prepare_read(collection, queries, collection_granted, joined).await?;
         let count = match prepared {
             None => 0,
             Some((adapter_collection, queries, skip_auth)) => {
@@ -744,32 +760,48 @@ impl Database {
         assert_max(max)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let queries = self.rewrite_queries(Event::DocumentSum, &collection, queries).await?;
-        let queries = Database::resolve_one_to_many_joins(&collection, queries)?;
+        self.read_with_hooks(
+            Event::DocumentSum,
+            &collection,
+            queries,
+            |hook, q| hook.split_sum(&collection, q, max),
+            |q| self.sum_in(&collection, attribute, q, max),
+        )
+        .await
+    }
+
+    async fn sum_in(
+        &self,
+        collection: &Collection,
+        attribute: &str,
+        queries: Vec<Query>,
+        max: Option<i64>,
+    ) -> Result<Value> {
+        let queries = Database::resolve_one_to_many_joins(collection, queries)?;
 
         let mut joined: Option<Joined> = None;
         if self.is_validating() {
             let resolved = self.resolve_joined_collections(&queries).await?;
             if !queries.is_empty() {
-                self.validate_documents_queries(&collection, &queries, Some(&resolved)).await?;
+                self.validate_documents_queries(collection, &queries, Some(&resolved)).await?;
             }
-            self.validate_sum_attribute(&collection, attribute, &queries, Some(&resolved)).await?;
+            self.validate_sum_attribute(collection, attribute, &queries, Some(&resolved)).await?;
             joined = Some(resolved);
         }
 
         let mut attribute = attribute.to_owned();
-        if !attribute.contains('.') && !self.declares_sum_attribute(&collection, &attribute)? {
+        if !attribute.contains('.') && !self.declares_sum_attribute(collection, &attribute)? {
             let resolved = match joined.take() {
                 Some(j) => j,
                 None => self.resolve_joined_collections(&queries).await?,
             };
-            attribute = self.resolve_sum_attribute(&collection, &attribute, &queries, &resolved)?;
+            attribute = self.resolve_sum_attribute(collection, &attribute, &queries, &resolved)?;
             joined = Some(resolved);
         }
 
-        let collection_granted = self.assert_readable(&collection)?;
+        let collection_granted = self.assert_readable(collection)?;
 
-        let prepared = self.prepare_read(&collection, queries, collection_granted, joined).await?;
+        let prepared = self.prepare_read(collection, queries, collection_granted, joined).await?;
         let sum = match prepared {
             None => Value::Int(0),
             Some((adapter_collection, queries, skip_auth)) => {
