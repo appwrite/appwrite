@@ -110,6 +110,14 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         let document = if action == "create" {
             Document::empty()
         } else {
+            // `empty($documentId)`: the validator refuses a blank one, not "0".
+            if document_id == "0" {
+                let resource = if api == Api::Tables { "Row" } else { "Document" };
+                return Err(Error::with_message(
+                    ErrorType::GeneralBadRequest,
+                    format!("{resource} ID is required for {action} operations"),
+                ));
+            }
             let document = staging::document(context, databases_db, &known, &parents.table, document_id).await?;
             if document.is_empty() {
                 return Err(api.not_found(document_id));

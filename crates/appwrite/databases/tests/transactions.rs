@@ -5,11 +5,17 @@
 
 mod support;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::time::Duration;
+
+use php_std::types::Value as CacheValue;
 use serde_json::json;
 use support::{
-    ADA, Answer, BOB, Stack, document, grant, key, messages, remove_databases, send_json, stack,
+    ADA, Answer, BOB, Stack, document, grant, key, messages, pools_of, remove_databases, send_json, stack, stack_over,
     transaction_collections,
 };
+use utopia_cache::{Adapter, Memory};
 use utopia_database::{Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -926,8 +932,121 @@ async fn refused_stagings_stage_nothing() {
         assert_eq!(answer.status, 400, "{}", answer.raw);
         assert!(answer.body["message"].as_str().unwrap().ends_with(message), "{message}: {}", answer.raw);
     }
+    // PHP's `empty()` takes the ID "0" for none.
+    for (api, operation, message) in [
+        (0, with("documentId", json!("0")), "Document ID is required for delete operations"),
+        (
+            1,
+            json!([{"action": "update", "databaseId": "tables", "tableId": "people", "rowId": "0", "data": {"name": "x"}}]),
+            "Row ID is required for update operations",
+        ),
+    ] {
+        let target = format!("{}/open/operations", TRANSACTIONS[api]);
+        let answer = write(&stack, "POST", &target, &keyed, json!({"operations": operation})).await;
+        assert_eq!((answer.status, answer.kind()), (400, "general_bad_request"), "{}", answer.raw);
+        assert_eq!(answer.body["message"], message, "{}", answer.raw);
+    }
     assert_eq!(staged(&stack, "open").await, (0, 0));
     remove_databases("tx-stage-refused");
+}
+
+/// A memory cache that holds each load of the book `b1` until two requests are at it.
+struct Meeting {
+    inner: Memory,
+    barrier: utopia_async::sync::Barrier,
+    met: AtomicUsize,
+}
+
+impl Adapter for Meeting {
+    async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
+        if key.ends_with(":b1") {
+            let met = utopia_async::timeout(Duration::from_secs(10), self.barrier.wait()).await;
+            if met.expect("two requests read the book").is_leader() {
+                self.met.fetch_add(1, SeqCst);
+            }
+        }
+        self.inner.load(key, ttl, hash).await
+    }
+    async fn save(&self, key: &str, data: &CacheValue, hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
+        self.inner.save(key, data, hash, ttl).await
+    }
+    async fn touch(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        self.inner.touch(key, hash).await
+    }
+    async fn list(&self, key: &str) -> utopia_cache::Result<Vec<String>> {
+        self.inner.list(key).await
+    }
+    async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        self.inner.purge(key, hash).await
+    }
+    async fn flush(&self) -> utopia_cache::Result<bool> {
+        self.inner.flush().await
+    }
+    async fn ping(&self) -> utopia_cache::Result<bool> {
+        self.inner.ping().await
+    }
+    async fn size(&self) -> utopia_cache::Result<i64> {
+        self.inner.size().await
+    }
+    fn name(&self, key: Option<&str>) -> &str {
+        self.inner.name(key)
+    }
+    // Documents are read through a cache that keeps versions only.
+    fn supports_versioning(&self) -> bool {
+        true
+    }
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        self.inner.version(key).await
+    }
+    async fn load_versioned(&self, key: &str) -> utopia_cache::Result<utopia_cache::Snapshot> {
+        self.inner.load_versioned(key).await
+    }
+    async fn compare_and_swap(
+        &self,
+        key: &str,
+        data: &CacheValue,
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        self.inner.compare_and_swap(key, data, hash, version).await
+    }
+}
+
+/// Two requests at once for the last place in a transaction. Both read the document once the
+/// first check has passed them, so only the check under the lock can refuse one.
+#[utopia_async::test]
+async fn concurrent_stagings_cannot_pass_the_limit() {
+    let cache = Arc::new(Meeting {
+        inner: Memory::new(),
+        barrier: utopia_async::sync::Barrier::new(2),
+        met: AtomicUsize::new(0),
+    });
+    let stack = stack_over(pools_of("tx-stage-limit", 4).await, cache.clone()).await;
+    transaction_collections(&stack.seeded.db).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for round in 0..5 {
+        let id = format!("t{round}");
+        let fields = [
+            ("status", Value::from("pending")),
+            ("type", Value::from("legacy")),
+            ("operations", Value::Int(99)),
+            ("expiresAt", Value::from("2999-01-01T00:00:00.000+00:00")),
+        ];
+        stack.seeded.db.create_document("transactions", document(&id, &[], &fields)).await.unwrap();
+        let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
+        let operations = json!({"operations": [{"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"}]});
+        let (first, second) = utopia_async::join!(
+            write(&stack, "POST", &target, &keyed, operations.clone()),
+            write(&stack, "POST", &target, &keyed, operations),
+        );
+        assert_eq!(cache.met.load(SeqCst), round + 1, "the requests met once, at the document");
+        let (kept, refused) = if first.status == 201 { (first, second) } else { (second, first) };
+        assert_eq!((kept.status, &kept.body["operations"]), (201, &json!(100)), "{}", kept.raw);
+        assert_eq!((refused.status, refused.kind()), (400, "transaction_limit_exceeded"), "{}", refused.raw);
+        assert_eq!(staged(&stack, &id).await, (100, 1));
+    }
+    remove_databases("tx-stage-limit");
 }
 
 /// A user's write the collection does not allow is refused before anything is staged.
