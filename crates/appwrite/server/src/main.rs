@@ -47,8 +47,14 @@ fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'s
 /// The Traefik matcher of the [`Routing::Live`] routes: a `Method` group per method, each route
 /// a `Path`, or a `PathRegexp` with `[^/]+` for each param, one per line. Compose files escape its `$` as `$$`.
 fn traefik() -> String {
-    let live = MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module);
-    let routes = routes(live);
+    matcher(&live_routes())
+}
+
+fn live_routes() -> Vec<(String, &'static str)> {
+    routes(MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module))
+}
+
+fn matcher(routes: &[(String, &str)]) -> String {
     let mut lines: Vec<String> = Vec::new();
     for method in ["GET", "PATCH", "POST", "PUT", "DELETE"] {
         let mut matchers: Vec<String> = Vec::new();
@@ -260,7 +266,10 @@ mod tests {
                         .collect()
                 };
                 // A module action: one method, its path and its aliases.
-                if let Some((_, rest)) = source.split_once("setHttpMethod(Action::HTTP_REQUEST_METHOD_") {
+                if let Some((_, rest)) = source
+                    .split_once("setHttpMethod(Action::HTTP_REQUEST_METHOD_")
+                    .or_else(|| source.split_once("setHttpMethod(self::HTTP_REQUEST_METHOD_"))
+                {
                     let method = rest.split_once(')').map(|(method, _)| method.to_owned()).unwrap_or_default();
                     for path in [quoted("setHttpPath('"), quoted("httpAlias('")].concat() {
                         routes.insert((method.clone(), path));
@@ -280,49 +289,86 @@ mod tests {
         routes
     }
 
-    /// The compose file's rule is the one `appwrite-rust traefik` prints, so adding a route to a
-    /// live module routes it.
+    /// Compose exercises these routes before the database module goes live.
+    fn compose_only() -> BTreeSet<(String, &'static str)> {
+        use appwrite_core::platform::Module;
+        appwrite_databases::Databases
+            .routes()
+            .into_iter()
+            .filter(|route| {
+                matches!(
+                    route.name,
+                    "listDatabases"
+                        | "getDatabase"
+                        | "listTablesDatabases"
+                        | "getTablesDatabase"
+                        | "listCollections"
+                        | "getCollection"
+                        | "listTables"
+                        | "getTable"
+                        | "listAttributes"
+                        | "getAttribute"
+                        | "listColumns"
+                        | "getColumn"
+                        | "listIndexes"
+                        | "getIndex"
+                        | "listColumnIndexes"
+                        | "getColumnIndex"
+                )
+            })
+            .map(|route| (route.method.to_string(), route.path))
+            .collect()
+    }
+
     #[test]
-    fn the_traefik_rule_is_generated_from_the_live_modules() {
+    fn the_compose_rule_matches_live_and_test_routes() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let printed = super::traefik().replace('$', "$$");
+        let live = super::traefik();
+        for path in ["/v1/databases", "/v1/tablesdb"] {
+            assert!(!live.contains(path), "{path} must stay out of the live matcher");
+        }
+        let mut routes = super::live_routes();
+        routes.extend(compose_only());
+        let printed = super::matcher(&routes).replace('$', "$$");
         let lines: Vec<&str> = compose.lines().map(str::trim).collect();
         let printed_lines: Vec<&str> = printed.lines().collect();
         assert!(
             lines.windows(printed_lines.len()).any(|window| window == printed_lines.as_slice()),
-            "replace the rule's matcher lines with the output of `appwrite-rust traefik`, each `$` doubled"
+            "Compose must match the generated live and test routes: {printed}"
         );
         let generated = normalised(&printed);
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             let rule = normalised(&compose_rule(&compose, router));
             assert!(
                 rule.contains(&format!(" && ({generated}) && ")),
-                "{router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"
+                "{router}: expected live and test routes: {printed}"
             );
         }
     }
 
-    /// Traefik sends this binary every request its rule matches, so each live module must serve
-    /// exactly the PHP routes under it: one PHP adds there is otherwise a 404, and one Rust
-    /// serves outside it is never reached. A shadow module has none of its routes under it.
     #[test]
-    fn traefik_sends_rust_exactly_the_routes_its_live_modules_serve() {
+    fn traefik_sends_rust_exactly_the_live_and_test_routes() {
+        let test_routes = compose_only();
         let rule = traefik_rule();
         assert!(!rule.methods.is_empty(), "the rule matches no path");
-        let php: BTreeSet<(String, String)> =
+        let mut php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
         let mut rust = BTreeSet::new();
         for &(module, routing) in MODULES {
             for (method, path) in super::routes(std::iter::once(module)) {
-                match routing {
-                    Routing::Live => {
-                        rust.insert((method, path.to_owned()));
-                    }
-                    Routing::Shadow | Routing::Development => {
-                        assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
-                    }
+                if routing == Routing::Live
+                    || (routing == Routing::Shadow && test_routes.contains(&(method.clone(), path)))
+                {
+                    rust.insert((method, path.to_owned()));
+                } else {
+                    assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
                 }
             }
+        }
+        // PHP gives these literal paths precedence over :databaseId. The schema handler
+        // declines them before authentication (covered by the schema HTTP tests).
+        for path in ["/v1/databases/transactions", "/v1/tablesdb/transactions"] {
+            assert!(php.remove(&("GET".to_owned(), path.to_owned())), "missing PHP fallback for {path}");
         }
         assert!(!php.is_empty(), "no PHP route under the rule");
         assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
