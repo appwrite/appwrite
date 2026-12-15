@@ -71,6 +71,7 @@ use super::{
     Timeouts, Upserts,
 };
 use crate::attribute::Attribute;
+use crate::capability::Capability;
 use crate::change::Change;
 use crate::collection::Collection;
 use crate::document::{self, Document};
@@ -352,6 +353,58 @@ impl Overlay {
         Ok(())
     }
 
+    /// Buffers the stored document with `document` put over it and the fields
+    /// named in `removed` taken out.
+    async fn update(
+        &self,
+        collection: &Collection,
+        id: &str,
+        mut document: Document,
+        removed: &[String],
+    ) -> Result<Document> {
+        self.scope()?;
+        let old = self.stored(collection, id).await?;
+        let changes: Vec<(String, Value)> =
+            document.as_array().iter().map(|(key, value)| (key_text(key), value.clone())).collect();
+        for (key, value) in changes {
+            if let Some(operator) = as_operator(&value) {
+                document.put(key.as_str(), operated(collection, &old, &key, operator)?);
+            }
+        }
+        if document.sequence().is_none()
+            && let Some(sequence) = old.sequence()
+        {
+            document.put(document::SEQUENCE, sequence.clone());
+        }
+        self.check_unique(collection, &document).await?;
+        // A field the update leaves out keeps its value, as in an `UPDATE`.
+        let mut row = old.clone();
+        for (key, value) in document.as_array().iter() {
+            row.put(key_text(key), value.clone());
+        }
+        for key in removed {
+            row.remove(key);
+        }
+        let new_id = document.id().to_owned();
+        if new_id != id {
+            let target = self.stored(collection, &new_id).await?;
+            let same = !target.is_empty()
+                && matches!((target.sequence(), old.sequence()), (Some(a), Some(b)) if same_sequence(a, b));
+            if same {
+                // The adapter under the overlay resolves both spellings to the one row.
+                self.buffer.write(Op::Update, collection.id(), id, Some(row));
+                self.buffer.alias(collection.id(), &new_id, id);
+                return Ok(document);
+            }
+            if !target.is_empty() {
+                return Err(Error::new(Kind::Duplicate, "Document already exists"));
+            }
+            self.buffer.seed(collection.id(), id, None);
+        }
+        self.buffer.write(Op::Update, collection.id(), &new_id, Some(row));
+        Ok(document)
+    }
+
     /// Buffers the create of `document`, unless `ignoreDuplicates()` skips it as the engines do:
     /// whether it was created, and the document with its sequence.
     async fn insert(&self, collection: &Collection, mut document: Document) -> Result<(bool, Document)> {
@@ -454,7 +507,7 @@ impl Adapter for Overlay {
     fn capabilities(&self) -> crate::capability::Capabilities {
         self.inner.capabilities()
     }
-    fn supports(&self, capability: crate::capability::Capability) -> bool {
+    fn supports(&self, capability: Capability) -> bool {
         self.inner.supports(capability)
     }
     fn limits(&self) -> Arc<Limits> {
@@ -660,47 +713,10 @@ impl Adapter for Overlay {
         &self,
         collection: &Collection,
         id: &str,
-        mut document: Document,
+        document: Document,
         _skip_permissions: bool,
     ) -> Result<Document> {
-        self.scope()?;
-        let old = self.stored(collection, id).await?;
-        let changes: Vec<(String, Value)> =
-            document.as_array().iter().map(|(key, value)| (key_text(key), value.clone())).collect();
-        for (key, value) in changes {
-            if let Some(operator) = as_operator(&value) {
-                document.put(key.as_str(), operated(collection, &old, &key, operator)?);
-            }
-        }
-        if document.sequence().is_none()
-            && let Some(sequence) = old.sequence()
-        {
-            document.put(document::SEQUENCE, sequence.clone());
-        }
-        self.check_unique(collection, &document).await?;
-        // A field the update leaves out keeps its value, as in an `UPDATE`.
-        let mut row = old.clone();
-        for (key, value) in document.as_array().iter() {
-            row.put(key_text(key), value.clone());
-        }
-        let new_id = document.id().to_owned();
-        if new_id != id {
-            let target = self.stored(collection, &new_id).await?;
-            let same = !target.is_empty()
-                && matches!((target.sequence(), old.sequence()), (Some(a), Some(b)) if same_sequence(a, b));
-            if same {
-                // The adapter under the overlay resolves both spellings to the one row.
-                self.buffer.write(Op::Update, collection.id(), id, Some(row));
-                self.buffer.alias(collection.id(), &new_id, id);
-                return Ok(document);
-            }
-            if !target.is_empty() {
-                return Err(Error::new(Kind::Duplicate, "Document already exists"));
-            }
-            self.buffer.seed(collection.id(), id, None);
-        }
-        self.buffer.write(Op::Update, collection.id(), &new_id, Some(row));
-        Ok(document)
+        self.update(collection, id, document, &[]).await
     }
 
     async fn update_documents(
@@ -984,7 +1000,12 @@ impl Upserts for Overlay {
                 for key in [document::ID, document::SEQUENCE, document::CREATED_AT] {
                     row.put(key, stored.get_or(key, &Value::Null).clone());
                 }
-                self.update_document(collection, stored.id(), row, false).await?;
+                // Without declared attributes, an upsert drops the fields it leaves out.
+                let mut removed = Vec::new();
+                if !self.supports(Capability::DefinedAttributes) {
+                    removed.extend(stored.attributes().keys().map(key_text).filter(|key| !document.has(key)));
+                }
+                self.update(collection, stored.id(), row, &removed).await?;
                 if document.id() != stored.id() {
                     self.buffer.alias(collection.id(), document.id(), stored.id());
                 }
