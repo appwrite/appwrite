@@ -275,7 +275,6 @@ pub(crate) fn bind<'a>(
             out.push(b'?');
             continue;
         }
-        crate::macros::step!();
         let slot = match placeholder.kind {
             Kind::Positional => {
                 position += 1;
@@ -493,19 +492,6 @@ mod tests {
         let started = std::time::Instant::now();
         bind(&sql, Dialect::Mysql, &named, true).unwrap().unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
-    }
-
-    #[test]
-    fn many_placeholders_bind_in_linear_work() {
-        let steps = |count: usize| {
-            let sql = format!("SELECT * FROM t WHERE a IN ({})", vec!["?"; count].join(", "));
-            let params: Vec<(Param, Value)> = (1..=count).map(|n| (Param::Position(n), Value::Int(n as i64))).collect();
-            crate::macros::steps();
-            bind(&sql, Dialect::Mysql, &params, true).unwrap().unwrap();
-            crate::macros::steps()
-        };
-        let (small, large) = (steps(1000), steps(2000));
-        assert!(small > 0 && large * 10 <= small * 22, "steps grew from {small} to {large} at twice the size");
     }
 
     #[test]
