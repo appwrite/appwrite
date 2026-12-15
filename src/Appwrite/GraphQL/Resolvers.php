@@ -65,6 +65,26 @@ class Resolvers
             $request = $utopia->context()->get('request');
             $response = $utopia->context()->get('response');
 
+            if ($method === 'GET' && $route?->getLabel('graphql.rust', false)) {
+                $endpoint = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+                if ($endpoint !== '') {
+                    /** @var ResolverLock $lock */
+                    $lock = $utopia->context()->get('resolverLock');
+                    $lock->acquire();
+                    try {
+                        $payload = (new RustResolver($endpoint))->resolve($request, $method, $route->getPath(), $args);
+                    } catch (\Throwable $e) {
+                        $reject($e);
+                        return;
+                    } finally {
+                        $lock->release();
+                    }
+
+                    $resolve(self::escapePayload($payload, 1, escapeObjects: true));
+                    return;
+                }
+            }
+
             self::resolve(
                 $utopia,
                 $request,
@@ -345,16 +365,26 @@ class Resolvers
             $resolverResponse = clone $utopia->context()->get('response');
             $utopia->context()->set('request', static fn () => $request);
             $utopia->context()->set('response', static fn () => $resolverResponse);
+            // The organization comes from the matched route, so resolve it, and the key and
+            // anything else built from it, for this field's route rather than /v1/graphql.
+            $utopia->context()->scope('team');
             $resolverResponse->setContentType(Response::CONTENT_TYPE_NULL);
             $resolverResponse->setSent(false);
 
             $request->setRoute($utopia->match($request)?->route);
 
-            // Roles a field grants itself end with that field
-            $authorization->withRoles(
-                $authorization->getRoles(),
-                fn () => $utopia->execute($request, $resolverResponse)
-            );
+            // Roles a field grants itself end with that field, and so does the
+            // authorization status: a field's hooks may disable authorization for
+            // its own route, which must not carry over to the fields after it.
+            $status = $authorization->getStatus();
+            try {
+                $authorization->withRoles(
+                    $authorization->getRoles(),
+                    fn () => $utopia->execute($request, $resolverResponse)
+                );
+            } finally {
+                $authorization->setStatus($status);
+            }
 
             self::mergeResponseSideEffects($resolverResponse, $response);
 
@@ -393,18 +423,20 @@ class Resolvers
         $resolve($payload);
     }
 
-    private static function escapePayload(array $payload, int $depth): array
+    private static function escapePayload(array|\stdClass $payload, int $depth, bool $escapeObjects = false): array|\stdClass
     {
         if ($depth > System::getEnv('_APP_GRAPHQL_MAX_DEPTH', 3)) {
             return $payload;
         }
 
+        $object = $payload instanceof \stdClass;
+        $payload = (array)$payload;
         foreach ($payload as $key => $value) {
             // Escape after recursing, so an array held under a $-prefixed key
             // is written once, to the escaped key, rather than resurrecting the
             // original key the escape had just removed.
-            if (\is_array($value)) {
-                $value = self::escapePayload($value, $depth + 1);
+            if (\is_array($value) || ($escapeObjects && $value instanceof \stdClass)) {
+                $value = self::escapePayload($value, $depth + 1, $escapeObjects);
                 $payload[$key] = $value;
             }
 
@@ -415,6 +447,6 @@ class Resolvers
             }
         }
 
-        return $payload;
+        return $object ? (object)$payload : $payload;
     }
 }

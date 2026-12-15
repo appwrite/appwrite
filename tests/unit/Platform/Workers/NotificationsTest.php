@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
-use Ahc\Jwt\JWT;
+use Appwrite\Alert\Acknowledgements;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Platform\Workers\Notifications;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +18,7 @@ use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Index;
 use Utopia\Database\Permission;
@@ -33,6 +34,7 @@ use Utopia\Queue\Message;
 use Utopia\Registry\Registry;
 use Utopia\Span\Span;
 use Utopia\Span\Storage\Memory as SpanMemory;
+use Utopia\Telemetry\Adapter\None as NoTelemetry;
 
 require_once __DIR__ . '/../../../../app/init.php';
 
@@ -174,9 +176,11 @@ final class NotificationsTest extends TestCase
     private Span $span;
     private Client $clientForWebhooks;
     private PublicHostname $publicHostname;
+    private NoTelemetry $telemetry;
 
     protected function setUp(): void
     {
+        $this->telemetry = new NoTelemetry();
         $this->clientForWebhooks = new Client(new CurlAdapter());
         $this->publicHostname = new PublicHostname(new PublicInternet(), new FixedLookup());
         $this->authorization = new Authorization();
@@ -190,6 +194,11 @@ final class NotificationsTest extends TestCase
 
         $this->database->create();
         $this->database->createCollection(Collection::create(id: 'notifications', permissions: [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any()), Permission::delete(Role::any())], documentSecurity: false));
+        $this->database->createCollection(Collection::create(id: 'monitorAlerts', permissions: [Permission::create(Role::any()), Permission::read(Role::any())], documentSecurity: false));
+        $this->database->createAttribute('monitorAlerts', Attribute::string(key: 'status', default: 'firing'));
+        $this->database->createAttribute('monitorAlerts', Attribute::string(key: 'acknowledgedByName'));
+        $this->database->createAttribute('monitorAlerts', Attribute::datetime(key: 'acknowledgedAt'));
+        $this->database->createAttribute('monitorAlerts', Attribute::string(key: 'acknowledgedBy'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'messageId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'recipientHash', size: 64, required: true));
         $this->database->createAttribute('notifications', Attribute::string(key: 'type', size: 64, default: 'info'));
@@ -207,6 +216,11 @@ final class NotificationsTest extends TestCase
         $this->database->createAttribute('notifications', Attribute::boolean(key: 'read', default: false));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'firstSeen'));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'lastSeen'));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'teamId'));
+        $this->database->createAttribute('notifications', Attribute::id(key: 'teamInternalId'));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'subjectType', size: 64, default: ''));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'subjectId', default: ''));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'status', size: 16, default: ''));
 
         // Mirror the production `_key_recipient` UNIQUE composite index so the
         // duplicate-handling branch in persistAlert (catch DuplicateException ->
@@ -296,7 +310,7 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'event-1',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $this->assertCount(3, $worker->dispatched);
         $channels = \array_map(static fn ($d) => $d['channel'], $worker->dispatched);
@@ -318,7 +332,7 @@ final class NotificationsTest extends TestCase
             'permissions' => [Permission::read(Role::any())],
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $rows = $this->database->find('notifications');
         $this->assertCount(2, $rows);
@@ -350,11 +364,11 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'dup-key',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         $this->assertCount(1, $worker->dispatched);
 
         $worker->dispatched = [];
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         $this->assertCount(0, $worker->dispatched, 'second invocation must short-circuit on dedup hit');
     }
 
@@ -372,6 +386,7 @@ final class NotificationsTest extends TestCase
             $this->platform,
             $this->clientForWebhooks,
             $this->publicHostname,
+            $this->telemetry,
         );
     }
 
@@ -385,7 +400,7 @@ final class NotificationsTest extends TestCase
             'body' => 'Y',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $this->assertCount(1, $worker->dispatched);
         $this->assertSame('legacy@example.test', $worker->dispatched[0]['address']);
@@ -418,7 +433,7 @@ final class NotificationsTest extends TestCase
                 ],
             ];
 
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         } finally {
             \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
         }
@@ -432,10 +447,41 @@ final class NotificationsTest extends TestCase
         $this->assertSame('Hello Legacy & Co', $message->getSubject());
         $this->assertStringContainsString('<h1>Hello Legacy &amp; Co</h1>', $message->getContent());
         $this->assertStringContainsString('Body Legacy &amp; Co', $message->getContent());
+        // Mail without an unsubscribe page keeps the footer it had.
+        $this->assertStringNotContainsString('Unsubscribe', $message->getContent());
+        $this->assertStringNotContainsString('{{unsubscribeLink}}', $message->getContent());
         $this->assertSame('sender@example.test', $message->getFromEmail());
         $this->assertSame('Custom Sender', $message->getFromName());
         $this->assertSame('reply@example.test', $message->getReplyToEmail());
         $this->assertSame('Custom Reply', $message->getReplyToName());
+    }
+
+    public function testAlertEmailCarriesItsUnsubscribeLinkInTheFooter(): void
+    {
+        $spy = new SpyEmailAdapter();
+        $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
+
+        $previousSmtpHost = \getenv('_APP_SMTP_HOST');
+        \putenv('_APP_SMTP_HOST=spy.smtp.test');
+
+        try {
+            (new Notifications())->action($this->buildMessage([
+                'project' => ['$id' => 'project-x'],
+                'recipient' => 'owner@example.test',
+                'name' => 'Owner',
+                'template' => MAIL_TEMPLATE_ALERT,
+                'subject' => 'Alert',
+                'body' => 'Body',
+                'bodyTemplate' => __DIR__ . '/../../../../app/config/locale/templates/email-base-styled.tpl',
+                'variables' => ['unsubscribeUrl' => 'https://console.example/auth/alerts/unsubscribe?token=one&x=1'],
+            ]), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+        } finally {
+            \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
+        }
+
+        $content = (string) $spy->captured?->getContent();
+        $this->assertMatchesRegularExpression('#>Privacy</a></td>\\s*<td[^>]*><div[^>]*>\\|</div></td><td><a href="https://console\\.example/auth/alerts/unsubscribe\\?token=one&amp;x=1">Unsubscribe</a></td>#', $content);
+        $this->assertStringNotContainsString('{{unsubscribeLink}}', $content);
     }
 
     public function testLegacyMailPayloadThrowsWhenSmtpIsNotConfigured(): void
@@ -454,7 +500,7 @@ final class NotificationsTest extends TestCase
 
             $this->expectException(\Exception::class);
             $this->expectExceptionMessage('Skipped mail processing. No SMTP configuration has been set.');
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         } finally {
             \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
         }
@@ -480,7 +526,7 @@ final class NotificationsTest extends TestCase
             'body' => 'b',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $this->assertCount(2, $worker->dispatched);
         $this->assertSame('tenant-secret', $worker->dispatched[0]['signatureKey']);
@@ -501,7 +547,7 @@ final class NotificationsTest extends TestCase
         ];
 
         try {
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
             $this->fail('expected exception to propagate');
         } catch (\Throwable $error) {
             $this->assertSame('boom', $error->getMessage());
@@ -532,7 +578,7 @@ final class NotificationsTest extends TestCase
         ];
 
         try {
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
             $this->fail('expected webhook failure to propagate');
         } catch (\RuntimeException $error) {
             $this->assertSame('webhook down', $error->getMessage());
@@ -545,7 +591,7 @@ final class NotificationsTest extends TestCase
         $this->assertSame(NOTIFICATION_TYPE_CONSOLE, $rows[0]->getAttribute('channel'));
 
         $retry = new SpyNotifications();
-        $retry->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $retry->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $this->assertCount(1, $retry->dispatched, 'retry should dispatch only the previously undelivered webhook');
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $retry->dispatched[0]['channel']);
@@ -570,7 +616,7 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'console-skip',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         // The Console adapter wrote exactly one alert; the action loop
         // must NOT have called persistAlert (otherwise we'd see 2 rows or
@@ -597,7 +643,7 @@ final class NotificationsTest extends TestCase
         ];
 
         try {
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
             $this->fail('expected console zero-delivery to throw');
         } catch (\Throwable $error) {
             $this->assertStringContainsString('Console alert delivery failed', $error->getMessage());
@@ -621,7 +667,7 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'fanout',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $rows = $this->database->find('notifications');
         $this->assertCount(2, $rows, 'two recipients must produce two distinct alert rows');
@@ -658,7 +704,7 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'roundtrip',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $rows = $this->database->find('notifications');
         $this->assertCount(1, $rows);
@@ -670,13 +716,12 @@ final class NotificationsTest extends TestCase
         $this->assertSame('project-internal-x', $rows[0]->getAttribute('parentResourceInternalId'));
     }
 
-    public function testTrackingLogoInjectedIntoEmailHtml(): void
+    public function testEmailCarriesNoTrackingLogo(): void
     {
         $spy = new SpyEmailAdapter();
         $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
 
-        // Force the cloud SMTP branch (project has no smtp config) and
-        // provide the tracking secret so injectTrackingLogo actually runs.
+        // Force the cloud SMTP branch (project has no smtp config), with the tracking secret set.
         $previousSmtpHost = \getenv('_APP_SMTP_HOST');
         $previousTrackingSecret = \getenv('_APP_NOTIFICATIONS_TRACKING_SECRET');
         $previousDomain = \getenv('_APP_DOMAIN');
@@ -699,7 +744,7 @@ final class NotificationsTest extends TestCase
                 'deduplicationKey' => 'logo-key',
             ];
 
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         } finally {
             \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
             \putenv($previousTrackingSecret === false ? '_APP_NOTIFICATIONS_TRACKING_SECRET' : '_APP_NOTIFICATIONS_TRACKING_SECRET=' . $previousTrackingSecret);
@@ -709,77 +754,7 @@ final class NotificationsTest extends TestCase
 
         $this->assertInstanceOf(\Utopia\Messaging\Messages\Email::class, $spy->captured, 'SpyEmailAdapter must capture exactly one EmailMessage');
 
-        $body = $spy->captured->getContent();
-        $this->assertStringContainsString('<img src=', $body, 'tracking logo <img> must be present');
-        $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
-        $this->assertStringContainsString('alt="Appwrite logo"', $body);
-        $this->assertStringContainsString('width="120"', $body);
-        $this->assertStringContainsString('height="28"', $body);
-        $this->assertStringNotContainsString('display:none', $body);
-        $this->assertStringContainsString('http://api.example.test/v1/notifications/logos/appwrite?jwt=', \html_entity_decode($body));
-        $this->assertStringNotContainsString('console.example.test/v1/notifications/logos/appwrite', \html_entity_decode($body));
-
-        \preg_match('/logos\/appwrite\?jwt=([^"&]+)/', \html_entity_decode($body), $matches);
-        $this->assertNotEmpty($matches[1] ?? '');
-
-        $claims = (new JWT('test-key-32bytes-min-aaaaaaaaaaaaaa', 'HS256', NOTIFICATION_TRACKING_JWT_TTL, 0))
-            ->decode(\urldecode($matches[1]));
-        $this->assertSame(\md5('logo-key'), $claims['messageId'] ?? null);
-        $this->assertSame(NOTIFICATION_TYPE_EMAIL, $claims['channel'] ?? null);
-        $this->assertSame($this->recipientHash(
-            NOTIFICATION_TYPE_EMAIL,
-            'user@example.test',
-            RESOURCE_TYPE_USERS,
-            'user-7',
-            'user-7-internal',
-        ), $claims['recipientHash'] ?? null);
-        $this->assertSame('project-x', $claims['projectId'] ?? null);
-        $this->assertSame('project-internal-x', $claims['projectInternalId'] ?? null);
-        $this->assertSame('notification_track', $claims['purpose'] ?? null);
-        $this->assertArrayNotHasKey('alertId', $claims);
-
-        // The logo must sit BEFORE the last </body>.
-        $lastBodyClose = \strripos($body, '</body>');
-        $logoPosition = \strripos($body, '<img src=');
-        $this->assertNotFalse($lastBodyClose, 'rendered email must include a closing </body>');
-        $this->assertNotFalse($logoPosition);
-        $this->assertLessThan($lastBodyClose, $logoPosition, 'logo must be spliced before the final </body>');
-    }
-
-    public function testTrackingLogoDoesNotUseOpenSslKeyFallback(): void
-    {
-        $spy = new SpyEmailAdapter();
-        $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
-
-        $previousSmtpHost = \getenv('_APP_SMTP_HOST');
-        $previousTrackingSecret = \getenv('_APP_NOTIFICATIONS_TRACKING_SECRET');
-        $previousOpenSslKey = \getenv('_APP_OPENSSL_KEY_V1');
-        \putenv('_APP_SMTP_HOST=spy.smtp.test');
-        \putenv('_APP_NOTIFICATIONS_TRACKING_SECRET=');
-        \putenv('_APP_OPENSSL_KEY_V1=openssl-key-must-not-sign-tracking');
-
-        try {
-            $worker = new Notifications();
-
-            $payload = [
-                'project' => ['$id' => 'project-x'],
-                'recipients' => [
-                    $this->userRecipient('user@example.test', NOTIFICATION_TYPE_EMAIL, 'user-8'),
-                ],
-                'subject' => 'Heads up',
-                'body' => 'plain body',
-                'deduplicationKey' => 'logo-key-no-tracking-secret',
-            ];
-
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
-        } finally {
-            \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
-            \putenv($previousTrackingSecret === false ? '_APP_NOTIFICATIONS_TRACKING_SECRET' : '_APP_NOTIFICATIONS_TRACKING_SECRET=' . $previousTrackingSecret);
-            \putenv($previousOpenSslKey === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $previousOpenSslKey);
-        }
-
-        $this->assertInstanceOf(\Utopia\Messaging\Messages\Email::class, $spy->captured, 'SpyEmailAdapter must capture exactly one EmailMessage');
-        $this->assertStringNotContainsString('/v1/notifications/logos/appwrite?jwt=', $spy->captured->getContent());
+        $this->assertStringNotContainsString('/v1/notifications/logos/appwrite', $spy->captured->getContent());
     }
 
     public function testPersistAlertReturnsAlertIdAndStoresResource(): void
@@ -801,9 +776,11 @@ final class NotificationsTest extends TestCase
                 'subject' => 'Heads up',
                 'body' => 'b',
                 'deduplicationKey' => 'persist-email',
+                // A message that names no type still carries the key.
+                'type' => null,
             ];
 
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         } finally {
             \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
         }
@@ -819,6 +796,7 @@ final class NotificationsTest extends TestCase
         $this->assertSame('user-7-internal', $row->getAttribute('resourceInternalId'));
         $this->assertFalse($row->getAttribute('read'), 'new alerts default to unread');
         $this->assertSame(\md5('persist-email'), $row->getAttribute('messageId'));
+        $this->assertSame('info', $row->getAttribute('type'));
     }
 
     /**
@@ -856,7 +834,7 @@ final class NotificationsTest extends TestCase
 
             $threw = false;
             try {
-                $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+                $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
             } catch (\Throwable $error) {
                 $threw = true;
                 $this->assertStringContainsString('SMTP unavailable', $error->getMessage());
@@ -877,7 +855,7 @@ final class NotificationsTest extends TestCase
             $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $working, 1.0));
 
             $retryWorker = new Notifications();
-            $retryWorker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $retryWorker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
             $this->assertSame(1, $working->sendCount, 'retry must invoke the working adapter');
 
@@ -919,7 +897,7 @@ final class NotificationsTest extends TestCase
 
             $threw = false;
             try {
-                $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+                $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
             } catch (\Throwable $error) {
                 $threw = true;
                 $this->assertStringContainsString('SMTP unavailable', $error->getMessage());
@@ -944,7 +922,7 @@ final class NotificationsTest extends TestCase
             $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $working, 1.0));
 
             $retryWorker = new Notifications();
-            $retryWorker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $retryWorker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
             $this->assertSame(1, $working->sendCount, 'retry must still deliver the email recipient');
             $rows = $this->database->find('notifications', [
@@ -987,7 +965,7 @@ final class NotificationsTest extends TestCase
                 'deduplicationKey' => 'happy-email',
             ];
 
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         } finally {
             \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
             \putenv($previousTrackingSecret === false ? '_APP_NOTIFICATIONS_TRACKING_SECRET' : '_APP_NOTIFICATIONS_TRACKING_SECRET=' . $previousTrackingSecret);
@@ -999,16 +977,6 @@ final class NotificationsTest extends TestCase
         $message = $spy->captured;
         $this->assertSame('happy@example.test', $message->getTo()[0]['email'] ?? '');
         $this->assertSame('Welcome aboard', $message->getSubject());
-
-        $body = $message->getContent();
-        $this->assertStringContainsString('<img src=', $body, 'tracking logo must be injected');
-        $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
-
-        $closing = \strripos($body, '</body>');
-        $logo = \strripos($body, '<img src=');
-        $this->assertNotFalse($closing);
-        $this->assertNotFalse($logo);
-        $this->assertLessThan($closing, $logo, 'logo must precede the closing </body>');
 
         $this->assertSame(1, $worker->persistAlertCalls, 'email channel must persist exactly once after a successful send');
         $messageId = \md5('happy-email');
@@ -1054,7 +1022,7 @@ final class NotificationsTest extends TestCase
                 'deduplicationKey' => 'undeliverable-email',
             ];
 
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
         } finally {
             \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
         }
@@ -1088,7 +1056,7 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'happy-console',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $rows = $this->database->find('notifications', [
             Query::equal('channel', ['console']),
@@ -1115,6 +1083,90 @@ final class NotificationsTest extends TestCase
         $this->assertSame(0, $worker->persistAlertCalls, 'console channel must NOT trigger action-loop persistAlert');
     }
 
+    public function testConsoleChannelNamesTheMonitorAlertItsPushCarries(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+
+        $payload = [
+            'project' => ['$id' => 'project-x'],
+            'recipients' => [
+                $this->userRecipient('user-alert', NOTIFICATION_TYPE_CONSOLE, 'user-alert'),
+            ],
+            'subject' => '[Firing] Egress',
+            'preview' => 'Outbound bandwidth reached 2 GB.',
+            'deduplicationKey' => 'console-alert',
+            'push' => [
+                'title' => '[Critical] Egress on Production',
+                'data' => [
+                    'type' => 'alert',
+                    'severity' => 'critical',
+                    'status' => 'firing',
+                    'alertId' => 'alert-1',
+                    'monitorId' => 'monitor-1',
+                    'organizationId' => 'team-1',
+                    'projectId' => 'project-x',
+                    'url' => 'https://console.test/project-x/alerts?alert=alert-1',
+                    'unsubscribeToken' => 'token',
+                ],
+            ],
+        ];
+
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('critical', $rows[0]->getAttribute('type'), 'the alert\'s severity is the notification\'s type');
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'));
+        $this->assertSame(RESOURCE_TYPE_ALERTS, $rows[0]->getAttribute('subjectType'));
+        $this->assertSame('alert-1', $rows[0]->getAttribute('subjectId'));
+        $this->assertSame('firing', $rows[0]->getAttribute('status'));
+
+        // A firing notice delivered after a member acknowledged the alert shows it acknowledged.
+        $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-2', 'acknowledgedAt' => DateTime::now(), 'acknowledgedBy' => 'user-alert']));
+        $payload['deduplicationKey'] = 'console-alert-acknowledged';
+        $payload['recipients'][] = $this->userRecipient('teammate', NOTIFICATION_TYPE_CONSOLE, 'teammate');
+        $payload['push']['data']['alertId'] = 'alert-2';
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
+        $this->assertCount(2, $rows);
+        foreach ($rows as $row) {
+            $this->assertSame('acknowledged', $row->getAttribute('status'));
+            $this->assertSame($row->getAttribute('resourceId') === 'user-alert', $row->getAttribute('read'));
+        }
+        array_pop($payload['recipients']);
+
+        // A member can undo from either client. Acknowledging again from the other account
+        // marks its own copy read, without clearing the first handler's read history.
+        $alert = $this->database->getDocument('monitorAlerts', 'alert-2');
+        $service = new Acknowledgements($this->database);
+        $teammate = new Document(['$id' => 'teammate', 'name' => 'Second reader']);
+        $alert = $service->set($alert, false, $teammate);
+        $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
+        foreach ($rows as $row) {
+            $this->assertSame('firing', $row->getAttribute('status'));
+            $this->assertSame($row->getAttribute('resourceId') === 'user-alert', $row->getAttribute('read'));
+        }
+        $service->set($alert, true, $teammate);
+        $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
+        foreach ($rows as $row) {
+            $this->assertSame('acknowledged', $row->getAttribute('status'));
+            $this->assertTrue($row->getAttribute('read'));
+        }
+
+        // A notice that read the alert before a member acknowledged it does not set the notification back to firing.
+        $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-3', 'acknowledgedAt' => null]));
+        $payload['push']['data']['alertId'] = 'alert-3';
+        $payload['deduplicationKey'] = 'console-alert-stale-first';
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+        $acknowledged = $this->database->find('notifications', [Query::equal('subjectId', ['alert-3'])])[0];
+        $this->database->updateDocument('notifications', $acknowledged->getId(), new Document(['status' => 'acknowledged']));
+        $payload['deduplicationKey'] = 'console-alert-stale-second';
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $this->assertSame('acknowledged', $this->database->getDocument('notifications', $acknowledged->getId())->getAttribute('status'));
+    }
+
     public function testConsoleChannelUsesPreviewBodyInsteadOfRenderedEmailHtml(): void
     {
         $worker = new CountingPersistAlertNotifications();
@@ -1131,12 +1183,17 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'console-preview',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $rows = $this->database->find('notifications');
         $this->assertCount(1, $rows);
         $this->assertSame('Webhook orders paused', $rows[0]->getAttribute('title'));
         $this->assertSame('Plain alert for orders.', $rows[0]->getAttribute('body'));
+        // Not about a monitor alert.
+        $this->assertSame('info', $rows[0]->getAttribute('type'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectType'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectId'));
+        $this->assertSame('', $rows[0]->getAttribute('status'));
         $this->assertStringNotContainsString('<!DOCTYPE html>', $rows[0]->getAttribute('body'));
     }
 
@@ -1159,7 +1216,7 @@ final class NotificationsTest extends TestCase
             ];
 
             try {
-                $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+                $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
             } catch (\Exception $error) {
                 $this->assertStringContainsString('No SMTP configuration has been set', $error->getMessage());
                 $threw = true;
@@ -1191,7 +1248,7 @@ final class NotificationsTest extends TestCase
         $this->expectException(\Exception::class);
         $this->expectExceptionMessage('Invalid console alert resourceId');
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
     }
 
     /**
@@ -1263,7 +1320,7 @@ final class NotificationsTest extends TestCase
             'deduplicationKey' => 'happy-webhook',
         ];
 
-        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname);
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $this->assertCount(1, $worker->captured, 'adapter must POST exactly once');
         $request = $worker->captured[0];
@@ -1302,5 +1359,86 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $rows[0]->getAttribute('channel'));
         $this->assertFalse($rows[0]->getAttribute('read'));
+    }
+
+    public function testConsoleChannelFilesAnOrganizationNotificationUnderItsTeam(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $payload = [
+            'project' => ['$id' => 'console'],
+            'recipients' => [[
+                'address' => 'user-billing',
+                'channel' => NOTIFICATION_TYPE_CONSOLE,
+                'resourceInternalId' => '7',
+                'parentResourceType' => RESOURCE_TYPE_TEAMS,
+                'parentResourceId' => 'team-1',
+                'parentResourceInternalId' => '42',
+            ]],
+            'type' => 'error',
+            'subject' => 'Payment failed for Acme',
+            'preview' => 'Update your payment method.',
+            'deduplicationKey' => 'billing-payment-failed',
+            'push' => ['data' => ['type' => 'billing', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $console, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('error', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'));
+        $this->assertSame('42', (string) $rows[0]->getAttribute('teamInternalId'));
+        $this->assertSame('console', $rows[0]->getAttribute('projectId'));
+        // The console project is not stored, so its sequence is 'console', which the BIGINT column refuses.
+        $this->assertSame('0', (string) $rows[0]->getAttribute('projectInternalId'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectType'));
+    }
+
+    public function testConsoleChannelTypeOutranksAlertSeverity(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+
+        $payload = [
+            'project' => ['$id' => 'project-x'],
+            'recipients' => [$this->userRecipient('user-typed', NOTIFICATION_TYPE_CONSOLE, 'user-typed')],
+            'type' => 'warning',
+            'subject' => 'Budget',
+            'deduplicationKey' => 'typed-alert',
+            'push' => ['data' => ['type' => 'alert', 'severity' => 'critical', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('warning', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'), 'the alert\'s organization still names the team');
+    }
+
+    public function testSnoozeHoldsBackPushesUntilItEnds(): void
+    {
+        $now = new \DateTimeImmutable('2026-11-15T12:00:00Z');
+        $later = '2026-11-15T13:00:00.000Z';
+        $earlier = '2026-11-15T11:00:00.000Z';
+
+        // An organization's snooze, or one for every organization, holds back pushes until it ends.
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['org' => $later]], 'org', $now));
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['*' => $later]], 'org', $now));
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['org' => $earlier, '*' => $later]], 'org', $now));
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['org' => '2026-11-15T18:30:00+05:30']], 'org', $now));
+
+        // Another organization's snooze, an ended one, and no snooze let them through.
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => ['other' => $later]], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => ['org' => $earlier]], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => ['org' => '2026-11-15T12:00:00Z']], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed([], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => [$later]], '', $now));
+
+        // Prefs are user-written: anything that is not a date and time reads as no snooze.
+        foreach ([null, true, 42, $later, ['org' => 42], ['org' => 'soon'], ['org' => '+1 day'], ['org' => 'tomorrow'], ['org' => '2026-11-15T11:00:00Z +10 years'], ['org' => '2026-11-15T13:00:00'], ['org' => [$later]]] as $snoozes) {
+            $this->assertFalse(Notifications::isSnoozed(['snoozes' => $snoozes], 'org', $now), \json_encode($snoozes));
+        }
     }
 }

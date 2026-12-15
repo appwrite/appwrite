@@ -327,7 +327,6 @@ const PROJECT_TABS: CommandEntry[] = [
       'codec',
     ],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
     to: (ctx) => `/projects/${ctx.projectId}/videos/profiles`,
   },
@@ -404,6 +403,19 @@ const PROJECT_TABS: CommandEntry[] = [
     keywords: ['smtp', 'email', 'mail', 'server'],
     available: (ctx) => canShowProjectSettings(ctx.access, ctx.features),
     to: (ctx) => `/projects/${ctx.projectId}/settings/smtp`,
+  },
+  {
+    id: 'project.tab.settings.identity-servers',
+    scopes: ['project'],
+    kind: 'tab',
+    group: 'Settings',
+    label: 'Settings · Identity servers',
+    description: 'LDAP directory sign-in',
+    icon: Server,
+    keywords: ['identity', 'ldap', 'directory', 'active directory', 'sso'],
+    available: (ctx) =>
+      isCloudProfile() && canShowProjectSettings(ctx.access, ctx.features),
+    to: (ctx) => `/projects/${ctx.projectId}/settings/identity-servers/ldap`,
   },
 
   // ── Security ────────────────────────────────────────────────────────────

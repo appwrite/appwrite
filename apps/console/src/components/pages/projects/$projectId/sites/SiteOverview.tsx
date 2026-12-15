@@ -61,7 +61,7 @@ import {
 import { mergeActiveDeploymentForCard } from '@/lib/sites/deployment-screenshots'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { domainUrl } from '@/lib/domains/url'
+import { useVisitUrl } from '@/hooks/use-visit-url'
 function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)
@@ -71,6 +71,7 @@ function formatDuration(seconds: number): string {
 
 export function SiteOverviewView() {
   const t = useT()
+  const visitUrl = useVisitUrl()
   const { projectId, siteId } = useParams({ strict: false })
   const queryClient = useQueryClient()
   const { data: site, isLoading: siteLoading } = useProjectSite(
@@ -82,7 +83,7 @@ export function SiteOverviewView() {
   const [activateDialogOpen, setActivateDialogOpen] = useState(false)
 
   // Fetch recent deployments (first 4)
-  const { data: recentDeploymentsData } = useSiteDeployments(
+  const { deployments: recentDeployments } = useSiteDeployments(
     projectId,
     siteId,
     0,
@@ -106,7 +107,7 @@ export function SiteOverviewView() {
   )
 
   // Fetch production-ready deployments
-  const { data: productionDeploymentsData } = useSiteDeployments(
+  const { deployments: productionDeployments } = useSiteDeployments(
     projectId,
     siteId,
     0,
@@ -133,15 +134,13 @@ export function SiteOverviewView() {
     site?.deploymentId || undefined,
   )
 
-  const recentDeployments = recentDeploymentsData?.deployments || []
-  const productionDeployment = productionDeploymentsData?.deployments?.[0]
+  const productionDeployment = productionDeployments[0]
 
   const activeDeploymentResolved = useMemo(() => {
     if (!site?.deploymentId) return activeDeployment ?? undefined
-    const list = recentDeploymentsData?.deployments ?? []
-    const fromList = list.find((d) => d.$id === site.deploymentId)
+    const fromList = recentDeployments.find((d) => d.$id === site.deploymentId)
     return fromList ?? activeDeployment ?? undefined
-  }, [recentDeploymentsData?.deployments, site?.deploymentId, activeDeployment])
+  }, [recentDeployments, site?.deploymentId, activeDeployment])
 
   const activeDeploymentForCard = useMemo(
     () => mergeActiveDeploymentForCard(activeDeployment, activeDeploymentResolved),
@@ -380,7 +379,7 @@ export function SiteOverviewView() {
                             {activeDomains.map((rule) => (
                               <a
                                 key={rule.$id}
-                                href={domainUrl(rule.domain)}
+                                href={visitUrl(rule.domain)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1.5 font-mono text-[11px] link-neutral"
@@ -580,7 +579,7 @@ export function SiteOverviewView() {
                             {activeDomains.map((rule) => (
                               <a
                                 key={rule.$id}
-                                href={domainUrl(rule.domain)}
+                                href={visitUrl(rule.domain)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="flex items-center gap-2 p-2 rounded-md hover:bg-muted/50 transition-colors group"

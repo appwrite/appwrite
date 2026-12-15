@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CheckCircle2, MinusCircle, XCircle } from 'lucide-react'
 import {
@@ -118,21 +119,23 @@ function useVariantDecodeInfo(levels: StreamVariantInfo[]) {
     {},
   )
   const signature = levels.map(variantKey).join('|')
-  useEffect(() => {
-    let cancelled = false
-    void Promise.all(
+  const probeLevels = useEventCallback(() =>
+    Promise.all(
       levels.map(
         async (level) =>
           [variantKey(level), await probeVariant(level)] as const,
       ),
-    ).then((entries) => {
+    ),
+  )
+  useEffect(() => {
+    let cancelled = false
+    void probeLevels().then((entries) => {
       if (!cancelled) setResults(Object.fromEntries(entries))
     })
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature])
+  }, [signature, probeLevels])
   return results
 }
 

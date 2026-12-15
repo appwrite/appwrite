@@ -29,6 +29,7 @@ class XList extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/sessions')
+            ->label('graphql.rust', true)
             ->desc('List user sessions')
             ->groups(['api', 'users'])
             ->label('scope', ['users.read', 'sessions.read'])
@@ -66,6 +67,7 @@ class XList extends Action
             $countryName = $locale->getText('countries.' . strtolower($session->getAttribute('countryCode')), $locale->getText('locale.country.unknown'));
             $session->setAttribute('countryName', $countryName);
             $session->setAttribute('current', false);
+            $session->setAttribute('userName', $user->getAttribute('name', ''));
             $sessions[$key] = $session;
         }
 

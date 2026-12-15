@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { navigateToUpgradeWizard } from '@/lib/open-upgrade-wizard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -13,7 +13,6 @@ import { PlanSummary } from './PlanSummary'
 import { PaymentHistory } from './PaymentHistory'
 import { PaymentMethods } from './PaymentMethods'
 import { PaymentModal } from './Payment'
-import { BillingAddressSection } from './BillingAddressSection'
 import { AddCreditsModal } from './AddCreditsModal'
 import { TaxIdSection } from './TaxIdSection'
 import { BudgetCapSection } from './BudgetCapSection'
@@ -44,9 +43,7 @@ export function BillingTab() {
   const [retryInvoiceOpen, setRetryInvoiceOpen] = useState(false)
 
   const { organization, isLoading: orgLoading } = useOrganizationById(orgId)
-  const orgRefs = organization
-    ? asOrganizationPaymentRefs(organization)
-    : null
+  const orgRefs = organization ? asOrganizationPaymentRefs(organization) : null
 
   const primaryPaymentMethod = useOrganizationPaymentMethod(
     orgId,
@@ -59,8 +56,7 @@ export function BillingTab() {
 
   const failedInvoice = orgRefs?.failedInvoice
   const hasFailedInvoice = isSubscriptionFailedInvoiceWithError(failedInvoice)
-  const { data: invoicePresence } =
-    useOrganizationBillingInvoicePresence(orgId)
+  const { data: invoicePresence } = useOrganizationBillingInvoicePresence(orgId)
   const hasInvoiceRequiringAuthentication =
     !hasFailedInvoice &&
     invoicePresence?.hasInvoiceRequiringAuthentication === true
@@ -75,9 +71,9 @@ export function BillingTab() {
     (organization as { status?: string } | null | undefined)?.status,
   )
 
-  const handleChangePlan = () => {
+  const handleChangePlan = useCallback(() => {
     navigateToUpgradeWizard(navigate, orgId)
-  }
+  }, [navigate, orgId])
 
   const handleAddPaymentMethod = (isBackup = false) => {
     setIsBackupPaymentMethod(isBackup)
@@ -220,10 +216,10 @@ export function BillingTab() {
             'upgrade',
             'downgrade',
             'change plan',
-      'pro',
-      'scale',
-      'core',
-      'free',
+            'pro',
+            'scale',
+            'core',
+            'free',
             'next payment',
             'charges',
             'billing cycle',
@@ -235,7 +231,13 @@ export function BillingTab() {
         id: 'payment-history',
         search: {
           title: 'Payment history',
-          keywords: ['invoice', 'invoices', 'receipt', 'payment history', 'paid'],
+          keywords: [
+            'invoice',
+            'invoices',
+            'receipt',
+            'payment history',
+            'paid',
+          ],
         },
         node: <PaymentHistory />,
       },
@@ -261,14 +263,6 @@ export function BillingTab() {
         ),
       },
       {
-        id: 'billing-address',
-        search: {
-          title: 'Billing address',
-          keywords: ['address', 'country', 'city', 'postal', 'zip', 'street'],
-        },
-        node: <BillingAddressSection orgId={orgId} />,
-      },
-      {
         id: 'tax-id',
         search: {
           title: 'Tax ID',
@@ -280,7 +274,13 @@ export function BillingTab() {
         id: 'budget-cap',
         search: {
           title: 'Budget cap',
-          keywords: ['budget', 'spending limit', 'cap', 'overage', 'usage limit'],
+          keywords: [
+            'budget',
+            'spending limit',
+            'cap',
+            'overage',
+            'usage limit',
+          ],
         },
         node: <BudgetCapSection orgId={orgId} />,
       },
@@ -296,7 +296,14 @@ export function BillingTab() {
         id: 'available-credits',
         search: {
           title: 'Available credits',
-          keywords: ['credits', 'balance', 'coupon', 'promo', 'prepaid', 'add credits'],
+          keywords: [
+            'credits',
+            'balance',
+            'coupon',
+            'promo',
+            'prepaid',
+            'add credits',
+          ],
         },
         node: (
           <AvailableCreditsSection
@@ -317,6 +324,7 @@ export function BillingTab() {
     orgBillingReadonly,
     failedInvoice,
     orgId,
+    handleChangePlan,
     t,
   ])
 

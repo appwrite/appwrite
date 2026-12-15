@@ -268,6 +268,8 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Failed to delete deployments': 'מחיקת הפריסות נכשלה',
   'Failed to delete execution': 'מחיקת ההרצה נכשלה',
   'Failed to delete executions': 'מחיקת ההרצות נכשלה',
+  'Failed to load execution': 'טעינת ההרצה נכשלה',
+  'Failed to load log': 'טעינת היומן נכשלה',
   'Failed to delete function': 'מחיקת הפונקציה נכשלה',
   'Failed to delete functions': 'מחיקת הפונקציות נכשלה',
   'Failed to disconnect repository': 'ניתוק ה-repo נכשל',
@@ -402,6 +404,9 @@ export const heFunctionsDictionary: Record<string, string> = {
   'No domains yet': 'אין דומיינים עדיין',
   'No events configured': 'לא הוגדרו אירועים',
   'No executions yet': 'אין הרצות עדיין',
+  'No GB-hours yet': 'אין GB-hours עדיין',
+  'Invocations will show up here.': 'הרצות יופיעו כאן.',
+  'Compute usage will show up here.': 'שימוש במחשוב יופיע כאן.',
   'No files yet': 'אין קבצים עדיין',
   'No functions yet': 'אין פונקציות עדיין',
   'No headers': 'אין Headers',
@@ -439,7 +444,7 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Please fill in function name and runtime': 'מלאו שם פונקציה וסביבת ריצה',
   'Please select a repository': 'בחרו repo',
   'Please select an installation and repository': 'בחרו התקנה ו-repo',
-  'Please upload a .tar.gz file': 'העלו קובץ .tar.gz',
+  'Please upload a .tar or .tar.gz file': 'העלו קובץ .tar או .tar.gz',
   'Prepare for deployment': 'הכנה לפריסה',
   Preset: 'Preset',
   'Previous match': 'התאמה קודמת',
@@ -591,10 +596,8 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Timeout must be between 1 and 900 seconds':
     'ה-Timeout חייב להיות בין 1 ל-900 שניות',
   'Timeout updated successfully': 'ה-Timeout עודכן בהצלחה',
-  'Enterprise runtime options': 'אפשרויות runtime ב-Enterprise',
-  'The Enterprise plan includes always-on functions to minimize cold starts, as well as higher CPU and memory configurations for more demanding workloads.':
-    'תוכנית Enterprise כוללת פונקציות Always-on לצמצום cold starts, וגם תצורות CPU וזיכרון גבוהות יותר לעומסים תובעניים.',
-  'Contact us to learn more.': 'צרו קשר לפרטים נוספים.',
+  'Always-on functions and higher CPU and memory are available on Enterprise.':
+    'פונקציות Always-on ומשאבי CPU וזיכרון גבוהים יותר זמינים בתוכנית Enterprise.',
   'to make it available to end users.': 'כדי להפוך אותה לזמינה למשתמשי קצה.',
   'to unlock additional specifications.': 'כדי לפתוח מפרטים נוספים.',
   'Total size': 'גודל כולל',
@@ -612,8 +615,8 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Update Runtime Limits': 'עדכון מגבלות זמן ריצה',
   Updated: 'עודכן',
   'Upgrade to unlock this specification': 'שדרגו כדי לפתוח את המפרט הזה',
-  'Upload a .tar.gz archive containing your function code':
-    'העלו ארכיון .tar.gz שמכיל את קוד הפונקציה שלכם',
+  'Upload a .tar or .tar.gz archive containing your function code':
+    'העלו ארכיון .tar או .tar.gz שמכיל את קוד הפונקציה שלכם',
   'Upload code': 'העלאת קוד',
   'Use case': 'תרחיש שימוש',
   Variables: 'משתנים',
@@ -754,6 +757,7 @@ export const heFunctionsDictionary: Record<string, string> = {
     'הדואר נמסר אל Appwrite בפורט 25, ולכן רשומת ה-MX חייבת להצביע ישירות לערך שלמעלה ולא לשם מארח שעובר דרך פרוקסי.',
   'This region does not report its mail server yet, so the MX record cannot be shown. Add the TXT record now and come back for the MX record later.':
     'האזור הזה עדיין לא מדווח על שרת הדואר שלו, ולכן לא ניתן להציג את רשומת ה-MX. הוסיפו עכשיו את רשומת ה-TXT וחזרו מאוחר יותר לרשומת ה-MX.',
-  "This function's Git installation can no longer reach its repository, so pushes can't deploy. Disconnect the repository, then connect it again through the installation that has it now.":
-    'התקנת ה-Git של הפונקציה הזו כבר לא מגיעה ל-repo שלה, ולכן Push חדש לא ייפרס. נתקו את ה-repo ואז חברו אותו מחדש דרך ההתקנה שבה הוא נמצא עכשיו.',
+  "This function's Git installation can no longer reach its repository, so pushes can't deploy. If the repository was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved to another installation, disconnect it and connect it again.":
+    'התקנת ה-Git של הפונקציה הזו כבר לא מגיעה ל-repo שלה, ולכן Push חדש לא ייפרס. אם ה-repo הוסר מהרשאות הגישה של ההתקנה, הוסיפו אותו חזרה דרך עדכון הגישה ל-repos. אם הוא נמחק או הועבר להתקנה אחרת, נתקו אותו וחברו אותו מחדש.',
+  'View executions': 'הצגת הרצות',
 }

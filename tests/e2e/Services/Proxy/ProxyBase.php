@@ -2,6 +2,7 @@
 
 namespace Tests\E2E\Services\Proxy;
 
+use Appwrite\Platform\Modules\Proxy\Action;
 use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
@@ -10,6 +11,12 @@ use Utopia\System\System;
 trait ProxyBase
 {
     use ProxyHelpers;
+
+    private const string CONTESTED_ZONE = 'contested.webapp.com';
+    private const string HOLDER_PROOF_ZONE = 'holder-proof-%s.webapp.com';
+    private const string CLAIMANT_PROOF_ZONE = 'claimant-proof-%s.webapp.com';
+    private const string HOLDER_PROJECT = 'proxy-holder-%s';
+    private const string CLAIMANT_PROJECT = 'proxy-claimant-%s';
 
     protected function tearDown(): void
     {
@@ -190,6 +197,15 @@ trait ProxyBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals(APP_VERSION_STABLE, $response['body']['server']);
 
+        // A real Host header: in development x-appwrite-hostname makes these routes answer as the platform.
+        $hostClient = new Client();
+        $hostClient->setEndpoint('http://appwrite.test');
+        $hostClient->addHeader('host', $domain);
+        foreach (['/robots.txt', '/humans.txt'] as $path) {
+            $response = $hostClient->call(Client::METHOD_GET, $path);
+            $this->assertSame(404, $response['headers']['status-code'], $path);
+        }
+
         $this->cleanupRule($ruleId);
 
         $rule = $this->createAPIRule('http://' . $domain);
@@ -225,6 +241,14 @@ trait ProxyBase
 
         $rule = $this->createAPIRule('nested.' . \uniqid() . '.fallback.localhost');
         $this->assertSame(400, $rule['headers']['status-code']);
+
+        // A sibling name that merely ends with the platform domain string is not a subdomain of it
+        // (here the second label is 'xfallback', not 'fallback'), so it must not be claimed as
+        // Appwrite-owned and auto-verified; it takes the normal DNS path like any custom domain.
+        $lookalike = $this->createAPIRule(\uniqid() . '.xfallback.localhost');
+        $this->assertSame(201, $lookalike['headers']['status-code']);
+        $this->assertNotSame('verified', $lookalike['body']['status']);
+        $this->cleanupRule($lookalike['body']['$id']);
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -507,6 +531,60 @@ trait ProxyBase
         });
     }
 
+    public function testContestedCustomDomainRuleIsNotRouted(): void
+    {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
+        $siteId = $this->setupSite()['siteId'];
+
+        $domain = \uniqid() . '-site-contested.custom.localhost';
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://appwrite.test');
+        $proxyClient->addHeader('x-appwrite-hostname', $domain);
+
+        $unknown = $proxyClient->call(Client::METHOD_GET, '/contact');
+
+        $ruleId = $this->setupSiteRule($domain, $siteId);
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
+        $body = \is_string($response['body']) ? $response['body'] : \json_encode($response['body']);
+        $this->assertStringNotContainsString('Contact page', $body);
+
+        $sitesDomain = \uniqid() . '.' . \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
+        $sitesRuleId = $this->setupSiteRule($sitesDomain, $siteId);
+        $rule = $this->getRule($sitesRuleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('verified', $rule['body']['status']);
+
+        $sitesClient = new Client();
+        $sitesClient->setEndpoint('http://appwrite.test');
+        $sitesClient->addHeader('x-appwrite-hostname', $sitesDomain);
+        $response = $sitesClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $this->cleanupRule($ruleId);
+        $this->cleanupRule($sitesRuleId);
+        $this->cleanupSite($siteId);
+    }
+
     public function testCreateSiteBranchRule(): void
     {
         $domain = \uniqid() . '-site-branch.custom.localhost';
@@ -581,6 +659,130 @@ trait ProxyBase
         $this->cleanupFunction($functionId);
     }
 
+    public function testUpdateSiteRule(): void
+    {
+        $first = $this->setupSite();
+        $second = $this->setupSite();
+        $ruleId = $this->setupSiteRule(\uniqid() . '-site-update.custom.localhost', $first['siteId']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $rule = $this->updateSiteRule($ruleId, $second['siteId']);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame($second['siteId'], $rule['body']['deploymentResourceId']);
+        $this->assertSame($second['deploymentId'], $rule['body']['deploymentId']);
+
+        /**
+         * Test for FAILURE
+         */
+        $rule = $this->updateSiteRule($ruleId, $second['siteId'], 'dev');
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('deployment_not_found', $rule['body']['type']);
+        $this->assertSame($second['deploymentId'], $this->getRule($ruleId)['body']['deploymentId']);
+
+        $rule = $this->updateSiteRule($ruleId, 'missing');
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_resource_not_found', $rule['body']['type']);
+
+        $rule = $this->updateFunctionRule($ruleId, $second['siteId']);
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_not_found', $rule['body']['type']);
+
+        $rule = $this->updateSiteRule('missing', $second['siteId']);
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_not_found', $rule['body']['type']);
+
+        $this->cleanupRule($ruleId);
+        $this->cleanupSite($first['siteId']);
+        $this->cleanupSite($second['siteId']);
+    }
+
+    public function testUpdateFunctionRule(): void
+    {
+        $first = $this->setupFunction();
+        $second = $this->setupFunction();
+        $domain = \uniqid() . '-function-update.custom.localhost';
+        $ruleId = $this->setupFunctionRule($domain, $first['functionId']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $rule = $this->updateFunctionRule($ruleId, $second['functionId']);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame($second['functionId'], $rule['body']['deploymentResourceId']);
+        $this->assertSame($second['deploymentId'], $rule['body']['deploymentId']);
+
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://appwrite.test');
+        $proxyClient->addHeader('x-appwrite-hostname', $domain);
+        $this->assertEventually(function () use ($proxyClient, $second) {
+            $response = $proxyClient->call(Client::METHOD_GET, '/ping');
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($second['functionId'], $response['body']['APPWRITE_FUNCTION_ID']);
+        });
+
+        /**
+         * Test for FAILURE
+         */
+        $rule = $this->updateFunctionRule($ruleId, $second['functionId'], 'dev');
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('deployment_not_found', $rule['body']['type']);
+
+        $rule = $this->updateFunctionRule($ruleId, 'missing');
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_resource_not_found', $rule['body']['type']);
+
+        $rule = $this->updateSiteRule($ruleId, $second['functionId']);
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_not_found', $rule['body']['type']);
+
+        $this->cleanupRule($ruleId);
+        $this->cleanupFunction($first['functionId']);
+        $this->cleanupFunction($second['functionId']);
+    }
+
+    public function testUpdateRedirectRule(): void
+    {
+        $siteId = $this->setupSite()['siteId'];
+        $domain = \uniqid() . '-redirect-update.custom.localhost';
+        $ruleId = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 301, 'site', $siteId);
+
+        /**
+         * Test for SUCCESS
+         */
+        $rule = $this->updateRedirectRule($ruleId, 'https://jsonplaceholder.typicode.com/todos/2', 307, 'site', $siteId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('https://jsonplaceholder.typicode.com/todos/2', $rule['body']['redirectUrl']);
+        $this->assertSame(307, $rule['body']['redirectStatusCode']);
+
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://appwrite.test');
+        $proxyClient->addHeader('x-appwrite-hostname', $domain);
+        $this->assertEventually(function () use ($proxyClient) {
+            $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false);
+            $this->assertSame(307, $response['headers']['status-code']);
+            $this->assertSame('https://jsonplaceholder.typicode.com/todos/2', $response['headers']['location']);
+        });
+
+        /**
+         * Test for FAILURE
+         */
+        $rule = $this->updateRedirectRule($ruleId, 'https://jsonplaceholder.typicode.com/todos/2', 307, 'function', 'missing');
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_resource_not_found', $rule['body']['type']);
+
+        $rule = $this->updateRedirectRule($ruleId, 'https://jsonplaceholder.typicode.com/todos/2', 303, 'site', $siteId);
+        $this->assertSame(400, $rule['headers']['status-code']);
+
+        $rule = $this->updateSiteRule($ruleId, $siteId);
+        $this->assertSame(404, $rule['headers']['status-code']);
+        $this->assertSame('rule_not_found', $rule['body']['type']);
+
+        $this->cleanupRule($ruleId);
+        $this->cleanupSite($siteId);
+    }
+
     public function testUpdateRule(): void
     {
         // Create function appwrite-network domain
@@ -640,6 +842,11 @@ trait ProxyBase
         $this->assertArrayHasKey('deploymentVcsProviderBranch', $rule['body']);
         $this->assertArrayHasKey('logs', $rule['body']);
         $this->assertArrayHasKey('renewAt', $rule['body']);
+        // No certificate was requested for an unverified domain
+        $this->assertArrayHasKey('expireAt', $rule['body']);
+        $this->assertSame('', $rule['body']['expireAt']);
+        $this->assertArrayHasKey('certificateStatus', $rule['body']);
+        $this->assertSame('', $rule['body']['certificateStatus']);
 
         $this->cleanupRule($ruleId);
     }
@@ -680,6 +887,10 @@ trait ProxyBase
         $this->assertArrayHasKey('deploymentVcsProviderBranch', $rules['body']['rules'][0]);
         $this->assertArrayHasKey('logs', $rules['body']['rules'][0]);
         $this->assertArrayHasKey('renewAt', $rules['body']['rules'][0]);
+        $this->assertArrayHasKey('expireAt', $rules['body']['rules'][0]);
+        $this->assertSame('', $rules['body']['rules'][0]['expireAt']);
+        $this->assertArrayHasKey('certificateStatus', $rules['body']['rules'][0]);
+        $this->assertSame('', $rules['body']['rules'][0]['certificateStatus']);
 
         $rule2Domain = \uniqid() . '-list1.custom.localhost';
         $rule2Id = $this->setupAPIRule($rule2Domain);
@@ -868,16 +1079,16 @@ trait ProxyBase
 
         $this->cleanupFunction($functionId);
 
-        // 3. Wrong A record fails to verify
+        // 3. Wrong A record fails to verify, and says so rather than asking for a CNAME
         $rule = $this->createAPIRule("{$fixture}.wrong-a-webapp.com");
         $this->assertEquals(201, $rule['headers']['status-code']);
         $this->assertEquals('unverified', $rule['body']['status']);
-        $this->assertStringContainsString('is missing CNAME record', $rule['body']['logs']);
+        $this->assertStringContainsString("has incorrect A value '203.0.0.5'", $rule['body']['logs']);
 
         $ruleId = $rule['body']['$id'];
         $rule = $this->updateRuleStatus($ruleId);
         $this->assertEquals(400, $rule['headers']['status-code']);
-        $this->assertStringContainsString('is missing CNAME record', $rule['body']['message']);
+        $this->assertStringContainsString("has incorrect A value '203.0.0.5'", $rule['body']['message']);
 
         $rule = $this->getRule($ruleId);
         $this->assertEquals(200, $rule['headers']['status-code']);
@@ -959,6 +1170,158 @@ trait ProxyBase
         $this->assertEmpty($rule['body']['logs']);
 
         $this->cleanupRule($rule['body']['$id']);
+    }
+
+    public function testRuleVerificationOfDomainAssignedToAnotherProject(): void
+    {
+        $fixture = \uniqid($this->getSide() . '-');
+
+        // The domain resolves to the instance, which every project on it shares, so
+        // that alone cannot say whose domain it is. Its owner published an ownership
+        // proof naming a different project, which settles it against this one.
+        $rule = $this->createAPIRule("{$fixture}.claimed.webapp.com");
+        $this->assertEquals(201, $rule['headers']['status-code']);
+        $this->assertEquals('unverified', $rule['body']['status']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['logs']);
+
+        $ruleId = $rule['body']['$id'];
+        $rule = $this->updateRuleStatus($ruleId);
+        $this->assertEquals(400, $rule['headers']['status-code']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['message']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertEquals(200, $rule['headers']['status-code']);
+        $this->assertEquals('unverified', $rule['body']['status']);
+
+        $this->cleanupRule($ruleId);
+    }
+
+    public function testContestedRuleRequiresOwnershipProof(): void
+    {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
+        $domain = \uniqid($this->getSide() . '-') . '.' . self::CONTESTED_ZONE;
+
+        $rule = $this->createAPIRule($domain);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $this->assertSame('verifying', $rule['body']['status']);
+        $ruleId = $rule['body']['$id'];
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+        $this->assertStringContainsString(Action::OWNERSHIP_PREFIX . $domain, $claim['body']['message']);
+        $this->assertStringContainsString($claimant['$id'], $claim['body']['message']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        // The A record still reaches the instance, but no longer says whose domain it is
+        $rule = $this->updateRuleStatus($ruleId);
+        $this->assertSame(400, $rule['headers']['status-code']);
+        $this->assertSame('rule_verification_failed', $rule['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $this->cleanupRule($ruleId);
+    }
+
+    public function testContestedRuleOfProvenHolderIsKept(): void
+    {
+        $claimant = $this->getProject(true);
+        $holderId = \sprintf(self::HOLDER_PROJECT, $this->getSide());
+        $this->setupFixedProject($holderId);
+        $domain = \uniqid($this->getSide() . '-') . '.' . \sprintf(self::HOLDER_PROOF_ZONE, $this->getSide());
+
+        try {
+            $rule = $this->createAPIRuleFor($holderId, $domain);
+            $this->assertSame(201, $rule['headers']['status-code']);
+            $this->assertSame('verifying', $rule['body']['status']);
+            $ruleId = $rule['body']['$id'];
+
+            $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+            $this->assertSame(409, $claim['headers']['status-code']);
+            $this->assertSame('rule_claim_required', $claim['body']['type']);
+            $this->assertStringContainsString(Action::OWNERSHIP_PREFIX . $domain, $claim['body']['message']);
+
+            $rule = $this->getRuleFor($holderId, $ruleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertNotContains(true, \array_column($this->getOwnershipRecords($rule['body']), 'required'));
+
+            $rule = $this->updateRuleStatusFor($holderId, $ruleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertSame('verifying', $rule['body']['status']);
+
+            $this->cleanupRuleFor($holderId, $ruleId);
+        } finally {
+            $this->cleanupFixedProject($holderId);
+        }
+    }
+
+    public function testContestedRuleIsTakenByProvenClaimant(): void
+    {
+        $claimantId = \sprintf(self::CLAIMANT_PROJECT, $this->getSide());
+        $domain = \uniqid($this->getSide() . '-') . '.' . \sprintf(self::CLAIMANT_PROOF_ZONE, $this->getSide());
+
+        $rule = $this->createAPIRule($domain);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['logs']);
+        $ruleId = $rule['body']['$id'];
+
+        $this->setupFixedProject($claimantId);
+
+        try {
+            $claim = $this->createAPIRuleFor($claimantId, $domain);
+            $this->assertSame(201, $claim['headers']['status-code']);
+            $this->assertSame('verifying', $claim['body']['status']);
+            $claimId = $claim['body']['$id'];
+
+            $rule = $this->getRule($ruleId);
+            $this->assertSame(404, $rule['headers']['status-code']);
+
+            $rule = $this->createAPIRule($domain);
+            $this->assertSame(409, $rule['headers']['status-code']);
+            $this->assertSame('rule_claim_required', $rule['body']['type']);
+
+            $claim = $this->getRuleFor($claimantId, $claimId);
+            $this->assertSame(200, $claim['headers']['status-code']);
+            $this->assertNotContains(true, \array_column($this->getOwnershipRecords($claim['body']), 'required'));
+
+            $this->cleanupRuleFor($claimantId, $claimId);
+        } finally {
+            $this->cleanupFixedProject($claimantId);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     */
+    private function assertOwnershipRequired(array $rule, string $domain, string $projectId): void
+    {
+        $records = $this->getOwnershipRecords($rule);
+        $this->assertCount(1, $records, 'Expected one TXT ownership record: ' . \json_encode($rule['records'] ?? []));
+        $this->assertSame($domain, $records[0]['name']);
+        $this->assertSame($projectId, $records[0]['expected']);
+        $this->assertTrue($records[0]['required']);
+        $this->assertNotSame('verified', $records[0]['status']);
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     * @return array<array<string, mixed>>
+     */
+    private function getOwnershipRecords(array $rule): array
+    {
+        return \array_values(\array_filter(
+            $rule['records'] ?? [],
+            fn (array $record): bool => $record['type'] === Action::OWNERSHIP_TYPE,
+        ));
     }
 
     public function testUpdateRuleVerificationWithSameDataUpdatesTimestamp(): void

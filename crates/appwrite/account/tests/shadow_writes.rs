@@ -1,0 +1,345 @@
+//! Dry runs of Account writes in shadow mode (`appwrite_core::shadow::DryRun`), from the current
+//! state, as the e2e client's tee makes them: before each write a live platform makes, a shadow
+//! platform over the same databases and cache is sent it as a dry run. The dry run answers as the
+//! write does and writes nothing: the databases, the cache and Redis are as they were, and no
+//! guard had anything to refuse. One account story walks every write route, each write building
+//! on the ones before it, as a client's would.
+
+mod support;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use appwrite_core::config::Config;
+use appwrite_core::platform::{DefaultHooks, Module, Platform};
+use appwrite_core::shadow::Shadow;
+use serde_json::{Value as Json, json};
+use support::{
+    ADA, Answer, Arguments, CY, Commands, CountingCache, EVE, effects, messages, platform_configured, pools,
+    recording_redis, remove_databases, rows, seed, send_json, settle,
+};
+use utopia_database::Database;
+
+/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+const SHADOW_KEY: &str = "shadow-key";
+
+/// The headers of a dry run from the current state that asks for its effects.
+const DRY_RUN: [(&str, &str); 3] =
+    [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", SHADOW_KEY), ("x-appwrite-shadow-effects", "1")];
+
+/// The times a run takes as now, and what each run generates for itself, at any depth of an answer.
+const GENERATED: [&str; 12] = [
+    "$createdAt",
+    "$updatedAt",
+    "accessedAt",
+    "registration",
+    "passwordUpdate",
+    "expire",
+    "mfaUpdatedAt",
+    "secret",
+    "jwt",
+    "recoveryCodes",
+    "phrase",
+    "uri",
+];
+
+/// SMTP and an SMS provider, so the token routes send.
+fn senders(config: &mut Config) {
+    config.smtp_host = "maildev".to_owned();
+    config.sms_provider = "sms://user:secret@mock".to_owned();
+}
+
+/// The TOTP authenticator's current code, never in the last seconds of its step, so the dry run
+/// and the write check it within the same step.
+fn totp_code(secret: &str) -> String {
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    while now() % 30 > 24 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    appwrite_core::auth::totp::at(secret, now()).unwrap()
+}
+
+/// `json` with each value under a key of [`GENERATED`] replaced by its shape (what it is and how
+/// long), and every `ID::unique()` inside a string replaced by `<id>`.
+fn shaped(json: &Json) -> Json {
+    fn shape(json: &Json) -> Json {
+        match json {
+            Json::String(text) if text.is_empty() => json.clone(),
+            Json::String(text) => Json::String(format!("<{} characters>", text.len())),
+            Json::Array(items) => Json::Array(items.iter().map(shape).collect()),
+            Json::Object(fields) => Json::Object(fields.iter().map(|(k, v)| (k.clone(), shape(v))).collect()),
+            other => other.clone(),
+        }
+    }
+    match json {
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), if GENERATED.contains(&k.as_str()) { shape(v) } else { shaped(v) }))
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.iter().map(shaped).collect()),
+        Json::String(text) => Json::String(without_generated_ids(text)),
+        other => other.clone(),
+    }
+}
+
+/// `text` with each `ID::unique()` in it (20 lowercase hex characters between other characters)
+/// replaced by `<id>`.
+fn without_generated_ids(text: &str) -> String {
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    for c in text.chars().chain(std::iter::once('\0')) {
+        if hex(c) {
+            run.push(c);
+            continue;
+        }
+        out.push_str(if run.len() == 20 { "<id>" } else { &run });
+        run.clear();
+        if c != '\0' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The `name=value` of the session cookie `answer` set, for a `Cookie` header.
+fn session_cookie(answer: &Answer) -> String {
+    let cookies = answer.headers.get("set-cookie").map(String::as_str).unwrap_or_default();
+    let start = cookies.find("a_session_p1=").unwrap_or_else(|| panic!("no session cookie in {cookies}"));
+    cookies[start..].split(';').next().unwrap_or_default().to_owned()
+}
+
+/// A live platform and a shadow one over the same databases and cache, each with its own Redis.
+struct Rig {
+    platform_db: Database,
+    project_db: Database,
+    cache: Arc<CountingCache>,
+    live: Platform,
+    live_sent: Arguments,
+    shadowed: Platform,
+    shadow: Arc<Shadow>,
+    shadow_redis: Commands,
+    /// The write routes dry-run so far, as `METHOD /path/:param`.
+    checked: BTreeSet<String>,
+}
+
+impl Rig {
+    async fn new(test: &str, auths: &str) -> Rig {
+        let pools = pools(test).await;
+        let (platform_db, project_db) = seed(&pools, auths).await;
+        let cache = Arc::new(CountingCache::default());
+        let live_sent = Arguments::default();
+        let port = recording_redis(Commands::default(), live_sent.clone());
+        let hooks = || Arc::new(DefaultHooks);
+        let live = platform_configured(&pools, cache.clone(), port, None, "cloud", hooks(), senders)
+            .await
+            .module(&appwrite_account::Account);
+        let shadow = Arc::new(Shadow::new(SHADOW_KEY));
+        let shadow_redis = Commands::default();
+        let port = recording_redis(shadow_redis.clone(), Arguments::default());
+        let shadowed =
+            platform_configured(&pools, cache.clone(), port, Some(shadow.clone()), "cloud", hooks(), senders)
+                .await
+                .module(&appwrite_account::Account);
+        Rig {
+            platform_db,
+            project_db,
+            cache,
+            live,
+            live_sent,
+            shadowed,
+            shadow,
+            shadow_redis,
+            checked: BTreeSet::new(),
+        }
+    }
+
+    /// What the stores hold and were sent: the rows, the cache's writes and the Redis commands
+    /// that are not reads (a shadow reads the abuse counters).
+    async fn stores(&self) -> (String, usize, Vec<String>) {
+        let sent = effects(&self.shadow_redis).into_iter().filter(|c| !c.starts_with("GET ")).collect();
+        (rows(&self.platform_db, &self.project_db).await, self.cache.writes(), sent)
+    }
+
+    /// The dry run of `method target` as `route`, then the write itself: the same status and the
+    /// same answer but for what each generates, and nothing written by the dry run. Returns the
+    /// write's answer.
+    async fn write(
+        &mut self,
+        method: &str,
+        route: &str,
+        target: &str,
+        headers: &[(&str, &str)],
+        body: Option<Json>,
+        status: u16,
+    ) -> Answer {
+        let before = self.stores().await;
+        let mut marked = headers.to_vec();
+        marked.extend(DRY_RUN);
+        let dry_run = send_json(&self.shadowed, method, target, &marked, body.as_ref()).await;
+        settle().await;
+        assert_eq!(dry_run.status, 200, "{method} {target}: {}", dry_run.body);
+        let envelope = dry_run.body;
+        assert_eq!(envelope["mode"], "current", "{method} {target}");
+        assert_eq!(envelope["status"], status, "{method} {target}: {envelope}");
+        assert_eq!(self.stores().await, before, "{method} {target}: the dry run wrote");
+        assert_eq!(self.shadow.blocked_total(), 0, "{method} {target}: a guard refused a write");
+
+        let live = send_json(&self.live, method, target, headers, body.as_ref()).await;
+        settle().await;
+        assert_eq!(live.status, status, "{method} {target}: {}", live.body);
+        assert_eq!(shaped(&envelope["body"]), shaped(&live.body), "{method} {target}: the dry run answered otherwise");
+        let writes = envelope["effects"]["database"].as_array().map_or(0, Vec::len);
+        let writes_nothing =
+            matches!(route, "/v1/account/jwts" | "/v1/account/sessions/oauth2/callback/:provider/:projectId");
+        assert_eq!(writes == 0, writes_nothing, "{method} {target}: {}", envelope["effects"]);
+        self.checked.insert(format!("{method} {route}"));
+        live
+    }
+
+    /// The last job the live platform queued on `queue` (`v1-mails`).
+    fn queued(&self, queue: &str) -> Json {
+        let jobs = messages(&self.live_sent, "LPUSH", &format!("utopia-queue.queue.{queue}"));
+        jobs.last().unwrap_or_else(|| panic!("nothing was queued on {queue}"))["payload"].clone()
+    }
+}
+
+#[utopia_async::test]
+async fn every_account_write_dry_runs_as_the_write_it_precedes() {
+    // The story's future holds every write it awaits: on the heap, not the test thread's stack.
+    Box::pin(account_writes_story()).await;
+}
+
+async fn account_writes_story() {
+    let auths =
+        r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
+    let mut rig = Rig::new("shadow_writes", auths).await;
+
+    // A guest signs up and in, by every method.
+    let account =
+        json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery", "name": "Neo"});
+    rig.write("POST", "/v1/account", "/v1/account", &[], Some(account), 201).await;
+    let password = json!({"email": "neo@example.com", "password": "correct horse battery"});
+    let route = "/v1/account/sessions/email";
+    let neo = rig.write("POST", route, route, &[], Some(password), 201).await;
+    let neo = session_cookie(&neo);
+    let route = "/v1/account/sessions/anonymous";
+    let anonymous = rig.write("POST", route, route, &[], Some(json!({})), 201).await;
+    let anonymous = session_cookie(&anonymous);
+
+    let route = "/v1/account/tokens/email";
+    let token =
+        rig.write("POST", route, route, &[], Some(json!({"userId": "otp", "email": "otp@example.com"})), 201).await;
+    let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    let redeem = json!({"tokenId": token.body["$id"], "secret": code});
+    let route = "/v1/account/sessions/token";
+    rig.write("POST", route, route, &[], Some(redeem), 201).await;
+
+    let route = "/v1/account/tokens/magic-url";
+    rig.write("POST", route, route, &[], Some(json!({"userId": "mu", "email": "mu@example.com"})), 201).await;
+    let redirect = rig.queued("v1-mails")["variables"]["redirect"].as_str().unwrap().to_owned();
+    let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    let route = "/v1/account/sessions/magic-url";
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "mu", "secret": secret})), 201).await;
+
+    let route = "/v1/account/tokens/phone";
+    let token = rig.write("POST", route, route, &[], Some(json!({"userId": "ph", "phone": "+15550001111"})), 201).await;
+    let route = "/v1/account/sessions/phone";
+    rig.write("PUT", route, route, &[], Some(json!({"userId": token.body["$id"], "secret": "123456"})), 201).await;
+
+    // Neo proves and changes his addresses, then his password, and recovers it twice.
+    let me = [("cookie", neo.as_str())];
+    let route = "/v1/account/verifications/email";
+    rig.write("POST", route, route, &me, Some(json!({"url": "http://localhost/verify"})), 201).await;
+    let redirect = rig.queued("v1-mails")["variables"]["redirect"].as_str().unwrap().to_owned();
+    let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "neo", "secret": secret})), 200).await;
+    let route = "/v1/account/email";
+    let email = json!({"email": "neo2@example.com", "password": "correct horse battery"});
+    rig.write("PATCH", route, route, &me, Some(email), 200).await;
+    let route = "/v1/account/verifications/email/otp";
+    rig.write("POST", route, route, &me, Some(json!({})), 201).await;
+    let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "neo", "secret": code})), 200).await;
+    let route = "/v1/account/phone";
+    let phone = json!({"phone": "+15550002222", "password": "correct horse battery"});
+    rig.write("PATCH", route, route, &me, Some(phone), 200).await;
+    let route = "/v1/account/verifications/phone";
+    rig.write("POST", route, route, &me, Some(json!({})), 201).await;
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "neo", "secret": "654321"})), 200).await;
+    let route = "/v1/account/password";
+    let changed = json!({"password": "battery staple horse", "oldPassword": "correct horse battery"});
+    rig.write("PATCH", route, route, &me, Some(changed), 200).await;
+    let route = "/v1/account/recovery";
+    let recovery = json!({"email": "neo2@example.com", "url": "http://localhost/reset"});
+    rig.write("POST", route, route, &[], Some(recovery), 201).await;
+    let redirect = rig.queued("v1-mails")["variables"]["redirect"].as_str().unwrap().to_owned();
+    let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    let reset = json!({"userId": "neo", "secret": secret, "password": "horse battery staple"});
+    rig.write("PUT", route, route, &[], Some(reset), 200).await;
+    let route = "/v1/account/recovery/otp";
+    let token = rig.write("POST", route, route, &[], Some(json!({"email": "neo2@example.com"})), 201).await;
+    let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    let reset = json!({"tokenId": token.body["$id"], "secret": code, "password": "staple battery horse"});
+    rig.write("PUT", route, route, &[], Some(reset), 200).await;
+
+    // Ada changes her account.
+    let route = "/v1/account/name";
+    rig.write("PATCH", route, route, &[ADA], Some(json!({"name": "Admiral"})), 200).await;
+    let route = "/v1/account/prefs";
+    rig.write("PATCH", route, route, &[ADA], Some(json!({"prefs": {"theme": "light"}})), 200).await;
+    let route = "/v1/account/jwts";
+    rig.write("POST", route, route, &[ADA], None, 201).await;
+    let route = "/v1/account/identities/:identityId";
+    rig.write("DELETE", route, "/v1/account/identities/i1", &[ADA], None, 204).await;
+    let route = "/v1/account/mfa";
+    rig.write("PATCH", route, route, &[ADA], Some(json!({"mfa": true})), 200).await;
+    let route = "/v1/account/mfa/recovery-codes";
+    rig.write("POST", route, route, &[EVE], None, 201).await;
+    rig.write("PATCH", route, route, &[ADA], None, 200).await;
+    let route = "/v1/account/mfa/authenticators/:type";
+    rig.write("DELETE", route, "/v1/account/mfa/authenticators/totp", &[ADA], None, 204).await;
+    let enrolled = rig.write("POST", route, "/v1/account/mfa/authenticators/totp", &[ADA], Some(json!({})), 200).await;
+    let otp = totp_code(enrolled.body["secret"].as_str().unwrap());
+    rig.write("PUT", route, "/v1/account/mfa/authenticators/totp", &[ADA], Some(json!({"otp": otp})), 200).await;
+    let route = "/v1/account/mfa/challenges";
+    let challenge = rig.write("POST", route, route, &[ADA], Some(json!({"factor": "email"})), 201).await;
+    let otp = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    let completed = json!({"challengeId": challenge.body["$id"], "otp": otp});
+    rig.write("PUT", route, route, &[ADA], Some(completed), 200).await;
+    let route = "/v1/account/passkeys/:passkeyId";
+    rig.write("PATCH", route, "/v1/account/passkeys/k1", &[ADA], Some(json!({"name": "Laptop"})), 200).await;
+    rig.write("DELETE", route, "/v1/account/passkeys/k2", &[ADA], None, 204).await;
+
+    let route = "/v1/account/targets/push";
+    rig.write("POST", route, route, &[ADA], Some(json!({"targetId": "push1", "identifier": "token-1"})), 201).await;
+    let (route, target) = ("/v1/account/targets/:targetId/push", "/v1/account/targets/push1/push");
+    rig.write("PUT", route, target, &[ADA], Some(json!({"identifier": "token-2"})), 200).await;
+    rig.write("DELETE", route, target, &[ADA], None, 204).await;
+
+    // The provider sends a sign-in back through the form post callback.
+    let route = "/v1/account/sessions/oauth2/callback/:provider/:projectId";
+    let body = json!({"code": "abcdef", "state": "s"});
+    rig.write("POST", route, "/v1/account/sessions/oauth2/callback/mock/p1", &[], Some(body), 301).await;
+
+    // Sessions are extended and end, an account is blocked and another deleted.
+    let route = "/v1/account/sessions/:sessionId";
+    rig.write("PATCH", route, "/v1/account/sessions/current", &[ADA], None, 200).await;
+    rig.write("DELETE", route, "/v1/account/sessions/s2", &[ADA], None, 204).await;
+    rig.write("DELETE", "/v1/account/sessions", "/v1/account/sessions", &[ADA], None, 204).await;
+    let route = "/v1/account/status";
+    rig.write("PATCH", route, route, &[CY], Some(json!({"status": false})), 200).await;
+    rig.write("DELETE", "/v1/account", "/v1/account", &[("cookie", &anonymous)], None, 204).await;
+
+    // Every write route of the module was dry-run.
+    let writes: BTreeSet<String> = appwrite_account::Account
+        .routes()
+        .iter()
+        .filter(|route| route.method.as_str() != "GET")
+        .map(|route| format!("{} {}", route.method, route.path))
+        .collect();
+    assert_eq!(rig.checked, writes);
+    remove_databases("shadow_writes");
+}

@@ -1,6 +1,8 @@
 import { Calendar, Mail, MessageSquare, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
+import { getPlanBadgeColor } from '@/lib/utils/plan-badge'
 
 interface SuccessManager {
   name: string
@@ -40,7 +42,12 @@ export function EnterpriseSuccessManager({
           <h3 className="text-[15px] font-semibold text-foreground">
             {t('Your success team')}
           </h3>
-          <span className="rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] font-medium text-purple-600 dark:text-purple-300">
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-[10px] font-medium',
+              getPlanBadgeColor('custom'),
+            )}
+          >
             {t('Custom')}
           </span>
         </div>

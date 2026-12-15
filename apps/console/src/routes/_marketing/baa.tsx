@@ -21,7 +21,7 @@ export const Route = createFileRoute('/_marketing/baa')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: BaaPage,
 })

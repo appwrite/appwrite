@@ -124,8 +124,7 @@ export function View() {
         framework: site?.framework,
       }}
       deployments={[]}
-      deploymentDetailRoute="/projects/$projectId/sites/$siteId/deployments/$deploymentId"
-      listRoute="/projects/$projectId/sites/$siteId/"
+      resourceType="sites"
       onDelete={handleDelete}
       onCancelBuild={handleCancelBuild}
       onDownloadSource={handleDownloadSource}

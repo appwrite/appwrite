@@ -31,7 +31,7 @@ class Realtime extends MessagingAdapter
     // `functions.{functionId}` (suffixed to `functions.{functionId}.{action}`) but
     // never emits a bare `functions` channel — so subscribing to bare
     // `functions.{action}` is a silent no-op. Per-function filters
-    // (`functions.{functionId}.{action}`) are the supported form.
+    // (`functions.{functionId}.{action}`) are the supported form. `qrTokens` is the same.
     private const RESOURCE_LEAF_NAMES = [
         'documents',
         'rows',
@@ -41,7 +41,9 @@ class Realtime extends MessagingAdapter
         'account',
         'teams',
         'memberships',
-        'presences'
+        'presences',
+        'videos',
+        'qrTokens',
     ];
 
     // User events, after `users.{userId}`, that neither shape the user's roles nor
@@ -220,7 +222,7 @@ class Realtime extends MessagingAdapter
 
         // Recorded once by the connection handler or a presence write; every later (re)subscribe
         // keeps it, so a `subscribe` message after a presence message never drops the hold stash.
-        foreach (['authorization', 'sessionId', 'impersonatedUserId', 'impersonator', 'admin', 'expire', 'jwtExpire', 'presence', 'limits'] as $key) {
+        foreach (['authorization', 'sessionId', 'impersonatedUserId', 'impersonator', 'admin', 'expire', 'jwtExpire', 'presence', 'limits', 'closing'] as $key) {
             if (\array_key_exists($key, $existing)) {
                 $entry[$key] = $existing[$key];
             }
@@ -602,6 +604,30 @@ class Realtime extends MessagingAdapter
     }
 
     /**
+     * Connection IDs of every connection in a project that still holds a team's role.
+     * Deleting the team ends them so a reconnect rebuilds the roles without it, instead
+     * of the socket keeping the team role and its access until it happens to reconnect.
+     *
+     * @return array<int, mixed>
+     */
+    public function getTeamConnections(string $projectId, string $teamId): array
+    {
+        if ($teamId === '') {
+            return [];
+        }
+
+        $role = Role::team($teamId)->toString();
+        $connections = [];
+        foreach ($this->connections as $connectionId => $connection) {
+            if (($connection['projectId'] ?? null) === $projectId && \in_array($role, $connection['roles'] ?? [], true)) {
+                $connections[] = $connectionId;
+            }
+        }
+
+        return $connections;
+    }
+
+    /**
      * Sends an event to the Realtime Server
      * @param string $projectId
      * @param array $payload
@@ -647,6 +673,22 @@ class Realtime extends MessagingAdapter
      *
      * @return array<int|string, array> Map of connection IDs to matched query groups
      */
+    /**
+     * Marks a connection the server is closing. It stays subscribed until the transport reports
+     * the close and unsubscribe() runs, so getSubscribers() skips it until then.
+     */
+    public function markClosing(mixed $connection): void
+    {
+        if (isset($this->connections[$connection])) {
+            $this->connections[$connection]['closing'] = true;
+        }
+    }
+
+    public function isClosing(mixed $connection): bool
+    {
+        return $this->connections[$connection]['closing'] ?? false;
+    }
+
     public function getSubscribers(array $event): array
     {
         $receivers = [];
@@ -667,6 +709,10 @@ class Realtime extends MessagingAdapter
                 }
 
                 foreach ($subscriptionsByChannel[$channel] as $id => $subscriptions) {
+                    if ($this->isClosing($id)) {
+                        continue;
+                    }
+
                     $matched = [];
 
                     foreach ($subscriptions as $subscriptionId => $data) {
@@ -760,6 +806,11 @@ class Realtime extends MessagingAdapter
                 case 'teams':
                     if (isset($parts[1])) {
                         $scope['teamId'] = $parts[1];
+                    }
+                    break;
+                case 'videos':
+                    if (isset($parts[1])) {
+                        $scope['videoId'] = $parts[1];
                     }
                     break;
             }
@@ -990,7 +1041,10 @@ class Realtime extends MessagingAdapter
     {
         // Same as the REST API: a value count alone does not bound how long one value can be.
         foreach ((array) $queries as $query) {
-            if (\is_string($query) && \strlen($query) > APP_LIMIT_ARRAY_ELEMENT_SIZE) {
+            if (!\is_string($query)) {
+                throw new QueryException('A query must be a string.');
+            }
+            if (\strlen($query) > APP_LIMIT_ARRAY_ELEMENT_SIZE) {
                 throw new QueryException('A query must be at most ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long.');
             }
         }
@@ -1061,25 +1115,38 @@ class Realtime extends MessagingAdapter
      * @return array
      * @throws \Exception
      */
-    public static function fromPayload(string $event, Document $payload, ?Document $project = null, ?Document $database = null, ?Document $collection = null, ?Document $bucket = null): array
+    public static function fromPayload(string $event, Document $payload, ?Document $project = null, ?Document $database = null, ?Document $collection = null, ?Document $bucket = null, ?string $userId = null, ?string $teamId = null, ?string $membershipId = null): array
     {
         $channels = [];
         $roles = [];
         $permissionsChanged = false;
         $projectId = null;
+        // The part of a `users.{userId}.…` event after the id; set in the users case, where a
+        // dotted id spans more than one dot so part indices cannot delimit it.
+        $suffix = [];
         // TODO: add method here to remove all the magic index accesses
         $parts = explode('.', $event);
 
         switch ($parts[0]) {
             case 'users':
+                // A custom user id may contain dots, so it cannot be read from the split event
+                // name without truncating at the first dot (addressing another user's account).
+                // The authoritative id is the event's userId param; fall back to parts[1] only
+                // when it is absent (e.g. a direct caller that does not pass it).
+                $accountUserId = ($userId !== null && $userId !== '') ? $userId : ($parts[1] ?? '');
                 $channels[] = 'account';
-                $channels[] = 'account.' . $parts[1];
-                $roles = [Role::user(Id::custom($parts[1]))->toString()];
+                $channels[] = 'account.' . $accountUserId;
+                $roles = [Role::user(Id::custom($accountUserId))->toString()];
                 // Roles come from the user document (verification, labels, status,
                 // sessions), so the user's open connections re-resolve when it changes,
                 // as they already do for memberships.
                 $permissionsChanged = true;
-                $suffix = \array_slice($parts, 2);
+                // The suffix is what follows `users.{userId}.`; slicing by dot count would
+                // mis-split a dotted id, so strip the known prefix instead.
+                $prefix = 'users.' . $accountUserId . '.';
+                $suffix = \str_starts_with($event, $prefix)
+                    ? \explode('.', \substr($event, \strlen($prefix)))
+                    : \array_slice($parts, 2);
                 foreach (self::USER_EVENTS_WITHOUT_ACCESS_CHANGE as $pattern) {
                     $segments = \explode('.', $pattern);
                     if (\count($segments) !== \count($suffix)) {
@@ -1094,9 +1161,16 @@ class Realtime extends MessagingAdapter
                     break;
                 }
                 break;
+            case 'qrTokens':
+                // The device waiting on a QR token is signed out, so anyone holding the token ID may listen. There is
+                // no bare `qrTokens` channel, which would show every sign-in of the project to any guest.
+                $channels[] = 'qrTokens.' . $parts[1];
+                $roles = [Role::any()->toString()];
+                break;
             case 'rules':
             case 'migrations':
-                // Rules and migrations carry project data, so only those who can read the project receive them.
+            case 'monitors':
+                // Rules, migrations and alerts carry project data, so only those who can read the project receive them.
                 $channels[] = 'console';
                 $channels[] = 'projects.' . $project->getId();
                 $projectId = 'console';
@@ -1118,24 +1192,41 @@ class Realtime extends MessagingAdapter
                 }
                 break;
             case 'teams':
-                if ($parts[2] === 'memberships') {
-                    $permissionsChanged = $parts[4] ?? false;
+                // Team and membership ids may contain dots, so they cannot be read from the
+                // split event name without truncating at the first dot (authorizing on another
+                // team's role). Take the id from the event params or the payload, accepting it
+                // only when the event name actually starts with it; fall back to parts[1].
+                $eventTeamId = self::idFromEvent($event, 'teams.', [
+                    $teamId,
+                    $payload->getAttribute('teamId'),
+                    $payload->getId(),
+                ]) ?? ($parts[1] ?? '');
+                $teamSuffix = self::suffixAfter($event, 'teams.' . $eventTeamId . '.', \array_slice($parts, 2));
+                $membershipSuffix = [];
+                if (($teamSuffix[0] ?? '') === 'memberships') {
+                    $teamRest = \implode('.', $teamSuffix);
+                    $eventMembershipId = self::idFromEvent($teamRest, 'memberships.', [
+                        $membershipId,
+                        $payload->getId(),
+                    ]) ?? ($teamSuffix[1] ?? '');
+                    $membershipSuffix = self::suffixAfter($teamRest, 'memberships.' . $eventMembershipId . '.', \array_slice($teamSuffix, 2));
+                    $permissionsChanged = $membershipSuffix[0] ?? false;
                     $channels[] = 'memberships';
-                    $channels[] = 'memberships.' . $parts[3];
+                    $channels[] = 'memberships.' . $eventMembershipId;
                 } else {
-                    $permissionsChanged = $parts[2] === 'create';
+                    $permissionsChanged = ($teamSuffix[0] ?? '') === 'create';
                     $channels[] = 'teams';
-                    $channels[] = 'teams.' . $parts[1];
+                    $channels[] = 'teams.' . $eventTeamId;
                 }
-                $roles = [Role::team(Id::custom($parts[1]))->toString()];
+                $roles = [Role::team(Id::custom($eventTeamId))->toString()];
                 // permissionsChanged makes the worker re-subscribe the member's connections with
                 // their current roles before matching, so after a delete team:{teamId} is no
                 // longer in the subscription tree for them. Address the delete to their user
                 // role too so they still receive it; teammates match the team role.
-                if ($parts[2] === 'memberships' && ($parts[4] ?? '') === 'delete') {
-                    $userId = $payload->getAttribute('userId', '');
-                    if (\is_string($userId) && $userId !== '') {
-                        $roles[] = Role::user(Id::custom($userId))->toString();
+                if (($teamSuffix[0] ?? '') === 'memberships' && ($membershipSuffix[0] ?? '') === 'delete') {
+                    $memberUserId = $payload->getAttribute('userId', '');
+                    if (\is_string($memberUserId) && $memberUserId !== '') {
+                        $roles[] = Role::user(Id::custom($memberUserId))->toString();
                     }
                 }
                 break;
@@ -1244,6 +1335,31 @@ class Realtime extends MessagingAdapter
                 $channels[] = 'presences.' . $parts[1];
                 $roles = $payload->getPermissionsByType(PermissionType::Read);
                 break;
+            case 'videos':
+                // Plain video event: `videos.{videoId}.{action}`
+                $channels[] = 'videos';
+                if (isset($parts[1])) {
+                    $channels[] = 'videos.' . $parts[1];
+                }
+                // Nested rendition/caption events:
+                // `videos.{videoId}.renditions.{renditionId}.{action}`
+                // `videos.{videoId}.captions.{captionId}.{action}`
+                if (isset($parts[2]) && \in_array($parts[2], ['renditions', 'captions'], true)) {
+                    $channels[] = 'videos.' . $parts[1] . '.' . $parts[2];
+                    if (isset($parts[3])) {
+                        $channels[] = 'videos.' . $parts[1] . '.' . $parts[2] . '.' . $parts[3];
+                    }
+                }
+                // Console subscribers listen on `console` and scope by `projects.{projectId}`,
+                // like deployments and executions.
+                $channels[] = 'console';
+                if ($project !== null && !$project->isEmpty()) {
+                    $channels[] = 'projects.' . $project->getId();
+                }
+                // Renditions and captions inherit the video's read permissions, which the
+                // publisher stamps onto the payload before it reaches Realtime.
+                $roles = $payload->getPermissionsByType(PermissionType::Read);
+                break;
         }
 
         // Action is the last segment for plain CRUD events (e.g. `documents.X.create`),
@@ -1263,12 +1379,13 @@ class Realtime extends MessagingAdapter
         // like `users.U.sessions.S.create` or `users.U.challenges.C.create` would
         // otherwise be suffixed as `account.create` — making a subscription to
         // `account.create` receive unrelated session/challenge/recovery/verification
-        // events. Restrict suffixing to top-level user events where the action sits
-        // at parts[2] (`users.U.create`, `users.U.update.email`, etc.).
+        // events. Restrict suffixing to top-level user events where the action is the first
+        // segment after the id (`users.U.create`, `users.U.update.email`, etc.). The parsed
+        // suffix is used rather than parts[2] so a dotted user id does not shift its position.
         if (
             $action !== null
             && $parts[0] === 'users'
-            && ($parts[2] ?? null) !== $action
+            && ($suffix[0] ?? null) !== $action
         ) {
             $action = null;
         }
@@ -1280,8 +1397,12 @@ class Realtime extends MessagingAdapter
                 $segCount = \count($segments);
                 $leafIsResource = \in_array($segments[$segCount - 1], self::RESOURCE_LEAF_NAMES, true);
                 $parentIsResource = $segCount >= 2 && \in_array($segments[$segCount - 2], self::RESOURCE_LEAF_NAMES, true);
+                // An account channel's id (the userId) may span several segments when it holds
+                // dots, pushing `account` out of the leaf/parent window; it is still suffixable.
+                // Team and membership channels are keyed on ids that may hold dots in the same way.
+                $isIdKeyedChannel = \in_array($segments[0], ['account', 'teams', 'memberships'], true);
 
-                if ($leafIsResource || $parentIsResource) {
+                if ($leafIsResource || $parentIsResource || $isIdKeyedChannel) {
                     $augmented[] = $channel. '.' .$action;
                 }
             }
@@ -1294,6 +1415,40 @@ class Realtime extends MessagingAdapter
             'permissionsChanged' => $permissionsChanged,
             'projectId' => $projectId,
         ];
+    }
+
+    /**
+     * Returns the first candidate id that the event name continues with after $prefix
+     * (followed by a dot or the end of the name), or null when none matches.
+     *
+     * @param array<mixed> $candidates
+     */
+    private static function idFromEvent(string $event, string $prefix, array $candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if (!\is_string($candidate) || $candidate === '') {
+                continue;
+            }
+            $head = $prefix . $candidate;
+            if ($event === $head || \str_starts_with($event, $head . '.')) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The segments of $event after $prefix, or $fallback when $event does not start with it.
+     *
+     * @param array<string> $fallback
+     * @return array<string>
+     */
+    private static function suffixAfter(string $event, string $prefix, array $fallback): array
+    {
+        return \str_starts_with($event, $prefix)
+            ? \explode('.', \substr($event, \strlen($prefix)))
+            : $fallback;
     }
 
     /**

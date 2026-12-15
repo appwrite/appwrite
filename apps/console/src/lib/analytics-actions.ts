@@ -1,3 +1,5 @@
+import type { SalesSource } from '@/lib/sales/contact-sales'
+
 /**
  * Curated analytics actions for low-cardinality, specific Plausible event names.
  *
@@ -17,17 +19,41 @@ export const ANALYTICS_ACTIONS = {
   'sidebar-collapse': 'Sidebar Collapse Clicked',
   'database-admin-nav-collapse': 'Database Admin Nav Collapse Clicked',
   'connect-project': 'Connect Project Clicked',
-  'connect-agent-mcp-cta': 'Connect Agent MCP CTA Clicked',
   'copy-connect-sdk-prompt': 'Connect SDK Prompt Copied',
+  'connect-tab-mcp': 'Connect MCP Tab Clicked',
+  'connect-tab-app': 'Connect SDK Tab Clicked',
+  'connect-tab-cli': 'Connect CLI Tab Clicked',
+  'connect-tab-skills': 'Connect Skills Tab Clicked',
+  'connect-tab-terraform': 'Connect Terraform Tab Clicked',
+  'connect-tab-s3': 'Connect S3 Tab Clicked',
   'copy-connect-agent-mcp-prompt': 'Connect Agent MCP Prompt Copied',
+  'agents-select-agent': 'Agents Agent Selected',
+  'agents-install-link': 'Agents Install Link Clicked',
+  'agents-copy-setup': 'Agents Setup Copied',
+  'agents-copy-try-prompt': 'Agents Try Prompt Copied',
   'header-create-menu': 'Header Create Menu Clicked',
   'feedback-open': 'Feedback Opened',
   'support-open': 'Support Opened',
   'notifications-open': 'Notifications Opened',
+  'notifications-beep-app-store': 'Notifications Beep App Store Clicked',
+  'notifications-beep-google-play': 'Notifications Beep Google Play Clicked',
+  'notifications-beep-dismiss': 'Notifications Beep Promotion Dismissed',
+  'monitors-beep-app-store': 'Monitors Beep App Store Clicked',
+  'monitors-beep-google-play': 'Monitors Beep Google Play Clicked',
+  'monitors-beep-dismiss': 'Monitors Beep Promotion Dismissed',
+  'create-monitor-beep-app-store': 'Create Monitor Beep App Store Clicked',
+  'create-monitor-beep-google-play': 'Create Monitor Beep Google Play Clicked',
+  'create-monitor-beep-dismiss': 'Create Monitor Beep Promotion Dismissed',
+  'beep-header-promo-phone': 'Beep Header Promo Phone Clicked',
+  'beep-header-promo-dismiss': 'Beep Header Promo Dismissed',
+  'beep-header-promo-app-store': 'Beep Header Promo App Store Clicked',
+  'beep-header-promo-google-play': 'Beep Header Promo Google Play Clicked',
+  'beep-header-promo-learn-more': 'Beep Header Promo Learn More Clicked',
   'ai-agent-open': 'AI Agent Opened',
-  'upgrade-clicked': 'Upgrade Clicked',
   'auth-sign-in': 'Sign In Clicked',
   'auth-sign-up': 'Sign Up Clicked',
+  'zero-claim': 'Zero Claim Clicked',
+  'account-menu-account': 'Account Menu Account Clicked',
   'header-console': 'Header Console Clicked',
   'header-home': 'Header Home Clicked',
   'header-docs': 'Header Docs Clicked',
@@ -72,6 +98,11 @@ export const ANALYTICS_ACTIONS = {
   'marketing-view-pricing': 'Marketing View Pricing Clicked',
   'home-start-project': 'Home Start Project Clicked',
   'home-view-docs': 'Home View Docs Clicked',
+  'home-agent-zero': 'Home Agent Zero Clicked',
+  'home-agent-zero-copy': 'Home Agent Zero Copy Clicked',
+  'home-mcp-connect': 'Home MCP Connect Clicked',
+  'home-console-open': 'Home Console Open Clicked',
+  'home-factory-station': 'Home Factory Station Clicked',
   'home-start-building': 'Home Start Building Clicked',
   'home-view-pricing': 'Home View Pricing Clicked',
   'home-join-init': 'Home Join Init Clicked',
@@ -82,12 +113,15 @@ export const ANALYTICS_ACTIONS = {
   'product-start-building': 'Product Start Building Clicked',
   'product-view-docs': 'Product View Docs Clicked',
   'product-view-pricing': 'Product View Pricing Clicked',
+  'product-app-store': 'Product App Store Clicked',
+  'product-google-play': 'Product Google Play Clicked',
   'alternative-start-building': 'Alternative Start Building Clicked',
   'alternative-view-pricing': 'Alternative View Pricing Clicked',
   'alternative-migrate': 'Alternative Migrate Clicked',
   'alternative-compare-other': 'Alternative Compare Other Clicked',
   'secret-start-building': 'Secret Campaign Start Building Clicked',
-  'secret-sticky-start-building': 'Secret Campaign Sticky Start Building Clicked',
+  'secret-sticky-start-building':
+    'Secret Campaign Sticky Start Building Clicked',
   'secret-read-docs': 'Secret Campaign Read Docs Clicked',
   'secret-open-files': 'Secret Campaign Open Files Clicked',
   'secret-source': 'Secret Campaign Source Clicked',
@@ -116,6 +150,13 @@ export const ANALYTICS_ACTIONS = {
   'for-agents-install-skills': 'For Agents Install Skills Clicked',
   'for-agents-connect-mcp': 'For Agents Connect MCP Clicked',
   'for-agents-view-docs': 'For Agents View Docs Clicked',
+  'for-agents-zero-docs': 'For Agents Zero Docs Clicked',
+  'for-agents-zero-page': 'For Agents Zero Page Clicked',
+  'zero-copy-command': 'Zero Copy Command Clicked',
+  'zero-copy-entry': 'Zero Copy Entry Clicked',
+  'zero-copy-prompt': 'Zero Copy Prompt Clicked',
+  'zero-open-agent': 'Zero Open Agent Clicked',
+  'zero-sign-up': 'Zero Sign Up Clicked',
 
   // Pricing page CTAs
   'pricing-start-free': 'Pricing Start Free Clicked',
@@ -125,11 +166,16 @@ export const ANALYTICS_ACTIONS = {
   'pricing-promo-start-free': 'Pricing Promo Start Free Clicked',
   'pricing-promo-start-start': 'Pricing Promo Start Start Clicked',
   'pricing-promo-start-pro': 'Pricing Promo Start Pro Clicked',
-  'pricing-promo-contact-enterprise': 'Pricing Promo Contact Enterprise Clicked',
+  'pricing-promo-contact-enterprise':
+    'Pricing Promo Contact Enterprise Clicked',
   'pricing-compare-start-free': 'Pricing Compare Start Free Clicked',
   'pricing-compare-start-start': 'Pricing Compare Start Start Clicked',
   'pricing-compare-start-pro': 'Pricing Compare Start Pro Clicked',
-  'pricing-compare-contact-enterprise': 'Pricing Compare Contact Enterprise Clicked',
+  'pricing-compare-contact-enterprise':
+    'Pricing Compare Contact Enterprise Clicked',
+  'pricing-ask-chatgpt': 'Pricing Ask ChatGPT Clicked',
+  'pricing-ask-claude': 'Pricing Ask Claude Clicked',
+  'pricing-copy-markdown': 'Pricing Copy Markdown Clicked',
 
   // Docs CTAs
   'docs-get-started': 'Docs Get Started Clicked',
@@ -137,8 +183,100 @@ export const ANALYTICS_ACTIONS = {
   'docs-mcp-cta': 'Docs MCP CTA Clicked',
   'docs-all-quick-starts': 'Docs All Quick Starts Clicked',
 
+  // Upgrade buttons: one action per button that opens the plan upgrade wizard.
+  // Every name ends in "Upgrade Clicked" so reports can match the whole set.
+  // Each id is used in exactly one file (tests/unit/upgrade-analytics.test.ts).
+  'header-upgrade': 'Header Upgrade Clicked',
+  'account-menu-upgrade': 'Account Menu Upgrade Clicked',
+  'support-upgrade': 'Support Panel Upgrade Clicked',
+  'plan-limit-banner-upgrade': 'Plan Limit Banner Upgrade Clicked',
+  'paused-project-upgrade': 'Paused Project Upgrade Clicked',
+  'usage-limit-project-upgrade': 'Usage Limit Project Upgrade Clicked',
+  'education-graduation-upgrade': 'Education Graduation Upgrade Clicked',
+  'education-join-upgrade': 'Education Join Upgrade Clicked',
+  'billing-upgrade': 'Billing Upgrade Clicked',
+  'billing-resource-upgrade': 'Billing Resource Upgrade Clicked',
+  'baa-upgrade': 'BAA Upgrade Clicked',
+  'member-limit-upgrade': 'Member Limit Upgrade Clicked',
+  'member-limit-reached-link-upgrade': 'Member Limit Reached Link Upgrade Clicked',
+  'member-limit-approaching-link-upgrade':
+    'Member Limit Approaching Link Upgrade Clicked',
+  'project-limit-upgrade': 'Project Limit Upgrade Clicked',
+  'project-limit-link-upgrade': 'Project Limit Link Upgrade Clicked',
+  'projects-usage-upgrade': 'Projects Usage Upgrade Clicked',
+  'projects-usage-details': 'Projects Usage Details Clicked',
+  'invite-members-upgrade': 'Invite Members Upgrade Clicked',
+  'buy-domain-upgrade': 'Buy Domain Upgrade Clicked',
+  'domain-checkout-upgrade': 'Domain Checkout Upgrade Clicked',
+  'transfer-domain-upgrade': 'Transfer Domain Upgrade Clicked',
+  'resource-limit-upgrade': 'Resource Limit Upgrade Clicked',
+  'resource-limit-reached-link-upgrade':
+    'Resource Limit Reached Link Upgrade Clicked',
+  'resource-limit-approaching-link-upgrade':
+    'Resource Limit Approaching Link Upgrade Clicked',
+  'chart-error-upgrade': 'Chart Error Upgrade Clicked',
+  'activity-retention-upgrade': 'Activity Retention Upgrade Clicked',
+  'log-retention-upgrade': 'Log Retention Upgrade Clicked',
+  'premium-geo-settings-upgrade': 'Premium Geo Settings Upgrade Clicked',
+  'premium-geo-usage-upgrade': 'Premium Geo Usage Upgrade Clicked',
+  'firewall-premium-geo-upgrade': 'Firewall Premium Geo Upgrade Clicked',
+  'mock-numbers-upgrade': 'Mock Numbers Upgrade Clicked',
+  'smtp-upgrade': 'SMTP Upgrade Clicked',
+  'backups-upgrade': 'Backups Upgrade Clicked',
+  'bucket-file-size-upgrade': 'Bucket File Size Upgrade Clicked',
+  'bucket-file-size-error-upgrade': 'Bucket File Size Error Upgrade Clicked',
+  'databases-empty-upgrade': 'Databases Empty State Upgrade Clicked',
+  'database-sidebar-upgrade': 'Database Sidebar Upgrade Clicked',
+  'create-database-backups-upgrade': 'Create Database Backups Upgrade Clicked',
+  'database-backup-policies-upgrade': 'Database Backup Policies Upgrade Clicked',
+  'database-wizard-type-upgrade': 'Database Wizard Type Upgrade Clicked',
+  'database-wizard-spec-upgrade': 'Database Wizard Spec Upgrade Clicked',
+  'database-wizard-spec-note-upgrade':
+    'Database Wizard Spec Note Upgrade Clicked',
+  'database-spec-dedicated-upgrade': 'Database Spec Dedicated Upgrade Clicked',
+  'database-spec-type-upgrade': 'Database Spec Type Upgrade Clicked',
+  'database-spec-note-upgrade': 'Database Spec Note Upgrade Clicked',
+  'postgres-spec-upgrade': 'Postgres Spec Upgrade Clicked',
+  'postgres-spec-note-upgrade': 'Postgres Spec Note Upgrade Clicked',
+  'mysql-spec-upgrade': 'MySQL Spec Upgrade Clicked',
+  'mysql-spec-note-upgrade': 'MySQL Spec Note Upgrade Clicked',
+  'site-build-spec-upgrade': 'Site Build Spec Upgrade Clicked',
+  'site-runtime-spec-upgrade': 'Site Runtime Spec Upgrade Clicked',
+  'function-build-spec-upgrade': 'Function Build Spec Upgrade Clicked',
+  'function-deployment-spec-upgrade': 'Function Deployment Spec Upgrade Clicked',
+  'function-create-manual-spec-upgrade':
+    'Function Create Manual Spec Upgrade Clicked',
+  'function-create-repository-spec-upgrade':
+    'Function Create Repository Spec Upgrade Clicked',
+  'function-create-template-spec-upgrade':
+    'Function Create Template Spec Upgrade Clicked',
+  'function-create-url-spec-upgrade': 'Function Create URL Spec Upgrade Clicked',
+  'function-cron-upgrade': 'Function Cron Upgrade Clicked',
+  'function-cron-locked-upgrade': 'Function Cron Locked Upgrade Clicked',
+  'function-interval-upgrade': 'Function Interval Upgrade Clicked',
+  'function-interval-below-minimum-upgrade':
+    'Function Interval Below Minimum Upgrade Clicked',
+  'function-runtime-spec-upgrade': 'Function Runtime Spec Upgrade Clicked',
+  'sandbox-spec-upgrade': 'Sandbox Spec Upgrade Clicked',
+  'credits-expiry-banner-upgrade': 'Credits Expiry Banner Upgrade Clicked',
+  'sso-addon-upgrade': 'SSO Addon Upgrade Clicked',
+  'sso-addon-toast-upgrade': 'SSO Addon Toast Upgrade Clicked',
+  'environments-upgrade': 'Environments Upgrade Clicked',
+  'environment-wizard-upgrade': 'Environment Wizard Upgrade Clicked',
+  'monitor-allowance-upgrade': 'Monitor Allowance Upgrade Clicked',
+  'monitor-limit-toast-upgrade': 'Monitor Limit Toast Upgrade Clicked',
+  'reviews-credits-upgrade': 'Reviews Credits Upgrade Clicked',
+  'auth-policies-upgrade': 'Auth Policies Upgrade Clicked',
+  'apex-domain-limit-upgrade': 'Apex Domain Limit Upgrade Clicked',
+  'site-analytics-upgrade': 'Site Analytics Upgrade Clicked',
+  'site-create-analytics-upgrade': 'Site Create Analytics Upgrade Clicked',
+  'analytics-property-limit-upgrade':
+    'Analytics Property Limit Upgrade Clicked',
+  'invite-members-dialog-upgrade': 'Invite Members Dialog Upgrade Clicked',
+
   // Upgrade / change-plan wizard
   'billing-change-plan': 'Billing Change Plan Clicked',
+  'delete-downgrade-instead': 'Delete Downgrade Instead Clicked',
   'upgrade-select-free': 'Upgrade Select Free Clicked',
   'upgrade-select-start': 'Upgrade Select Start Clicked',
   'upgrade-select-pro': 'Upgrade Select Pro Clicked',
@@ -148,6 +286,8 @@ export const ANALYTICS_ACTIONS = {
   'upgrade-enterprise-learn-more': 'Upgrade Enterprise Learn More Clicked',
   'upgrade-view-pricing': 'Upgrade View Pricing Clicked',
   'upgrade-cancel': 'Upgrade Cancel Clicked',
+  'upgrade-done-organization': 'Upgrade Done Organization Clicked',
+  'upgrade-done-billing': 'Upgrade Done Billing Clicked',
   'upgrade-submit': 'Upgrade Submit Clicked',
   'upgrade-create-org': 'Upgrade Create Org Clicked',
   'upgrade-add-payment': 'Upgrade Add Payment Clicked',
@@ -155,12 +295,42 @@ export const ANALYTICS_ACTIONS = {
   'upgrade-apply-coupon-confirm': 'Upgrade Apply Coupon Confirm Clicked',
   'upgrade-free-conflict-choice': 'Upgrade Free Conflict Choice Selected',
 
+  // Upgrade page lifecycle: sent from code, not clicks
+  // (src/hooks/use-upgrade-page-analytics.ts). Every `upgrade-*` id is an
+  // event on the upgrade page, so one report query can group them all.
+  'upgrade-page-viewed': 'Upgrade Page Viewed',
+  'upgrade-page-plan-selected': 'Upgrade Page Plan Selected',
+  'upgrade-page-payment-added': 'Upgrade Page Payment Method Added',
+  'upgrade-page-payment-failed': 'Upgrade Page Payment Method Failed',
+  'upgrade-page-coupon-applied': 'Upgrade Page Coupon Applied',
+  'upgrade-page-estimate-failed': 'Upgrade Page Estimate Failed',
+  'upgrade-page-submitted': 'Upgrade Page Submitted',
+  'upgrade-page-authentication': 'Upgrade Page Payment Authentication',
+  'upgrade-page-completed': 'Upgrade Page Completed',
+  'upgrade-page-failed': 'Upgrade Page Failed',
+  'upgrade-page-left': 'Upgrade Page Left',
+
+  // In-console sales links (see `SALES_SOURCES`)
+  'billing-contact-sales': 'Billing Contact Sales Clicked',
+  'settings-contact-sales': 'Settings Contact Sales Clicked',
+  'members-contact-sales': 'Members Contact Sales Clicked',
+  'backups-contact-sales': 'Backups Contact Sales Clicked',
+  'activity-contact-sales': 'Activity Contact Sales Clicked',
+  'videos-contact-sales': 'Videos Contact Sales Clicked',
+  'videos-gpu-dismiss': 'Videos GPU Upsell Dismissed',
+  'specs-contact-sales': 'Specifications Contact Sales Clicked',
+  'replicas-contact-sales': 'Replicas Contact Sales Clicked',
+  'compliance-contact-sales': 'Compliance Contact Sales Clicked',
+  'preview-domains-contact-sales': 'Preview Domains Contact Sales Clicked',
+  'support-contact-sales': 'Support Contact Sales Clicked',
+  'support-ticket-contact-sales': 'Support Ticket Contact Sales Clicked',
+
   // Console project sidebar
   'nav-sidebar-overview': 'Sidebar Overview Clicked',
   'nav-sidebar-apps': 'Sidebar Apps Clicked',
   'nav-sidebar-agents': 'Sidebar Agents Clicked',
   'nav-sidebar-api-keys': 'Sidebar API Keys Clicked',
-  'nav-sidebar-explorer': 'Sidebar Explorer Clicked',
+  'nav-sidebar-playground': 'Sidebar Playground Clicked',
   'nav-sidebar-auth': 'Sidebar Auth Clicked',
   'nav-sidebar-databases': 'Sidebar Databases Clicked',
   'nav-sidebar-storage': 'Sidebar Storage Clicked',
@@ -170,7 +340,6 @@ export const ANALYTICS_ACTIONS = {
   'nav-sidebar-sites': 'Sidebar Sites Clicked',
   'nav-sidebar-stores': 'Sidebar Stores Clicked',
   'nav-sidebar-activity': 'Sidebar Activity Clicked',
-  'nav-sidebar-realtime': 'Sidebar Realtime Clicked',
   'nav-sidebar-logs': 'Sidebar Logs Clicked',
   'nav-sidebar-usage': 'Sidebar Usage Clicked',
   'nav-sidebar-analytics': 'Sidebar Analytics Clicked',
@@ -210,13 +379,18 @@ export const ANALYTICS_ACTIONS = {
   'marketing-product-storage': 'Marketing Product Storage Clicked',
   'marketing-product-functions': 'Marketing Product Functions Clicked',
   'marketing-product-messaging': 'Marketing Product Messaging Clicked',
+  'marketing-product-videos': 'Marketing Product Videos Clicked',
   'marketing-product-realtime': 'Marketing Product Realtime Clicked',
   'marketing-product-sites': 'Marketing Product Sites Clicked',
   'marketing-product-domains': 'Marketing Product Domains Clicked',
   'marketing-product-analytics': 'Marketing Product Analytics Clicked',
+  'marketing-product-monitors': 'Marketing Product Monitors Clicked',
+  'marketing-product-beep': 'Marketing Product Beep Clicked',
   'marketing-product-firewall': 'Marketing Product Firewall Clicked',
+  'marketing-product-reviews': 'Marketing Product Reviews Clicked',
   'marketing-product-advisor': 'Marketing Product Advisor Clicked',
   'marketing-product-agent': 'Marketing Product Agent Clicked',
+  'marketing-product-zero': 'Marketing Product Zero Clicked',
 
   // Docs nav
   'docs-audience-developers': 'Docs Audience Developers Clicked',
@@ -235,20 +409,36 @@ export const ANALYTICS_ACTIONS = {
 
   // Project settings
   'smtp-quick-setup-resend': 'SMTP One-Click Setup Resend Clicked',
+  'smtp-quick-setup-bird': 'SMTP One-Click Setup Bird Clicked',
   'smtp-quick-setup-mailgun': 'SMTP One-Click Setup Mailgun Clicked',
-  'smtp-quick-setup-sendgrid': 'SMTP One-Click Setup SendGrid Clicked',
 
   // Messaging
   'messaging-quick-setup-resend': 'Messaging One-Click Setup Resend Clicked',
+  'messaging-quick-setup-bird': 'Messaging One-Click Setup Bird Clicked',
+  'messaging-quick-setup-bird-sms':
+    'Messaging One-Click Setup Bird SMS Clicked',
 
   // Resource creation
   'create-project': 'Create Project Clicked',
+  // Project-sized card at the end of a small organization's project grid
+  'new-project-card-create': 'New Project Card Create Clicked',
+  'new-project-card-upgrade': 'New Project Card Upgrade Clicked',
+  'project-activation-connect-sdk': 'Project Activation SDK Connect Clicked',
+  'project-activation-connect-mcp': 'Project Activation MCP Connect Clicked',
+  'project-activation-copy-mcp-prompt': 'Project Activation MCP Prompt Copied',
+  'project-activation-snooze': 'Project Activation Snoozed',
+  'project-activation-dismiss': 'Project Activation Dismissed',
   'create-organization': 'Create Organization Clicked',
   'create-database': 'Create Database Clicked',
   'postgres-promo-banner-try-now': 'PostgreSQL Promo Banner Try Now Clicked',
   'start-promo-banner-learn-more': 'Start Promo Banner Learn More Clicked',
   'product-hunt-banner-upvote': 'Product Hunt Banner Upvote Clicked',
-  'init-recap-promo-banner-view-recap': 'Init Recap Promo Banner View Recap Clicked',
+  'mcp1-launch-banner-try': 'MCP1 Launch Banner Try Clicked',
+  'terraform-promo-set-up': 'Terraform Promo Set Up Clicked',
+  'terraform-promo-docs': 'Terraform Promo Docs Clicked',
+  'terraform-promo-dismiss': 'Terraform Promo Dismissed',
+  'init-recap-promo-banner-view-recap':
+    'Init Recap Promo Banner View Recap Clicked',
   'native-oauth-promo-banner-open-settings':
     'Native OAuth Promo Banner Open Settings Clicked',
   'native-oauth-promo-banner-learn-more':
@@ -270,6 +460,8 @@ export const ANALYTICS_ACTIONS = {
   'firewall-spider-promo-modal-learn-more':
     'Firewall Spider Promo Modal Learn More Clicked',
   'firewall-spider-promo-sound': 'Firewall Spider Promo Sound Toggled',
+  'github-star-wizard-star': 'GitHub Star Wizard Star Clicked',
+  'github-star-wizard-skip': 'GitHub Star Wizard Skip Clicked',
   'create-table': 'Create Table Clicked',
   'create-row': 'Create Row Clicked',
   'create-bucket': 'Create Bucket Clicked',
@@ -293,6 +485,11 @@ export const ANALYTICS_ACTIONS = {
   'add-subscriber': 'Add Subscriber Clicked',
   'create-api-key': 'Create API Key Clicked',
   'create-org-api-key': 'Create Org API Key Clicked',
+  'create-email-domain': 'Create Email Domain Clicked',
+  'create-sso-provider': 'Create SSO Provider Clicked',
+  'require-sso': 'Require SSO Clicked',
+  'notify-sso-saml': 'Notify SSO SAML Clicked',
+  'open-team-sso-setup': 'Team SSO Setup Link Clicked',
   'create-webhook': 'Create Webhook Clicked',
   'add-project-domain': 'Add Project Domain Clicked',
   'add-platform': 'Add Platform Clicked',
@@ -316,7 +513,7 @@ const SIDEBAR_NAV_ACTIONS: Record<string, AnalyticsActionId> = {
   apps: 'nav-sidebar-apps',
   agents: 'nav-sidebar-agents',
   'api-keys': 'nav-sidebar-api-keys',
-  explorer: 'nav-sidebar-explorer',
+  playground: 'nav-sidebar-playground',
   auth: 'nav-sidebar-auth',
   databases: 'nav-sidebar-databases',
   storage: 'nav-sidebar-storage',
@@ -326,7 +523,6 @@ const SIDEBAR_NAV_ACTIONS: Record<string, AnalyticsActionId> = {
   sites: 'nav-sidebar-sites',
   stores: 'nav-sidebar-stores',
   activity: 'nav-sidebar-activity',
-  realtime: 'nav-sidebar-realtime',
   logs: 'nav-sidebar-logs',
   usage: 'nav-sidebar-usage',
   analytics: 'nav-sidebar-analytics',
@@ -343,13 +539,18 @@ const MARKETING_PRODUCT_ACTIONS: Record<string, AnalyticsActionId> = {
   storage: 'marketing-product-storage',
   functions: 'marketing-product-functions',
   messaging: 'marketing-product-messaging',
+  videos: 'marketing-product-videos',
   realtime: 'marketing-product-realtime',
   sites: 'marketing-product-sites',
   domains: 'marketing-product-domains',
   analytics: 'marketing-product-analytics',
+  monitors: 'marketing-product-monitors',
+  beep: 'marketing-product-beep',
   firewall: 'marketing-product-firewall',
+  reviews: 'marketing-product-reviews',
   advisor: 'marketing-product-advisor',
   agent: 'marketing-product-agent',
+  zero: 'marketing-product-zero',
 }
 
 const ORG_TAB_ACTIONS: Record<string, AnalyticsActionId> = {
@@ -381,6 +582,22 @@ const UPGRADE_PLAN_SELECT_ACTIONS: Record<string, AnalyticsActionId> = {
   'tier-2': 'upgrade-select-scale',
   enterprise: 'upgrade-select-enterprise',
   'tier-enterprise': 'upgrade-select-enterprise',
+}
+
+const CONTACT_SALES_ACTIONS: Record<SalesSource, AnalyticsActionId> = {
+  billing: 'billing-contact-sales',
+  settings: 'settings-contact-sales',
+  members: 'members-contact-sales',
+  backups: 'backups-contact-sales',
+  activity: 'activity-contact-sales',
+  specs: 'specs-contact-sales',
+  replicas: 'replicas-contact-sales',
+  compliance: 'compliance-contact-sales',
+  'preview-domains': 'preview-domains-contact-sales',
+  support: 'support-contact-sales',
+  'support-ticket': 'support-ticket-contact-sales',
+  'plan-picker': 'upgrade-contact-sales',
+  videos: 'videos-contact-sales',
 }
 
 /** Exact docs global-nav hrefs → curated actions (top-level section entries only). */
@@ -437,6 +654,12 @@ export function getUpgradePlanSelectAnalyticsAction(
     UPGRADE_PLAN_SELECT_ACTIONS[key] ??
     UPGRADE_PLAN_SELECT_ACTIONS[key.replace(/\s+/g, '-')]
   )
+}
+
+export function getContactSalesAnalyticsAction(
+  source: SalesSource,
+): AnalyticsActionId {
+  return CONTACT_SALES_ACTIONS[source]
 }
 
 export function getDocsNavAnalyticsAction(

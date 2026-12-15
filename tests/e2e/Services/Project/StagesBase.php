@@ -6,6 +6,7 @@ use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Utopia\Config\Config;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
 trait StagesBase
@@ -22,10 +23,12 @@ trait StagesBase
 
         $ids = array_column($response['body']['stages'], 'id');
         $this->assertContains('tablesDB.create', $ids);
+        $this->assertContains('vectorsDB.create', $ids);
         $this->assertContains('storage.createBucket', $ids);
         $this->assertContains('functions.create', $ids);
         $this->assertContains('cli.install', $ids);
         $this->assertContains('mcp.install', $ids);
+        $this->assertContains('app.request', $ids);
 
         foreach ($response['body']['stages'] as $stage) {
             $this->assertSame($stage['id'], $stage['sdk']);
@@ -196,6 +199,150 @@ trait StagesBase
         $this->assertSame(201, $response['headers']['status-code']);
 
         $this->awaitStage($projectId, 'teams.create', ONBOARDING_STATUS_COMPLETED);
+    }
+
+    public function testCreateVideoProfileCompletesStage(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $this->assertSame('pending', $this->getStage($projectId, 'project.createVideoProfile')['status']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/project/videos/profiles', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ], [
+            'profileId' => ID::unique(),
+            'name' => 'onboarding-' . ID::unique(),
+            'videoBitRate' => 1000000,
+            'audioBitRate' => 64000,
+            'width' => 640,
+            'height' => 360,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        $stage = $this->awaitStage($projectId, 'project.createVideoProfile', ONBOARDING_STATUS_COMPLETED);
+        $this->assertSame(ACTOR_TYPE_KEY_PROJECT, $stage['actorType']);
+        $this->assertSame('pending', $this->getStage($projectId, 'videos.create')['status']);
+    }
+
+    public function testCreateVectorsDBDatabaseCompletesStage(): void
+    {
+        $projectId = $this->getProject()['$id'];
+
+        $response = $this->client->call(Client::METHOD_POST, '/vectorsdb', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'databaseId' => Id::unique(),
+            'name' => 'Onboarding',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        $this->awaitStage($projectId, 'vectorsDB.create', ONBOARDING_STATUS_COMPLETED);
+    }
+
+    public function testCreateUsageMonitorCompletesStage(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $this->assertSame('pending', $this->getStage($projectId, 'monitors.createUsageMonitor')['status']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/monitors/usage', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ], [
+            'monitorId' => ID::unique(),
+            'name' => 'onboarding-' . ID::unique(),
+            'rules' => [Query::greaterThan('network.outbound', 1000000)->toString()],
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        $stage = $this->awaitStage($projectId, 'monitors.createUsageMonitor', ONBOARDING_STATUS_COMPLETED);
+        $this->assertSame(ACTOR_TYPE_KEY_PROJECT, $stage['actorType']);
+        $this->assertSame('pending', $this->getStage($projectId, 'monitors.createHttpMonitor')['status']);
+    }
+
+    public function testAppRequestIgnoresConsoleAndCompletesOnKeyRequest(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $this->assertSame('pending', $this->getStage($projectId, 'app.request')['status']);
+
+        // The Console team browsing the project is not the project's app talking to Appwrite.
+        $console = $this->client->call(Client::METHOD_GET, '/users', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-mode' => 'admin',
+        ]);
+        $this->assertSame(200, $console['headers']['status-code']);
+
+        $server = $this->client->call(Client::METHOD_GET, '/users', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertSame(200, $server['headers']['status-code']);
+
+        // A completed stage is never rewritten, so a key actor proves the Console call didn't count.
+        $stage = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+        $this->assertNotEmpty($stage['at']);
+        $this->assertSame(ACTOR_TYPE_KEY_PROJECT, $stage['actorType']);
+    }
+
+    public function testAppRequestSkipsFailedRequestsAndCompletesOnClientRequest(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        // A failed request doesn't count.
+        $failed = $this->client->call(Client::METHOD_GET, '/users/' . ID::unique(), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertSame(404, $failed['headers']['status-code']);
+
+        $ping = $this->client->call(Client::METHOD_GET, '/ping', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertSame(200, $ping['headers']['status-code']);
+
+        // A guest actor, not the key: the failed key request left the stage pending.
+        $stage = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+        $this->assertSame(ACTOR_TYPE_GUEST, $stage['actorType']);
+    }
+
+    public function testSkippingACompletedStageKeepsItCompleted(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $ping = $this->client->call(Client::METHOD_GET, '/ping', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertSame(200, $ping['headers']['status-code']);
+        $completed = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+
+        $response = $this->updateStage($projectId, 'app.request', true);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(ONBOARDING_STATUS_COMPLETED, $response['body']['status']);
+        $this->assertSame(ACTOR_TYPE_GUEST, $response['body']['actorType']);
+
+        $stage = $this->getStage($projectId, 'app.request');
+        $this->assertSame(ONBOARDING_STATUS_COMPLETED, $stage['status']);
+        $this->assertSame($completed['at'], $stage['at']);
     }
 
     public function testCreateProjectKeyFromConsoleCompletesStageOnPathProject(): void

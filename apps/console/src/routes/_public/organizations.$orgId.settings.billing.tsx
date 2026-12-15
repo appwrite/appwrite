@@ -6,6 +6,7 @@ import {
   organizationInvoicesQueryOptions,
   organizationQueryOptions,
   organizationPlanQueryOptions,
+  organizationInvoiceQueryOptions,
   organizationBillingAggregationQueryOptions,
   organizationCreditsQueryOptions,
   paymentMethodsQueryOptions,
@@ -15,9 +16,6 @@ import {
   canSeeOrganizationBilling,
   resolveOrganizationAccess,
 } from '@/lib/react-query/hooks'
-import {
-  DEFAULT_BILLING_PROJECTS_LIMIT,
-} from '@/lib/react-query/hooks/constants'
 
 const INVOICES_PER_PAGE = 5
 const CREDITS_PER_PAGE = 5
@@ -61,8 +59,28 @@ export const Route = createFileRoute(
     const billingAccess = await resolveOrganizationAccess(queryClient, orgId)
     const canFetchBillingInvoices = canSeeOrganizationBilling(billingAccess)
 
+    const plan = queryClient.ensureQueryData(
+      organizationPlanQueryOptions(orgId),
+    )
+
+    // Usage enriches saved charges, so it must not block billing navigation.
+    // Only organizations the summary reads it for: no invoice, or a plan whose
+    // invoice has no per-project lines.
+    const aggregationId = orgData?.billingAggregationId
+    if (canFetchBillingInvoices && aggregationId) {
+      const prefetchUsage = () =>
+        void queryClient.prefetchQuery(
+          organizationBillingAggregationQueryOptions(orgId, aggregationId),
+        )
+      if (!orgData.billingInvoiceId) prefetchUsage()
+      else
+        void plan.then((loaded) => {
+          if (!loaded?.usagePerProject) prefetchUsage()
+        }, prefetchUsage)
+    }
+
     await Promise.all([
-      queryClient.ensureQueryData(organizationPlanQueryOptions(orgId)),
+      plan,
       ...(canFetchBillingInvoices
         ? [
             queryClient.ensureQueryData(
@@ -76,15 +94,10 @@ export const Route = createFileRoute(
       ),
       queryClient.ensureQueryData(paymentMethodsQueryOptions()),
       queryClient.ensureQueryData(billingAddressesQueryOptions()),
-      ...(orgData?.billingAggregationId
+      ...(canFetchBillingInvoices && orgData?.billingInvoiceId
         ? [
             queryClient.ensureQueryData(
-              organizationBillingAggregationQueryOptions(
-                orgId,
-                orgData.billingAggregationId,
-                DEFAULT_BILLING_PROJECTS_LIMIT,
-                0,
-              ),
+              organizationInvoiceQueryOptions(orgId, orgData.billingInvoiceId),
             ),
           ]
         : []),

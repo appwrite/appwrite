@@ -2,9 +2,11 @@
 
 namespace Appwrite\Platform\Modules\Databases\Workers;
 
+use Appwrite\Alert\Monitors;
 use Appwrite\Event\Message\Database as DatabaseMessage;
+use Appwrite\Event\Message\StatsResources as StatsResourcesMessage;
+use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Realtime;
-use Exception;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -13,16 +15,18 @@ use Utopia\Database\Exception\Authorization;
 use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Exception\Restricted;
+use Utopia\Database\Exception\Schema;
 use Utopia\Database\Exception\Structure;
+use Utopia\Database\Exception\Unique;
 use Utopia\Database\Index as IndexObject;
 use Utopia\Database\Query;
 use Utopia\Database\Relationship;
-use Utopia\Database\SetType;
 use Utopia\Platform\Action;
 use Utopia\Query\OrderDirection;
 use Utopia\Query\Schema\ColumnType;
 use Utopia\Query\Schema\IndexType;
 use Utopia\Queue\Message;
+use Utopia\Queue\PermanentFailure;
 use Utopia\Span\Span;
 
 class Databases extends Action
@@ -45,6 +49,7 @@ class Databases extends Action
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
             ->inject('queueForRealtime')
+            ->inject('publisherForStatsResources')
             ->callback($this->action(...));
     }
 
@@ -54,15 +59,16 @@ class Databases extends Action
      * @param Database $dbForPlatform
      * @param Database $dbForProject
      * @param Realtime $queueForRealtime
+     * @param StatsResourcesPublisher|null $publisherForStatsResources
      * @return void
-     * @throws \Exception
+     * @throws PermanentFailure
      */
-    public function action(Message $message, Document $project, Database $dbForPlatform, Database $dbForProject, callable $getDatabasesDB, Realtime $queueForRealtime): void
+    public function action(Message $message, Document $project, Database $dbForPlatform, Database $dbForProject, callable $getDatabasesDB, Realtime $queueForRealtime, ?StatsResourcesPublisher $publisherForStatsResources = null): void
     {
         $payload = $message->getPayload();
 
         if (empty($payload)) {
-            throw new Exception('Missing payload');
+            throw new PermanentFailure('Missing payload');
         }
 
         $databaseMessage = DatabaseMessage::fromArray($payload);
@@ -89,10 +95,23 @@ class Databases extends Action
         Span::add('type', $type);
 
         if ($database->isEmpty()) {
-            throw new Exception('Missing database');
+            throw new PermanentFailure('Missing database');
         }
 
         Span::add('database.id', $database->getId());
+
+        if (\strval($type) === DATABASE_TYPE_DELETE_DATABASE) {
+            // Monitors scoped to the database go with it; their alert history stays.
+            (new Monitors($dbForPlatform))->deleteWatching($project, 'database', $database);
+
+            // The hourly sweep skips deleted resources, so zero the gauge or its last size keeps counting for 24h.
+            $publisherForStatsResources?->enqueue(new StatsResourcesMessage(
+                project: $project,
+                gauges: [
+                    ['metric' => METRIC_STORAGE, 'value' => 0, 'service' => 'databases', 'resourceType' => 'database', 'resourceId' => $database->getId()],
+                ],
+            ));
+        }
 
         match (\strval($type)) {
             DATABASE_TYPE_DELETE_DATABASE => $this->deleteDatabase($database, $dbForProject, $dbForDatabases),
@@ -101,7 +120,7 @@ class Databases extends Action
             DATABASE_TYPE_DELETE_ATTRIBUTE => $this->deleteAttribute($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_CREATE_INDEX => $this->createIndex($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_DELETE_INDEX => $this->deleteIndex($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
-            default => throw new Exception('No database operation for type: ' . \strval($type)),
+            default => throw new PermanentFailure('No database operation for type: ' . \strval($type)),
         };
     }
 
@@ -131,10 +150,10 @@ class Databases extends Action
         Realtime $queueForRealtime
     ): void {
         if ($collection->isEmpty()) {
-            throw new Exception('Missing collection/table');
+            throw new PermanentFailure('Missing collection/table');
         }
         if ($attribute->isEmpty()) {
-            throw new Exception('Missing attribute/column');
+            throw new PermanentFailure('Missing attribute/column');
         }
 
         $projectId = $project->getId();
@@ -185,7 +204,7 @@ class Databases extends Action
                 case ColumnType::Relationship->value:
                     $relatedCollection = $dbForProject->getDocument('database_' . $database->getSequence(), $options['relatedCollection']);
                     if ($relatedCollection->isEmpty()) {
-                        throw new DatabaseException('Collection/Table not found');
+                        throw new NotFound('Collection/Table not found');
                     }
 
                     $dbForDatabases->createRelationship('database_' . $database->getSequence() . '_collection_' . $collection->getSequence(), Relationship::fromArray([
@@ -240,6 +259,12 @@ class Databases extends Action
                 );
             }
 
+            if ($this->isRejection($e)) {
+                Span::add('database.attribute.rejected', $e->getMessage());
+
+                return;
+            }
+
             throw $e;
         } finally {
             if (! $relatedCollection->isEmpty()) {
@@ -272,10 +297,10 @@ class Databases extends Action
     private function deleteAttribute(Document $database, Document $collection, Document $attribute, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
     {
         if ($collection->isEmpty()) {
-            throw new Exception('Missing collection/table');
+            throw new PermanentFailure('Missing collection/table');
         }
         if ($attribute->isEmpty()) {
-            throw new Exception('Missing attribute/column');
+            throw new PermanentFailure('Missing attribute/column');
         }
 
         $projectId = $project->getId();
@@ -354,54 +379,13 @@ class Databases extends Action
                 throw $e;
             }
 
-            // The underlying database removes/rebuilds indexes when attribute is removed
-            // Update indexes table with changes
-            /** @var Document[] $indexes */
-            $indexes = $collection->getAttribute('indexes', []);
+            $this->syncIndexes($database, $collection, $dbForProject, $dbForDatabases);
 
-            foreach ($indexes as $index) {
-                /** @var string[] $attributes */
-                $attributes = $index->getAttribute('attributes');
-                $lengths = $index->getAttribute('lengths');
-                $orders = $index->getAttribute('orders');
+            if (!$relatedCollection->isEmpty() && $relatedCollection->getId() !== $collectionId) {
+                $related = $dbForProject->getDocument('database_' . $database->getSequence(), $relatedCollection->getId());
 
-                $found = \array_search($key, $attributes);
-
-                if ($found !== false) {
-                    $attributes = \array_values(\array_diff($attributes, [$attributes[$found]]));
-                    $lengths = \array_values(\array_diff($lengths, isset($lengths[$found]) ? [$lengths[$found]] : []));
-                    $orders = \array_values(\array_diff($orders, isset($orders[$found]) ? [$orders[$found]] : []));
-
-                    if (empty($attributes)) {
-                        $dbForProject->deleteDocument('indexes', $index->getId());
-                    } else {
-                        $index
-                            ->setAttribute('attributes', $attributes, SetType::Assign)
-                            ->setAttribute('lengths', $lengths, SetType::Assign)
-                            ->setAttribute('orders', $orders, SetType::Assign);
-
-                        $exists = false;
-                        foreach ($indexes as $existing) {
-                            if (
-                                $existing->getAttribute('key') !== $index->getAttribute('key')
-                                && $existing->getAttribute('attributes') === $index->getAttribute('attributes')
-                                && $existing->getAttribute('orders') === $index->getAttribute('orders')
-                            ) {
-                                $exists = true;
-                                break;
-                            }
-                        }
-
-                        if ($exists) {
-                            $this->deleteIndex($database, $collection, $index, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
-                        } else {
-                            $dbForProject->updateDocument('indexes', $index->getId(), new Document([
-                                'attributes' => $index->getAttribute('attributes'),
-                                'lengths' => $index->getAttribute('lengths'),
-                                'orders' => $index->getAttribute('orders'),
-                            ]));
-                        }
-                    }
+                if (!$related->isEmpty()) {
+                    $this->syncIndexes($database, $related, $dbForProject, $dbForDatabases);
                 }
             }
         } finally {
@@ -414,6 +398,49 @@ class Databases extends Action
             }
 
             $this->trigger($database, $collection, $project, $event, $queueForRealtime, $attribute);
+        }
+    }
+
+    private function syncIndexes(Document $database, Document $collection, Database $dbForProject, Database $dbForDatabases): void
+    {
+        $records = \array_filter(
+            $collection->getAttribute('indexes', []),
+            static fn (mixed $record): bool => $record instanceof Document && $record->getAttribute('status') === 'available',
+        );
+
+        if ($records === []) {
+            return;
+        }
+
+        $definition = $dbForDatabases->findCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence());
+
+        if ($definition === null) {
+            return;
+        }
+
+        $indexes = [];
+        foreach ($definition->indexes() as $index) {
+            $indexes[$index->key] = $index->toDocument();
+        }
+
+        foreach ($records as $record) {
+            $index = $indexes[$record->getAttribute('key')] ?? null;
+
+            if ($index === null) {
+                $dbForProject->deleteDocument('indexes', $record->getId());
+                continue;
+            }
+
+            $changes = [];
+            foreach (['attributes', 'lengths', 'orders'] as $field) {
+                if ($index->isSet($field) && $index->getAttribute($field) !== $record->getAttribute($field, [])) {
+                    $changes[$field] = $index->getAttribute($field);
+                }
+            }
+
+            if ($changes !== []) {
+                $dbForProject->updateDocument('indexes', $record->getId(), new Document($changes));
+            }
         }
     }
 
@@ -436,10 +463,10 @@ class Databases extends Action
     private function createIndex(Document $database, Document $collection, Document $index, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
     {
         if ($collection->isEmpty()) {
-            throw new Exception('Missing collection/table');
+            throw new PermanentFailure('Missing collection/table');
         }
         if ($index->isEmpty()) {
-            throw new Exception('Missing index');
+            throw new PermanentFailure('Missing index');
         }
 
         $projectId = $project->getId();
@@ -478,6 +505,12 @@ class Databases extends Action
                 $index->setAttribute('status', 'failed')
             );
 
+            if ($this->isRejection($e)) {
+                Span::add('database.index.rejected', $e->getMessage());
+
+                return;
+            }
+
             throw $e;
         } finally {
             $dbForProject->purgeCachedDocument('database_' . $database->getSequence(), $collectionId);
@@ -505,22 +538,33 @@ class Databases extends Action
     private function deleteIndex(Document $database, Document $collection, Document $index, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
     {
         if ($collection->isEmpty()) {
-            throw new Exception('Missing collection/table');
+            throw new PermanentFailure('Missing collection/table');
         }
         if ($index->isEmpty()) {
-            throw new Exception('Missing index');
+            throw new PermanentFailure('Missing index');
         }
 
         $projectId = $project->getId();
         $event = 'databases.[databaseId].collections.[collectionId].indexes.[indexId].delete';
         $key = $index->getAttribute('key');
-        $status = $index->getAttribute('status', '');
         $project = $dbForPlatform->getDocument('projects', $projectId);
 
         try {
-            if ($status !== 'failed') {
+            try {
                 $dbForDatabases->deleteIndex('database_' . $database->getSequence() . '_collection_' . $collection->getSequence(), $key);
+            } catch (NotFound $e) {
+                // An index the schema does not hold -- one that never finished creating, or one the schema
+                // lost while its document stayed behind -- is already in the state the delete asks for, so
+                // the document still goes. Recording it as stuck instead leaves the index undeletable: every
+                // retry takes this same path.
+                Span::add('database.index.not_found', $e->getMessage());
             }
+
+            $dbForProject->deleteDocument('indexes', $index->getId());
+            $index->setAttribute('status', 'deleted');
+        } catch (NotFound $e) {
+            Span::add('database.index.not_found', $e->getMessage());
+
             $dbForProject->deleteDocument('indexes', $index->getId());
             $index->setAttribute('status', 'deleted');
         } catch (\Throwable $e) {
@@ -543,15 +587,24 @@ class Databases extends Action
     }
 
     /**
-     * @param Document $database
-     * @param Database $dbForProject
-     * @param Database $dbForDatabases
-     * @return void
-     * @throws Exception
+     * Whether the database refused the attribute or index the customer asked for, rather than
+     * failing to build it: a definition that breaks the schema rules (row width, column or index
+     * count, index length, relationship), a unique index over rows that already repeat, or a
+     * table, related table or column that no longer exists. The failed status and its error are
+     * the job's result, and the job is acknowledged: every redelivery would fail identically
+     * while holding one of the queue's ack-pending slots for its whole backoff.
+     *
+     * Any other Duplicate (the column or index already exists) still fails the job: it points
+     * at a build left half done, which is ours to look at, not the customer's.
      */
+    private function isRejection(\Throwable $e): bool
+    {
+        return $e instanceof Schema || $e instanceof Unique || $e instanceof NotFound;
+    }
+
     protected function deleteDatabase(Document $database, Database $dbForProject, Database $dbForDatabases): void
     {
-        $this->deleteByGroup('database_' . $database->getSequence(), [], $dbForProject, function ($collection) use ($database, $dbForProject, $dbForDatabases) {
+        $this->deleteByGroup('database_' . $database->getSequence(), [], $dbForProject, function (Document $collection) use ($database, $dbForProject, $dbForDatabases): void {
             $this->deleteCollection($database, $collection, $dbForProject, $dbForDatabases);
         });
 
@@ -569,12 +622,12 @@ class Databases extends Action
      * @throws DatabaseException
      * @throws Restricted
      * @throws Structure
-     * @throws Exception
+     * @throws PermanentFailure
      */
     protected function deleteCollection(Document $database, Document $collection, Database $dbForProject, Database $dbForDatabases): void
     {
         if ($collection->isEmpty()) {
-            throw new Exception('Missing collection/table');
+            throw new PermanentFailure('Missing collection/table');
         }
 
         $collectionId = $collection->getId();
@@ -583,9 +636,6 @@ class Databases extends Action
 
         $dbForDatabases->deleteCollection('database_' . $databaseInternalId . '_collection_' . $collection->getSequence());
 
-        /**
-         * Related collections relating to current collection
-         */
         $this->deleteByGroup(
             'attributes',
             [
@@ -595,8 +645,22 @@ class Databases extends Action
                 Query::containsAny('options', ['"relatedCollection":"'. $collectionId .'"']),
             ],
             $dbForProject,
-            function ($attribute) use ($dbForProject, $dbForDatabases, $databaseInternalId) {
-                $dbForProject->purgeCachedDocument('database_' . $databaseInternalId, $attribute->getAttribute('collectionId'));
+            function (Document $attribute) use ($database, $collectionId, $dbForProject, $dbForDatabases, $databaseInternalId): void {
+                $owningCollectionId = $attribute->getAttribute('collectionId');
+
+                if ($owningCollectionId !== $collectionId) {
+                    $owningCollection = $dbForProject->getDocument('database_' . $databaseInternalId, $owningCollectionId);
+
+                    if (!$owningCollection->isEmpty()) {
+                        try {
+                            $this->syncIndexes($database, $owningCollection, $dbForProject, $dbForDatabases);
+                        } catch (\Throwable $e) {
+                            Span::add('database.collection.sync_indexes.error', $e->getMessage());
+                        }
+                    }
+                }
+
+                $dbForProject->purgeCachedDocument('database_' . $databaseInternalId, $owningCollectionId);
                 $dbForDatabases->purgeCachedCollection('database_' . $databaseInternalId . '_collection_' . $attribute->getAttribute('collectionInternalId'));
             }
         );
@@ -619,7 +683,6 @@ class Databases extends Action
      * @param Database $database
      * @param callable|null $callback
      * @return void
-     * @throws Exception
      */
     protected function deleteByGroup(string $collectionId, array $queries, Database $database, ?callable $callback = null): void
     {

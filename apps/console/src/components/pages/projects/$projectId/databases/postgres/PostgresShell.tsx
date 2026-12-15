@@ -14,6 +14,7 @@ import {
   type PostgresDatabaseHeaderSlotProps,
 } from './_components/PostgresDatabaseHeaderSlotContext'
 import { DedicatedDatabaseStatusHeaderAlert } from '../_components/DedicatedDatabaseStatusHeaderAlert'
+import { DedicatedDatabaseSafeguardsBanner } from '../_components/DedicatedDatabaseSafeguardsBanner'
 import { DatabaseOperationsLockProvider } from '../_components/DatabaseOperationsLockContext'
 import { NativeSidebarDatabaseBar } from '../_components/NativeSidebarDatabaseBar'
 import { SchemaTablesSidebar } from './SchemaTablesSidebar'
@@ -111,11 +112,7 @@ function PostgresShellLayout({
 }: PostgresShellLayoutProps) {
   const selectedTableId = databaseTab ? undefined : tableId
   const sqlHome = postgresNav({ projectId, databaseId }).sql()
-  useRedirectIfDedicatedDatabaseProvisioning(
-    database.status,
-    sqlHome.to,
-    sqlHome.params,
-  )
+  useRedirectIfDedicatedDatabaseProvisioning(database.status, sqlHome)
   const [databaseHeaderSlot, setDatabaseHeaderSlotState] =
     useState<PostgresDatabaseHeaderSlotProps>({})
   const setDatabaseHeaderSlot = useCallback(
@@ -173,6 +170,12 @@ function PostgresShellLayout({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <DedicatedDatabaseStatusHeaderAlert status={database.status} />
+      <DedicatedDatabaseSafeguardsBanner
+        projectId={projectId}
+        databaseId={databaseId}
+        database={database}
+        engine="postgresql"
+      />
       {showDesktopSidebar ? (
         <TableViewResizableLayout
           className="min-h-0 flex-1"

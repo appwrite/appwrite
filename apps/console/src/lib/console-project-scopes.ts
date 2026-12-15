@@ -20,6 +20,8 @@ import {
   Plug2,
   Bot,
   Video,
+  GitPullRequest,
+  Sparkles,
 } from 'lucide-react'
 
 export function isCloudEnvironment(): boolean {
@@ -82,6 +84,7 @@ function inferAccordionCategoryFromScopeId(scopeId: string): string {
     return 'Messaging'
   }
   if (/^videos\./.test(id)) return 'Videos'
+  if (/^reviews\./.test(id)) return 'Reviews'
   if (/^(sites|log)\./.test(id)) return 'Sites'
   if (/^presences\./.test(id)) return 'Presences'
   if (/^apps\./.test(id)) return 'Apps'
@@ -221,6 +224,9 @@ export function getScopeCategoryIcon(
   if (c.includes('analytics')) {
     return ANALYTICS_PRODUCT_ICON
   }
+  if (c === 'ai') {
+    return Sparkles
+  }
   const id = scopeId?.toLowerCase() ?? ''
   if (id) {
     if (/^(users|teams|sessions)\./.test(id)) return Users
@@ -247,12 +253,14 @@ export function getScopeCategoryIcon(
       return MessageSquare
     }
     if (/^videos\./.test(id)) return Video
+    if (/^reviews\./.test(id)) return GitPullRequest
     if (/^(sites|log)\./.test(id)) return Globe
     if (/^presences\./.test(id)) return UsersRound
     if (/^apps\./.test(id)) return Plug2
     if (/^advisor\./.test(id)) return ScanSearch
     if (/^proxy\./.test(id)) return Network
     if (/^analytics\./.test(id)) return ANALYTICS_PRODUCT_ICON
+    if (/^ai\./.test(id)) return Sparkles
     if (/^organization\./.test(id)) return Building2
     if (/^agent\./.test(id)) return Bot
   }

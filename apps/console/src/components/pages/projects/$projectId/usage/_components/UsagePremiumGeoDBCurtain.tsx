@@ -65,6 +65,9 @@ export function UsagePremiumGeoDBCurtain({
       <UpgradeCurtain
         isLocked
         orgId={organizationId}
+        analytics={
+          planSupportsPremiumGeoDB ? null : 'premium-geo-usage-upgrade'
+        }
         className={className}
         title={t('Premium Geo DB required')}
         message={t(

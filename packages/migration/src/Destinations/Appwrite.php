@@ -15,6 +15,7 @@ use Appwrite\Enums\Runtime;
 use Appwrite\Enums\SmtpEncryption;
 use Appwrite\Enums\StatusCode;
 use Appwrite\InputFile;
+use Appwrite\Models\Specification;
 use Appwrite\Query as AppwriteQuery;
 use Appwrite\Services\Functions;
 use Appwrite\Services\Messaging;
@@ -37,6 +38,7 @@ use Utopia\Database\Exception\Authorization as AuthorizationException;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Exception\Limit as LimitException;
 use Utopia\Database\Exception\Structure as StructureException;
+use Utopia\Database\Exception\Unique as UniqueException;
 use Utopia\Database\Format;
 use Utopia\Database\Id;
 use Utopia\Database\Index as UtopiaIndex;
@@ -79,6 +81,7 @@ use Utopia\Migration\Resources\Messaging\Subscriber;
 use Utopia\Migration\Resources\Messaging\Topic;
 use Utopia\Migration\Resources\Settings\Environment;
 use Utopia\Migration\Resources\Settings\Labels;
+use Utopia\Migration\Resources\Settings\Preferences;
 use Utopia\Migration\Resources\Settings\ProjectVariable;
 use Utopia\Migration\Resources\Settings\Protocols;
 use Utopia\Migration\Resources\Settings\Services as ServicesResource;
@@ -93,6 +96,7 @@ use Utopia\Migration\Resources\Templates\EmailTemplate;
 use Utopia\Migration\Transfer;
 use Utopia\Migration\Warning;
 use Utopia\Query\Schema\ColumnType;
+use Utopia\Query\Schema\IndexType;
 
 /**
  * @phpstan-type CollectionStructure array{
@@ -114,6 +118,11 @@ class Appwrite extends Destination
     private const VECTORSDB_EMBEDDINGS_KEY = 'embeddings';
 
     private const ERROR_BILLING_FEATURE_UNSUPPORTED = 'billing_feature_unsupported';
+
+    private const ERROR_ARGUMENT_INVALID = 'general_argument_invalid';
+
+    private const SPECIFICATIONS_BUILDS = 'builds';
+    private const SPECIFICATIONS_RUNTIMES = 'runtimes';
 
     /**
      * Variable keys become environment variable names at build and runtime, so
@@ -155,14 +164,22 @@ class Appwrite extends Destination
 
     protected string $key;
 
-    private Functions $functions;
+    protected Functions $functions;
     private Messaging $messaging;
     private Project $project;
     private Proxy $proxy;
-    private Sites $sites;
-    private Storage $storage;
+    protected Sites $sites;
+    protected Storage $storage;
     private Teams $teams;
     private Users $users;
+
+    /**
+     * Specifications the destination offers, by service and type, listed once per run. Null
+     * where they could not be listed.
+     *
+     * @var array<string, list<string>|null>
+     */
+    private array $specifications = [];
 
     /**
      * @var callable(UtopiaDocument $database): UtopiaDatabase
@@ -186,6 +203,11 @@ class Appwrite extends Destination
      * @var array<UtopiaDocument>
      */
     private array $rowBuffer = [];
+
+    /**
+     * @var array<Row>
+     */
+    private array $bufferedRows = [];
 
     /**
      * Overwrite-mode orphan tracking, keyed by (database, table). Orphans are
@@ -231,6 +253,7 @@ class Appwrite extends Destination
      * @param OnDuplicate $onDuplicate Behavior when a row with an existing $id is encountered.
      * @param (callable(Database $resource): string)|null $getDatabaseDSN Resolver for the destination's `_databases.database` value. Pass when the destination project's DSN differs from the source's, so the destination row carries its own DSN instead of inheriting the source's.
      * @param array<string, CollectionStructure> $collectionStructures Per-database-type metadata collection structures (e.g. `['vectorsdb' => ...]`), used instead of $collectionStructure when the imported database's type has an entry. Types with an entry also get type-specific metadata written (e.g. vectorsdb collection `dimension`).
+     * @param array<string>|null $scopes Scopes the migration was granted; imported API keys may hold no others. Null grants every scope.
      */
     public function __construct(
         string $project,
@@ -244,6 +267,7 @@ class Appwrite extends Destination
         protected OnDuplicate $onDuplicate = OnDuplicate::Fail,
         ?callable $getDatabaseDSN = null,
         protected array $collectionStructures = [],
+        protected ?array $scopes = null,
     ) {
         $this->projectId = $project;
         $this->endpoint = $endpoint;
@@ -326,6 +350,7 @@ class Appwrite extends Destination
     private function resetRunState(): void
     {
         $this->rowBuffer = [];
+        $this->bufferedRows = [];
         $this->orphansByTable = [];
         $this->processedTwoWayPairs = [];
         $this->provisioningDatabases = [];
@@ -425,6 +450,7 @@ class Appwrite extends Destination
             Resource::TYPE_PROJECT_VARIABLE,
             Resource::TYPE_PROJECT_PROTOCOLS,
             Resource::TYPE_PROJECT_LABELS,
+            Resource::TYPE_PROJECT_PREFERENCES,
             Resource::TYPE_PROJECT_SERVICES,
             Resource::TYPE_PROJECT_EMAIL_TEMPLATE,
             Resource::TYPE_PROJECT_ENVIRONMENT,
@@ -566,6 +592,7 @@ class Appwrite extends Destination
         }
 
         $total = \count($resources);
+        $records = [];
 
         foreach ($resources as $index => $resource) {
             $resource->setStatus(Resource::STATUS_PROCESSING);
@@ -607,8 +634,15 @@ class Appwrite extends Destination
                 $this->dbForPlatform->setPreserveDates(false);
             }
 
+            if (\in_array($responseResource->getName(), [Resource::TYPE_ROW, Resource::TYPE_DOCUMENT], true)) {
+                $records[] = $responseResource;
+                continue;
+            }
+
             $this->cache->update($responseResource);
         }
+
+        $this->cache->updateAll($records);
 
         $callback($resources);
     }
@@ -1062,13 +1096,19 @@ class Appwrite extends Destination
         $attributeMetaId = $this->attributeIndexMetaId($database, $table, $resource->getKey());
         if ($this->onDuplicate !== OnDuplicate::Fail) {
             $existingAttr = $this->dbForProject->getDocument(self::META_ATTRIBUTES, $attributeMetaId);
-            $action = $this->onDuplicate->resolveSchemaAction(
+            // Meta document without a schema column (run killed between the two writes): rebuild it whatever the timestamps or spec say.
+            $orphaned = !$existingAttr->isEmpty() && !\in_array(
+                $resource->getKey(),
+                \array_column($dbForDatabases->findCollection($this->tableCollectionId($database, $table))?->attributes() ?? [], 'key'),
+                true,
+            );
+            $action = $orphaned ? SchemaAction::Overwrite : $this->onDuplicate->resolveSchemaAction(
                 !$existingAttr->isEmpty(),
                 $updatedAt,
                 $existingAttr->getUpdatedAt(),
             );
             // Spec match → skip work. Create excluded; nothing on dest to match against.
-            if ($action !== SchemaAction::Create && $this->attributeSpecMatches($existingAttr, $resource, $type, $isRelationship)) {
+            if (!$orphaned && $action !== SchemaAction::Create && $this->attributeSpecMatches($existingAttr, $resource, $type, $isRelationship)) {
                 $action = SchemaAction::Skip;
             }
 
@@ -1078,7 +1118,7 @@ class Appwrite extends Destination
                     $resource->setStatus(Resource::STATUS_SKIPPED, 'Already exists on destination');
                     return false;
                 })(),
-                SchemaAction::Overwrite => ($isRelationship
+                SchemaAction::Overwrite => !$orphaned && ($isRelationship
                     ? $this->updateRelationshipInPlace($database, $table, $resource, $type, $updatedAt, $existingAttr, $dbForDatabases)
                     : $this->updateAttributeInPlace($database, $table, $resource, $type, $updatedAt, $existingAttr, $dbForDatabases))
                     ? true
@@ -1093,7 +1133,7 @@ class Appwrite extends Destination
             }
 
             if ($action === SchemaAction::Overwrite) {
-                $this->dropAttributeForRecreate($database, $table, $resource, $dbForDatabases, $existingAttr);
+                $this->dropAttributeForRecreate($database, $table, $resource, $dbForDatabases, $existingAttr, !$orphaned);
             }
         }
 
@@ -1135,12 +1175,13 @@ class Appwrite extends Destination
             ));
             return false;
         } catch (LimitException $e) {
-            $resource->setStatus(Resource::STATUS_ERROR, 'Attribute limit exceeded');
+            $message = $this->columnLimitMessage($e);
+            $resource->setStatus(Resource::STATUS_ERROR, $message);
             $this->addError(new Exception(
                 resourceName: $resource->getName(),
                 resourceGroup: $resource->getGroup(),
                 resourceId: $resource->getId(),
-                message: 'Attribute limit exceeded',
+                message: $message,
                 previous: $e,
             ));
             return false;
@@ -1200,12 +1241,13 @@ class Appwrite extends Destination
             } catch (LimitException $e) {
                 $this->dbForProject->deleteDocument(self::META_ATTRIBUTES, $column->getId());
 
-                $resource->setStatus(Resource::STATUS_ERROR, 'Attribute limit exceeded');
+                $message = $this->columnLimitMessage($e);
+                $resource->setStatus(Resource::STATUS_ERROR, $message);
                 $this->addError(new Exception(
                     resourceName: $resource->getName(),
                     resourceGroup: $resource->getGroup(),
                     resourceId: $resource->getId(),
-                    message: 'Attribute limit exceeded',
+                    message: $message,
                     previous: $e,
                 ));
                 return false;
@@ -1275,6 +1317,20 @@ class Appwrite extends Destination
         $this->syncVectorDimension($resource, $type, $database, $table);
 
         return true;
+    }
+
+    /**
+     * The only limits a column can hit are the destination table's own: how many
+     * columns it may hold, and the row width they add up to. Which of the two it
+     * was, and by how much, lives in the database library's message, and it is the
+     * only part the user can act on — so forward it rather than reporting the
+     * column count limit for both.
+     */
+    private function columnLimitMessage(LimitException $e): string
+    {
+        $message = \trim($e->getMessage());
+
+        return $message === '' ? 'Attribute limit exceeded' : $message;
     }
 
     /**
@@ -1447,13 +1503,21 @@ class Appwrite extends Destination
         // ceiling throws "Index limit reached" or "Invalid index" even though the net change is zero).
         if ($this->onDuplicate !== OnDuplicate::Fail) {
             $existingIdx = $this->dbForProject->getDocument(self::META_INDEXES, $indexMetaId);
-            $action = $this->onDuplicate->resolveSchemaAction(
+            $collectionId = $this->tableCollectionId($database, $table);
+            // Meta document without a schema index (run killed between the two writes, or the stuck-index bug
+            // fixed in appwrite/appwrite#15471): rebuild it whatever the timestamps or spec say.
+            $orphaned = !$existingIdx->isEmpty() && !\in_array(
+                $resource->getKey(),
+                \array_column($dbForDatabases->findCollection($collectionId)?->indexes() ?? [], 'key'),
+                true,
+            );
+            $action = $orphaned ? SchemaAction::Overwrite : $this->onDuplicate->resolveSchemaAction(
                 !$existingIdx->isEmpty(),
                 $updatedAt,
                 $existingIdx->getUpdatedAt(),
             );
             // Spec match → skip work. Create excluded; nothing on dest to match against.
-            if ($action !== SchemaAction::Create && $this->indexSpecMatches($existingIdx, $resource)) {
+            if (!$orphaned && $action !== SchemaAction::Create && $this->indexSpecMatches($existingIdx, $resource)) {
                 $action = SchemaAction::Skip;
             }
 
@@ -1471,7 +1535,9 @@ class Appwrite extends Destination
             }
 
             if ($action === SchemaAction::Overwrite) {
-                $dbForDatabases->deleteIndex($this->tableCollectionId($database, $table), $resource->getKey());
+                if (!$orphaned) {
+                    $dbForDatabases->deleteIndex($collectionId, $resource->getKey());
+                }
                 $this->dbForProject->deleteDocument(self::META_INDEXES, $indexMetaId);
                 $this->dbForProject->purgeCachedDocument($this->databaseCollectionId($database), $table->getId());
                 // Reload $table — in-memory copy still holds the dropped index, so IndexValidator below would over-count.
@@ -1554,6 +1620,26 @@ class Appwrite extends Destination
                     'orders' => $resource->getOrders(),
                 ]),
             );
+        } catch (UniqueException) {
+            // The source listed this index without enforcing it, or its rows could not be here.
+            // The rows are what was asked for, so they stay and the index is kept as failed.
+            $message = "Unique index '{$resource->getKey()}' was not created: rows already in the table violate it";
+
+            $this->dbForProject->updateDocument(self::META_INDEXES, $index->getId(), new UtopiaDocument([
+                'status' => 'failed',
+                'error' => $message,
+            ]));
+            $this->dbForProject->purgeCachedDocument($this->databaseCollectionId($database), $table->getId());
+
+            $resource->setStatus(Resource::STATUS_WARNING, $message);
+            $this->addWarning(new Warning(
+                $resource->getName(),
+                $resource->getGroup(),
+                $message,
+                $resource->getId(),
+            ));
+
+            return false;
         } catch (\Throwable $th) {
             $this->dbForProject->deleteDocument(self::META_INDEXES, $index->getId());
 
@@ -1634,6 +1720,7 @@ class Appwrite extends Destination
             '$id' => $resource->getId(),
             '$permissions' => $resource->getPermissions(),
         ], $data));
+        $this->bufferedRows[] = $resource;
 
         if ($isLast) {
             try {
@@ -1677,11 +1764,18 @@ class Appwrite extends Destination
                     }
                 }
                 $collectionId = $this->tableCollectionId($database, $table);
+                $existing = $this->onDuplicate === OnDuplicate::Fail
+                    ? $this->storedRowIds($dbForDatabases, $collectionId)
+                    : [];
 
                 try {
                     match ($this->onDuplicate) {
+                        // The write encodes the documents it is given, and a failed overwrite is written again from the buffer.
                         OnDuplicate::Overwrite => $dbForDatabases->skipRelationshipsExistCheck(
-                            fn () => $dbForDatabases->upsertDocuments($collectionId, $this->rowBuffer)
+                            fn () => $dbForDatabases->upsertDocuments($collectionId, \array_map(
+                                static fn (UtopiaDocument $document): UtopiaDocument => clone $document,
+                                $this->rowBuffer,
+                            ))
                         ),
                         OnDuplicate::Skip => $dbForDatabases->ignoreDuplicates(
                             fn () => $dbForDatabases->skipRelationshipsExistCheck(
@@ -1692,34 +1786,151 @@ class Appwrite extends Destination
                             fn () => $dbForDatabases->createDocuments($collectionId, $this->rowBuffer)
                         ),
                     };
-                } catch (DuplicateException $e) {
-                    $resource->setStatus(Resource::STATUS_ERROR, 'Document already exists');
-                    $this->addError(new Exception(
-                        resourceName: $resource->getName(),
-                        resourceGroup: $resource->getGroup(),
-                        resourceId: $resource->getId(),
-                        message: 'Document already exists',
-                        previous: $e,
-                    ));
-                    return false;
-                } catch (StructureException $e) {
-                    $resource->setStatus(Resource::STATUS_ERROR, $e->getMessage());
-                    $this->addError(new Exception(
-                        resourceName: $resource->getName(),
-                        resourceGroup: $resource->getGroup(),
-                        resourceId: $resource->getId(),
-                        message: $e->getMessage(),
-                        previous: $e,
-                    ));
-                    return false;
+                } catch (\Throwable $e) {
+                    if ($this->onDuplicate === OnDuplicate::Overwrite) {
+                        return $this->overwriteRowByRow($dbForDatabases, $collectionId);
+                    }
+
+                    try {
+                        $stored = \array_values(\array_diff($this->storedRowIds($dbForDatabases, $collectionId), $existing));
+                    } catch (\Throwable) {
+                        $stored = [];
+                    }
+                    $this->failBufferedRows($resource, $this->failureReason($dbForDatabases, $collectionId, $e), $e, $stored);
+
+                    return \in_array($resource->getId(), $stored, true);
                 }
+            } catch (\Throwable $e) {
+                $this->failBufferedRows($resource, $e->getMessage(), $e);
+
+                return false;
             } finally {
                 $this->rowBuffer = [];
+                $this->bufferedRows = [];
             }
         }
 
+        return true;
+    }
+
+    /**
+     * The buffered rows the destination holds. A bulk write is only as atomic as its adapter:
+     * without a transaction, the rows written before the one that failed stay stored. Read before
+     * the write as well, it tells those rows from the ones that were already there.
+     *
+     * @return array<string>
+     */
+    private function storedRowIds(UtopiaDatabase $dbForDatabases, string $collectionId): array
+    {
+        $ids = \array_map(static fn (Row $row): string => $row->getId(), $this->bufferedRows);
+        $stored = [];
+
+        foreach (\array_chunk($ids, \max(1, $dbForDatabases->getMaxQueryValues())) as $chunk) {
+            $documents = $dbForDatabases->getAuthorization()->skip(fn (): array => $dbForDatabases->find($collectionId, [
+                Query::equal('$id', $chunk),
+                Query::select(['$id']),
+                Query::limit(\count($chunk)),
+            ]));
+
+            foreach ($documents as $document) {
+                $stored[] = $document->getId();
+            }
+        }
+
+        return $stored;
+    }
+
+    /**
+     * A failed overwrite is written again one row at a time, up to the row that fails. No adapter
+     * says which rows a failed batch reached, and writing a row twice changes nothing, so every
+     * adapter ends where one without a transaction already was, with each row's outcome known.
+     */
+    private function overwriteRowByRow(UtopiaDatabase $dbForDatabases, string $collectionId): bool
+    {
+        $stored = [];
+
+        foreach ($this->rowBuffer as $position => $document) {
+            $row = $this->bufferedRows[$position];
+
+            try {
+                $dbForDatabases->skipRelationshipsExistCheck(
+                    fn () => $dbForDatabases->upsertDocuments($collectionId, [$document])
+                );
+            } catch (\Throwable $e) {
+                $this->failBufferedRows($row, $this->failureReason($dbForDatabases, $collectionId, $e), $e, $stored);
+
+                return false;
+            }
+
+            $stored[] = $row->getId();
+        }
 
         return true;
+    }
+
+    private function failureReason(UtopiaDatabase $dbForDatabases, string $collectionId, \Throwable $failure): string
+    {
+        return match (true) {
+            $failure instanceof UniqueException => $this->uniqueViolationMessage($dbForDatabases, $collectionId, $failure),
+            $failure instanceof DuplicateException => 'Document already exists',
+            default => $failure->getMessage(),
+        };
+    }
+
+    /**
+     * A row of a failed bulk write is an error unless the write stored it, not only the row the
+     * failure is reported against.
+     *
+     * @param array<string> $stored
+     */
+    private function failBufferedRows(Row $subject, string $reason, \Throwable $cause, array $stored = []): void
+    {
+        $count = \count($this->bufferedRows);
+        $lost = \array_filter($this->bufferedRows, static fn (Row $row): bool => !\in_array($row->getId(), $stored, true));
+        $message = match (true) {
+            $count === 1, $lost === [] => $reason,
+            \count($lost) === $count => "{$reason}: none of the {$count} rows in this batch were imported",
+            default => "{$reason}: " . \count($lost) . " of the {$count} rows in this batch were not imported",
+        };
+
+        foreach ($lost as $row) {
+            $row->setStatus(Resource::STATUS_ERROR, $message);
+        }
+
+        $this->addError(new Exception(
+            resourceName: $subject->getName(),
+            resourceGroup: $subject->getGroup(),
+            resourceId: $subject->getId(),
+            message: $message,
+            code: $cause->getCode(),
+            previous: $cause,
+        ));
+    }
+
+    /**
+     * Names the unique indexes the rows may have violated: the ones the adapter's error mentions,
+     * or every unique index of the table when the adapter does not say which.
+     */
+    private function uniqueViolationMessage(UtopiaDatabase $dbForDatabases, string $collectionId, UniqueException $error): string
+    {
+        $unique = [];
+        foreach ($dbForDatabases->findCollection($collectionId)?->indexes() ?? [] as $index) {
+            if ($index->type === IndexType::Unique) {
+                $unique[] = $index->key;
+            }
+        }
+
+        $detail = '';
+        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+            $detail .= $cause->getMessage();
+        }
+
+        $named = \array_values(\array_filter($unique, static fn (string $key): bool => \str_contains($detail, $key)));
+        $keys = $named === [] ? $unique : $named;
+
+        return $keys === []
+            ? 'Unique index violation'
+            : "Unique index violation on '" . \implode("', '", $keys) . "'";
     }
 
     /** Relationships route through deleteRelationship since deleteAttribute throws for relationship columns. */
@@ -1729,14 +1940,15 @@ class Appwrite extends Destination
         Column|Attribute $resource,
         UtopiaDatabase $dbForDatabases,
         UtopiaDocument $existingAttr,
+        bool $inSchema,
     ): void {
         $collectionId = $this->tableCollectionId($database, $table);
         $attributeMetaId = $this->attributeIndexMetaId($database, $table, $resource->getKey());
         $isRelationship = $resource->getType() === Column::TYPE_RELATIONSHIP;
 
-        if ($isRelationship) {
+        if ($inSchema && $isRelationship) {
             $dbForDatabases->deleteRelationship($collectionId, $resource->getKey());
-        } else {
+        } elseif ($inSchema) {
             $dbForDatabases->deleteAttribute($collectionId, $resource->getKey());
         }
 
@@ -2412,21 +2624,31 @@ class Appwrite extends Destination
                     default => throw new \Exception('Invalid Compression: ' . $resource->getCompression(), Exception::CODE_VALIDATION),
                 };
 
-                $response = $this->storage->createBucket(
-                    $resource->getId(),
-                    $resource->getBucketName(),
-                    $resource->getPermissions(),
-                    $resource->getFileSecurity(),
-                    $resource->getEnabled(),
-                    $resource->getMaxFileSize(),
-                    $resource->getAllowedFileExtensions(),
-                    $compression,
-                    $resource->getEncryption(),
-                    $resource->getAntiVirus(),
-                    $resource->getTransformations(),
-                    description: $resource->getDescription(),
-                    stripMetadata: $resource->getStripMetadata(),
-                );
+                try {
+                    $response = $this->createBucket($resource, $compression, $resource->getMaxFileSize());
+                } catch (AppwriteException $e) {
+                    if ($resource->getMaxFileSize() === null || $e->getType() !== self::ERROR_ARGUMENT_INVALID) {
+                        throw $e;
+                    }
+
+                    // The size is the one argument held to a limit of the destination, which a
+                    // bucket can outlive: its project moved to a plan that allows less, or the
+                    // destination is an instance configured for less. Created without one, the
+                    // bucket takes the destination's limit. A bucket refused for anything else
+                    // is refused again, and reported as it first was.
+                    try {
+                        $response = $this->createBucket($resource, $compression, null);
+                    } catch (AppwriteException) {
+                        throw $e;
+                    }
+
+                    $this->addWarning(new Warning(
+                        Resource::TYPE_BUCKET,
+                        Transfer::GROUP_STORAGE,
+                        'Bucket "' . $resource->getId() . '" allowed files of up to ' . $resource->getMaxFileSize() . ' bytes, more than this project allows, so it was imported with the limit of ' . $response->maximumFileSize . ' bytes.',
+                        $resource->getId(),
+                    ));
+                }
 
                 $resource->setId($response->id);
         }
@@ -2434,6 +2656,28 @@ class Appwrite extends Destination
         $resource->setStatus(Resource::STATUS_SUCCESS);
 
         return $resource;
+    }
+
+    /**
+     * @throws AppwriteException
+     */
+    private function createBucket(Bucket $resource, Compression $compression, ?int $maximumFileSize): \Appwrite\Models\Bucket
+    {
+        return $this->storage->createBucket(
+            $resource->getId(),
+            $resource->getBucketName(),
+            $resource->getPermissions(),
+            $resource->getFileSecurity(),
+            $resource->getEnabled(),
+            $maximumFileSize,
+            $resource->getAllowedFileExtensions(),
+            $compression,
+            $resource->getEncryption(),
+            $resource->getAntiVirus(),
+            $resource->getTransformations(),
+            description: $resource->getDescription(),
+            stripMetadata: $resource->getStripMetadata(),
+        );
     }
 
     /**
@@ -2697,14 +2941,19 @@ class Appwrite extends Destination
                     throw new \Exception('Invalid Runtime: ' . $resource->getRuntime(), Exception::CODE_VALIDATION, $e);
                 }
 
+                // Resolved once: the create below can run twice, and each specification the
+                // destination does not offer is warned about as it is resolved.
+                $buildSpecification = $this->specification($this->functions, self::SPECIFICATIONS_BUILDS, $resource, $resource->getBuildSpecification());
+                $runtimeSpecification = $this->specification($this->functions, self::SPECIFICATIONS_RUNTIMES, $resource, $resource->getRuntimeSpecification());
+
                 try {
-                    $this->createFunction($resource, $runtime, $resource->getInterval() ?: null);
+                    $this->createFunction($resource, $runtime, $resource->getInterval() ?: null, $buildSpecification, $runtimeSpecification);
                 } catch (AppwriteException $e) {
                     if ($resource->getInterval() === 0 || $e->getType() !== self::ERROR_BILLING_FEATURE_UNSUPPORTED) {
                         throw $e;
                     }
 
-                    $this->createFunction($resource, $runtime, null);
+                    $this->createFunction($resource, $runtime, null, $buildSpecification, $runtimeSpecification);
                     $this->addWarning(new Warning(
                         Resource::TYPE_FUNCTION,
                         Transfer::GROUP_FUNCTIONS,
@@ -2737,7 +2986,7 @@ class Appwrite extends Destination
     /**
      * @throws AppwriteException
      */
-    private function createFunction(Func $resource, Runtime $runtime, ?int $interval): void
+    private function createFunction(Func $resource, Runtime $runtime, ?int $interval, ?string $buildSpecification, ?string $runtimeSpecification): void
     {
         $this->functions->create(
             functionId: $resource->getId(),
@@ -2752,12 +3001,62 @@ class Appwrite extends Destination
             entrypoint: $resource->getEntrypoint(),
             commands: $resource->getCommands(),
             scopes: $resource->getScopes(),
-            buildSpecification: $resource->getBuildSpecification() ?: null,
-            runtimeSpecification: $resource->getRuntimeSpecification() ?: null,
+            buildSpecification: $buildSpecification,
+            runtimeSpecification: $runtimeSpecification,
             deploymentRetention: $resource->getDeploymentRetention(),
             interval: $interval,
             description: $resource->getDescription(),
         );
+    }
+
+    /**
+     * The specification to create a function or site with: the one it had, or none, which
+     * takes the destination's default, when the destination does not offer it.
+     *
+     * A function or site keeps its specification when the plan of its project changes, and
+     * one without a build specification builds on its runtime's, so a copy can carry one its
+     * destination refuses. That failed the function or site, and with it every variable and
+     * deployment it has. The destination names what it offers, so nothing is guessed from a
+     * refusal: a specification is left out only when the list was read and does not have it.
+     */
+    private function specification(Functions|Sites $service, string $type, Func|Site $resource, string $specification): ?string
+    {
+        if ($specification === '') {
+            return null;
+        }
+
+        $key = $service::class . ':' . $type;
+
+        if (!\array_key_exists($key, $this->specifications)) {
+            try {
+                $offered = [];
+                foreach ($service->listSpecifications($type)->specifications as $listed) {
+                    // The list also names what a higher plan unlocks, flagged disabled
+                    if ($listed instanceof Specification && $listed->enabled) {
+                        $offered[] = $listed->slug;
+                    }
+                }
+                $this->specifications[$key] = $offered;
+            } catch (AppwriteException) {
+                // Not listed for this key, or by this destination: the create answers for it
+                $this->specifications[$key] = null;
+            }
+        }
+
+        $offered = $this->specifications[$key];
+
+        if ($offered === null || \in_array($specification, $offered, true)) {
+            return $specification;
+        }
+
+        $this->addWarning(new Warning(
+            $resource->getName(),
+            $resource->getGroup(),
+            \ucfirst($resource->getName()) . ' "' . $resource->getId() . '" used the ' . ($type === self::SPECIFICATIONS_BUILDS ? 'build' : 'runtime') . ' specification "' . $specification . '", which this project\'s plan does not offer, so it was imported with the default.',
+            $resource->getId(),
+        ));
+
+        return null;
     }
 
     public function importBackupResource(Resource $resource): Resource
@@ -2889,23 +3188,11 @@ class Appwrite extends Destination
                     throw new \Exception('Invalid Build Runtime: ' . $resource->getBuildRuntime(), Exception::CODE_VALIDATION, $e);
                 }
 
-                $framework = match ($resource->getFramework()) {
-                    'analog' => Framework::ANALOG(),
-                    'angular' => Framework::ANGULAR(),
-                    'astro' => Framework::ASTRO(),
-                    'flutter', 'flutter-web' => Framework::FLUTTER(),
-                    'lynx' => Framework::LYNX(),
-                    'nextjs' => Framework::NEXTJS(),
-                    'nuxt' => Framework::NUXT(),
-                    'react' => Framework::REACT(),
-                    'react-native' => Framework::REACTNATIVE(),
-                    'remix' => Framework::REMIX(),
-                    'svelte-kit' => Framework::SVELTEKIT(),
-                    'tanstack-start' => Framework::TANSTACKSTART(),
-                    'vite' => Framework::VITE(),
-                    'vue' => Framework::VUE(),
-                    default => Framework::OTHER(),
-                };
+                try {
+                    $framework = Framework::from($resource->getFramework());
+                } catch (\InvalidArgumentException|\ValueError $e) {
+                    throw new \Exception('Invalid Framework: ' . $resource->getFramework(), Exception::CODE_VALIDATION, $e);
+                }
 
                 $adapter = match ($resource->getAdapter()) {
                     'static' => Adapter::STATIC(),
@@ -2927,8 +3214,8 @@ class Appwrite extends Destination
                     adapter: $adapter,
                     startCommand: $resource->getStartCommand() ?: null,
                     fallbackFile: $resource->getFallbackFile(),
-                    buildSpecification: $resource->getBuildSpecification() ?: null,
-                    runtimeSpecification: $resource->getRuntimeSpecification() ?: null,
+                    buildSpecification: $this->specification($this->sites, self::SPECIFICATIONS_BUILDS, $resource, $resource->getBuildSpecification()),
+                    runtimeSpecification: $this->specification($this->sites, self::SPECIFICATIONS_RUNTIMES, $resource, $resource->getRuntimeSpecification()),
                     deploymentRetention: $resource->getDeploymentRetention(),
                     scopes: $resource->getScopes(),
                     description: $resource->getDescription(),
@@ -3351,6 +3638,7 @@ class Appwrite extends Destination
                 $data['critical'] ?? null,
                 null,
                 $this->optionalString($data, 'channelId'),
+                \is_bool($data['mutableContent'] ?? null) ? $data['mutableContent'] : null,
             ),
             default => throw new \Exception('Unknown provider type: ' . $resource->getProviderType()),
         };
@@ -3472,6 +3760,10 @@ class Appwrite extends Destination
             case Resource::TYPE_PROJECT_LABELS:
                 /** @var Labels $resource */
                 $this->createLabels($resource);
+                break;
+            case Resource::TYPE_PROJECT_PREFERENCES:
+                /** @var Preferences $resource */
+                $this->createPreferences($resource);
                 break;
             case Resource::TYPE_PROJECT_SERVICES:
                 /** @var ServicesResource $resource */
@@ -3623,6 +3915,19 @@ class Appwrite extends Destination
             'projects',
             $this->projectId,
             new UtopiaDocument(['labels' => $labels]),
+        ));
+
+        $this->dbForPlatform->purgeCachedDocument('projects', $this->projectId);
+
+        return true;
+    }
+
+    protected function createPreferences(Preferences $resource): bool
+    {
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument(
+            'projects',
+            $this->projectId,
+            new UtopiaDocument(['prefs' => $resource->getPreferences()]),
         ));
 
         $this->dbForPlatform->purgeCachedDocument('projects', $this->projectId);
@@ -4002,6 +4307,7 @@ class Appwrite extends Destination
             'passwordPwned' => $resource->getPasswordPwned(),
             'passwordRotation' => $resource->getPasswordRotation(),
             'realtimeGuests' => $resource->getDenyRealtimeGuests(),
+            'accountDevices' => $resource->getAccountDevices(),
             'passkeyRpId' => $this->resolvePasskeyRpId($resource->getPasskeyRpId(), \is_array($auths) ? $this->optionalString($auths, 'passkeyRpId') ?? '' : ''),
         ];
         foreach ($reported as $key => $value) {
@@ -4050,6 +4356,17 @@ class Appwrite extends Destination
 
     protected function createApiKey(ApiKey $resource): bool
     {
+        // An imported key holds no scope the migration was not granted
+        if ($this->scopes !== null && !empty(\array_diff($resource->getScopes(), $this->scopes))) {
+            throw new Exception(
+                resourceName: $resource->getName(),
+                resourceGroup: $resource->getGroup(),
+                resourceId: $resource->getId(),
+                message: 'API key has scopes this migration was not granted',
+                code: Exception::CODE_UNAUTHORIZED,
+            );
+        }
+
         $existing = $this->dbForPlatform->findOne('keys', [
             Query::equal('resourceType', ['projects']),
             Query::equal('resourceInternalId', [$this->projectInternalId]),

@@ -27,6 +27,7 @@ class Get extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/prefs')
+            ->label('graphql.rust', true)
             ->desc('Get user preferences')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')
@@ -59,6 +60,9 @@ class Get extends Action
 
         $prefs = $user->getAttribute('prefs', []);
 
-        $response->dynamic(new Document($prefs), Response::MODEL_PREFERENCES);
+        $preferences = new Document();
+        $preferences->exchangeArray($prefs);
+
+        $response->dynamic($preferences, Response::MODEL_PREFERENCES);
     }
 }

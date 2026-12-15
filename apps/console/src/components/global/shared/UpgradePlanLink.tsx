@@ -2,11 +2,16 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { cn } from '@/lib/utils'
-import { analyticsAttrs } from '@/lib/analytics-actions'
+import {
+  analyticsAttrs,
+  type AnalyticsActionId,
+} from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 
 type UpgradePlanLinkProps = {
   orgId?: string | null
+  /** Distinct upgrade action for this link, e.g. `smtp-upgrade`. */
+  analytics: AnalyticsActionId
   children?: ReactNode
   className?: string
 }
@@ -17,6 +22,7 @@ type UpgradePlanLinkProps = {
  */
 export function UpgradePlanLink({
   orgId,
+  analytics,
   children = 'Upgrade your plan',
   className,
 }: UpgradePlanLinkProps) {
@@ -34,7 +40,7 @@ export function UpgradePlanLink({
         to="/upgrade"
         search={{ orgId }}
         className={linkClassName}
-        {...analyticsAttrs('upgrade-clicked')}
+        {...analyticsAttrs(analytics)}
       >
         {content}
       </Link>
@@ -45,7 +51,7 @@ export function UpgradePlanLink({
     <Link
       to="/upgrade"
       className={linkClassName}
-      {...analyticsAttrs('upgrade-clicked')}
+      {...analyticsAttrs(analytics)}
     >
       {content}
     </Link>

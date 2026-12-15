@@ -30,11 +30,12 @@ final class ConsoleConsoleClientTest extends Scope
         $this->assertIsString($response['body']['_APP_DOMAIN_TARGET_A']);
         $this->assertIsInt($response['body']['_APP_COMPUTE_BUILD_TIMEOUT']);
         $this->assertIsString($response['body']['_APP_DOMAIN_TARGET_AAAA']);
-        $this->assertIsString($response['body']['_APP_DOMAIN_TARGET_CAA']);
+        $this->assertSame('0 issue "digicert.com"', $response['body']['_APP_DOMAIN_TARGET_CAA']);
         $this->assertIsInt($response['body']['_APP_STORAGE_LIMIT']);
         $this->assertIsInt($response['body']['_APP_COMPUTE_SIZE_LIMIT']);
         $this->assertIsBool($response['body']['_APP_DOMAIN_ENABLED']);
         $this->assertIsBool($response['body']['_APP_VCS_ENABLED']);
+        $this->assertIsBool($response['body']['_APP_REVIEWS_ENABLED']);
         $this->assertIsString($response['body']['_APP_DOMAIN_SITES']);
         $this->assertIsString($response['body']['_APP_DOMAIN_FUNCTIONS']);
         $this->assertIsString($response['body']['_APP_OPTIONS_FORCE_HTTPS']);
@@ -103,8 +104,28 @@ final class ConsoleConsoleClientTest extends Scope
                 $this->assertIsString($parameter['example']);
                 $this->assertArrayHasKey('hint', $parameter);
                 $this->assertIsString($parameter['hint']);
+                $this->assertContains($parameter['type'], ['string', 'integer', 'boolean', 'array']);
+                $this->assertIsArray($parameter['values']);
+                $this->assertIsInt($parameter['max']);
             }
         }
+
+        $parameters = [];
+        foreach ($response['body']['oAuth2Providers'] as $provider) {
+            $parameters[$provider['$id']] = \array_column($provider['parameters'], null, '$id');
+        }
+        $this->assertEquals('array', $parameters['microsoft']['prompt']['type']);
+        $this->assertEquals(['none', 'login', 'consent', 'select_account'], $parameters['microsoft']['prompt']['values']);
+        $this->assertSame(1, $parameters['microsoft']['prompt']['max']);
+        $this->assertSame(1, $parameters['discord']['prompt']['max']);
+        $this->assertSame(3, $parameters['google']['prompt']['max']);
+        $this->assertSame(20, $parameters['google']['nativeClientIds']['max']);
+        $this->assertSame(20, $parameters['apple']['nativeClientIds']['max']);
+        $this->assertSame(0, $parameters['microsoft']['tenant']['max']);
+        $this->assertEquals('integer', $parameters['oidc']['maxAge']['type']);
+        $this->assertEquals('array', $parameters['google']['nativeClientIds']['type']);
+        $this->assertEquals([], $parameters['google']['nativeClientIds']['values']);
+        $this->assertEquals('string', $parameters['microsoft']['tenant']['type']);
 
         // GitHub provider has the expected metadata for clientId, including the hint
         $github = null;

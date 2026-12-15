@@ -110,7 +110,7 @@ function TraceColumn({
 function TracesVisual() {
   const t = useT()
   return (
-    <ProductVisualAura className="text-start">
+    <ProductVisualAura dots={false} className="text-start">
       <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
         {t('One pageview, default settings')}
       </p>

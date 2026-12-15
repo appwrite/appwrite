@@ -25,7 +25,11 @@ import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { sdk, getApiEndpoint } from '@/lib/appwrite/sdk'
-import { buildVcsAuthUrl, type VcsProviderId } from '@/lib/vcs/providers'
+import {
+  getRepositoryUrl,
+  buildVcsAuthUrl,
+  type VcsProviderId,
+} from '@/lib/vcs/providers'
 import { VCSReferenceType } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -103,6 +107,10 @@ export function CreateGitDeploymentModal({
   const installations = useMemo(
     () => installationsData?.installations ?? [],
     [installationsData?.installations],
+  )
+  const repositoryUrl = getRepositoryUrl(
+    repository,
+    installations.find((item) => item.$id === resource.installationId),
   )
   const { project } = useProject(projectId ?? undefined)
 
@@ -285,7 +293,7 @@ export function CreateGitDeploymentModal({
   const showRepoPicker = !hasLinkedRepo && !selectedRepositoryId
   const showNextSteps = hasLinkedRepo || selectedRepositoryId
 
-  const handleRepositorySelect = (repo: Models.ProviderRepositoryFramework) => {
+  const handleRepositorySelect = (repo: Models.ProviderRepository) => {
     setSelectedRepositoryId(repo.id)
     setSelectedRepoPushedAt(repo.pushedAt ?? null)
     setSelectedRepoDisplayName(
@@ -315,7 +323,9 @@ export function CreateGitDeploymentModal({
           </DialogDescription>
         </DialogHeader>
         <div className="border-t border-border" />
-        <div className="px-6 pb-4 pt-0 space-y-4">
+        {/* min-w-0: a grid item otherwise grows to its longest repository name
+            and spills out of the dialog */}
+        <div className="min-w-0 px-6 pb-4 pt-0 space-y-4">
           {showRepoPicker ? (
             <div>
               <Label className="text-[13px]">{t('Repository')}</Label>
@@ -363,9 +373,9 @@ export function CreateGitDeploymentModal({
                       <DateTooltip date={repository.pushedAt} />
                     </p>
                   )}
-                  {repository.url && (
+                  {repositoryUrl && (
                     <a
-                      href={repository.url}
+                      href={repositoryUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 link-neutral text-[12px] mt-1"
@@ -404,7 +414,7 @@ export function CreateGitDeploymentModal({
                 providerRepositoryId={providerRepositoryId}
                 value={branch}
                 onChange={setBranch}
-                label={t('Production branch')}
+                label={t('Branch')}
                 placeholder={t('Select branch')}
                 suppressInstallationError={!!installationErrorKind}
               />

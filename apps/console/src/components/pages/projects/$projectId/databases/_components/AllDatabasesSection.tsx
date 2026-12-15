@@ -8,7 +8,9 @@ import {
   useDedicatedDatabaseCardMetrics,
   useMergedDatabaseSpecifications,
   backupPoliciesQueryOptions,
+  coversDatabaseKind,
   dedicatedBackupPoliciesQueryOptions,
+  projectBackupPoliciesQueryOptions,
   dedicatedDatabaseByIdQueryOptions,
 } from '@/lib/react-query/hooks'
 import { type Models } from '@appwrite.io/console'
@@ -23,7 +25,7 @@ import {
   productDatabaseListLink,
   type DatabaseRouteKind,
 } from '@/lib/database-routes'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { AlertCircle, Database, Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -128,7 +130,7 @@ function isListedDatabaseTypeUnavailable(
 
 function databaseListDisabledState(
   db: Pick<DatabaseWithBackup, 'enabled' | 'apiType' | 'databaseType' | 'status'>,
-  dedicated: Models.DedicatedDatabase | undefined,
+  dedicated: Pick<Models.DedicatedDatabase, 'status'> | undefined,
   features: Parameters<typeof isDatabaseTypeFeatureEnabled>[1],
 ) {
   const typeUnavailable = isListedDatabaseTypeUnavailable(db, features)
@@ -684,30 +686,26 @@ export function AllDatabasesSection({
     return items
   }, [databases, listedDedicatedById])
 
-  const fetchedDedicatedQueries = useQueries({
+  const fetchedDedicated = useQueries({
     queries: missingDedicatedLookups.map(({ databaseId, source }) => ({
       ...dedicatedDatabaseByIdQueryOptions(projectId, databaseId, source),
       enabled: !!projectId && !!databaseId,
     })),
+    combine: (results) => results.map((query) => query.data),
   })
-
-  const fetchedDedicatedDataKey = fetchedDedicatedQueries
-    .map((query) => `${query.dataUpdatedAt}:${query.data?.$id ?? ''}`)
-    .join('|')
 
   const dedicatedById = useMemo(() => {
     const map = new Map<string, Models.DedicatedDatabase>()
     for (const [id, db] of listedDedicatedById) {
       map.set(id, db)
     }
-    for (const query of fetchedDedicatedQueries) {
-      if (query.data?.$id) map.set(query.data.$id, query.data)
+    for (const database of fetchedDedicated) {
+      if (database?.$id) map.set(database.$id, database)
     }
     return map
     // fetchedDedicatedDataKey tracks query result identity without depending on
     // the unstable useQueries array reference.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [listedDedicatedById, fetchedDedicatedDataKey])
+  }, [listedDedicatedById, fetchedDedicated])
 
   const nativeDedicatedOnPage = useMemo(() => {
     const seen = new Set<string>()
@@ -766,6 +764,11 @@ export function AllDatabasesSection({
     }),
   })
 
+  const projectBackupPolicyQuery = useQuery({
+    ...projectBackupPoliciesQueryOptions(projectId),
+    enabled: showBackups && !!projectId && productDatabasesOnPage.length > 0,
+  })
+
   const productHasBackupPolicyById = useMemo(() => {
     const map = new Map<string, boolean | null>()
     productDatabasesOnPage.forEach((db, index) => {
@@ -774,10 +777,32 @@ export function AllDatabasesSection({
         map.set(db.$id, null)
         return
       }
-      map.set(db.$id, (query.data?.policies?.length ?? 0) > 0)
+      if ((query.data?.policies?.length ?? 0) > 0) {
+        map.set(db.$id, true)
+        return
+      }
+      if (projectBackupPolicyQuery.isLoading || projectBackupPolicyQuery.isError) {
+        map.set(db.$id, null)
+        return
+      }
+      const dbKind = databaseRouteKindFromApiType(
+        db.apiType ?? db.databaseType,
+      )
+      map.set(
+        db.$id,
+        (projectBackupPolicyQuery.data?.policies ?? []).some((policy) =>
+          coversDatabaseKind(policy, dbKind),
+        ),
+      )
     })
     return map
-  }, [productBackupPolicyQueries, productDatabasesOnPage])
+  }, [
+    productBackupPolicyQueries,
+    productDatabasesOnPage,
+    projectBackupPolicyQuery.data,
+    projectBackupPolicyQuery.isError,
+    projectBackupPolicyQuery.isLoading,
+  ])
 
   const errorMessage = error ? getErrorMessage(error) : null
   const hasActiveFilters =

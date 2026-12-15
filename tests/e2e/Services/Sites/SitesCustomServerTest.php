@@ -447,6 +447,79 @@ final class SitesCustomServerTest extends Scope
         $this->cleanupSite($siteId);
     }
 
+    public function testVariablesIsolatedFromFunction(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', $headers, [
+            'functionId' => Id::unique(),
+            'name' => 'Isolated Function',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertSame(201, $function['headers']['status-code']);
+        $functionId = $function['body']['$id'];
+
+        $site = $this->client->call(Client::METHOD_POST, '/sites', $headers, [
+            'siteId' => Id::unique(),
+            'name' => 'Isolated Site',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './',
+            'fallbackFile' => '',
+        ]);
+        $this->assertSame(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'];
+
+        $functionVariable = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'FUNCTION_ONLY',
+            'value' => 'function-value',
+        ]);
+        $this->assertSame(201, $functionVariable['headers']['status-code']);
+
+        $siteVariable = $this->client->call(Client::METHOD_POST, '/sites/' . $siteId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'SITE_ONLY',
+            'value' => 'site-value',
+        ]);
+        $this->assertSame(201, $siteVariable['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $site = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId, $headers);
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($site['body']['vars'], 'key'), 'Site get returned variables of another resource');
+
+        $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $headers);
+        $this->assertSame(200, $function['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($function['body']['vars'], 'key'), 'Function get returned variables of another resource');
+
+        $variables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $variables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $sites = $this->client->call(Client::METHOD_GET, '/sites', $headers);
+        $this->assertSame(200, $sites['headers']['status-code']);
+        $this->assertSame(1, $sites['body']['total']);
+        $this->assertSame(['SITE_ONLY'], \array_column($sites['body']['sites'][0]['vars'], 'key'), 'Site list leaked a function variable or dropped its own');
+
+        $functions = $this->client->call(Client::METHOD_GET, '/functions', $headers);
+        $this->assertSame(200, $functions['headers']['status-code']);
+        $this->assertSame(1, $functions['body']['total']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($functions['body']['functions'][0]['vars'], 'key'), 'Function list leaked a site variable or dropped its own');
+    }
+
     public function testVariables(): void
     {
         $site = $this->createSite([
@@ -1149,6 +1222,15 @@ final class SitesCustomServerTest extends Scope
 
         $this->setupSiteDomain($siteId);
 
+        $secret = 'secret-' . \bin2hex(\random_bytes(8));
+        $variable = $this->createVariable($siteId, [
+            'variableId' => Id::unique(),
+            'key' => 'SECRET_FOR_TESTS',
+            'value' => $secret,
+            'secret' => true,
+        ]);
+        $this->assertEquals(201, $variable['headers']['status-code']);
+
         $deploymentId = $this->setupDeployment($siteId, [
             'code' => $this->packageSite('astro'),
             'activate' => 'true'
@@ -1157,12 +1239,26 @@ final class SitesCustomServerTest extends Scope
         // Build-time key (APPWRITE_SITE_API_KEY) can call the API with granted scopes
         $deployment = $this->getDeployment($siteId, $deploymentId);
         $this->assertEquals(200, $deployment['headers']['status-code']);
-        $this->assertStringContainsStringIgnoringCase('200 OK', $deployment['body']['buildLogs']);
-        $this->assertStringContainsStringIgnoringCase('"total":', $deployment['body']['buildLogs']);
-        $this->assertStringContainsStringIgnoringCase('"users":', $deployment['body']['buildLogs']);
+        $buildLogs = $deployment['body']['buildLogs'];
+        $this->assertStringContainsStringIgnoringCase('200 OK', $buildLogs);
+        $this->assertStringContainsStringIgnoringCase('"total":', $buildLogs);
+        $this->assertStringContainsStringIgnoringCase('"users":', $buildLogs);
 
-        $this->assertEquals(1, \preg_match('/KEY_FOR_TESTS=(\S+)/', $deployment['body']['buildLogs'], $matches));
-        $this->assertEphemeralKey($matches[1], ['users.read']);
+        // Neither the build key nor a secret variable printed by the build is stored in its logs
+        $this->assertStringContainsString('KEY_FOR_TESTS=***', (string) $buildLogs);
+        $this->assertStringNotContainsString(API_KEY_EPHEMERAL . '_ey', (string) $buildLogs);
+        $this->assertStringContainsString('SECRET_FOR_TESTS=***', (string) $buildLogs);
+        $this->assertStringNotContainsString($secret, (string) $buildLogs);
+
+        $marker = 'KEY_CLAIMS_FOR_TESTS=';
+        $start = \strpos((string) $buildLogs, $marker);
+        $this->assertNotFalse($start, 'The build must print the key claims');
+        $rest = \substr((string) $buildLogs, $start + \strlen($marker));
+        $encoded = \substr($rest, 0, \strspn($rest, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'));
+        $claims = \json_decode(\base64_decode(\strtr($encoded, '-_', '+/')), true);
+        $granted = Config::getParam('computeScopes', [])['sites'] ?? [];
+        $this->assertEquals($this->getProject()['$id'], $claims['projectId'] ?? null);
+        $this->assertEquals(\array_values(\array_unique(\array_merge(['users.read'], $granted))), $claims['scopes'] ?? null);
 
         // Runtime key (x-appwrite-key header) can call the API with granted scopes
         $domain = $this->getSiteDomain($siteId);
@@ -1537,6 +1633,76 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertEquals(400, $site['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $site['body']['type']);
+
+        $this->cleanupSite($siteId);
+    }
+
+    public function testUpdateSitePreservesOmittedSettings(): void
+    {
+        $site = $this->createSite([
+            'siteId' => Id::unique(),
+            'name' => 'Site Settings Test',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'enabled' => false,
+            'logging' => false,
+            'timeout' => 20,
+            'installCommand' => 'npm install',
+            'buildCommand' => 'npm run build',
+            'startCommand' => 'npm start',
+            'outputDirectory' => './dist',
+            'adapter' => 'static',
+            'fallbackFile' => '404.html',
+            'deploymentRetention' => 14,
+        ]);
+
+        $this->assertEquals(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'] ?? '';
+        $this->assertFalse($site['body']['enabled']);
+        $this->assertFalse($site['body']['logging']);
+        $this->assertEquals(20, $site['body']['timeout']);
+        $this->assertEquals('npm install', $site['body']['installCommand']);
+        $this->assertEquals('npm run build', $site['body']['buildCommand']);
+        $this->assertEquals('npm start', $site['body']['startCommand']);
+        $this->assertEquals('./dist', $site['body']['outputDirectory']);
+        $this->assertEquals('static', $site['body']['adapter']);
+        $this->assertEquals('404.html', $site['body']['fallbackFile']);
+        $this->assertEquals(14, $site['body']['deploymentRetention']);
+
+        // Perform a partial PUT update omitting those fields
+        $updated = $this->updateSite([
+            '$id' => $siteId,
+            'name' => 'Site Settings Updated',
+            'framework' => 'other',
+        ]);
+
+        $this->assertEquals(200, $updated['headers']['status-code']);
+        $this->assertEquals('Site Settings Updated', $updated['body']['name']);
+        $this->assertFalse($updated['body']['enabled']);
+        $this->assertFalse($updated['body']['logging']);
+        $this->assertEquals(20, $updated['body']['timeout']);
+        $this->assertEquals('npm install', $updated['body']['installCommand']);
+        $this->assertEquals('npm run build', $updated['body']['buildCommand']);
+        $this->assertEquals('npm start', $updated['body']['startCommand']);
+        $this->assertEquals('./dist', $updated['body']['outputDirectory']);
+        $this->assertEquals('static', $updated['body']['adapter']);
+        $this->assertEquals('404.html', $updated['body']['fallbackFile']);
+        $this->assertEquals(14, $updated['body']['deploymentRetention']);
+
+        // Assert values are preserved in the database
+        $fetched = $this->getSite($siteId);
+        $this->assertEquals(200, $fetched['headers']['status-code']);
+        $this->assertEquals('Site Settings Updated', $fetched['body']['name']);
+        $this->assertFalse($fetched['body']['enabled']);
+        $this->assertFalse($fetched['body']['logging']);
+        $this->assertEquals(20, $fetched['body']['timeout']);
+        $this->assertEquals('npm install', $fetched['body']['installCommand']);
+        $this->assertEquals('npm run build', $fetched['body']['buildCommand']);
+        $this->assertEquals('npm start', $fetched['body']['startCommand']);
+        $this->assertEquals('./dist', $fetched['body']['outputDirectory']);
+        $this->assertEquals('static', $fetched['body']['adapter']);
+        $this->assertEquals('404.html', $fetched['body']['fallbackFile']);
+        $this->assertEquals(14, $fetched['body']['deploymentRetention']);
 
         $this->cleanupSite($siteId);
     }
@@ -1925,6 +2091,67 @@ final class SitesCustomServerTest extends Scope
 
         $this->cleanupDeployment($siteId, $deploymentIdActive);
         $this->cleanupDeployment($siteId, $deploymentIdInactive);
+        $this->cleanupSite($siteId);
+    }
+
+    #[Retry(count: 3)]
+    public function testSiteStreaming(): void
+    {
+        $siteId = $this->setupSite([
+            'siteId' => Id::unique(),
+            'name' => 'Streaming site',
+            'framework' => 'astro',
+            'adapter' => 'ssr',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './dist',
+            'buildCommand' => 'npm run build',
+            'installCommand' => 'npm ci',
+            'fallbackFile' => '',
+        ]);
+
+        $this->setupDeployment($siteId, [
+            'code' => $this->packageSite('astro'),
+            'activate' => 'true',
+        ]);
+
+        $domain = $this->setupSiteDomain($siteId);
+
+        // Note when each piece of the page reaches the visitor.
+        $measure = function (string $path) use ($domain): array {
+            $body = '';
+            $arrivals = [];
+            $request = \curl_init('http://' . $domain . $path);
+            \curl_setopt_array($request, [
+                CURLOPT_HTTPHEADER => ['Accept-Encoding: identity'],
+                CURLOPT_TIMEOUT => 60,
+                CURLOPT_WRITEFUNCTION => function ($handle, string $chunk) use (&$body, &$arrivals): int {
+                    $body .= $chunk;
+                    foreach (['first', 'second', 'third'] as $text) {
+                        if (!isset($arrivals[$text]) && \str_contains($body, $text)) {
+                            $arrivals[$text] = \microtime(true);
+                        }
+                    }
+                    return \strlen($chunk);
+                },
+            ]);
+            \curl_exec($request);
+
+            return [\curl_getinfo($request, CURLINFO_RESPONSE_CODE), $arrivals];
+        };
+
+        // The page renders over 4s; buffered, every piece would arrive together at the end.
+        [$status, $arrivals] = $measure('/stream');
+        $this->assertSame(200, $status);
+        $this->assertCount(3, $arrivals);
+        $this->assertGreaterThan(1.5, $arrivals['second'] - $arrivals['first']);
+        $this->assertGreaterThan(1.5, $arrivals['third'] - $arrivals['second']);
+
+        // An error status stays buffered, so the proxy can still replace it with an error page.
+        [$status, $arrivals] = $measure('/stream?code=500');
+        $this->assertSame(500, $status);
+        $this->assertCount(3, $arrivals);
+        $this->assertLessThan(0.5, $arrivals['third'] - $arrivals['first']);
+
         $this->cleanupSite($siteId);
     }
 
@@ -3491,6 +3718,7 @@ final class SitesCustomServerTest extends Scope
 
         $apiKey = $this->createPreviewKey($deploymentDomain, $deploymentId);
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
@@ -3499,6 +3727,7 @@ final class SitesCustomServerTest extends Scope
         $this->assertGreaterThan($contentLength, $response['headers']['content-length']);
 
         $response = $proxyClient->call(Client::METHOD_GET, '/non-existing-path', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(404, $response['headers']['status-code']);
@@ -3545,6 +3774,7 @@ final class SitesCustomServerTest extends Scope
          * Test for SUCCESS
          */
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -3554,6 +3784,7 @@ final class SitesCustomServerTest extends Scope
          * Test for FAILURE
          */
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
             'x-appwrite-hostname' => $otherDomain,
         ]);
@@ -3562,6 +3793,7 @@ final class SitesCustomServerTest extends Scope
 
         $proxyClient->setEndpoint('http://' . $otherDomain);
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
         ]);
         $this->assertSame(301, $response['headers']['status-code']);
@@ -3587,9 +3819,9 @@ final class SitesCustomServerTest extends Scope
         return API_KEY_EPHEMERAL . '_' . $jwt->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'hostname' => $hostname,
+            'projectId' => $this->getProject()['$id'],
             'deploymentId' => $deploymentId,
             'hostnameOverride' => true,
-            'projectCheckDisabled' => true,
             'previewAuthDisabled' => true,
         ]);
     }
@@ -3688,6 +3920,13 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertNotSame($deploymentMd5, $buildMd5);
 
+        $unscoped = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/deployments/' . $deploymentId . '/download', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['users.read']),
+        ], ['type' => 'source']);
+        $this->assertSame(401, $unscoped['headers']['status-code']);
+
         // Range bounds are inclusive and an end past the last byte is clamped to it.
         $size = \strlen($response['body']);
 
@@ -3713,6 +3952,29 @@ final class SitesCustomServerTest extends Scope
         ]);
 
         $this->assertEquals(416, $rejected['headers']['status-code']);
+
+        // A plain tar keeps its format on download, whatever the extension's casing.
+        $tarPath = \sys_get_temp_dir() . '/appwrite-site-' . \uniqid('', true) . '.tar';
+        Console::execute((new Command('tar'))
+            ->flag('-cf')
+            ->argument($tarPath)
+            ->option('-C', \realpath(__DIR__ . '/../../../resources/sites/static-single-file'))
+            ->argument('.'), '', $this->stdout, $this->stderr);
+
+        $deployment = $this->createDeployment($siteId, [
+            'code' => new \CURLFile($tarPath, 'application/x-tar', 'code.TAR'),
+            'activate' => 'false',
+        ]);
+        \unlink($tarPath);
+
+        $this->assertEquals(202, $deployment['headers']['status-code']);
+        $deploymentId = $deployment['body']['$id'];
+        $this->waitDeploymentReady($siteId, $deploymentId);
+
+        $response = $this->getDeploymentDownload($siteId, $deploymentId, 'source');
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('application/x-tar', $response['headers']['content-type']);
+        $this->assertEquals('attachment; filename="' . $deploymentId . '-source.tar"', $response['headers']['content-disposition']);
 
         $this->cleanupSite($siteId);
     }
@@ -3901,6 +4163,15 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals(200, $site['headers']['status-code']);
         $this->assertEquals($deploymentId1, $site['body']['latestDeploymentId']);
         $this->assertEquals('ready', $site['body']['latestDeploymentStatus']);
+
+        $deployment = $this->deleteDeployment($siteId, $deploymentId1);
+        $this->assertEquals(204, $deployment['headers']['status-code']);
+
+        $site = $this->getSite($siteId);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertEmpty($site['body']['latestDeploymentId']);
+        $this->assertEmpty($site['body']['latestDeploymentCreatedAt']);
+        $this->assertEmpty($site['body']['latestDeploymentStatus']);
 
         $this->cleanupSite($siteId);
     }
@@ -4550,6 +4821,7 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals(301, $response['headers']['status-code']);
 
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->createPreviewKey($deploymentDomain, $deploymentId),
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
@@ -4593,6 +4865,7 @@ final class SitesCustomServerTest extends Scope
         // deployment is still building error page
         $apiKey = $this->createPreviewKey($deploymentDomain, $deploymentId);
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
@@ -4608,6 +4881,7 @@ final class SitesCustomServerTest extends Scope
 
         // deployment failed error page
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
@@ -4755,11 +5029,11 @@ final class SitesCustomServerTest extends Scope
             'framework' => 'other',
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['deploymentRetention']);
+        $this->assertSame(90, $response['body']['deploymentRetention']);
 
         $response = $this->getSite($siteIdToUpdate);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['deploymentRetention']);
+        $this->assertSame(90, $response['body']['deploymentRetention']);
 
         // Failed update flow
         $response = $this->updateSite([

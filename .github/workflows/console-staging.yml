@@ -54,9 +54,25 @@ jobs:
             digest_arm64: ${{ matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
         steps:
             - name: Checkout the repo
-              uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+                  # Full history without file contents, so the sitemap can date
+                  # each page by its last change. Only HEAD's files are fetched.
+                  fetch-depth: 0
+                  filter: blob:none
+
+            - name: Set up Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: 1.4
+                  # A deploy build must not restore a cache other runs can write.
+                  no-cache: true
+
+            # The image build has no .git, so the dates file goes in with the context.
+            - name: Record content dates for the sitemap
+              working-directory: apps/console
+              run: bun run generate:content-dates
 
             - name: Set up QEMU
               if: matrix.arch == 'arm64'
@@ -99,6 +115,8 @@ jobs:
                   # Other public configuration comes from the Helm chart at runtime.
                   build-args: |
                       "CDN_ORIGIN=https://cdn.appwrite.io"
+                      "SITES_PRERENDER_SCOPE=full"
+                      "SITES_PRERENDER_CONCURRENCY=4"
                       "VITE_APPWRITE_PROJECT_ID=${{ vars.VITE_APPWRITE_PROJECT_ID }}"
                       "VITE_COMPANY_NAME=${{ vars.VITE_COMPANY_NAME }}"
                       "VITE_CONTACT_SALES_URL=${{ vars.VITE_CONTACT_SALES_URL }}"
@@ -152,7 +170,7 @@ jobs:
             packages: read
         steps:
             - name: Checkout the repo
-              uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
@@ -206,7 +224,7 @@ jobs:
                   permission-contents: write
 
             - name: Checkout ${{ env.DECLARATIVE_REPOSITORY }}
-              uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 # zizmor: ignore[artipacked] the push below uses these credentials
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked] the push below uses these credentials
               with:
                   repository: ${{ env.DECLARATIVE_OWNER }}/${{ env.DECLARATIVE_REPOSITORY }}
                   token: ${{ steps.app-token.outputs.token }}

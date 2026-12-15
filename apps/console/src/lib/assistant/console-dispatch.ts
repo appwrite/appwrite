@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import type { UseNavigateResult } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   CONSOLE_REFRESH_SCOPE_KEYS,
@@ -13,7 +14,7 @@ import {
 } from '@/lib/assistant/console-protocol'
 
 export type ConsoleProtocolHandlers = {
-  setTheme: (theme: 'light' | 'dark' | 'system') => void
+  setTheme: (theme: 'light' | 'dark') => void
   navigate: (opts: {
     path: string
     hash?: string
@@ -25,13 +26,6 @@ export type ConsoleProtocolHandlers = {
   toggleTerminal: () => void
   refreshScopes: (scopes: string[]) => void | Promise<unknown>
 }
-
-type NavigateFn = (opts: {
-  to: string
-  params?: Record<string, string>
-  search?: Record<string, unknown>
-  replace?: boolean
-}) => unknown
 
 export function createConsoleRefreshHandler(
   queryClient: QueryClient,
@@ -64,7 +58,7 @@ export function createConsoleRefreshHandler(
 }
 
 export function createOpenCreateHandler(
-  navigate: NavigateFn,
+  navigate: UseNavigateResult<string>,
   defaultProjectId?: string | null,
 ): (resource: CreateResourceType, projectId?: string) => void {
   return (resource, projectId) => {
@@ -89,7 +83,7 @@ export function createOpenCreateHandler(
     }
     if (resource === 'user') {
       void navigate({
-        to: '/projects/$projectId/auth',
+        to: '/projects/$projectId/auth/users',
         params: { projectId: id },
         search: { create: 'user' },
       })
@@ -97,7 +91,7 @@ export function createOpenCreateHandler(
     }
     if (resource === 'team') {
       void navigate({
-        to: '/projects/$projectId/auth',
+        to: '/projects/$projectId/auth/teams',
         params: { projectId: id },
         search: { create: 'team' },
       })
@@ -125,11 +119,7 @@ export function applyConsoleAction(
 ): void {
   switch (action.type) {
     case 'set_theme': {
-      if (
-        action.theme === 'light' ||
-        action.theme === 'dark' ||
-        action.theme === 'system'
-      ) {
+      if (action.theme === 'light' || action.theme === 'dark') {
         handlers.setTheme(action.theme)
       }
       return

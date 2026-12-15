@@ -35,10 +35,13 @@ $member = [
     'targets.write',
     'subscribers.write',
     'subscribers.read',
+    'videos.read',
+    'videos.write',
 ];
 
 $admins = [
     'global',
+    'public',
     'graphql',
     'sessions.write',
     'teams.read',
@@ -84,6 +87,8 @@ $admins = [
     'mocks.write',
     'project.policies.read',
     'project.policies.write',
+    'project.videos.profiles.read',
+    'project.videos.profiles.write',
     'project.oauth2.read',
     'project.oauth2.write',
     'templates.read',
@@ -95,6 +100,12 @@ $admins = [
     'organization.projects.keys.write',
     'webhooks.read',
     'webhooks.write',
+    'monitors.read',
+    'monitors.write',
+    'escalations.read',
+    'escalations.write',
+    'alerts.read',
+    'alerts.write',
     'project.read',
     'project.write',
     'usage.read',
@@ -136,6 +147,10 @@ $admins = [
     'insights.write',
     'reports.read',
     'reports.write',
+    'videos.read',
+    'videos.write',
+    'reviews.read',
+    'reviews.write',
 ];
 
 return [
@@ -158,6 +173,7 @@ return [
             'rows.write',
             'files.read',
             'files.write',
+            'videos.read',
             'locale.read',
             'avatars.read',
             'executions.write',

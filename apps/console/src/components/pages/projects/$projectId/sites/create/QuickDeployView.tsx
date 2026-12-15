@@ -5,7 +5,7 @@
  * Pre-fills configuration from URL parameters.
  */
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,7 +23,7 @@ import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { ExternalLink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ID } from '@appwrite.io/console'
+import { ID, TemplateReferenceType } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   useCreateSite,
@@ -36,7 +36,10 @@ import { BuildSettings } from './BuildSettings'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import type { WizardVariable } from './WizardContext'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { AnalyticsToggle } from './AnalyticsToggle'
 import { validateVariables } from '@/lib/variables'
 
 // GitHub Icon Component
@@ -79,6 +82,8 @@ export function QuickDeployView({
   envKeys,
 }: QuickDeployViewProps) {
   const t = useT()
+  const { features } = useConsoleProfile()
+  const [analytics, setAnalytics] = useState(true)
   const { projectId } = useParams({ strict: false })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -118,6 +123,8 @@ export function QuickDeployView({
     envKeysList.map((key) => ({ key, value: '', secret: false })),
   )
   const [domain, setDomain] = useState('')
+  // Domain follows the site name until the user edits it
+  const domainEditedRef = useRef(false)
   const [domainValid, setDomainValid] = useState(false)
   const [isDeploying, setIsDeploying] = useState(false)
 
@@ -147,10 +154,9 @@ export function QuickDeployView({
 
   // Generate domain when site name changes
   useEffect(() => {
-    if (siteName && !domain) {
+    if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteName, generateDomain])
 
   // Mutations
@@ -196,6 +202,7 @@ export function QuickDeployView({
         startCommand: startCommand || undefined,
         outputDirectory: outputDirectory || defaults.outputDirectory,
         adapter: defaults.adapter || undefined,
+        analytics: features.analytics && analytics,
       })
       createdSiteId = site.$id
 
@@ -230,7 +237,7 @@ export function QuickDeployView({
         repository: repo,
         owner: owner,
         rootDirectory: rootDirectory,
-        type: 'tag',
+        type: TemplateReferenceType.Tag,
         reference: initialBranch || 'main',
         activate: true,
       })
@@ -253,7 +260,7 @@ export function QuickDeployView({
         search: { siteId: site.$id, deploymentId: deployment.$id },
       })
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to create site'))
+      toast.error(getErrorMessage(error, t('Failed to create site')))
       // The site exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the site instead.
       if (createdSiteId) {
@@ -446,6 +453,13 @@ export function QuickDeployView({
             />
           </div>
 
+          {features.analytics && (
+            <AnalyticsToggle
+              checked={analytics}
+              onCheckedChange={setAnalytics}
+            />
+          )}
+
           {/* Framework selector */}
           <div className="space-y-2">
             <Label htmlFor="framework" className="text-[13px]">
@@ -540,6 +554,9 @@ export function QuickDeployView({
             value={domain}
             onChange={setDomain}
             onValidChange={setDomainValid}
+            onEdit={() => {
+              domainEditedRef.current = true
+            }}
           />
         </div>
         <div className="px-6 py-4 border-t border-border bg-muted/20">

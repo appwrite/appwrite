@@ -1,13 +1,15 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
+import { useParams, useSearch } from '@tanstack/react-router'
 import {
+  AlertCircle,
   Loader2,
   FileText,
-  RefreshCw,
   Trash2,
   ExternalLink,
   Globe,
-  Mail} from 'lucide-react'
+  Mail,
+  Pencil,
+} from 'lucide-react'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { Button } from '@/components/ui/button'
@@ -20,22 +22,31 @@ import {
   TableCell,
   TableHead,
   TableHeader,
-  TableRow} from '@/components/ui/table'
+  TableRow,
+} from '@/components/ui/table'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger} from '@/components/ui/dropdown-menu'
-import { Badge } from '@/components/ui/badge'
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   useFunctionDomains,
   useProject,
-  useOrganizationDomains} from '@/lib/react-query/hooks'
+  useProjectFunction,
+  useOrganizationDomains,
+} from '@/lib/react-query/hooks'
 import { VerifyDomain } from './_components/VerifyDomain'
+import { DomainRecordsDialog } from '@/components/pages/projects/$projectId/settings/domains/DomainRecords'
 import { ViewLogsDialog } from '@/components/pages/projects/$projectId/settings/domains/ViewLogs'
+import { UpdateDomain } from '@/components/pages/projects/$projectId/settings/domains/UpdateDomain'
 import { DeleteDomainDialog } from '@/components/pages/projects/$projectId/settings/domains/DeleteDomain'
 import { ProxyRuleContextMenu } from '@/components/pages/projects/$projectId/settings/domains/ProxyRuleContextMenu'
-import { getDomainStatusBadgeConfig } from '@/lib/utils/status-badge'
+import { RuleStatusBadge } from '@/components/pages/projects/$projectId/settings/domains/RuleStatusBadge'
+import { CheckDomain } from '@/components/pages/projects/$projectId/settings/domains/CheckDomain'
+import {
+  isWaitingForDns,
+} from '@/lib/utils/status-badge'
 import {
   canRetryRule,
   canViewRuleLogs,
@@ -46,15 +57,22 @@ import type { Models } from '@appwrite.io/console'
 import { queryParamToMap } from '@/lib/table-filters'
 import { DOMAINS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { useT } from '@/lib/i18n/translate'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
-import { domainUrl } from '@/lib/domains/url'
+import { useVisitUrl } from '@/hooks/use-visit-url'
+import {
+  DomainMonitorCell,
+  DomainMonitorMenuItem,
+  useDomainMonitorsShown,
+} from '@/components/pages/projects/$projectId/monitors/_components/DomainMonitor'
 import { isSmtpRule } from '@/lib/function-smtp-domain'
 import { VerifySmtpDomain } from './domains/VerifySmtpDomain'
 
 export function View() {
   const t = useT()
+  const visitUrl = useVisitUrl()
+  const monitorsShown = useDomainMonitorsShown()
   const { projectId, functionId } = useParams({ strict: false })
-  const navigate = useNavigate()
   const search = useSearch({ strict: false }) as {
     search?: string
     query?: string
@@ -63,9 +81,12 @@ export function View() {
   const [currentPage, setCurrentPage] = useState(0)
   const [pageSize, setPageSize] = useState(DOMAINS_DEFAULT_PAGE_SIZE)
   const [verifyOpen, setVerifyOpen] = useState(false)
+  const [recordsOpen, setRecordsOpen] = useState(false)
   const [smtpVerifyOpen, setSmtpVerifyOpen] = useState(false)
   const [viewLogsOpen, setViewLogsOpen] = useState(false)
   const [deleteDomainOpen, setDeleteDomainOpen] = useState(false)
+  const [updateRule, setUpdateRule] = useState<Models.ProxyRule | null>(null)
+  const { data: func } = useProjectFunction(projectId, functionId)
   const [selectedRule, setSelectedRule] = useState<Models.ProxyRule | null>(
     null,
   )
@@ -84,7 +105,10 @@ export function View() {
   const {
     data: domainsData,
     isLoading: domainsLoading,
-    isFetching: domainsFetching} = useFunctionDomains(
+    isFetching: domainsFetching,
+    error: domainsError,
+    refetch: refetchDomains,
+  } = useFunctionDomains(
     projectId,
     functionId,
     currentPage,
@@ -93,7 +117,10 @@ export function View() {
     filterQueries,
   )
 
-  const rulesFromApi = domainsData?.rules || []
+  const rulesFromApi = useMemo(
+    () => domainsData?.rules ?? [],
+    [domainsData?.rules],
+  )
   const total = domainsData?.total || 0
 
   // Deleting the last domain on the last page leaves that page empty; step
@@ -140,11 +167,24 @@ export function View() {
     })
   }
 
+  const handleRecords = (rule: Models.ProxyRule) => {
+    // While DNS is pending, the records dialog is where the domain is verified
+    if (isWaitingForDns(rule)) return handleRetry(rule)
+    openDialogAfterOverlayCloses(() => {
+      setSelectedRule(rule)
+      setRecordsOpen(true)
+    })
+  }
+
   const handleViewLogs = (rule: Models.ProxyRule) => {
     openDialogAfterOverlayCloses(() => {
       setViewLogsRule(rule)
       setViewLogsOpen(true)
     })
+  }
+
+  const handleUpdate = (rule: Models.ProxyRule) => {
+    openDialogAfterOverlayCloses(() => setUpdateRule(rule))
   }
 
   const handleDelete = (rule: Models.ProxyRule) => {
@@ -161,7 +201,7 @@ export function View() {
 
   if (domainsLoading && rules.length === 0 && !domainsFetching) {
     return (
-      <div className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-4 sm:px-6 sm:pb-6">
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
@@ -170,9 +210,31 @@ export function View() {
   }
 
   const hasFilters = filterMap.size > 0 || !!searchValue
+  const domainsErrorContent = (
+    <div className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6">
+      <EmptyState
+        icon={AlertCircle}
+        title={t('Failed to load domains')}
+        description={getErrorMessage(domainsError)}
+        variant="card"
+        iconSize="md"
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void refetchDomains()
+            }}
+          >
+            {t('Try again')}
+          </Button>
+        }
+      />
+    </div>
+  )
   const domainsContent =
     rules.length === 0 ? (
-      <div className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-4 sm:px-6 sm:pb-6">
         <EmptyState
           icon={Globe}
           title={hasFilters ? undefined : t('No domains yet')}
@@ -205,6 +267,11 @@ export function View() {
                   <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                     {t('Status')}
                   </TableHead>
+                  {monitorsShown && (
+                    <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      {t('Monitor')}
+                    </TableHead>
+                  )}
                   <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                     {t('Created')}
                   </TableHead>
@@ -213,7 +280,6 @@ export function View() {
               </TableHeader>
               <TableBody>
                 {rules.map((rule) => {
-                  const statusConfig = getDomainStatusBadgeConfig(rule.status)
                   const isEmail = isSmtpRule(rule)
 
                   return (
@@ -221,13 +287,23 @@ export function View() {
                       key={rule.$id}
                       projectId={projectId!}
                       rule={rule}
-                      projectTeamId={project?.teamId}
-                      apexToOrgDomainId={apexToOrgDomainId}
                       onViewLogs={handleViewLogs}
-                      onRetry={handleRetry}
+                      onUpdate={isSmtpRule(rule) ? undefined : setUpdateRule}
+                      onRecords={handleRecords}
                       onDelete={handleDelete}
+                      uptime
                     >
-                      <TableRow>
+                      <TableRow
+                        className="cursor-pointer"
+                        // The row opens its DNS records; its links and buttons keep their own action.
+                        onClick={(event) => {
+                          if (
+                            (event.target as HTMLElement).closest('a, button')
+                          )
+                            return
+                          handleRecords(rule)
+                        }}
+                      >
                         <TableCell className="px-4 py-3">
                           {isEmail ? (
                             <span className="inline-flex items-center gap-1.5 font-mono text-[13px] font-medium">
@@ -236,7 +312,7 @@ export function View() {
                             </span>
                           ) : (
                             <a
-                              href={domainUrl(rule.domain)}
+                              href={visitUrl(rule.domain)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1.5 font-mono text-[13px] font-medium link-neutral"
@@ -264,33 +340,16 @@ export function View() {
                         </TableCell>
                         <TableCell className="px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <Badge
-                              variant={statusConfig.variant}
-                              className="text-[10px] shrink-0 gap-1.5"
-                              title={
-                                rule.status === 'verifying'
-                                  ? t(
-                                      'SSL certificate is being issued. This usually takes a couple of minutes.',
-                                    )
-                                  : undefined
-                              }
-                            >
-                              {rule.status === 'verifying' && (
-                                <Loader2 className="h-3 w-3 animate-spin" />
+                            <RuleStatusBadge rule={rule} />
+                            <CheckDomain
+                              projectId={projectId ?? ''}
+                              region={project?.region}
+                              rule={rule}
+                              organizationDomainId={getOrganizationDomainId(
+                                rule,
                               )}
-                              {t(statusConfig.label)}
-                            </Badge>
-                            {rule.status !== 'verified' && (
-                              <Button
-                                variant="link"
-                                size="sm"
-                                className="h-auto p-0 text-[13px]"
-                                onClick={() => handleViewLogs(rule)}
-                              >
-                                {t('View logs')}
-                              </Button>
-                            )}
-                            {canRetryRule(rule.status) && (
+                            />
+                            {canRetryRule(rule) && !isWaitingForDns(rule) && (
                               <Button
                                 variant="link"
                                 size="sm"
@@ -302,65 +361,67 @@ export function View() {
                             )}
                           </div>
                         </TableCell>
+                        {monitorsShown && (
+                          <TableCell className="px-4 py-3">
+                            <DomainMonitorCell
+                              projectId={projectId!}
+                              rule={rule}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell className="px-4 py-3">
                           <DateTooltip
                             date={rule.$createdAt}
                             className="text-[12px] text-muted-foreground"
+                            live
                           />
                         </TableCell>
-                        <TableCell className="px-4 py-3 text-end">
+                        <TableCell
+                          className="px-4 py-3 text-end"
+                          // Its menu renders in a portal, whose clicks still bubble to the row.
+                          onClick={(event) => event.stopPropagation()}
+                        >
                           <div className="flex justify-end">
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <RowActionsMenuTrigger />
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onClick={() => handleRecords(rule)}
+                                >
+                                  <MenuItemContent icon={Globe}>
+                                    {t('Records')}
+                                  </MenuItemContent>
+                                </DropdownMenuItem>
                                 {canViewRuleLogs(rule) && (
                                   <DropdownMenuItem
                                     onClick={() => handleViewLogs(rule)}
                                   >
-                                    <MenuItemContent icon={FileText}>{t('Logs')}</MenuItemContent>
+                                    <MenuItemContent icon={FileText}>
+                                      {t('Logs')}
+                                    </MenuItemContent>
                                   </DropdownMenuItem>
                                 )}
-                                {canRetryRule(rule.status) && (
+                                {!isSmtpRule(rule) && (
                                   <DropdownMenuItem
-                                    onClick={() => handleRetry(rule)}
+                                    onClick={() => handleUpdate(rule)}
                                   >
-                                    <MenuItemContent icon={RefreshCw}>{t('Retry')}</MenuItemContent>
+                                    <MenuItemContent icon={Pencil}>
+                                      {t('Update')}
+                                    </MenuItemContent>
                                   </DropdownMenuItem>
                                 )}
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    const apex = getApexDomain(rule.domain)
-                                    const orgDomainId = apex
-                                      ? apexToOrgDomainId.get(
-                                          apex.toLowerCase(),
-                                        )
-                                      : undefined
-                                    if (project?.teamId && orgDomainId) {
-                                      navigate({
-                                        to: '/organizations/$orgId/domains/$domainId',
-                                        params: {
-                                          orgId: project.teamId,
-                                          domainId: orgDomainId}})
-                                    }
-                                  }}
-                                  disabled={
-                                    !project?.teamId ||
-                                    !getApexDomain(rule.domain) ||
-                                    !apexToOrgDomainId.has(
-                                      getApexDomain(
-                                        rule.domain,
-                                      )?.toLowerCase() ?? '',
-                                    )
-                                  }
-                                >
-                                  <MenuItemContent icon={Globe}>{t('Records')}</MenuItemContent>
-                                </DropdownMenuItem>
+                                <DomainMonitorMenuItem
+                                  projectId={projectId!}
+                                  rule={rule}
+                                />
                                 <DropdownMenuItem
                                   onClick={() => handleDelete(rule)}
                                 >
-                                  <MenuItemContent icon={Trash2}>{t('Delete')}</MenuItemContent>
+                                  <MenuItemContent icon={Trash2}>
+                                    {t('Delete')}
+                                  </MenuItemContent>
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
@@ -393,7 +454,7 @@ export function View() {
 
   return (
     <>
-      {domainsContent}
+      {domainsError ? domainsErrorContent : domainsContent}
       {selectedRule && (
         <>
           {isSmtpRule(selectedRule) ? (
@@ -410,17 +471,17 @@ export function View() {
             open={verifyOpen}
             onOpenChange={setVerifyOpen}
             projectId={projectId ?? ''}
-            rule={selectedRule}
+            rule={rules.find((r) => r.$id === selectedRule.$id) ?? selectedRule}
             region={project?.region}
             organizationDomainId={getOrganizationDomainId(selectedRule)}
             onVerifySuccess={() => setSelectedRule(null)}
-            onReconfigure={() => {
-              setVerifyOpen(false)
-              setSelectedRule(null)
-              navigate({
-                to: '/projects/$projectId/functions/$functionId/domains/add',
-                params: { projectId: projectId!, functionId: functionId! }})
-            }}
+          />
+          <DomainRecordsDialog
+            open={recordsOpen}
+            onOpenChange={setRecordsOpen}
+            rule={rules.find((r) => r.$id === selectedRule.$id) ?? selectedRule}
+            region={project?.region}
+            resourceType="function"
           />
           <DeleteDomainDialog
             open={deleteDomainOpen}
@@ -435,6 +496,22 @@ export function View() {
             }}
           />
         </>
+      )}
+      {updateRule && (
+        <UpdateDomain
+          key={updateRule.$id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setUpdateRule(null)
+          }}
+          projectId={projectId ?? ''}
+          region={project?.region}
+          rule={updateRule}
+          resourceType="function"
+          resourceId={functionId ?? ''}
+          installationId={func?.installationId}
+          providerRepositoryId={func?.providerRepositoryId}
+        />
       )}
       {viewLogsRule && (
         <ViewLogsDialog

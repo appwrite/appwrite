@@ -174,7 +174,7 @@ export function CreateDatabase({
                 </AlertTitle>
                 <AlertDescription className="text-[12px] text-amber-600/80 dark:text-amber-400/80">
                   {t('This database will not be backed up on your current plan.')}{' '}
-                  <UpgradePlanLink orgId={orgId} />{' '}
+                  <UpgradePlanLink orgId={orgId} analytics="create-database-backups-upgrade" />{' '}
                   {t('to enable automated backups.')}
                 </AlertDescription>
               </Alert>

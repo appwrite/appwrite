@@ -23,6 +23,8 @@ import { splitUsageBreakdownEntries } from '@/lib/usage/usage-resources-breakdow
 import { UsageTimeSeriesChartCard } from './UsageTimeSeriesChartCard'
 import { UsageBreakdownCard } from './UsageMetricCard'
 import { UsageResourceBreakdownCard } from './UsageResourceBreakdownCard'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
+import type { MonitorResource } from './UsageChartThreshold'
 
 const DATABASE_USAGE_ERROR = {
   title: "Couldn't load database usage",
@@ -69,6 +71,9 @@ type DatabaseOperationBentoCardProps = {
   chartInterval?: UsageChartInterval
   onDateRangeChange?: (dateRange: DateRange | undefined) => void
   emptyMessage?: string
+  /** Monitor metric and resource the chart plots; see `UsageTimeSeriesChartCard`. */
+  monitorMetric?: AlertMetric
+  monitorResource?: MonitorResource
 }
 
 function breakdownDrawerTitle(
@@ -112,6 +117,8 @@ export function DatabaseOperationBentoCard({
   chartInterval,
   onDateRangeChange,
   emptyMessage,
+  monitorMetric,
+  monitorResource,
 }: DatabaseOperationBentoCardProps) {
   const t = useT()
   const breakdownHeadingId = useId()
@@ -132,6 +139,8 @@ export function DatabaseOperationBentoCard({
         description={description}
         unitLabel={unitLabel}
         chartGradientId={chartGradientId}
+        monitorMetric={monitorMetric}
+        monitorResource={monitorResource}
         total={total}
         changePercent={changePercent}
         chartPoints={chartPoints}
@@ -203,6 +212,7 @@ export function DatabaseOperationBentoCard({
             {resourceEntry ? (
               <div className="flex h-full min-h-0 flex-col">
                 <UsageResourceBreakdownCard
+                  monitorMetric={monitorMetric}
                   description={resourceEntry.section.description}
                   items={resourceEntry.items}
                   isLoading={resourceEntry.isLoading}

@@ -81,6 +81,8 @@ export function formatUsageResourceTypeLabel(value: string): string {
     return translate('Dedicated database')
   }
   if (trimmed === 'project') return translate('Project')
+  if (trimmed === 'video') return translate('Video')
+  if (trimmed === 'message') return translate('Message')
 
   const tableMatch = /^database\/([^/]+)\/table$/.exec(trimmed)
   if (tableMatch) {
@@ -117,6 +119,33 @@ export function resolveUsageResourceBreakdownItem(
     return {
       typeLabel: formatUsageResourceTypeLabel('project'),
       name: '',
+    }
+  }
+
+  // Video rows arrive with the video name already in `label` (the Videos
+  // usage page resolves names itself); a label still equal to the ID means
+  // the video no longer exists.
+  if (resourceType === 'video') {
+    const label = item.label.trim()
+    return {
+      typeLabel: formatUsageResourceTypeLabel('video'),
+      name:
+        label && label !== resourceId
+          ? label
+          : breakdownUnresolvedName(resourceNamesResolved),
+    }
+  }
+
+  // Message rows arrive named after the message's subject or title (the
+  // Messaging usage section resolves them); an ID label means it was deleted.
+  if (resourceType === 'message') {
+    const label = item.label.trim()
+    return {
+      typeLabel: formatUsageResourceTypeLabel('message'),
+      name:
+        label && label !== resourceId
+          ? label
+          : breakdownUnresolvedName(resourceNamesResolved),
     }
   }
 

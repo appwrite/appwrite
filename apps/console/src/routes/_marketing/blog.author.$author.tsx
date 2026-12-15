@@ -16,7 +16,7 @@ export const Route = createFileRoute('/_marketing/blog/author/$author')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  loader: async ({ context, params }) => {
+  loader: async ({ params }) => {
 
     const author = getBlogAuthor(params.author)
     if (!author) {

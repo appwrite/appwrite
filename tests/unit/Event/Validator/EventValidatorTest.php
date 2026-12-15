@@ -78,6 +78,10 @@ final class EventValidatorTest extends TestCase
         $this->assertTrue($this->object->isValid('tablesdb.books'));
         $this->assertTrue($this->object->isValid('tablesdb.books.tables.chapters'));
         $this->assertTrue($this->object->isValid('tablesdb.books.tables.*'));
+        $this->assertTrue($this->object->isValid('monitors.*.alerts.*.create'));
+        $this->assertTrue($this->object->isValid('monitors.*.alerts.*.update'));
+        $this->assertTrue($this->object->isValid('monitors.egress.alerts.*'));
+        $this->assertTrue($this->object->isValid('monitors.*'));
         $this->assertTrue($this->object->isValid('tablesdb.books.tables.chapters.columns.name.create'));
         $this->assertTrue($this->object->isValid('documentsdb.books.collections.chapters.documents.prolog.create'));
         $this->assertTrue($this->object->isValid('documentsdb.books.collections.chapters.documents.prolog'));

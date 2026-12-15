@@ -7,7 +7,7 @@
  * Self-hosted: no network picker; suffix is `_APP_DOMAIN_FUNCTIONS`.
  */
 
-import { useEffect } from 'react'
+import { useRef, useEffect } from 'react'
 import { DomainInput } from '@/components/global/shared/DomainInput'
 import { useFunctionWizard } from '../WizardContext'
 import { Network, Building2 } from 'lucide-react'
@@ -27,6 +27,8 @@ export interface FunctionDomainCardProps {
   setDomain: (v: string) => void
   domainValid: boolean
   setDomainValid: (v: boolean) => void
+  /** Called when the user types in the domain field */
+  onEdit?: () => void
 }
 
 function extractSubdomain(fullDomain: string): string {
@@ -39,6 +41,7 @@ export function FunctionDomainCard({
   setDomain,
   domainValid: _domainValid,
   setDomainValid,
+  onEdit,
 }: FunctionDomainCardProps) {
   const t = useT()
   const { features } = useConsoleProfile()
@@ -52,10 +55,13 @@ export function FunctionDomainCard({
     region,
   } = useFunctionWizard()
 
+  const previousBase = useRef<string | undefined>(undefined)
   useEffect(() => {
+    if (previousBase.current === baseDomain) return
+    previousBase.current = baseDomain
     const sub = extractSubdomain(domain)
     if (sub && baseDomain) setDomain(`${sub}.${baseDomain}`)
-  }, [baseDomain, setDomain])
+  }, [baseDomain, domain, setDomain])
 
   const sub = extractSubdomain(domain)
   const edgeUrl = `https://${sub || '[name]'}.${edgeBaseDomain}`
@@ -153,6 +159,7 @@ export function FunctionDomainCard({
             value={domain}
             onChange={setDomain}
             onValidChange={setDomainValid}
+            onEdit={onEdit}
             baseDomain={baseDomain}
             placeholder="my-function"
           />

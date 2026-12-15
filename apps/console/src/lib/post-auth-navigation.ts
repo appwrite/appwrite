@@ -2,24 +2,32 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { isPreLaunchModeEnabled } from '@/lib/pre-launch'
-import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
 import { isMarketingPagePath } from '@/lib/marketing/is-marketing-page'
-import {
-  parseOrganizationIdFromPath,
-  prefetchOrganizationOverviewData,
-  resolveAndPrefetchDefaultOrganization,
-} from '@/lib/organization-overview-prefetch'
+import { isSSORequiredError } from '@/lib/sso-required'
 import { isHttpNotFoundError } from '@/lib/utils/error-formatting'
 import { EDUCATION_JOIN_PATH } from '@/lib/education/paths'
+import {
+  isLegacyConsolePath,
+  rewriteLegacyConsolePath,
+} from '@/lib/legacy-console-path'
+import { isZeroAccount } from '@/lib/zero/session'
+import { isValidRelativeRedirect } from '@/lib/relative-redirect'
+
+export { isValidRelativeRedirect }
 
 /**
  * Cloud (and any profile with userVerification) requires a verified console
  * email before org/project APIs. Unverified sessions must stay on /verify-email.
  */
 export function requiresConsoleEmailVerification(
-  account: Pick<Models.User, 'emailVerification'> | null | undefined,
+  account:
+    | (Pick<Models.User, 'emailVerification'> & { labels?: string[] })
+    | null
+    | undefined,
 ): boolean {
   if (!account) return false
+  // The anonymous owner of a Zero project has no email; claiming verifies one.
+  if (isZeroAccount(account)) return false
   return (
     getActiveProfileFeatures().userVerification && !account.emailVerification
   )
@@ -31,35 +39,12 @@ const AUTH_PAGE_PATHS = [
   '/sign-in',
   '/sign-up',
   '/recovery',
+  '/sso',
   '/reset',
   '/mfa',
   '/verify-email',
   '/auth/magic-url',
 ] as const
-
-export function isValidRelativeRedirect(value: string): boolean {
-  if (
-    !value.startsWith('/') ||
-    value.startsWith('//') ||
-    /[\\\u0000-\u001f\u007f]/.test(value)
-  ) {
-    return false
-  }
-  try {
-    // Validate destination structure, not URLs embedded in query values.
-    // Callers must retain the original bytes rather than the normalized URL.
-    const origin = 'https://console.invalid'
-    const destination = new URL(value, origin)
-    const pathname = decodeURIComponent(destination.pathname)
-    return (
-      destination.origin === origin &&
-      !pathname.startsWith('//') &&
-      !/[\\\u0000-\u001f\u007f]/.test(pathname)
-    )
-  } catch {
-    return false
-  }
-}
 
 function normalizeRedirectPathname(redirect: string): string {
   const pathname = redirect.split('?')[0]?.split('#')[0] ?? redirect
@@ -101,6 +86,23 @@ export function resolvePostAuthRedirect(redirect?: string): string | undefined {
 }
 
 /**
+ * Destination after a magic URL sign-in, `/` when the link names none or an
+ * unsafe one. Links may carry a legacy `/console/...` path, which the server
+ * only rewrites on a document load, so it is rewritten here. A fragment is
+ * dropped: route navigation carries only the path and query.
+ */
+export function resolveMagicUrlRedirect(redirect?: string | null): string {
+  let destination = redirect || undefined
+  if (destination && isValidRelativeRedirect(destination)) {
+    const url = new URL(destination, 'https://console.invalid')
+    destination = isLegacyConsolePath(url.pathname)
+      ? `${rewriteLegacyConsolePath(url.pathname, url.search)}${url.search}`
+      : destination.split('#')[0]
+  }
+  return resolvePostAuthRedirect(destination) ?? '/'
+}
+
+/**
  * Split a validated relative redirect into the `{ to, search }` shape TanStack
  * Router needs. Passing a URL with a query string directly as `to` drops the
  * search params - which would lose OAuth2 params like `client_id` (consent) or
@@ -134,8 +136,14 @@ async function prefetchOrganizationOverviewSafe(
   orgId: string,
 ): Promise<void> {
   try {
+    const { prefetchOrganizationOverviewData } = await import(
+      '@/lib/organization-overview-prefetch'
+    )
     await prefetchOrganizationOverviewData(queryClient, orgId)
   } catch (error) {
+    // An organization that requires single sign-on refuses a session from
+    // another sign-in: opening it sends the person to /sso with this path.
+    if (isSSORequiredError(error)) return
     if (!isHttpNotFoundError(error)) throw error
   }
 }
@@ -152,11 +160,21 @@ export async function prefetchPostAuthDestination(
 ): Promise<void> {
   // Authorizing an OAuth2 app: skip org provisioning/prefetch entirely.
   if (isOAuth2FlowRedirect(redirect)) return
+  // Claiming a transfer offers its own choice of organization, so a new account
+  // does not get a starter organization and project it did not ask for.
+  if (redirect && normalizeRedirectPathname(redirect) === '/transfer') {
+    return
+  }
   // Education enrollment provisions its own organization after verifying GitHub.
   if (redirect && normalizeRedirectPathname(redirect) === EDUCATION_JOIN_PATH) {
     return
   }
   if (isPreLaunchModeEnabled()) return
+
+  const {
+    parseOrganizationIdFromPath,
+    resolveAndPrefetchDefaultOrganization,
+  } = await import('@/lib/organization-overview-prefetch')
 
   const resolvedRedirect = resolvePostAuthRedirect(redirect)
   if (resolvedRedirect) {
@@ -171,6 +189,9 @@ export async function prefetchPostAuthDestination(
     await resolveAndPrefetchDefaultOrganization(queryClient, account)
   } catch (error) {
     if (!isHttpNotFoundError(error)) return
+    const { resolvePostAuthOrganizationId } = await import(
+      '@/lib/ensure-personal-org'
+    )
     const orgId = await resolvePostAuthOrganizationId()
     await prefetchOrganizationOverviewSafe(queryClient, orgId)
   }

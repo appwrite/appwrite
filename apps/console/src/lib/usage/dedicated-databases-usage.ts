@@ -80,6 +80,17 @@ export type DedicatedDatabaseMetric =
 
 export type DedicatedDatabaseUsageChartOverview = DatabaseUsageChartOverview
 
+const EMPTY_POINTS: UsageChartPoint[] = []
+
+export function getDatabaseChartPoints(query: {
+  isError: boolean
+  data?: DatabaseUsageChartOverview
+}): UsageChartPoint[] {
+  return query.isError
+    ? EMPTY_POINTS
+    : (query.data?.chartPoints ?? EMPTY_POINTS)
+}
+
 export const DEDICATED_DATABASE_STORAGE_DESCRIPTION =
   'Storage used by this database instance over the selected period.'
 
@@ -170,9 +181,12 @@ function dedicatedDatabaseGaugeFetchOptions(
   }
 }
 
-function dedicatedDatabaseEventFetchQueries(
+/**
+ * Events carry no `ordinal`: a database's network and compute are counted per
+ * instance, and `usage.listEvents` rejects filtering on it.
+ */
+export function dedicatedDatabaseEventFetchQueries(
   databaseId: string,
-  ordinal?: number,
   queries?: string[],
 ): string[] {
   return (
@@ -180,7 +194,6 @@ function dedicatedDatabaseEventFetchQueries(
       service: DEDICATED_DATABASE_USAGE_SERVICE,
       resourceType: DEDICATED_DATABASE_USAGE_RESOURCE_TYPE,
       resourceId: databaseId,
-      ordinal,
       queries,
     }) ?? dedicatedDatabaseUsageServiceQueries(queries)
   )
@@ -216,7 +229,8 @@ export async function fetchDedicatedDatabaseMetricOverview(
     dateRange,
     [metric],
     interval,
-    scopedOptions?.queries ?? dedicatedDatabaseUsageServiceQueries(options?.queries),
+    scopedOptions?.queries ??
+      dedicatedDatabaseUsageServiceQueries(options?.queries),
     options?.logRetentionHours,
     options?.resourceId,
     options?.resourceType ?? DEDICATED_DATABASE_USAGE_RESOURCE_TYPE,
@@ -232,11 +246,7 @@ async function fetchDedicatedDatabaseEventMetricOverview(
   options?: FetchUsageOverviewOptions,
 ): Promise<DedicatedDatabaseUsageChartOverview> {
   const queries = options?.resourceId
-    ? dedicatedDatabaseEventFetchQueries(
-        options.resourceId,
-        options.ordinal,
-        options.queries,
-      )
+    ? dedicatedDatabaseEventFetchQueries(options.resourceId, options.queries)
     : dedicatedDatabaseUsageServiceQueries(options?.queries)
 
   return fetchProjectUsageChartOverview(

@@ -12,6 +12,7 @@ import {
   resolveDedicatedRealtimeEngineAliases,
 } from './dedicated-database-cache'
 import { registerConsoleRealtimeListener } from './console-hub'
+import { realtimeEventSource } from './event-source'
 import { registerRegionalConsoleRealtimeListener } from './regional-console-hub'
 
 export type WaitForDatabaseRealtimeOptions = {
@@ -42,11 +43,10 @@ function isForProject(
   channels: string[],
   payload: Record<string, unknown> | null,
 ): boolean {
-  const projectChannel = `projects.${projectId}`
-  if (channels.includes(projectChannel)) return true
-  if (channels.some((c) => c.startsWith('projects.') && c.includes(projectId))) {
-    return true
-  }
+  // The project's channel, or the environment's while the Console is in one;
+  // any other project or environment is not this wait's.
+  const source = realtimeEventSource(projectId, channels)
+  if (source !== 'unknown') return source === 'current'
   const payloadProjectId = payload?.projectId
   if (typeof payloadProjectId === 'string' && payloadProjectId === projectId) {
     return true
@@ -89,14 +89,13 @@ export async function waitForDatabaseRealtimeEvent(
 
   return new Promise((resolve, reject) => {
     let settled = false
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
     let unregisterMain: (() => Promise<void>) | null = null
     let unregisterRegional: (() => Promise<void>) | null = null
 
     const finish = async (result: 'resolve' | 'reject', value?: unknown) => {
       if (settled) return
       settled = true
-      if (timeoutId) clearTimeout(timeoutId)
+      clearTimeout(timeoutId)
       await Promise.all([unregisterMain?.(), unregisterRegional?.()])
       if (result === 'resolve') {
         resolve(value as Record<string, unknown>)
@@ -105,7 +104,7 @@ export async function waitForDatabaseRealtimeEvent(
       }
     }
 
-    timeoutId = setTimeout(() => {
+    const timeoutId = setTimeout(() => {
       void finish('reject', new Error('Database operation timed out'))
     }, timeoutMs)
 

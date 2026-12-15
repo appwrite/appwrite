@@ -38,6 +38,7 @@ export interface Tab {
   count?: number
   to?: string // Route path for Link-based navigation
   params?: Record<string, string> // Route params if needed
+  search?: Record<string, string> // Search params the link carries
 }
 
 export interface Breadcrumb {
@@ -112,7 +113,9 @@ interface ServiceHeaderProps {
   hideTitle?: boolean
   /** Renders on the same row as the title (typically end-aligned); use for secondary actions next to the page title */
   titleRightContent?: React.ReactNode
-  /** Content to render after the border separator, before the toolbar */
+  /** Renders centered on the title row (e.g. a mode switch) */
+  titleCenterContent?: React.ReactNode
+  /** Content to render after the border separator, before the toolbar. Never changes the title row's spacing, so it may load late or render nothing. */
   contentAfterBorder?: React.ReactNode
   /** Show a bottom border under the toolbar row (search/filters/actions) */
   showToolbarBottomBorder?: boolean
@@ -198,7 +201,7 @@ function ServiceHeaderCreateButton({
     return (
       <Button variant="brandCta" asChild className={createButtonClassName}>
         <Link
-          to={createTo as unknown}
+          to={createTo}
           params={createParams}
           aria-label={createLabel}
           {...analytics}
@@ -268,6 +271,7 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
       breadcrumbs,
       hideTitle = false,
       titleRightContent,
+      titleCenterContent,
       contentAfterBorder,
       showToolbarBottomBorder = false,
       hideToolbar = false,
@@ -346,8 +350,9 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
             return (
               <Link
                 key={tab.id}
-                to={tab.to as unknown}
+                to={tab.to}
                 params={tab.params}
+                search={tab.search}
                 replace
                 onMouseDown={(e) => e.preventDefault()}
                 role="tab"
@@ -396,8 +401,15 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
             {!hideTitle && (
               <div
                 className={cn(
-                  'flex flex-col gap-1 overflow-visible px-4 pt-6 sm:px-6',
-                  hasTabs ? 'pb-4' : contentAfterBorder ? 'pb-4' : 'pb-6',
+                  'flex flex-col gap-1 overflow-visible px-4 sm:px-6',
+                  // Only the tabs row may change the title's spacing: it is
+                  // fixed for the page. `contentAfterBorder` sits below the
+                  // border, often arrives after a query (plan limit warnings)
+                  // and may render nothing, so keying padding on it shrank
+                  // the header a moment after the page appeared.
+                  titleCenterContent
+                    ? 'py-3'
+                    : cn('pt-6', hasTabs ? 'pb-4' : 'pb-6'),
                   fullWidthBorder && !fullWidth && 'mx-auto w-full max-w-7xl',
                   fullWidthBorder && fullWidth && 'w-full',
                 )}
@@ -428,20 +440,29 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                 <div
                   className={cn(
                     SERVICE_HEADER_TITLE_CONTAINER,
-                    'flex min-w-0 flex-row items-center justify-between gap-x-4',
+                    titleCenterContent
+                      ? 'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+                      : 'flex min-w-0 flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3',
                   )}
                 >
-                  <h1 className="min-w-0 flex-1 overflow-hidden text-[17px] font-semibold leading-tight text-foreground">
+                  <h1 className="min-w-0 flex-1 overflow-x-clip text-[17px] font-semibold leading-tight text-foreground">
                     {typeof title === 'string' ? (
                       <span className="block truncate">{title}</span>
                     ) : (
                       title
                     )}
                   </h1>
+                  {titleCenterContent ? (
+                    <div className="flex items-center justify-center">
+                      {titleCenterContent}
+                    </div>
+                  ) : null}
                   {titleRightContent ? (
-                    <div className="flex shrink-0 items-center justify-end gap-2 overflow-visible @[560px]:gap-3">
+                    <div className="flex min-w-0 max-w-full items-center justify-end gap-2 overflow-visible @[560px]:gap-3">
                       {titleRightContent}
                     </div>
+                  ) : titleCenterContent ? (
+                    <div aria-hidden className="hidden sm:block" />
                   ) : null}
                 </div>
               </div>
@@ -471,8 +492,9 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                     return (
                       <Link
                         key={tab.id}
-                        to={tab.to as unknown}
+                        to={tab.to}
                         params={tab.params}
+                        search={tab.search}
                         replace
                         onMouseDown={(e) => e.preventDefault()}
                         role="tab"

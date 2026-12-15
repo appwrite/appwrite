@@ -6,7 +6,7 @@ x-logging:
       max-size: 10m
 services:
   traefik:
-    image: traefik:3.6
+    image: traefik:3.8
     logging:
       driver: json-file
       options:
@@ -58,6 +58,8 @@ services:
     networks:
       - appwrite
       - browser
+      # Build containers fetch deployment sources and post job callbacks here
+      - builds
     labels:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
@@ -79,18 +81,19 @@ services:
       - appwrite-functions:/storage/functions:rw
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
     depends_on:
       - redis
       - ${_APP_DB_HOST:-postgresql}
-      - appwrite-geo
       - appwrite-autogravity
-      - appwrite-exiftool
     environment:
       - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_ENV
       - _APP_MEMORY_LIMIT
       - _APP_USAGE_STATS
+      - _APP_ALERTS_USAGE_LAG
       - _APP_USAGE_PASS
       - _APP_CONNECTIONS_DB_USAGE
       - _APP_POOL_SIZE_USAGE
@@ -132,7 +135,14 @@ services:
       - _APP_OPTIONS_ROUTER_FORCE_HTTPS
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
+      - _APP_NOTIFICATIONS_PUSH_APNS
+      - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
       - _APP_CONSOLE_URL
@@ -176,7 +186,6 @@ services:
       - _APP_STORAGE_LIMIT
       - _APP_STORAGE_PREVIEW_LIMIT
       - _APP_AUTOGRAVITY_HOST
-      - _APP_EXIFTOOL_HOST
       - _APP_STORAGE_ANTIVIRUS
       - _APP_STORAGE_ANTIVIRUS_HOST
       - _APP_STORAGE_ANTIVIRUS_PORT
@@ -203,10 +212,13 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_STORAGE_CACHE_PERCENT
       - _APP_COMPUTE_SIZE_LIMIT
       - _APP_COMPUTE_BUILD_SIZE_LIMIT
       - _APP_FUNCTIONS_TIMEOUT
       - _APP_SITES_TIMEOUT
+      - _APP_COMPUTE_STREAMING
       - _APP_COMPUTE_BUILD_TIMEOUT
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
@@ -219,6 +231,7 @@ services:
       - _APP_JOBS_HOST
       - _APP_JOBS_SECRET
       - _APP_JOBS_ENDPOINT
+      - _APP_REVIEWS_SECRET
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_LOCKING_ENABLED
@@ -229,12 +242,15 @@ services:
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
       - _APP_MAINTENANCE_RETENTION_SCHEDULES
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_MAINTENANCE_RETENTION_ALERTS
       - _APP_SMS_PROVIDER
       - _APP_SMS_FROM
       - _APP_GRAPHQL_INTROSPECTION
       - _APP_GRAPHQL_MAX_BATCH_SIZE
       - _APP_GRAPHQL_MAX_COMPLEXITY
       - _APP_GRAPHQL_MAX_DEPTH
+      - _APP_RUST_GRAPHQL_ENDPOINT
       - _APP_VCS_GITHUB_APP_NAME
       - _APP_VCS_GITHUB_PRIVATE_KEY
       - _APP_VCS_GITHUB_APP_ID
@@ -270,8 +286,6 @@ services:
       - _APP_TRUSTED_HEADERS
       - _APP_TRUSTED_PROXIES
       - _APP_MIGRATION_HOST
-      - _APP_GEO_SECRET
-      - _APP_GEO_ENDPOINT
       - _APP_PWNED_PASSWORDS_DSN
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_DOCUMENTSDB
@@ -284,7 +298,7 @@ services:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-console
-    image: appwrite/new:1.2.108-self-hosted
+    image: appwrite/new:1.2.401-self-hosted
     restart: unless-stopped
     networks:
       - appwrite
@@ -340,12 +354,22 @@ services:
       - _APP_OPTIONS_ABUSE
       - _APP_OPTIONS_ROUTER_PROTECTION
       - _APP_CONSOLE_HOSTNAMES
+      - _APP_CONSOLE_DOMAIN
+      - _APP_CONSOLE_URL
+      - _APP_CONSOLE_SCHEMA
+      - _APP_CONSOLE_TRUSTED_PROJECTS
+      - _APP_DOMAIN
+      - _APP_MIGRATION_HOST
+      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REALTIME_TAIL_RATE
-      - _APP_REALTIME_PERMISSION_TIMEOUT
+      - _APP_REALTIME_BOOT_TIMEOUT
       - _APP_LIMIT_REALTIME_SUBSCRIPTIONS
       - _APP_LIMIT_REALTIME_CHANNELS
       - _APP_LIMIT_REALTIME_QUERIES
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_TRUSTED_HEADERS
       - _APP_TRUSTED_PROXIES
       - _APP_REDIS_HOST
@@ -427,6 +451,9 @@ services:
       - _APP_OPTIONS_ROUTER_PROTECTION
       - _APP_REALTIME_TAIL_RATE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -473,6 +500,8 @@ services:
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -483,6 +512,7 @@ services:
       - _APP_ENV
       - _APP_MEMORY_LIMIT
       - _APP_USAGE_STATS
+      - _APP_ALERTS_USAGE_LAG
       - _APP_USAGE_PASS
       - _APP_CONNECTIONS_DB_USAGE
       - _APP_POOL_SIZE_USAGE
@@ -495,11 +525,15 @@ services:
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_WORKERS_NUM=1
       # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases and maintenance stay at 1.
-      - _APP_WORKER_MAX_COROUTINES=75
+      - _APP_WORKER_MAX_COROUTINES=84
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
+      - _APP_CERTIFICATES_PROVIDER
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
@@ -565,6 +599,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_DOCKER_HUB_USERNAME
@@ -606,6 +641,10 @@ services:
       - _APP_BROWSER_HOST
       - _APP_WORKER_SCREENSHOTS_ROUTER
       - _APP_NOTIFICATIONS_TRACKING_SECRET
+      - _APP_NOTIFICATIONS_PUSH_APNS
+      - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SMTP_HOST
@@ -621,6 +660,11 @@ services:
       - _APP_MIGRATION_HOST
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_PRESET
+      - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
@@ -661,6 +705,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -682,6 +729,7 @@ services:
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
+      - _APP_ALERTS_INTERVAL
 
   appwrite-worker-stats-usage:
     profiles:
@@ -699,13 +747,66 @@ services:
     entrypoint: worker-stats-resources
     container_name: appwrite-worker-stats-resources
 
-  appwrite-task-stats-resources:
+  appwrite-worker-alerts:
+    profiles:
+      - separate
+    extends:
+      service: appwrite-worker
+    entrypoint: worker-alerts
+    container_name: appwrite-worker-alerts
+
+  appwrite-task-scheduler-alerts:
     profiles:
       - separate
     extends:
       service: appwrite-task-scheduler
-    entrypoint: stats-resources
+    entrypoint: schedule-alerts
+    container_name: appwrite-task-scheduler-alerts
+
+  appwrite-task-stats-resources:
+    restart: on-failure
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
     container_name: appwrite-task-stats-resources
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-task-stats-resources
+    networks:
+      - appwrite
+    depends_on:
+      - ${_APP_DB_HOST:-postgresql}
+      - redis
+      - clickhouse
+    environment:
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
+      - _APP_TELEMETRY_ENDPOINT_METRICS
+      - _APP_USAGE_STATS
+      - _APP_USAGE_READINESS_CHECK
+      - _APP_CONNECTIONS_DB_USAGE
+      - _APP_STATS_RESOURCES_INTERVAL
+      - _APP_STATS_RESOURCES_EXTRA_PROJECTS
+      - _APP_STATS_RESOURCES_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_STATS_RESOURCES
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE
 
   appwrite-task-scheduler-maintenance:
     profiles:
@@ -740,6 +841,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=1
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -794,6 +898,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
@@ -836,6 +943,8 @@ services:
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-imports:/storage/imports:rw
     environment:
       - _APP_ENV
@@ -845,10 +954,14 @@ services:
       - _APP_CONNECTIONS_DB_EXECUTIONS
       - _APP_POOL_SIZE_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
+      - _APP_MAINTENANCE_RETENTION_RENDITION
       - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -896,12 +1009,14 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_DATABASE_SHARED_TABLES
       - _APP_EMAIL_CERTIFICATES
+      - _APP_CERTIFICATES_PROVIDER
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
   appwrite-worker-databases:
@@ -927,6 +1042,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=1
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -986,6 +1104,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_REDIS_HOST
@@ -1095,6 +1216,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_STORAGE_DEVICE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
@@ -1173,6 +1297,9 @@ services:
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1209,6 +1336,80 @@ services:
       - _APP_STORAGE_WASABI_BUCKET
     extra_hosts:
       - host.docker.internal:host-gateway
+  appwrite-worker-videos:
+    profiles:
+      - separate
+    entrypoint: worker-videos
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    container_name: appwrite-worker-videos
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    networks:
+      - appwrite
+    volumes:
+      - appwrite-uploads:/storage/uploads:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
+    depends_on:
+      - redis
+      - ${_APP_DB_HOST:-postgresql}
+    environment:
+      - _APP_ENV
+      - _APP_MEMORY_LIMIT
+      - _APP_WORKERS_NUM=1
+      # Transcoding is CPU-bound, so a single coroutine per worker avoids
+      # oversubscribing cores with concurrent ffmpeg processes.
+      - _APP_WORKER_MAX_COROUTINES=1
+      - _APP_WORKER_PER_CORE
+      - _APP_LOGGING_CONFIG
+      - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
+      - _APP_DOMAIN
+      - _APP_OPTIONS_FORCE_HTTPS
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_DATABASE_SHARED_TABLES
+      - _APP_STORAGE_DEVICE
+      - _APP_STORAGE_S3_ACCESS_KEY
+      - _APP_STORAGE_S3_SECRET
+      - _APP_STORAGE_S3_REGION
+      - _APP_STORAGE_S3_BUCKET
+      - _APP_STORAGE_S3_ENDPOINT
+      - _APP_STORAGE_S3_PATH_STYLE
+      - _APP_STORAGE_DO_SPACES_ACCESS_KEY
+      - _APP_STORAGE_DO_SPACES_SECRET
+      - _APP_STORAGE_DO_SPACES_REGION
+      - _APP_STORAGE_DO_SPACES_BUCKET
+      - _APP_STORAGE_BACKBLAZE_ACCESS_KEY
+      - _APP_STORAGE_BACKBLAZE_SECRET
+      - _APP_STORAGE_BACKBLAZE_REGION
+      - _APP_STORAGE_BACKBLAZE_BUCKET
+      - _APP_STORAGE_LINODE_ACCESS_KEY
+      - _APP_STORAGE_LINODE_SECRET
+      - _APP_STORAGE_LINODE_REGION
+      - _APP_STORAGE_LINODE_BUCKET
+      - _APP_STORAGE_WASABI_ACCESS_KEY
+      - _APP_STORAGE_WASABI_SECRET
+      - _APP_STORAGE_WASABI_REGION
+      - _APP_STORAGE_WASABI_BUCKET
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_PRESET
+      - _APP_VIDEOS_SPECIFICATION
+      - _APP_MIGRATION_HOST
   appwrite-worker-certificates:
     profiles:
       - separate
@@ -1235,6 +1436,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_AAAA
@@ -1244,6 +1448,7 @@ services:
       - _APP_DOMAIN_FUNCTIONS
       - _APP_DOMAIN_SITES
       - _APP_EMAIL_CERTIFICATES
+      - _APP_CERTIFICATES_PROVIDER
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1259,58 +1464,45 @@ services:
       - _APP_DATABASE_SHARED_TABLES
 
   appwrite-worker-executions:
-    profiles:
-      - separate
-    entrypoint: worker-executions
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-executions
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-executions
     networks:
       - appwrite
     depends_on:
       - redis
-      - ${_APP_DB_HOST:-postgresql}
+      - clickhouse
     environment:
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
       - _APP_MEMORY_LIMIT
-      - _APP_USAGE_PASS
       - _APP_CONNECTIONS_DB_USAGE
       - _APP_CONNECTIONS_DB_EXECUTIONS
-      - _APP_POOL_SIZE_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
-      - _APP_WORKERS_NUM=1
-      - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
+      - _APP_CONNECTIONS_QUEUE_EXECUTIONS
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
-      - _APP_DB_ADAPTER
-      - _APP_DB_HOST
-      - _APP_DB_PORT
-      - _APP_DB_SCHEMA
-      - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
 
   appwrite-worker-functions:
-    profiles:
-      - separate
-    entrypoint: worker-functions
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-functions
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-functions
     networks:
       - appwrite
     depends_on:
@@ -1318,84 +1510,91 @@ services:
       - redis
     environment:
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
       - _APP_DOMAIN
       - _APP_OPTIONS_FORCE_HTTPS
+      - _APP_FUNCTIONS_RUNTIMES
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_FUNCTIONS
+      - _APP_CONNECTIONS_QUEUE_EXECUTIONS
+      - _APP_CONNECTIONS_QUEUE_STATS_USAGE
+      - _APP_CONNECTIONS_QUEUE_WEBHOOKS
+      - _APP_CONNECTIONS_CACHE
+      - _APP_CONNECTIONS_LOCKS
+      - _APP_CONNECTIONS_PUBSUB
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_FUNCTIONS_TIMEOUT
-      - _APP_SITES_TIMEOUT
-      - _APP_COMPUTE_BUILD_TIMEOUT
-      - _APP_COMPUTE_CPUS
-      - _APP_COMPUTE_MEMORY
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_CONNECTIONS_DB_PROJECT
+      - _APP_DATABASE_PLATFORM_NAMESPACE
+      - _APP_DATABASE_SHARED_TABLES
+      - _APP_DATABASE_MIGRATION_MAPPING
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
-      - _APP_DOCKER_HUB_USERNAME
-      - _APP_DOCKER_HUB_PASSWORD
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
+      - _APP_LOGGING_SERVICE_IDENTIFIER
   appwrite-worker-mails:
-    profiles:
-      - separate
-    entrypoint: worker-mails
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-mails
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-mails
     networks:
       - appwrite
     depends_on:
       - redis
-      - ${_APP_DB_HOST:-postgresql}
     environment:
       - _APP_DNS_EXTERNAL
       - _APP_DNS
       - _APP_ALLOWED_INTERNAL_ADDRESSES
-      - _APP_ENV
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=6
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
+      - _APP_CONSOLE_DOMAIN
+      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
-      - _APP_DB_HOST
-      - _APP_DB_PORT
-      - _APP_DB_SCHEMA
-      - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_DB_ADAPTER
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_MAILS
+      - _APP_CONNECTIONS_CACHE
+      - _APP_MAILS_QUEUE_NAME
       - _APP_SMTP_HOST
       - _APP_SMTP_PORT
       - _APP_SMTP_SECURE
       - _APP_SMTP_USERNAME
       - _APP_SMTP_PASSWORD
+      - _APP_RESEND_API_KEY
+      - _APP_RUST_ASSETS
+      - _APP_MAILS_TEMPLATES_DIR
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DOMAIN
-      - _APP_OPTIONS_FORCE_HTTPS
-      - _APP_DATABASE_SHARED_TABLES
+      - _APP_LOGGING_SERVICE_IDENTIFIER
 
   appwrite-worker-notifications:
     profiles:
@@ -1422,7 +1621,14 @@ services:
       - _APP_MEMORY_LIMIT
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
+      - _APP_NOTIFICATIONS_PUSH_APNS
+      - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_REDIS_HOST
@@ -1473,6 +1679,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=1
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1540,6 +1749,9 @@ services:
       - _APP_WORKER_MAX_COROUTINES=1
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_AAAA
@@ -1608,6 +1820,9 @@ services:
       - _APP_EDITION
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1625,6 +1840,8 @@ services:
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
       - _APP_MAINTENANCE_RETENTION_SCHEDULES
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_MAINTENANCE_RETENTION_ALERTS
       - _APP_MAINTENANCE_START_TIME
       - _APP_DATABASE_SHARED_TABLES
   appwrite-task-interval:
@@ -1656,6 +1873,9 @@ services:
       - _APP_DOMAIN_FUNCTIONS
       - _APP_DOMAIN_SITES
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1693,6 +1913,9 @@ services:
       - _APP_LOGGING_FORMAT
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1735,6 +1958,9 @@ services:
       - _APP_LOGGING_FORMAT
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1776,6 +2002,9 @@ services:
       - _APP_LOGGING_FORMAT
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1800,18 +2029,46 @@ services:
       - 1.1.1.1
       - 8.8.8.8
 
+  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
+    # _APP_REVIEWS_SECRET is set, and here it runs only with `--profile reviews`.
+    profiles:
+      - reviews
+    container_name: appwrite-reviews
+    image: ghcr.io/appwrite/hansi:0.6.12
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    restart: unless-stopped
+    # A stopped review is not redelivered for about a day, so a running one gets time to finish.
+    stop_grace_period: 16m
+    # Reaches a model served on the host, such as Ollama, on Linux too.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks:
+      - appwrite
+    depends_on:
+      - appwrite
+      - redis
+    environment:
+      - HANSI_APPWRITE_ENDPOINT=http://appwrite/v1
+      - HANSI_APPWRITE_SECRET=${_APP_REVIEWS_SECRET}
+      - HANSI_QUEUE_URL=redis://${_APP_REDIS_HOST:-redis}:${_APP_REDIS_PORT:-6379}
+      - HANSI_QUEUE_USER=${_APP_REDIS_USER}
+      - HANSI_QUEUE_PASSWORD=${_APP_REDIS_PASS}
+      - HANSI_SHUTDOWN_TIMEOUT=900
+      - HANSI_REVIEW_MODEL=${_APP_REVIEWS_MODEL}
+      - HANSI_VERIFY_MODEL=${_APP_REVIEWS_VERIFY_MODEL:-${_APP_REVIEWS_MODEL}}
+      - HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}
+      - HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}
+
   appwrite-autogravity:
     container_name: appwrite-autogravity
     image: ghcr.io/appwrite/autogravity:0.0.11
     environment:
       - MODEL_BACKEND=focalnet
-    restart: unless-stopped
-    networks:
-      - appwrite
-
-  appwrite-exiftool:
-    container_name: appwrite-exiftool
-    image: ghcr.io/appwrite/exiftool:0.1.1
     restart: unless-stopped
     networks:
       - appwrite
@@ -1844,26 +2101,6 @@ services:
       retries: 20
       start_period: 30s
 
-  appwrite-geo:
-    container_name: appwrite-geo
-    logging:
-      driver: json-file
-      options:
-        max-file: "5"
-        max-size: 10m
-    image: appwrite/geo:0.3.2
-    restart: unless-stopped
-    networks:
-      - appwrite
-    environment:
-      - GEO_SECRET=$_APP_GEO_SECRET
-    healthcheck:
-      test: 'php -r "exit(json_decode(file_get_contents(''http://localhost/v1/health''))->status === ''ok'' ? 0 : 1);"'
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
-
   openruntimes-executor:
     container_name: exc1
     hostname: exc1
@@ -1873,7 +2110,7 @@ services:
         max-file: "5"
         max-size: 10m
     stop_signal: SIGINT
-    image: openruntimes/executor:1.1.2
+    image: openruntimes/executor:1.3.10
     restart: unless-stopped
     networks:
       - appwrite
@@ -1919,19 +2156,25 @@ services:
     # One image carrying every orchestrator control plane. Appwrite drives the
     # jobs plane today; the per-plane images exist for Kubernetes, where each
     # scales, fails and gets RBAC on its own.
-    image: ghcr.io/open-runtimes/orchestrator/orchestrator:4.0.0
+    image: ghcr.io/open-runtimes/orchestrator/orchestrator:5.0.0
     restart: unless-stopped
     user: root
     networks:
       - appwrite
+      - builds
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - ORCHESTRATOR_BACKEND=docker
       # The jobs plane and the serving planes read the network under different
-      # names; both name the network the workload containers join.
-      - ORCHESTRATOR_NETWORK=appwrite
-      - DOCKER_NETWORK=appwrite
+      # names; both name the network the workload containers join. Builds run
+      # customer code, so they join the builds network, away from the
+      # databases, Redis and the executor.
+      - ORCHESTRATOR_NETWORK=builds
+      - DOCKER_NETWORK=builds
+      # The key appwrite authenticates with; v5 refuses to start without one.
+      - API_KEY=${_APP_JOBS_SECRET}
+      - ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}
       - ARTIFACT_ENDPOINT=http://orchestrator:8080
       - S3_ENDPOINT=${_APP_STORAGE_S3_ENDPOINT:-}
       - S3_REGION=${_APP_STORAGE_S3_REGION:-us-east-1}
@@ -1969,7 +2212,7 @@ services:
       retries: 12
       start_period: 10s
   mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file
@@ -1977,6 +2220,11 @@ services:
         max-file: "5"
         max-size: 10m
     restart: unless-stopped
+    # WiredTiger keeps a file open per collection and index; dedicated projects make thousands.
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
     networks:
       - appwrite
     volumes:
@@ -2047,7 +2295,7 @@ services:
       - -c
       - max_connections=${_APP_DB_MAX_CONNECTIONS:-500}
   appwrite-embedding:
-    image: appwrite/embedding:0.3.1
+    image: appwrite/embedding:0.4.0
     profiles:
       - embedding
     environment:
@@ -2095,6 +2343,11 @@ networks:
     name: runtimes
   browser:
     name: browser
+  # Build containers run customer code: only the API and the orchestrator join
+  # it from the stack. A git provider or S3 endpoint hosted alongside the stack
+  # that builds must reach has to join it too.
+  builds:
+    name: builds
 volumes:
   appwrite-mariadb: null
   appwrite-mongodb: null
@@ -2114,4 +2367,7 @@ volumes:
     name: appwrite-builds
   appwrite-config: null
   appwrite-models: null
+  appwrite-videos: null
+  # Scratch for source download + ffmpeg; swap this volume for block storage later.
+  appwrite-videos-tmp: null
   openruntimes-node-modules-cache: null

@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import { DomainsSearchBackground } from '@/components/pages/domains/DomainsSearchSoftLights'
@@ -13,7 +13,7 @@ import {
   buildSignUpForDomainPath,
 } from '@/lib/domains/buy-wizard'
 import { domainsHero } from '@/lib/domains/marketing-content'
-import { ensurePersonalOrgAndFirstProject } from '@/lib/ensure-personal-org'
+import { ensurePersonalOrg } from '@/lib/ensure-personal-org'
 import { trackEvent } from '@/lib/analytics'
 import { useT } from '@/lib/i18n/translate'
 
@@ -52,7 +52,13 @@ export function View({
   } = useAuth()
   const account = accountUnknown as Models.User | undefined
   const authReady = isFetched && !isLoading
-  const showAuthFooter = authReady && !isAuthenticated
+  // Defer rendering the guest footer until after mount so a fast 401 from
+  // `account.get()` cannot flip the DOM before this lazy route hydrates.
+  const [showAuthFooter, setShowAuthFooter] = useState(false)
+
+  useEffect(() => {
+    setShowAuthFooter(authReady && !isAuthenticated)
+  }, [authReady, isAuthenticated])
 
   const continueToBuyWizard = useCallback(
     async (domain: string) => {
@@ -77,7 +83,7 @@ export function View({
       }
 
       try {
-        const resolvedOrgId = await ensurePersonalOrgAndFirstProject()
+        const resolvedOrgId = await ensurePersonalOrg()
         navigate({
           to: '/organizations/$orgId/domains/buy',
           params: { orgId: resolvedOrgId },

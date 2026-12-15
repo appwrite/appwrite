@@ -2,19 +2,18 @@
 
 namespace Appwrite\Platform\Tasks;
 
+use Appwrite\Event\Publisher\Alert as AlertPublisher;
+use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
-use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Maintenance\Cohort;
-use Appwrite\Usage\Connection;
 use Swoole\Coroutine as Co;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Platform\Action;
 use Utopia\Pools\Group;
 use Utopia\Span\Span;
-use Utopia\System\System;
 use Utopia\Telemetry\Adapter as Telemetry;
 
 class Schedule extends Action
@@ -27,7 +26,7 @@ class Schedule extends Action
     public function __construct()
     {
         $this
-            ->desc('Run the function, execution, message, project maintenance and, when self-hosted, resource stats schedulers in one process')
+            ->desc('Run the function, execution, message, alert rule and project maintenance schedulers in one process')
             ->inject('publisherForFunctions')
             ->inject('publisherForMessaging')
             ->inject('getIsResourceBlocked')
@@ -35,18 +34,11 @@ class Schedule extends Action
             ->inject('getProjectDB')
             ->inject('telemetry')
             ->inject('locks')
+            ->inject('publisherForDeletes')
             ->inject('publisherForMaintenance')
-            ->inject('pools');
-
-        if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
-            $this
-                ->inject('publisherForStatsResources')
-                ->inject('usageConnection')
-                ->callback($this->actionWithUsage(...));
-            return;
-        }
-
-        $this->callback($this->action(...));
+            ->inject('pools')
+            ->inject('publisherForAlerts')
+            ->callback($this->action(...));
     }
 
     public function action(
@@ -57,52 +49,10 @@ class Schedule extends Action
         callable $getProjectDB,
         Telemetry $telemetry,
         callable $locks,
+        DeletePublisher $publisherForDeletes,
         MaintenancePublisher $publisherForMaintenance,
         Group $pools,
-    ): never {
-        $this->start($publisherForFunctions, $publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $publisherForMaintenance, $pools);
-    }
-
-    public function actionWithUsage(
-        FunctionPublisher $publisherForFunctions,
-        MessagingPublisher $publisherForMessaging,
-        callable $getIsResourceBlocked,
-        Database $dbForPlatform,
-        callable $getProjectDB,
-        Telemetry $telemetry,
-        callable $locks,
-        MaintenancePublisher $publisherForMaintenance,
-        Group $pools,
-        StatsResourcesPublisher $publisherForStatsResources,
-        Connection $usageConnection,
-    ): never {
-        $this->start(
-            $publisherForFunctions,
-            $publisherForMessaging,
-            $getIsResourceBlocked,
-            $dbForPlatform,
-            $getProjectDB,
-            $telemetry,
-            $locks,
-            $publisherForMaintenance,
-            $pools,
-            $publisherForStatsResources,
-            $usageConnection,
-        );
-    }
-
-    private function start(
-        FunctionPublisher $publisherForFunctions,
-        MessagingPublisher $publisherForMessaging,
-        callable $getIsResourceBlocked,
-        Database $dbForPlatform,
-        callable $getProjectDB,
-        Telemetry $telemetry,
-        callable $locks,
-        MaintenancePublisher $publisherForMaintenance,
-        Group $pools,
-        ?StatsResourcesPublisher $publisherForStatsResources = null,
-        ?Connection $usageConnection = null,
+        AlertPublisher $publisherForAlerts,
     ): never {
         // Parsed before any loop starts: a loop that throws only ends its own coroutine, so an invalid interval
         // would otherwise leave the process healthy with a cohort of projects never maintained.
@@ -114,12 +64,9 @@ class Schedule extends Action
         $this->loop(ScheduleFunctions::getName(), fn () => (new ScheduleFunctions())->action($publisherForFunctions, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $pools));
         $this->loop(ScheduleExecutions::getName(), fn () => (new ScheduleExecutions())->action($publisherForFunctions, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $pools));
         $this->loop(ScheduleMessages::getName(), fn () => (new ScheduleMessages())->action($publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $pools));
+        $this->loop(ScheduleAlerts::getName(), fn () => (new ScheduleAlerts())->action($publisherForAlerts, $dbForPlatform, $telemetry, $pools));
         foreach ($cycles as [$cohort, $cycle]) {
-            $this->loop(ScheduleMaintenance::getName() . ':' . $cohort->value, fn () => (new ScheduleMaintenance())->run(ScheduleMaintenance::loop($cohort, $cycle, $publisherForMaintenance, $telemetry), $cohort, $pools));
-        }
-
-        if ($publisherForStatsResources !== null && $usageConnection !== null) {
-            $this->loop(StatsResources::getName(), fn () => (new StatsResources())->action($dbForPlatform, $publisherForStatsResources, $usageConnection, $telemetry));
+            $this->loop(ScheduleMaintenance::getName() . ':' . $cohort->value, fn () => (new ScheduleMaintenance())->run(ScheduleMaintenance::loop($cohort, $cycle, $dbForPlatform, $publisherForDeletes, $publisherForMaintenance, $telemetry), $cohort, $pools));
         }
 
         while (true) {

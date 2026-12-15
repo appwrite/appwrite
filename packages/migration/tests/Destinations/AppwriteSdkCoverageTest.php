@@ -27,6 +27,9 @@ class AppwriteSdkCoverageTest extends TestCase
         'providerRootDirectory',
         'providerBranches',
         'providerPaths',
+        'providerComments',
+        'providerDeployments',
+        'providerStatuses',
     ];
 
     /**
@@ -67,6 +70,7 @@ class AppwriteSdkCoverageTest extends TestCase
     private const array PROJECT_METHODS = [
         'updateAuthMethod' => 'migrated: AuthMethods',
         'updateLabels' => 'migrated: Labels',
+        'updatePrefs' => 'migrated: Preferences',
         'updateProtocol' => 'migrated: Protocols',
         'updateService' => 'migrated: Services',
         'updateSMTP' => 'migrated: SMTP',
@@ -88,15 +92,20 @@ class AppwriteSdkCoverageTest extends TestCase
         'updateEnvironment' => 'migrated: Environment, created with its name',
         'createEphemeralKey' => 'skipped: ephemeral keys expire within minutes and are never listed.',
         'createSMTPTest' => 'skipped: sends a test email; there is nothing to migrate.',
+        'createLDAPTest' => 'skipped: tests the LDAP connection; there is nothing to migrate.',
         'createMockPhone' => 'not migrated yet: mock phone numbers for testing phone sign-in.',
         'updateMockPhone' => 'not migrated yet: mock phone numbers for testing phone sign-in.',
         'updateOAuth2Server' => 'not migrated yet: the project acting as an OAuth2 server, and its clients.',
+        'updateLDAP' => 'not migrated yet: LDAP sign-in settings, which hold the bind password.',
+        'createVideoProfile' => 'not migrated yet: video transcoding profiles.',
+        'updateVideoProfile' => 'not migrated yet: video transcoding profiles.',
     ];
 
     /**
      * Policy update methods whose policy Policies carries.
      */
     private const array POLICIES = [
+        'updateAccountDevicesPolicy',
         'updateDenyAliasedEmailPolicy',
         'updateDenyCorporateEmailPolicy',
         'updateDenyDisposableEmailPolicy',

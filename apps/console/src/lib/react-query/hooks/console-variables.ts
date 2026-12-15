@@ -21,6 +21,16 @@ export async function fetchConsoleVariables(
   return variables
 }
 
+/**
+ * Code review runs only where the review service is set up. Servers that
+ * predate the variable have no review API, so a missing value reads as off.
+ */
+export function isReviewsEnabled(
+  vars: Models.ConsoleVariables | undefined,
+): boolean {
+  return vars?._APP_REVIEWS_ENABLED === true
+}
+
 export function consoleVariablesQueryOptions(region?: string) {
   return queryOptions({
     queryKey: ['console-variables', region ?? 'default'],
@@ -42,23 +52,20 @@ export function useConsoleVariables(region?: string) {
     cname: vars?._APP_DOMAIN_TARGET_CNAME,
     a: vars?._APP_DOMAIN_TARGET_A,
     aaaa: vars?._APP_DOMAIN_TARGET_AAAA,
-    caa: (vars as unknown as Record<string, string | undefined>)
-      ?._APP_DOMAIN_TARGET_CAA,
+    caa: vars?._APP_DOMAIN_TARGET_CAA,
     nameservers: vars?._APP_DOMAINS_NAMESERVERS
       ? vars._APP_DOMAINS_NAMESERVERS
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
-      : ([] as string[]),
+      : [],
     sitesDomain: vars?._APP_DOMAIN_SITES,
     functionsDomain: vars?._APP_DOMAIN_FUNCTIONS,
     // MX target for custom inbound email domains. Cloud does not expose it
     // yet, so the verify screen explains the MX record is unavailable.
-    smtpTarget: (vars as unknown as Record<string, string | undefined>)
-      ?._APP_DOMAIN_TARGET_SMTP,
+    smtpTarget: vars?._APP_DOMAIN_TARGET_SMTP,
     // Cloud zone for function testing email addresses (Cloud-only variable).
-    emailDomain: (vars as unknown as Record<string, string | undefined>)
-      ?._APP_DOMAIN_EMAIL,
+    emailDomain: vars?._APP_DOMAIN_EMAIL,
     computeSizeLimit: vars?._APP_COMPUTE_SIZE_LIMIT,
     storageLimit: vars?._APP_STORAGE_LIMIT,
     // Undefined until loaded (or on older servers): callers treat undefined
@@ -68,5 +75,6 @@ export function useConsoleVariables(region?: string) {
       vars?._APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION,
     vcsProvidersWithPublicRepositories:
       vars?._APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES,
+    reviewsEnabled: isReviewsEnabled(vars),
   }
 }

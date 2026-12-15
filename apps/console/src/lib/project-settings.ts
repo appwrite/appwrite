@@ -9,6 +9,7 @@ import {
 import { queryOptions } from '@tanstack/react-query'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { sdk, setProjectRegion } from '@/lib/appwrite/sdk'
+import { registerProjectStatus } from '@/lib/usage/paused-projects'
 import {
   DEFAULT_PASSWORD_STRENGTH_POLICY,
   type PasswordStrengthPolicy,
@@ -28,6 +29,9 @@ export const AuthEmailPolicyId = {
   DenyDisposableEmail: 'deny-disposable-email',
   DenyCorporateEmail: 'deny-corporate-email',
 } as const
+
+/** Account switching (devices) policy ID (not yet on ProjectPolicyId in all SDK builds). */
+export const AuthAccountDevicesPolicyId = 'account-devices'
 
 export type PasswordPwnedPolicy = {
   /** Check passwords against known breaches and record the result on the user. */
@@ -62,6 +66,8 @@ export type ProjectAuthSecuritySnapshot = {
   authDenyDisposableEmail: boolean
   authDenyCorporateEmail: boolean
   authDenyRealtimeGuests: boolean
+  /** Account switching: a browser may hold several sessions and switch between them. */
+  authAccountDevices: boolean
   authPasskey: PasskeyPolicy
   authMockNumbers: Array<{ phone: string; otp: string }>
   membershipsPrivacy: {
@@ -97,6 +103,7 @@ const DEFAULT_AUTH_SECURITY: ProjectAuthSecuritySnapshot = {
   authDenyDisposableEmail: false,
   authDenyCorporateEmail: false,
   authDenyRealtimeGuests: false,
+  authAccountDevices: true,
   authPasskey: DEFAULT_PASSKEY_POLICY,
   authMockNumbers: [],
   membershipsPrivacy: {
@@ -113,7 +120,8 @@ function policyById(
   policies: ProjectPolicy[] | undefined,
   id:
     | ProjectPolicyId
-    | (typeof AuthEmailPolicyId)[keyof typeof AuthEmailPolicyId],
+    | (typeof AuthEmailPolicyId)[keyof typeof AuthEmailPolicyId]
+    | typeof AuthAccountDevicesPolicyId,
 ): ProjectPolicy | undefined {
   return policies?.find((p) => p.$id === id)
 }
@@ -205,6 +213,7 @@ export function parseProjectAuthSecurity(
     policies,
     ProjectPolicyId.Denyrealtimeguests,
   )
+  const accountDevices = policyById(policies, AuthAccountDevicesPolicyId)
   const passkey = policyById(policies, ProjectPolicyId.Passkey) as
     | Models.PolicyPasskey
     | undefined
@@ -255,6 +264,7 @@ export function parseProjectAuthSecurity(
     authDenyDisposableEmail: parsePolicyEnabled(denyDisposableEmail, false),
     authDenyCorporateEmail: parsePolicyEnabled(denyCorporateEmail, false),
     authDenyRealtimeGuests: parsePolicyEnabled(denyRealtimeGuests, false),
+    authAccountDevices: parsePolicyEnabled(accountDevices, true),
     authPasskey: parsePasskeyPolicy(passkey),
     authMockNumbers: (mockNumbers ?? []).map((n) => ({
       phone: n.number,
@@ -340,6 +350,7 @@ export async function fetchProjectById(
     if (response?.region) {
       setProjectRegion(projectId, response.region)
     }
+    registerProjectStatus(response)
     return response
   } catch (error) {
     const { fetchOrganizations } = await import(
@@ -376,6 +387,7 @@ export async function fetchProjectById(
     if (response?.region) {
       setProjectRegion(projectId, response.region)
     }
+    registerProjectStatus(response)
     return response
   }
 }
@@ -393,6 +405,10 @@ export function authMethodsRecordFromProject(
     [ProjectAuthMethodId.Jwt]: false,
     // Response formats before 2.4.0 omit passkey from authMethods
     [ProjectAuthMethodId.Passkey]: false,
+    // Response formats before 2.8.0 omit ldap from authMethods; ldapEnabled carries its flag
+    [ProjectAuthMethodId.Ldap]: Boolean(project?.ldapEnabled),
+    // Servers before 2.9.0 have no QR code sign-in
+    [ProjectAuthMethodId.Qr]: false,
   }
   if (!project?.authMethods?.length) {
     return defaults

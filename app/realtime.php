@@ -25,6 +25,7 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\WebSocket\Adapter\Swoole as SwooleAdapter;
+use Swoole\Atomic;
 use Swoole\Coroutine;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Http\Response as SwooleResponse;
@@ -64,7 +65,7 @@ require_once __DIR__ . '/init.php';
 try {
     EncryptionKey::assertProduction(
         System::getEnv('_APP_ENV', 'production'),
-        System::getEnv('_APP_OPENSSL_KEY_V1')
+        EncryptionKey::current()
     );
 } catch (\RuntimeException $exception) {
     Console::error($exception->getMessage());
@@ -139,9 +140,10 @@ if (!function_exists('getConsoleDB')) {
         /** @var Group $pools */
         $pools = $register->get('pools');
 
-        return $ctx['dbForPlatform'] = (new DatabaseFactory($pools, getCache(), new Authorization()))->platform(metadata: [
+        return $ctx['dbForPlatform'] = (new DatabaseFactory($pools, getCache(), new Authorization()))->platform(APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => '_console',
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -169,9 +171,10 @@ if (!function_exists('getProjectDB')) {
             return getConsoleDB();
         }
 
-        return $ctx['dbForProject'][$project->getSequence()] = (new DatabaseFactory($pools, getCache(), new Authorization()))->project($project, metadata: [
+        return $ctx['dbForProject'][$project->getSequence()] = (new DatabaseFactory($pools, getCache(), new Authorization()))->project($project, APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => $project->getId(),
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -347,9 +350,6 @@ $statsDocument = null;
 // deployment's job. `_APP_WORKERS_NUM` still overrides.
 $workerNumber = intval(System::getEnv('_APP_WORKERS_NUM', 0)) ?: 1;
 
-// Clamped: a non-positive Channel::pop() timeout waits forever or not at all.
-$permissionTimeout = \max(0.1, (float) System::getEnv('_APP_REALTIME_PERMISSION_TIMEOUT', '5'));
-
 $adapter = new SwooleAdapter(port: System::getEnv('PORT', 80));
 $adapter
     ->setPackageMaxLength(64000) // Default maximum Package Size (64kb)
@@ -362,14 +362,38 @@ $server->error(function (Throwable $error): void {
     $span->finish(error: $error);
 });
 
-$server->onStart(function () use ($stats, $containerId, &$statsDocument) {
+/**
+ * Boot gate for presence writes. On self-hosted it opens once the presences left online by realtime
+ * processes that are gone (this host's earlier runs, and hosts with no recent heartbeat) are deleted;
+ * everything else is served from boot. Worker 0 runs the cleanup in the background. The flag is only
+ * read with get(): Atomic::wait() would consume the 1 and close it again.
+ */
+$bootCleanupFinished = new Atomic(0);
+// No presence is written before this, so newer rows belong to live sockets, even past the timeout.
+$bootedAt = DateTime::now();
+// One deadline for the cleanup, the presence gate and the heartbeat, so none outlasts the others.
+// Read with getenv(): System::getEnv() treats "0" as unset, and 0 means never wait.
+$bootTimeout = \getenv('_APP_REALTIME_BOOT_TIMEOUT');
+$bootDeadline = \microtime(true) + ($bootTimeout === false || $bootTimeout === '' ? REALTIME_BOOT_TIMEOUT_SECONDS : \max(0, (int) $bootTimeout));
+
+if (System::getEnv('_APP_EDITION', 'self-hosted') !== 'self-hosted') {
+    $bootCleanupFinished->set(1);
+}
+
+$server->onStart(function () use ($stats, $containerId, $bootCleanupFinished, $bootDeadline, &$statsDocument) {
     sleep(5); // wait for the initial database schema to be ready
     Console::success('Server started successfully');
 
     /**
      * Create document for this worker to share stats across Containers.
      */
-    go(function () use ($containerId, &$statsDocument) {
+    go(function () use ($containerId, $bootCleanupFinished, $bootDeadline, &$statsDocument) {
+        // The document is also this host's heartbeat, so not before the boot cleanup is done,
+        // unless presence writes are already allowed past the boot timeout.
+        while ($bootCleanupFinished->get() === 0 && \microtime(true) < $bootDeadline) {
+            Coroutine::sleep(0.1);
+        }
+
         $attempts = 0;
         $database = getConsoleDB();
 
@@ -380,7 +404,8 @@ $server->onStart(function () use ($stats, $containerId, &$statsDocument) {
                     '$id' => Id::unique(),
                     '$collection' => Id::custom('realtime'),
                     '$permissions' => [],
-                    'container' => $containerId,
+                    // Names the host, so a booting peer can tell whose presences are orphaned.
+                    'container' => $containerId . '@' . \gethostname(),
                     'timestamp' => DateTime::now(),
                     'value' => '{}'
                 ]);
@@ -404,7 +429,8 @@ $server->onStart(function () use ($stats, $containerId, &$statsDocument) {
             foreach ($stats as $projectId => $value) {
                 $payload[$projectId] = $stats->get($projectId, 'connectionsTotal');
             }
-            if (empty($payload) || empty($statsDocument)) {
+            // Written even when idle: it is also this host's liveness heartbeat.
+            if (empty($statsDocument)) {
                 return;
             }
 
@@ -440,8 +466,91 @@ $unauthorizedPayloadJson = json_encode([
     ],
 ]);
 
-$server->onWorkerStart(function (int $workerId) use ($server, $register, $stats, $realtime, $eventTailRegistry, $usage, $unauthorized, $unauthorizedPayloadJson, $permissionTimeout) {
+$server->onWorkerStart(function (int $workerId) use ($server, $register, $stats, $realtime, $eventTailRegistry, $usage, $unauthorized, $unauthorizedPayloadJson, $bootCleanupFinished, $bootedAt, $bootDeadline, $container, $containerId, $presenceState) {
     Console::success('Worker ' . $workerId . ' started successfully');
+
+    // Runs once, in the background: other traffic is served meanwhile and presence writes wait for it.
+    // A restarted worker 0 skips it once it has finished.
+    if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted' && $workerId === 0 && $bootCleanupFinished->get() === 0) {
+        go(function () use ($bootCleanupFinished, $bootedAt, $bootDeadline, $container, $containerId, $presenceState): void {
+            $span = Span::init('realtime.presences.cleanup');
+            $started = \microtime(true);
+            $hostname = \gethostname();
+            $result = null;
+            Span::add('hostname', $hostname ?: null);
+
+            try {
+                if ($hostname !== false) {
+                    $result = $presenceState->deleteOrphanedInProjects(
+                        getConsoleDB(),
+                        getProjectDB(...),
+                        $hostname,
+                        $bootedAt,
+                        $bootDeadline,
+                        $container->get('publisherForUsage'),
+                        getQueueForRealtime(),
+                    );
+                    Span::add('presences.deleted', $result['deleted']);
+                    Span::add('projects.scanned', $result['projects']);
+                    Span::add('projects.failed', $result['failed']);
+                    Span::add('outcome', $result['outcome']);
+                }
+            } catch (Throwable $th) {
+                Span::add('outcome', 'failed');
+                $span->setError($th);
+            } finally {
+                // Heartbeat only now, right before serving: a peer booting during the cleanup
+                // must see this host as gone, as its rows are its previous run's.
+                if ($hostname !== false) {
+                    try {
+                        $dbForPlatform = getConsoleDB();
+                        $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->createDocument('realtime', new Document([
+                            '$id' => Id::unique(),
+                            '$permissions' => [],
+                            'container' => $containerId . '@' . $hostname,
+                            'timestamp' => DateTime::now(),
+                            'value' => '{}',
+                        ])));
+                    } catch (Throwable $th) {
+                        $span->setError($th);
+                    }
+                }
+
+                Span::add('duration_ms', (int) ((\microtime(true) - $started) * 1000));
+                $span->finish();
+                $bootCleanupFinished->set(1);
+            }
+
+            // Finish what the boot sweep left while serving: rows written since boot are never deleted.
+            if ($hostname !== false && ($result === null || $result['outcome'] !== 'done' || $result['failed'] > 0)) {
+                $span = Span::init('realtime.presences.cleanup.resume');
+                $started = \microtime(true);
+                Span::add('hostname', $hostname);
+
+                try {
+                    $resumed = $presenceState->resumeOrphanedInProjects(
+                        getConsoleDB(),
+                        getProjectDB(...),
+                        $hostname,
+                        $bootedAt,
+                        $container->get('publisherForUsage'),
+                        getQueueForRealtime(),
+                    );
+                    Span::add('presences.deleted', $resumed['deleted']);
+                    Span::add('projects.scanned', $resumed['projects']);
+                    Span::add('projects.failed', $resumed['failed']);
+                    Span::add('attempts', $resumed['attempts']);
+                    Span::add('outcome', $resumed['outcome']);
+                } catch (Throwable $th) {
+                    Span::add('outcome', 'failed');
+                    $span->setError($th);
+                } finally {
+                    Span::add('duration_ms', (int) ((\microtime(true) - $started) * 1000));
+                    $span->finish();
+                }
+            }
+        });
+    }
 
     $telemetry = getTelemetry($workerId);
     $realtimeDelayBuckets = [100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 30000];
@@ -454,6 +563,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
     $register->set('telemetry.connectionCounter', fn () => $telemetry->createUpDownCounter('realtime.server.open_connections'));
     $register->set('telemetry.connectionCreatedCounter', fn () => $telemetry->createCounter('realtime.server.connection.created'));
     $register->set('telemetry.messageSentCounter', fn () => $telemetry->createCounter('realtime.server.message.sent'));
+    $register->set('telemetry.pubsubReconnectionCounter', fn () => $telemetry->createCounter('realtime.server.pubsub.reconnection'));
     // Fan-out cost is driven by bytes, not message count: one large document to many
     // subscribers allocates far more than many small ones. Without this, a burst that
     // moves hundreds of MB is invisible next to a flat message rate.
@@ -495,6 +605,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
         foreach ($eventTailRegistry->getConnections() as $connection) {
             if ($realtime->isExpired($connection, $now)) {
                 $eventTailRegistry->removeConnection($connection);
+                $realtime->markClosing($connection);
                 $server->send([$connection], $unauthorizedPayloadJson);
                 $server->close($connection, $unauthorized->getCode());
             }
@@ -557,6 +668,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
                     $receivers = [];
                     foreach (\array_keys($realtime->getSubscribers($event)) as $id) {
                         if ($realtime->isExpired($id, $now)) {
+                            $realtime->markClosing($id);
                             $server->send([$id], $unauthorizedPayloadJson);
                             $server->close($id, $unauthorized->getCode());
                             continue;
@@ -620,7 +732,8 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
         workerAttributes: $workerTelemetryAttributes,
         unauthorized: $unauthorized,
         unauthorizedPayload: $unauthorizedPayloadJson,
-        timeout: $permissionTimeout,
+        // As long as an API request lets a query run, so verification gives up only after the query would.
+        timeout: APP_DATABASE_TIMEOUT_MILLISECONDS_API / 1000,
         workerId: $workerId,
         traceProjectId: System::getEnv('_APP_TRACE_PROJECT_ID', ''),
     );
@@ -645,24 +758,29 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
             }
 
             $pubsub->subscribe(['realtime'], function (mixed $redis, string $channel, string $payload) use ($eventHandler): void {
-                $arrivedAt = \microtime(true);
-                // Not made current: most events are never logged, so their span is just dropped.
-                $span = new Span('realtime.event');
+                // Nothing may escape: with an exception pending, phpredis keeps reading but never calls back again.
+                try {
+                    $arrivedAt = \microtime(true);
+                    // Not made current: most events are never logged, so their span is just dropped.
+                    $span = new Span('realtime.event');
 
-                $outcome = $eventHandler->handle($redis, $channel, $payload);
-                $resolvedAt = \microtime(true);
+                    $outcome = $eventHandler->handle($redis, $channel, $payload);
+                    $resolvedAt = \microtime(true);
 
-                $span
-                    ->set('project.id', $outcome['project'])
-                    ->set('realtime.event.name', $outcome['event'])
-                    ->set('realtime.result', $outcome['result'])
-                    ->set('realtime.receivers', $outcome['receivers'])
-                    ->set('realtime.arrived_at', $arrivedAt)
-                    ->set('realtime.resolved_at', $resolvedAt);
+                    $span
+                        ->set('project.id', $outcome['project'])
+                        ->set('realtime.event.name', $outcome['event'])
+                        ->set('realtime.result', $outcome['result'])
+                        ->set('realtime.receivers', $outcome['receivers'])
+                        ->set('realtime.arrived_at', $arrivedAt)
+                        ->set('realtime.resolved_at', $resolvedAt);
 
-                // Logging every event would flood the logs.
-                if ($eventHandler->shouldLog($outcome, $resolvedAt - $arrivedAt)) {
-                    $span->finish(error: $outcome['error']);
+                    // Logging every event would flood the logs.
+                    if ($eventHandler->shouldLog($outcome, $resolvedAt - $arrivedAt)) {
+                        $span->finish(error: $outcome['error']);
+                    }
+                } catch (\Throwable $th) {
+                    Console::error('Realtime event error: ' . $th->getMessage());
                 }
             });
         } catch (Throwable $th) {
@@ -670,6 +788,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
 
             Console::error('Pub/sub error: ' . $th->getMessage());
             $attempts++;
+            $register->get('telemetry.pubsubReconnectionCounter')->add(1, $register->get('telemetry.workerAttributes'));
             sleep(DATABASE_RECONNECT_SLEEP);
             continue;
         } finally {
@@ -897,7 +1016,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         $owner = $isGuest ? Realtime::getGuestOwner($request->getIP()) : $targetUser->getId();
         $limit = $isGuest ? APP_LIMIT_REALTIME_GUEST_CONNECTIONS : APP_LIMIT_REALTIME_CONNECTIONS;
         if (!$realtime->addConnection($connection, $project->getId(), $owner, $limit)) {
-            throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'Too many open connections. Close an existing connection and try again.');
+            throw new Exception(Exception::REALTIME_TOO_MANY_CONNECTIONS, 'Too many open connections. Close an existing connection and try again.');
         }
 
         $plan = $connectionContainer->get('plan');
@@ -908,8 +1027,16 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         ];
 
         $requestedChannels = $request->getQuery('channels', []);
-        if (\is_array($requestedChannels) && \count($requestedChannels) > $limits['channels']) {
+        if (!\is_array($requestedChannels)) {
+            throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'channels is not a valid array.');
+        }
+        if (\count($requestedChannels) > $limits['channels']) {
             throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'channels must contain at most ' . $limits['channels'] . ' channels.');
+        }
+        foreach ($requestedChannels as $channel) {
+            if (!\is_string($channel)) {
+                throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'channels must contain only strings.');
+            }
         }
 
         $channels = Realtime::convertChannels($requestedChannels, $subscriberId);
@@ -1071,9 +1198,14 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
 
         $message = $th->getMessage();
 
-        // sanitize 0 && 5xx errors
-        $realtimeViolation = $th instanceof AppwriteException && $th->getType() === AppwriteException::REALTIME_POLICY_VIOLATION;
-        if (($code === 0 || $code >= 500) && !$realtimeViolation && System::getEnv('_APP_ENV', 'production') !== 'development') {
+        // sanitize 0 && 5xx errors; realtime errors carry WebSocket close codes (1003, 1008, 1013) meant for the client
+        $realtimeError = $th instanceof AppwriteException && \in_array($th->getType(), [
+            AppwriteException::REALTIME_MESSAGE_FORMAT_INVALID,
+            AppwriteException::REALTIME_POLICY_VIOLATION,
+            AppwriteException::REALTIME_TOO_MANY_MESSAGES,
+            AppwriteException::REALTIME_TOO_MANY_CONNECTIONS,
+        ], true);
+        if (($code === 0 || $code >= 500) && !$realtimeError && System::getEnv('_APP_ENV', 'production') !== 'development') {
             $message = 'Error: Server Error';
         }
 
@@ -1088,6 +1220,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         $responsePayloadJson = json_encode($response);
         $server->send([$connection], $responsePayloadJson);
         $outboundBytes += \strlen($responsePayloadJson);
+        $realtime->markClosing($connection);
         $server->close($connection, $code);
 
         if (System::getEnv('_APP_ENV', 'production') === 'development') {
@@ -1112,7 +1245,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
     }
 });
 
-$server->onMessage(function (int $connection, string $message) use ($container, $server, $realtime, $containerId, $register, $presenceState, $messageDispatcher, $eventTailRegistry, $usage, $unauthorized, $unauthorizedPayloadJson) {
+$server->onMessage(function (int $connection, string $message) use ($container, $server, $realtime, $containerId, $register, $presenceState, $bootCleanupFinished, $bootDeadline, $messageDispatcher, $eventTailRegistry, $usage, $unauthorized, $unauthorizedPayloadJson) {
     $project = null;
     $authorization = null;
     $projectId = $realtime->connections[$connection]['projectId'] ?? null;
@@ -1129,6 +1262,26 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
 
     $error = null;
     try {
+        if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'enabled') {
+            $isRateLimited = $container->get('timelimit')(
+                'project:{project},container:{container},connection:{connection}',
+                APP_LIMIT_REALTIME_MESSAGES,
+                60,
+                fn (TimeLimit $timeLimit): bool => $timeLimit
+                    ->withParams([
+                        '{project}' => (string) $projectId,
+                        '{container}' => (string) $containerId,
+                        '{connection}' => (string) $connection,
+                    ])
+                    ->check()
+                    ->limited,
+            );
+
+            if ($isRateLimited) {
+                throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES);
+            }
+        }
+
         $response = new Response(new SwooleResponse());
 
         // Build a fresh Authorization per message. The connection-scoped instance is shared
@@ -1188,20 +1341,6 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
             checkForProjectUsage($project);
         }
 
-        /*
-         * Abuse Check
-         *
-         * Abuse limits are sending 32 times per minute and connection.
-         */
-        // Connection ids are only unique within a container, so the key carries the container too.
-        $isRateLimited = $container->get('timelimit')('project:{project},container:{container},connection:{connection}', 32, 60, function (TimeLimit $timeLimit) use ($connection, $containerId, $projectId): bool {
-            return $timeLimit->withParams(['{project}' => (string) $projectId, '{connection}' => (string) $connection, '{container}' => (string) $containerId])->check()->limited && System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'enabled';
-        });
-
-        if ($isRateLimited) {
-            throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES, 'Too many messages.');
-        }
-
         // Record realtime inbound bytes for this project
         // not making this a part of the dispatcher as we need to get the inbound bytes as well even if we dont enter the dispatcher
         if ($project !== null && !$project->isEmpty()) {
@@ -1227,6 +1366,7 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
         // expired credentials with a session's.
         if ($messageType !== 'authentication' && $realtime->isExpired($connection, \time())) {
             $responseCode = $unauthorized->getCode();
+            $realtime->markClosing($connection);
             $server->send([$connection], $unauthorizedPayloadJson);
             $server->close($connection, $unauthorized->getCode());
             $outboundBytes += \strlen($unauthorizedPayloadJson);
@@ -1243,6 +1383,8 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
         $messageContainer->set('register', fn () => $register);
         $messageContainer->set('response', fn () => $response);
         $messageContainer->set('presenceState', fn () => $presenceState);
+        $messageContainer->set('bootCleanupFinished', fn () => $bootCleanupFinished);
+        $messageContainer->set('bootDeadline', fn () => $bootDeadline);
         $messageContainer->set('database', fn () => $database);
         $messageContainer->set('authorization', fn () => $authorization);
         $messageContainer->set('project', fn () => $project);
@@ -1295,8 +1437,14 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
 
         $message = $th->getMessage();
 
-        // sanitize 0 && 5xx errors
-        if (($code === 0 || $code >= 500) && System::getEnv('_APP_ENV', 'production') !== 'development') {
+        // sanitize 0 && 5xx errors; realtime errors carry WebSocket close codes (1003, 1008, 1013) meant for the client
+        $realtimeError = $th instanceof AppwriteException && \in_array($th->getType(), [
+            AppwriteException::REALTIME_MESSAGE_FORMAT_INVALID,
+            AppwriteException::REALTIME_POLICY_VIOLATION,
+            AppwriteException::REALTIME_TOO_MANY_MESSAGES,
+            AppwriteException::REALTIME_TOO_MANY_CONNECTIONS,
+        ], true);
+        if (($code === 0 || $code >= 500) && !$realtimeError && System::getEnv('_APP_ENV', 'production') !== 'development') {
             $message = 'Error: Server Error';
         }
 
@@ -1312,7 +1460,8 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
         $server->send([$connection], $responsePayloadJson);
         $outboundBytes += \strlen($responsePayloadJson);
 
-        if ($th->getCode() === 1008) {
+        if (\in_array($th->getCode(), [1008, 1013], true)) {
+            $realtime->markClosing($connection);
             $server->close($connection, $th->getCode());
         }
     } finally {

@@ -115,39 +115,68 @@ class Platform
         return self::$names[$scheme] ?? '';
     }
 
+    /**
+     * Whether a hostname names the loopback interface: `localhost`, a `*.localhost`
+     * name (RFC 6761 6.3) or one of LOOPBACK_ALIASES.
+     */
+    public static function isLoopback(string $hostname): bool
+    {
+        $hostname = \strtolower($hostname);
+
+        return $hostname === self::LOOPBACK_HOSTNAME
+            || \str_ends_with($hostname, '.' . self::LOOPBACK_HOSTNAME)
+            || \in_array($hostname, self::LOOPBACK_ALIASES, true);
+    }
+
+    /**
+     * The platform hostnames a request carrying the console session may come from.
+     *
+     * Loopback is left out unless the console itself is served from it. Session
+     * cookies are SameSite=None and CORS runs with credentials, so a loopback
+     * entry would let any page on any local port act as the signed-in console
+     * user, which a console on a public domain has no reason to allow. This also
+     * keeps a `localhost` entry meant for local development (an unset
+     * _APP_CONSOLE_DOMAIN, or a hostname list shared with dev) off a public console.
+     *
+     * @param array<string> $hostnames
+     * @param array<string> $consoleHostnames the hosts the console is served from
+     * @return array<string>
+     */
+    public static function getConsoleHostnames(array $hostnames, array $consoleHostnames): array
+    {
+        foreach ($consoleHostnames as $consoleHostname) {
+            if (self::isLoopback((string) $consoleHostname)) {
+                return $hostnames;
+            }
+        }
+
+        return \array_values(\array_filter(
+            $hostnames,
+            static fn ($hostname): bool => !self::isLoopback((string) $hostname),
+        ));
+    }
+
+    /**
+     * The hostnames the platforms trust: each web platform's hostname. Native platforms' app IDs
+     * (an Android package, an Apple bundle ID, a Windows or Linux app ID) are left out: read as a
+     * DNS name, an app ID such as com.acme.app is a public domain anyone may register, so an http(s)
+     * origin or redirect on it proves nothing about the app. Native clients send their app ID on
+     * their own scheme instead (`appwrite-android://com.acme.app`), which getSchemes() allows.
+     *
+     * @return array<string>
+     */
     public static function getHostnames(array $platforms): array
     {
         $hostnames = [];
         foreach ($platforms as $platform) {
             $type = strtolower($platform['type'] ?? self::TYPE_UNKNOWN);
             $hostname = strtolower($platform['hostname'] ?? '');
-            $key = strtolower($platform['key'] ?? '');
-
             switch ($type) {
                 case 'flutter-web':
                 case 'unity':
                 case self::TYPE_WEB:
                     if (!empty($hostname)) {
                         $hostnames[] = $hostname;
-                    }
-                    break;
-                case 'flutter-android':
-                case 'react-native-android':
-                case self::TYPE_ANDROID:
-                case 'flutter-windows':
-                case self::TYPE_WINDOWS:
-                case 'flutter-linux':
-                case self::TYPE_LINUX:
-                case 'flutter-ios':
-                case 'flutter-macos':
-                case 'apple-ios':
-                case 'apple-macos':
-                case 'apple-watchos':
-                case 'apple-tvos':
-                case 'react-native-ios':
-                case self::TYPE_APPLE:
-                    if (!empty($key)) {
-                        $hostnames[] = $key;
                     }
                     break;
                 default:

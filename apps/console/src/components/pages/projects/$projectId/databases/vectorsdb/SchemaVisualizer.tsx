@@ -1,3 +1,5 @@
+import type { Models } from '@appwrite.io/console'
+import { toast } from 'sonner'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { useAllProjectTablesForVisualizer } from '@/lib/react-query/hooks'
@@ -68,8 +70,8 @@ interface TableNode {
   y: number
   width: number
   height: number
-  columns: unknown[]
-  indexes: unknown[]
+  columns: (Pick<Models.ColumnString, 'key' | 'type'> & { required?: boolean })[]
+  indexes: Models.ColumnIndex[]
   enabled: boolean
 }
 
@@ -132,21 +134,12 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
   }
 
   // Detect if dark mode is active (with state to trigger re-renders)
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return (
-      isHtmlDarkChrome() ||
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    )
-  })
+  const [isDarkMode, setIsDarkMode] = useState(() => isHtmlDarkChrome())
 
   // Watch for theme changes
   useEffect(() => {
     const checkDarkMode = () => {
-      setIsDarkMode(
-        isHtmlDarkChrome() ||
-          window.matchMedia('(prefers-color-scheme: dark)').matches,
-      )
+      setIsDarkMode(isHtmlDarkChrome())
     }
 
     // Check on mount
@@ -159,13 +152,8 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
       attributeFilter: ['class'],
     })
 
-    // Watch for system preference changes
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', checkDarkMode)
-
     return () => {
       observer.disconnect()
-      mediaQuery.removeEventListener('change', checkDarkMode)
     }
   }, [])
 
@@ -212,7 +200,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     }> = []
 
     // Calculate all node dimensions first
-    const nodeDimensions = tables.map((table: unknown) => {
+    const nodeDimensions = tables.map((table) => {
       const columnCount = table.columns?.length || 0
 
       // Calculate maximum possible height (when fully expanded) for layout stability
@@ -263,7 +251,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     const startY = 100
 
     // Place nodes in a compact grid
-    tables.forEach((table: unknown, index: number) => {
+    tables.forEach((table, index: number) => {
       const row = Math.floor(index / cols)
       const col = index % cols
       const { width, layoutHeight, renderHeight } = nodeDimensions[index]
@@ -362,25 +350,17 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     })
 
     return nodes
-  }, [tables, expandedColumns])
+  }, [tables, expandedColumns, t])
 
   // Detect relationships between tables
   const relationships = useMemo<Relationship[]>(() => {
     if (!tables || tables.length === 0) return []
 
     const rels: Relationship[] = []
-    const tableNameMap = new Map(tables.map((t: unknown) => [t.name, t]))
+    const tableNameMap = new Map(tables.map((t) => [t.name, t]))
 
-    tables.forEach((table: unknown) => {
-      const t = table as {
-        $id: string
-        name?: string
-        columns?: unknown[]
-      }
-      if (!t.columns) return
-
-      t.columns.forEach((column: unknown) => {
-        const col = column as { key?: string; type?: string }
+    tables.forEach((table) => {
+      table.columns?.forEach((col) => {
         // Check if column name suggests a foreign key (e.g., "postId", "userId", etc.)
         const columnKey = (col.key ?? '').toLowerCase()
 
@@ -393,8 +373,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
           const referencedTable =
             tableNameMap.get(referencedTableName) ||
             Array.from(tableNameMap.values()).find(
-              (tbl: unknown) =>
-                (tbl as { name?: string }).name?.toLowerCase() ===
+              (tbl) => tbl.name.toLowerCase() ===
                 referencedTableName,
             )
 
@@ -404,14 +383,14 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
             '$id' in referencedTable
           ) {
             // Check if referenced table has an $id column (primary key)
-            const hasIdColumn = (referencedTable as unknown).columns?.some(
-              (c: unknown) => c.key === '$id' || c.key === 'id',
+            const hasIdColumn = referencedTable.columns?.some(
+              (c) => c.key === '$id' || c.key === 'id',
             )
 
             if (hasIdColumn) {
               rels.push({
-                from: t.$id,
-                to: (referencedTable as unknown as { $id: string }).$id,
+                from: table.$id,
+                to: referencedTable.$id,
                 fromColumn: col.key ?? '',
                 toColumn: '$id',
               })
@@ -564,9 +543,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
 
     try {
       // Detect if dark mode for proper color selection
-      const isDark =
-        isHtmlDarkChrome() ||
-        window.matchMedia('(prefers-color-scheme: dark)').matches
+      const isDark = isHtmlDarkChrome()
 
       // Get computed color values with fallbacks for better contrast
       const cardColor =
@@ -813,7 +790,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
         let yOffset = NODE_HEADER_HEIGHT + NODE_PADDING
         const columnsToShow = node.columns.slice(0, visibleColumns)
 
-        columnsToShow.forEach((column: unknown, index: number) => {
+        columnsToShow.forEach((column, index: number) => {
           const columnGroup = document.createElementNS(
             'http://www.w3.org/2000/svg',
             'g',
@@ -1050,27 +1027,27 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     }
   }
 
-  const handleOpenInCursor = async () => {
+  const handleOpenInGrokBuild = async () => {
     if (!databaseSchema) {
       toast.error(t('Schema not loaded yet'))
       return
     }
     try {
-      const { getCursorDeepLink, formatSchemaAsJSON } =
+      const { getGrokBuildDeepLink, formatSchemaAsJSON } =
         await import('@/lib/utils/database-schema-export')
-      const deepLink = getCursorDeepLink(databaseSchema)
+      const deepLink = getGrokBuildDeepLink(databaseSchema)
       // Also copy to clipboard as fallback
       const json = formatSchemaAsJSON(databaseSchema)
       await navigator.clipboard.writeText(json)
       // Try to open app protocol link, fallback to clipboard message
       try {
         window.location.href = deepLink
-        toast.success(t('Opening Cursor with schema context...'))
+        toast.success(t('Opening Grok Build with schema context...'))
       } catch {
-        toast.success(t('Schema copied to clipboard. Paste it in Cursor.'))
+        toast.success(t('Schema copied to clipboard. Paste it in Grok Build.'))
       }
     } catch {
-      toast.error(t('Failed to open Cursor'))
+      toast.error(t('Failed to open Grok Build'))
     }
   }
 
@@ -1216,7 +1193,9 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     return (
       <div
         className="relative h-full w-full overflow-hidden"
-        style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+        style={{
+          backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+        }}
       >
         {/* Blueprint dot pattern */}
         <svg
@@ -1302,7 +1281,9 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
   return (
     <div
       className="relative h-full w-full overflow-hidden"
-      style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+      style={{
+        backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+      }}
     >
       {/* Top controls - Left side */}
       <div className="absolute top-4 start-4 z-10 flex items-center gap-2">
@@ -1403,13 +1384,13 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
               />
               Claude
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleOpenInCursor}>
+            <DropdownMenuItem onClick={handleOpenInGrokBuild}>
               <img
-                src="/icons/cursor-ai.svg"
-                alt="Cursor"
+                src="/icons/grok-build.svg"
+                alt="Grok Build"
                 className={`h-4 w-4 me-2 ${PUBLIC_ICON_MUTED_CLASSES}`}
               />
-              Cursor
+              Grok Build
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleOpenInLovable}>
               <img
@@ -1525,7 +1506,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                 refY="3"
                 orient="auto"
               >
-                <polygon points="0 0, 10 3, 0 6" fill="hsl(var(--border))" />
+                <polygon points="0 0, 10 3, 0 6" fill="var(--border)" />
               </marker>
             </defs>
             <g>
@@ -1540,7 +1521,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                     y1={fromPoint.y}
                     x2={toPoint.x}
                     y2={toPoint.y}
-                    stroke="hsl(var(--border))"
+                    stroke="var(--border)"
                     strokeWidth="2"
                     markerEnd="url(#arrowhead)"
                   />
@@ -1594,11 +1575,11 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                             {(expandedColumns.has(node.id)
                               ? node.columns
                               : node.columns.slice(0, MAX_VISIBLE_COLUMNS)
-                            ).map((column: unknown) => {
+                            ).map((column) => {
                               const Icon = getColumnIcon(column.type)
                               // Find indexes that include this column
                               const columnIndexes = node.indexes.filter(
-                                (idx: unknown) =>
+                                (idx) =>
                                   idx.columns?.includes(column.key),
                               )
                               const hasIndex = columnIndexes.length > 0
@@ -1624,7 +1605,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                                         >
                                           <div className="space-y-1">
                                             {columnIndexes.map(
-                                              (idx: unknown) => (
+                                              (idx) => (
                                                 <div
                                                   key={idx.$id || idx.key}
                                                   className="text-[12px]"

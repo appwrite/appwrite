@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import { Browser, Flag, type Models } from '@appwrite.io/console'
+import { Browser, Flag } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
@@ -9,9 +9,11 @@ import { HostnameFaviconIcon } from '@/components/global/shared/HostnameFaviconI
 import { cn } from '@/lib/utils'
 import { formatIpForDisplay } from '@/lib/format-ip'
 import {
+  type ActivityEvent,
   formatActivityEventJson,
   getActivityCountryCode,
   getActivityCountryDisplayName,
+  getActivityReason,
   hasHumanEmail,
   userTypeBadge,
 } from '@/components/pages/projects/$projectId/activity/activity-utils'
@@ -29,6 +31,7 @@ import {
 } from '@/components/ui/tooltip'
 import {
   Activity,
+  Globe,
   Link2,
   LogIn,
   LogOut,
@@ -63,7 +66,7 @@ export interface ActivityDrawerDisplay {
 interface ActivityLogDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  event: Models.ActivityEvent | null
+  event: ActivityEvent | null
   display: ActivityDrawerDisplay | null
   /** Resolves the actor photo for regular project users. */
   projectId?: string
@@ -239,6 +242,8 @@ export function ActivityLogDrawer({
     .filter(Boolean)
     .join(' · ')
 
+  const reason = getActivityReason(event)
+
   const countryNameLine =
     getActivityCountryDisplayName(event, countryLookups) ?? ''
 
@@ -345,6 +350,14 @@ export function ActivityLogDrawer({
                   </div>
                 </div>
               </div>
+
+              {reason && (
+                <DetailSection title={t('Reason')}>
+                  <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-foreground">
+                    {reason}
+                  </p>
+                </DetailSection>
+              )}
 
               <DetailSection title={t('Actor')}>
                 <div className="grid gap-4 sm:grid-cols-2">
