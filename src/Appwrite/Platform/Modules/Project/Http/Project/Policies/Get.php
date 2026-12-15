@@ -97,6 +97,7 @@ class Get extends Action
             'deny-realtime-guests' => Response::MODEL_POLICY_DENY_REALTIME_GUESTS,
             'passkey' => Response::MODEL_POLICY_PASSKEY,
             'account-devices' => Response::MODEL_POLICY_ACCOUNT_DEVICES,
+            'integrity' => Response::MODEL_POLICY_INTEGRITY,
         ];
     }
 
