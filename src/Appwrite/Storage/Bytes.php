@@ -8,8 +8,16 @@ class Bytes
 
     public static function human(int|float $bytes, int $decimals = 2): string
     {
-        $factor = (int) \floor((\strlen((string) (int) $bytes) - 1) / 3);
+        $value = $bytes;
+        $factor = 0;
 
-        return \sprintf("%.{$decimals}f%s", $bytes / 1000 ** $factor, self::UNITS[$factor]);
+        // Step on the rounded value so a size that formats as 1000 of one unit
+        // is shown in the next one instead, as 999999 bytes is 1.00MB, not 1000.00kB.
+        while ($factor < \count(self::UNITS) - 1 && \round(\abs($value), $decimals) >= 1000) {
+            $value /= 1000;
+            $factor++;
+        }
+
+        return \sprintf("%.{$decimals}f%s", $value, self::UNITS[$factor]);
     }
 }
