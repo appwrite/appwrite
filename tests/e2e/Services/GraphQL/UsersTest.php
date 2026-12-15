@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Auth\Tests\Passkeys\Authenticator;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 
@@ -312,6 +313,90 @@ final class UsersTest extends Scope
 
         $this->assertEquals(200, $target['headers']['status-code']);
         $this->assertEquals('random-email@mail.org', $target['body']['data']['usersGetTarget']['identifier']);
+    }
+
+    public function testReadIdentitiesMFAAndPasskeys(): void
+    {
+        // Keep the custom factor and passkey policies local to this test.
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+        $platform = $this->client->call(Client::METHOD_POST, '/project/platforms/web', $headers, [
+            'platformId' => Id::unique(),
+            'name' => 'localhost',
+            'hostname' => 'localhost',
+        ]);
+        $this->assertSame(201, $platform['headers']['status-code']);
+
+        $policy = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $headers, ['rpId' => 'localhost']);
+        $this->assertSame(200, $policy['headers']['status-code']);
+        $method = $this->client->call(Client::METHOD_PATCH, '/project/auth-methods/passkey', $headers, ['enabled' => true]);
+        $this->assertSame(200, $method['headers']['status-code']);
+        $factors = $this->client->call(Client::METHOD_PATCH, '/project/policies/mfa-factors', $headers, ['custom' => true]);
+        $this->assertSame(200, $factors['headers']['status-code']);
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'passkey@example.com',
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+        $verified = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification', $headers, [
+            'emailVerification' => true,
+        ]);
+        $this->assertSame(200, $verified['headers']['status-code']);
+        $session = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/sessions', $headers);
+        $this->assertSame(201, $session['headers']['status-code']);
+        $sessionHeaders = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-session' => $session['body']['secret'],
+        ];
+
+        $registration = $this->client->call(Client::METHOD_POST, '/account/passkeys', $sessionHeaders);
+        $this->assertSame(201, $registration['headers']['status-code']);
+        $passkeyId = $registration['body']['passkeyId'];
+        $passkey = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $passkeyId . '/verification', $sessionHeaders, [
+            'credential' => (new Authenticator())->register($registration['body']['publicKey'], 'http://localhost:3000'),
+        ]);
+        $this->assertSame(200, $passkey['headers']['status-code']);
+
+        $codes = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertSame(201, $codes['headers']['status-code']);
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenge', $sessionHeaders, ['factor' => 'custom']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+        $challengeId = $challenge['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_POST, '/graphql', $headers, [
+            'query' => 'query ($userId: String!, $challengeId: String!, $passkeyId: String!) {
+                usersListIdentities { total }
+                usersListMFAFactors(userId: $userId) { recoveryCode }
+                usersGetMFAChallenge(userId: $userId, challengeId: $challengeId) { _id userId }
+                usersGetMFARecoveryCodes(userId: $userId) { recoveryCodes }
+                usersListPasskeys(userId: $userId) { passkeys { _id } }
+                usersGetPasskey(userId: $userId, passkeyId: $passkeyId) { _id }
+            }',
+            'variables' => [
+                'userId' => $userId,
+                'challengeId' => $challengeId,
+                'passkeyId' => $passkeyId,
+            ],
+        ]);
+
+        $this->assertArrayNotHasKey('errors', $response['body']);
+        $data = $response['body']['data'];
+        $this->assertSame(0, $data['usersListIdentities']['total']);
+        $this->assertTrue($data['usersListMFAFactors']['recoveryCode']);
+        $this->assertSame($challengeId, $data['usersGetMFAChallenge']['_id']);
+        $this->assertSame($userId, $data['usersGetMFAChallenge']['userId']);
+        $this->assertSame($codes['body']['recoveryCodes'], $data['usersGetMFARecoveryCodes']['recoveryCodes']);
+        $this->assertSame([$passkeyId], \array_column($data['usersListPasskeys']['passkeys'], '_id'));
+        $this->assertSame($passkeyId, $data['usersGetPasskey']['_id']);
     }
 
     public function testUpdateUserStatus()
