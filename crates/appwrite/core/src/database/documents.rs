@@ -1074,6 +1074,65 @@ mod tests {
         assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
     }
 
+    /// PHP's updateDocument skips unchanged lists but validates every entry after an edit.
+    #[utopia_async::test]
+    async fn edited_string_lists_reject_integers_without_losing_the_stored_entries() {
+        use crate::database::{Databases, project::Key};
+        use utopia_database::{Attribute, Collection, Kind};
+
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        let db = Database::new(Arc::new(utopia_database::adapter::memory::Memory::new()), cache);
+        db.set_authorization(Databases::unchecked());
+        db.set_database("appwrite").set_namespace("lists");
+        db.create(None).await.unwrap();
+        for (collection, field, size) in
+            [("users", "passwordHistory", 16384), ("sessions", "factors", 256), ("keys", "sdks", 255)]
+        {
+            let attribute = Attribute::string(field, size).array(true).required(field == "sdks");
+            db.create_collection(
+                Collection::create(collection, collection, vec![attribute], vec![], None, false, Default::default())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            for (id, first) in [("mixed", Value::Int(7)), ("strings", Value::from("7"))] {
+                let original = list([first.clone(), "old".into()]);
+                let mut row = Document::default();
+                row.put("$id", id.into()).put(field, original.clone());
+                // Only the seed bypasses validation, to simulate a legacy row.
+                db.skip_validation(db.create_document(collection, row)).await.unwrap();
+                let mut updates = Document::default();
+                updates.put(field, original.clone());
+                let stored = db.update_document(collection, id, updates).await.unwrap();
+                assert_eq!(stored.get(field), Some(&original));
+
+                let mut edit = Document::default();
+                match field {
+                    "passwordHistory" => User::from(&stored).update_history(&mut edit, "new", 3),
+                    "factors" => {
+                        edit.put(field, Session::from(&stored).with_factors(&["new"]));
+                    }
+                    "sdks" => {
+                        edit.put(field, Key::from(&stored).with_new_sdk("new").unwrap());
+                    }
+                    _ => unreachable!(),
+                }
+                let result = db.update_document(collection, id, edit).await;
+                let expected = if id == "mixed" {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.kind(), Kind::Structure);
+                    assert!(error.message().contains(&format!("{field}['0']")), "{error}");
+                    original
+                } else {
+                    result.unwrap();
+                    list([first, "old".into(), "new".into()])
+                };
+                let saved = db.get_document(collection, id, vec![], false).await.unwrap();
+                assert_eq!(saved.get(field), Some(&expected), "{field} {id}");
+            }
+        }
+    }
+
     fn totp(verified: bool) -> Authenticator {
         Authenticator { kind: Some("totp".to_owned()), verified: Some(verified), ..Authenticator::default() }
     }
