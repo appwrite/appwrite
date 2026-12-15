@@ -67,6 +67,9 @@ class PlatformAndroid extends PlatformBase
         $document->setAttribute('applicationId', $document->getAttribute('key', null));
         $document->removeAttribute('key');
 
+        // Only the provider is shown; its credentials stay on the server
+        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? '');
+
         return $document;
     }
 }
