@@ -1,0 +1,762 @@
+{
+  "source": [
+    "vendor/utopia-php/database/tests/e2e/Adapter/Scopes/PreimageTests.php",
+    "vendor/utopia-php/database/tests/e2e/Adapter/MemoryTest.php"
+  ],
+  "cases": [
+    {
+      "name": "PreimageTests::testPreimagesOfSingleWrites",
+      "state": [],
+      "steps": [
+        {
+          "op": "db.open",
+          "args": {
+            "engine": "memory"
+          },
+          "bind": "db",
+          "expect": {
+            "$handle": "*"
+          }
+        },
+        {
+          "op": "database.set_database",
+          "args": {
+            "name": "preimage_mem"
+          },
+          "expect": {
+            "$database": true
+          }
+        },
+        {
+          "op": "database.set_namespace",
+          "args": {
+            "namespace": "preimage_mem_single"
+          },
+          "expect": {
+            "$database": true
+          }
+        },
+        {
+          "op": "database.create",
+          "args": {},
+          "expect": true
+        },
+        {
+          "op": "database.create_collection",
+          "args": {
+            "collection": {
+              "$document": {
+                "$id": "preimage_single",
+                "name": "preimage_single",
+                "attributes": [
+                  {
+                    "$id": "title",
+                    "key": "title",
+                    "type": "string",
+                    "size": 64,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  },
+                  {
+                    "$id": "views",
+                    "key": "views",
+                    "type": "integer",
+                    "size": 0,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  }
+                ],
+                "indexes": [],
+                "documentSecurity": false,
+                "$permissions": [
+                  "create(\"any\")",
+                  "read(\"any\")",
+                  "update(\"any\")",
+                  "delete(\"any\")"
+                ]
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "preimage_single",
+              "name": "preimage_single",
+              "attributes": [
+                {
+                  "$document": {
+                    "$id": "title",
+                    "key": "title",
+                    "type": "string",
+                    "size": 64,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  }
+                },
+                {
+                  "$document": {
+                    "$id": "views",
+                    "key": "views",
+                    "type": "integer",
+                    "size": 0,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  }
+                }
+              ],
+              "indexes": [],
+              "documentSecurity": false,
+              "$permissions": [
+                "create(\"any\")",
+                "read(\"any\")",
+                "update(\"any\")",
+                "delete(\"any\")"
+              ],
+              "$collection": "_metadata",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$sequence": "1"
+            },
+            "$class": "Collection"
+          }
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_single",
+            "document": {
+              "$document": {
+                "$id": "a",
+                "title": "a",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "a",
+              "title": "a",
+              "views": 1,
+              "$collection": "preimage_single",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "1"
+            }
+          }
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_single",
+            "document": {
+              "$document": {
+                "$id": "b",
+                "title": "b",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "b",
+              "title": "b",
+              "views": 1,
+              "$collection": "preimage_single",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "2"
+            }
+          }
+        },
+        {
+          "op": "database.add_hook",
+          "args": {
+            "hook": {
+              "$hook": "Preimages",
+              "as": "preimages"
+            }
+          },
+          "expect": {
+            "$database": true
+          }
+        },
+        {
+          "op": "database.update_document",
+          "args": {
+            "collection": "preimage_single",
+            "id": "a",
+            "document": {
+              "$document": {
+                "title": "changed"
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "title": "changed",
+              "views": 1,
+              "$sequence": "1",
+              "$id": "a",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$collection": "preimage_single"
+            }
+          }
+        },
+        {
+          "op": "database.increase_document_attribute",
+          "args": {
+            "collection": "preimage_single",
+            "id": "a",
+            "attribute": "views",
+            "value": 5
+          },
+          "expect": {
+            "$document": {
+              "title": "changed",
+              "views": 6,
+              "$sequence": "1",
+              "$id": "a",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$collection": "preimage_single"
+            }
+          }
+        },
+        {
+          "op": "database.delete_document",
+          "args": {
+            "collection": "preimage_single",
+            "id": "b"
+          },
+          "expect": true
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_single",
+            "document": {
+              "$document": {
+                "$id": "c",
+                "title": "c",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "c",
+              "title": "c",
+              "views": 1,
+              "$collection": "preimage_single",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "3"
+            }
+          }
+        },
+        {
+          "op": "db.log",
+          "args": {},
+          "expect": [
+            {
+              "preimage": {
+                "collection": "preimage_single",
+                "id": "a",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "a",
+                    "views": 1,
+                    "$id": "a",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "1"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_single",
+                "id": "a",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "changed",
+                    "views": 1,
+                    "$id": "a",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "1"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_single",
+                "id": "b",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "b",
+                    "views": 1,
+                    "$id": "b",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "2"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_single",
+                "id": "c",
+                "existed": false,
+                "before": null,
+                "tenant": null,
+                "sequence": "3",
+                "confirmed": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "PreimageTests::testPreimagesOfBatchesInSequenceOrder",
+      "state": [],
+      "steps": [
+        {
+          "op": "db.open",
+          "args": {
+            "engine": "memory"
+          },
+          "bind": "db",
+          "expect": {
+            "$handle": "*"
+          }
+        },
+        {
+          "op": "database.set_database",
+          "args": {
+            "name": "preimage_mem"
+          },
+          "expect": {
+            "$database": true
+          }
+        },
+        {
+          "op": "database.set_namespace",
+          "args": {
+            "namespace": "preimage_mem_batch"
+          },
+          "expect": {
+            "$database": true
+          }
+        },
+        {
+          "op": "database.create",
+          "args": {},
+          "expect": true
+        },
+        {
+          "op": "database.create_collection",
+          "args": {
+            "collection": {
+              "$document": {
+                "$id": "preimage_batch",
+                "name": "preimage_batch",
+                "attributes": [
+                  {
+                    "$id": "title",
+                    "key": "title",
+                    "type": "string",
+                    "size": 64,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  },
+                  {
+                    "$id": "views",
+                    "key": "views",
+                    "type": "integer",
+                    "size": 0,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  }
+                ],
+                "indexes": [],
+                "documentSecurity": false,
+                "$permissions": [
+                  "create(\"any\")",
+                  "read(\"any\")",
+                  "update(\"any\")",
+                  "delete(\"any\")"
+                ]
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "preimage_batch",
+              "name": "preimage_batch",
+              "attributes": [
+                {
+                  "$document": {
+                    "$id": "title",
+                    "key": "title",
+                    "type": "string",
+                    "size": 64,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  }
+                },
+                {
+                  "$document": {
+                    "$id": "views",
+                    "key": "views",
+                    "type": "integer",
+                    "size": 0,
+                    "required": false,
+                    "default": null,
+                    "signed": true,
+                    "array": false,
+                    "format": null,
+                    "formatOptions": [],
+                    "filters": []
+                  }
+                }
+              ],
+              "indexes": [],
+              "documentSecurity": false,
+              "$permissions": [
+                "create(\"any\")",
+                "read(\"any\")",
+                "update(\"any\")",
+                "delete(\"any\")"
+              ],
+              "$collection": "_metadata",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$sequence": "1"
+            },
+            "$class": "Collection"
+          }
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_batch",
+            "document": {
+              "$document": {
+                "$id": "c",
+                "title": "c",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "c",
+              "title": "c",
+              "views": 1,
+              "$collection": "preimage_batch",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "1"
+            }
+          }
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_batch",
+            "document": {
+              "$document": {
+                "$id": "a",
+                "title": "a",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "a",
+              "title": "a",
+              "views": 1,
+              "$collection": "preimage_batch",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "2"
+            }
+          }
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_batch",
+            "document": {
+              "$document": {
+                "$id": "b",
+                "title": "b",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "b",
+              "title": "b",
+              "views": 1,
+              "$collection": "preimage_batch",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "3"
+            }
+          }
+        },
+        {
+          "op": "database.create_document",
+          "args": {
+            "collection": "preimage_batch",
+            "document": {
+              "$document": {
+                "$id": "d",
+                "title": "d",
+                "views": 1
+              }
+            }
+          },
+          "expect": {
+            "$document": {
+              "$id": "d",
+              "title": "d",
+              "views": 1,
+              "$collection": "preimage_batch",
+              "$createdAt": "<now>",
+              "$updatedAt": "<now>",
+              "$permissions": [],
+              "$sequence": "4"
+            }
+          }
+        },
+        {
+          "op": "database.add_hook",
+          "args": {
+            "hook": {
+              "$hook": "Preimages",
+              "as": "preimages"
+            }
+          },
+          "expect": {
+            "$database": true
+          }
+        },
+        {
+          "op": "database.update_documents",
+          "args": {
+            "collection": "preimage_batch",
+            "updates": {
+              "$document": {
+                "title": "changed"
+              }
+            },
+            "queries": [
+              {
+                "$query": {
+                  "method": "equal",
+                  "attribute": "$id",
+                  "values": ["b", "c", "a"]
+                }
+              }
+            ]
+          },
+          "expect": 3
+        },
+        {
+          "op": "database.delete_documents",
+          "args": {
+            "collection": "preimage_batch",
+            "queries": [
+              {
+                "$query": {
+                  "method": "equal",
+                  "attribute": "$id",
+                  "values": ["d", "a"]
+                }
+              }
+            ]
+          },
+          "expect": 2
+        },
+        {
+          "op": "db.log",
+          "args": {},
+          "expect": [
+            {
+              "preimage": {
+                "collection": "preimage_batch",
+                "id": "c",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "c",
+                    "views": 1,
+                    "$id": "c",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "1"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_batch",
+                "id": "a",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "a",
+                    "views": 1,
+                    "$id": "a",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "2"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_batch",
+                "id": "b",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "b",
+                    "views": 1,
+                    "$id": "b",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "3"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_batch",
+                "id": "a",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "changed",
+                    "views": 1,
+                    "$id": "a",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "2"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            },
+            {
+              "preimage": {
+                "collection": "preimage_batch",
+                "id": "d",
+                "existed": true,
+                "before": {
+                  "$document": {
+                    "title": "d",
+                    "views": 1,
+                    "$id": "d",
+                    "$createdAt": "<now>",
+                    "$updatedAt": "<now>",
+                    "$permissions": [],
+                    "$sequence": "4"
+                  }
+                },
+                "tenant": null,
+                "sequence": null,
+                "confirmed": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

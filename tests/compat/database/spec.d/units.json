@@ -1,6 +1,5 @@
 {
   "tests_waived": {
-    "vendor/utopia-php/database/tests/unit/Hook/PreimagesTest.php": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
     "vendor/utopia-php/database/tests/unit/Adapter/AddTableColumnTest.php": "Every test stubs PDO/PDOStatement (PHPUnit test doubles scripting the driver's replies)",
     "vendor/utopia-php/database/tests/unit/Adapter/BuilderStatementTest.php": "Every test stubs PDO/PDOStatement (PHPUnit test doubles scripting the driver's replies)",
     "vendor/utopia-php/database/tests/unit/Adapter/CapabilityIdiomTest.php": "A lint over the library's PHP source files (no instanceof/method_exists probes of adapters): it reads source text, not behaviour",

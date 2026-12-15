@@ -584,6 +584,8 @@ impl Database {
                             written.push(self.cast_before(collection, encoded)?);
                         }
 
+                        self.capture_batch_preimages(collection, found).await?;
+
                         let keeps: Vec<String> =
                             keeps_permissions.into_iter().filter(|(_, keeps)| *keeps).map(|(id, _)| id).collect();
                         self.inner

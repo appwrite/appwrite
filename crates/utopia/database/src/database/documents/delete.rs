@@ -361,6 +361,8 @@ impl Database {
             return Ok(Vec::new());
         }
 
+        self.capture_batch_preimages(collection, &documents).await?;
+
         let adapter = &self.inner.adapter;
         let expected = sequences.len() as i64;
         if filters.is_empty() {
