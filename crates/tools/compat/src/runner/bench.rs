@@ -93,9 +93,12 @@ pub fn run(engine: &mut Engine, root: &Path, libs: &[String], write: bool) -> Re
                 engine.restart();
             }
             if matches!(lib.as_str(), "messaging" | "emails") {
-                let check = json!({"name": name, "check": true});
+                let mut check = json!({"name": name, "check": true});
+                let mut rust = engine.bench("rust", lib, &check)?;
+                if let Some(ids) = rust.as_object_mut().and_then(|obj| obj.remove("ids")) {
+                    check["ids"] = ids;
+                }
                 let php = engine.bench("php", lib, &check)?;
-                let rust = engine.bench("rust", lib, &check)?;
                 if php != rust {
                     eprintln!("{lib}: {name} replay differs, skipping timing");
                     ok = false;

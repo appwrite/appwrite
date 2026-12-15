@@ -36,6 +36,7 @@ struct Replay {
     replies: Vec<Option<(u16, Bytes)>>,
     next: AtomicUsize,
     capture: Option<Mutex<Vec<String>>>,
+    telesign_ids: Mutex<Vec<String>>,
     local: Option<Client>,
     name: String,
 }
@@ -76,6 +77,15 @@ impl Adapter for Replay {
                     digest.update(b":");
                     digest.update(value);
                     digest.update(b"\n");
+                }
+                if self.name.starts_with("telesign_") {
+                    let body = std::str::from_utf8(req.body()).unwrap();
+                    let mut ids = self.telesign_ids.lock().unwrap();
+                    for part in body.split("%3A").skip(1) {
+                        let id = part.split("%2C").next().unwrap();
+                        assert!(id.len() == 13 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+                        ids.push(id.to_owned());
+                    }
                 }
                 digest.update(req.body());
                 log.lock().unwrap().push(hex::encode(digest.finalize()));
@@ -297,6 +307,7 @@ pub async fn setup(lib: &str, name: &str, check: bool) -> Result<(Bench, Value),
         replies,
         next: AtomicUsize::new(0),
         capture: check.then(Mutex::default),
+        telesign_ids: Mutex::default(),
         local: name
             .ends_with("_loopback")
             .then(|| Client::new().with_follow_redirects(false).with_connection_reuse(true)),
@@ -315,6 +326,9 @@ pub async fn setup(lib: &str, name: &str, check: bool) -> Result<(Bench, Value),
             statuses.extend(call.run().await);
         }
         proof = json!({"requests":*log.lock().unwrap(),"statuses":statuses});
+        if *provider == "telesign" {
+            proof["ids"] = json!(*replay.telesign_ids.lock().unwrap());
+        }
     }
     let calls = std::rc::Rc::new(calls);
     Ok((

@@ -19,6 +19,7 @@ to the same local HTTP/1.1 fixture with connection reuse enabled.
 A preflight compares digests of the method, URL, sorted application headers
 and body plus the ordered delivery statuses. Host is in the URL. Transport
 framing, the AWS date and dynamic Apple and AWS signatures are excluded.
+Telesign timestamps are aligned after checking their 13-digit hexadecimal format.
 The driver skips mismatches and fails the run. This includes intentional
 differences such as unconfirmed delivery and the existing Resend single
 message endpoint. A missing row is not a pass.

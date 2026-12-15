@@ -25,12 +25,13 @@ use Utopia\Psr7\Stream;
 final class Replay extends Provider implements ClientInterface
 {
     private int $index = 0;
+    private int $idIndex = 0;
     public array $hashes = [];
     public string $provider = '';
     private ?Client $client = null;
     private array $responses = [];
 
-    public function __construct(private string $case, array $replies, private bool $check)
+    public function __construct(private string $case, array $replies, private bool $check, private array $ids)
     {
         parent::__construct(clientFactory: fn () => $this);
         if (str_ends_with($case, '_loopback')) {
@@ -75,7 +76,14 @@ final class Replay extends Provider implements ClientInterface
                 }
                 $input .= $name . ':' . $value . "\n";
             }
-            $this->hashes[] = hash('sha256', $input . $request->getBody());
+            $body = (string) $request->getBody();
+            if ($this->ids !== []) {
+                // Both sends generate unique timestamps. Align just those fields
+                // for the offline digest, leaving timed calls untouched.
+                $body = preg_replace_callback('/%3A[0-9a-f]{13}(?=%2C|$)/',
+                    fn () => '%3A' . ($this->ids[$this->idIndex++] ?? throw new \LogicException('Missing timestamp')), $body);
+            }
+            $this->hashes[] = hash('sha256', $input . $body);
         }
         if ($this->client !== null) {
             $local = (new Factory())->createRequest('POST', 'http://127.0.0.1:18997/' . $this->case);
@@ -130,15 +138,15 @@ class Adapter implements \Tests\Compat\Adapter, Benchmarks
         $cases = json_decode(file_get_contents(static::FILE), true, flags: JSON_THROW_ON_ERROR);
         $out = [];
         foreach ($cases as $name => $case) {
-            $out[$name] = [$name, fn (Session $session, bool $check = false) => $this->setup($name, $case, $check)];
+            $out[$name] = [$name, fn (Session $session, bool $check = false, array $ids = []) => $this->setup($name, $case, $check, $ids)];
         }
         return $out;
     }
 
-    private function setup(string $name, array $case, bool $check): Closure
+    private function setup(string $name, array $case, bool $check, array $ids): Closure
     {
         [$kind, $size, $batches, $replies] = $case;
-        $wire = new Replay($name, $replies, $check);
+        $wire = new Replay($name, $replies, $check, $ids);
         $key = '';
         if ($kind === 'apns' || $kind === 'fcm') {
             $options = $kind === 'apns' ? ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']
