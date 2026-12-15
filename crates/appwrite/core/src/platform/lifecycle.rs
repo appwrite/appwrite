@@ -52,7 +52,7 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         None => (platform.routes.wildcard.clone(), Vec::new()),
     };
     if platform.routes.disabled(&route) {
-        return disabled(&state, &route);
+        return decline(&state, &route, Disabled, crate::ErrorType::GeneralNotImplemented);
     }
     if state.is_shadow() && !crate::shadow::serves(request.method()) {
         // The shadow layer let the write through as a possible dry run: its route must have
@@ -124,18 +124,16 @@ async fn routed_preflight(context: &mut Context) -> Result<()> {
     router::route(context, &platform_db, &host).await
 }
 
-/// The refusal of a route `_APP_RUST_ROUTES_DISABLED` switches off, before anything of it runs.
-fn disabled(state: &super::State, route: &Route) -> Response {
-    let reason = Disabled;
+/// Decline a matched request before any of its hooks or action run.
+fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate::ErrorType) -> Response {
     tracing::info!(
         reason = reason.name(),
         route = route.path,
         mode = unported::mode(state),
-        "refused as not implemented"
+        "declined before dispatch"
     );
     unported::count(state, reason, route.path);
-    let mut response =
-        refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
+    let mut response = refusal(state, &crate::Error::with_message(kind, reason.message()));
     response.set(unported::HEADER, reason.name());
     response.extensions_mut().insert(Matched { route: Some(route.path), ..Matched::default() });
     response
@@ -146,7 +144,7 @@ fn counted(state: &super::State, outcome: Outcome, route: &Route) {
     state.dry_runs.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route.path))]);
 }
 
-/// The answer to a dry run or replay that is not run.
+/// An early refusal, before the response hooks run.
 fn refusal(state: &super::State, error: &crate::Error) -> Response {
     let mut response = error::error_response(state, error);
     response.set("cache-control", "no-cache, no-store, must-revalidate");
@@ -234,6 +232,9 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
+    if !unmatched && request.has_invalid_form_encoding() {
+        return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
+    }
     let mut context = Context::new(state.clone(), request, route, params);
     if unmatched {
         context.error_view = Some(Vec::new());

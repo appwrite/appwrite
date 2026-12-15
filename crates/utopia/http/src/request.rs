@@ -50,6 +50,14 @@ enum RemoteAddr {
     Text(String),
 }
 
+#[derive(Debug, Clone, Default)]
+struct Post {
+    fields: Params,
+    files: Params,
+    _uploads: Option<Arc<multipart::Uploads>>,
+    invalid_utf8: bool,
+}
+
 /// An incoming HTTP request.
 ///
 /// Query, body and cookie params and uploaded files are parsed on first use.
@@ -74,7 +82,7 @@ pub struct Request {
     payload: OnceLock<Params>,
     /// The body's fields and files, with the uploads' temporary files,
     /// shared by clones and removed when the last of them is dropped.
-    post: OnceLock<(Params, Params, Option<Arc<multipart::Uploads>>)>,
+    post: OnceLock<Post>,
     cookies: OnceLock<Params>,
 }
 
@@ -640,16 +648,25 @@ impl Request {
 
     // -- params ------------------------------------------------------------
 
-    fn post(&self) -> &(Params, Params, Option<Arc<multipart::Uploads>>) {
-        self.post.get_or_init(|| match self.form {
-            Form::Urlencoded => (params::parse_query_bytes(&self.body), Map::new(), None),
-            Form::Multipart => {
-                let ct = self.headers.first("content-type").unwrap_or("");
-                let (post, files, uploads) = multipart::parse(ct, &self.body);
-                (post, files, Some(Arc::new(uploads)))
-            }
-            Form::None => (Map::new(), Map::new(), None),
+    fn post(&self) -> &Post {
+        self.post.get_or_init(|| {
+            let (fields, files, uploads) = match self.form {
+                Form::Urlencoded => (params::parse_form(&self.body), Params::new(), None),
+                Form::Multipart => {
+                    let ct = self.headers.first("content-type").unwrap_or("");
+                    let (fields, files, uploads) = multipart::parse(ct, &self.body);
+                    (fields, files, Some(Arc::new(uploads)))
+                }
+                Form::None => return Post::default(),
+            };
+            Post { invalid_utf8: fields.is_none(), fields: fields.unwrap_or_default(), files, _uploads: uploads }
         })
+    }
+
+    /// Whether a decoded form field name or text value cannot be represented
+    /// as UTF-8. File parts and non-form bodies are excluded.
+    pub fn has_invalid_form_encoding(&self) -> bool {
+        self.form != Form::None && self.post().invalid_utf8
     }
 
     /// The query string parameters, parsed on first use.
@@ -663,6 +680,9 @@ impl Request {
     /// `application/json` content type, else the form fields (urlencoded or
     /// multipart).
     pub fn payload_params(&self) -> &Params {
+        if self.form != Form::None {
+            return self.payload.get().unwrap_or_else(|| &self.post().fields);
+        }
         self.payload.get_or_init(|| {
             let ct = self.headers.line("content-type").unwrap_or_default();
             // substr($ct, 0, strpos($ct, ';') ?: strlen($ct))
@@ -670,7 +690,7 @@ impl Request {
                 Some(n) if n > 0 => &ct[..n],
                 _ => ct.as_str(),
             };
-            if ct == "application/json" { params::decode_payload(&self.body) } else { self.post().0.clone() }
+            if ct == "application/json" { params::decode_payload(&self.body) } else { Params::new() }
         })
     }
 
@@ -766,12 +786,12 @@ impl Request {
     ///
     /// PHP: `getFiles($key)`; lowercased as the Swoole adapter does.
     pub fn files(&self, key: &str) -> Option<&Value> {
-        self.post().1.get(&key.to_ascii_lowercase())
+        self.post().files.get(&key.to_ascii_lowercase())
     }
 
     /// Every uploaded file, by field name.
     pub fn all_files(&self) -> &Params {
-        &self.post().1
+        &self.post().files
     }
 
     // -- size and ranges ---------------------------------------------------

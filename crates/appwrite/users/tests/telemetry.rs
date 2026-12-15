@@ -368,23 +368,72 @@ async fn a_request_no_route_matches_has_no_route_and_a_fast_one_is_not_logged() 
     remove_databases("unmatched");
 }
 
-/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint.
-fn fake_php() -> String {
+/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint and received bodies.
+fn fake_php() -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
+    let (sent, received) = std::sync::mpsc::channel();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
+            let mut length = 0;
             while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
                 line.clear();
             }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let _ = sent.send(body);
             let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\
                 connection: close\r\n\r\n{\"php\":true}";
             let _ = stream.write_all(answer.as_bytes());
         }
     });
-    endpoint
+    (endpoint, received)
+}
+
+#[utopia_async::test]
+async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("form-password", &*telemetry).await;
+    let (php, received) = fake_php();
+    let body = b"userId=alice&email=alice%40example.org&password=abcdefgh%FF";
+    for retired in [false, true] {
+        let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+            config.fallback = Some(php.clone());
+            if retired {
+                config.fallback_retired = vec!["POST /v1/users".to_owned()];
+            }
+        })
+        .await;
+        let mut service = api.into_service();
+        std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+        // No project or key. Authentication must not run ahead of the decline.
+        let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
+        let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
+        let answer = service.call(request).await.unwrap();
+        if retired {
+            assert_eq!(answer.status().as_u16(), 400);
+            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some("invalidFormEncoding"));
+            assert!(received.try_recv().is_err());
+        } else {
+            assert_eq!(answer.status().as_u16(), 200);
+            assert_eq!(received.try_recv().unwrap().as_slice(), body);
+            let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+            assert!(points.iter().any(|point| {
+                point
+                    .attributes
+                    .iter()
+                    .any(|(name, value)| name == "reason" && value.as_str() == Some("invalidFormEncoding"))
+            }));
+        }
+    }
+    remove_databases("form-password");
 }
 
 /// A request PHP serves in Rust's place (`_APP_RUST_FALLBACK_ENDPOINT`) is recorded with PHP's
@@ -393,7 +442,7 @@ fn fake_php() -> String {
 async fn a_fallback_is_recorded_as_php_answered_it() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("fallback", &*telemetry).await;
-    let php = fake_php();
+    let (php, _) = fake_php();
     let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
         config.fallback = Some(php);
         config.routes_disabled = vec!["users".to_owned()];

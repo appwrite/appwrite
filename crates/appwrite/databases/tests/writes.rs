@@ -66,6 +66,29 @@ async fn a_key_creates_a_document() {
     remove_databases("create-document");
 }
 
+#[utopia_async::test]
+async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+    let stack = stack("form-text").await;
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str())];
+    let form = "application/x-www-form-urlencoded";
+    let update = format!("{BOOKS}/b1");
+    for (method, path, body) in
+        [("POST", BOOKS, &b"documentId=b3&data[title]=caf%E9"[..]), ("PATCH", update.as_str(), b"data[title]=caf%E9")]
+    {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
+    assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");
+
+    let valid = support::send_raw(&stack.platform, "PATCH", &update, &headers, form, b"data[title]=caf%EF%BF%BD").await;
+    assert_eq!(valid.status, 200, "{}", valid.raw);
+    assert_eq!(valid.body["title"], "caf\u{fffd}");
+    remove_databases("form-text");
+}
+
 /// `ID::unique()`: the document gets a generated ID; a second create of a taken ID is a 409 that
 /// names it.
 #[utopia_async::test]
