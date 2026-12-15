@@ -30,7 +30,7 @@ mod relationships;
 mod writes;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::BoxFuture;
 use utopia_query::Method;
@@ -190,13 +190,13 @@ impl Interleaving {
     }
 
     fn model(&self) -> MutexGuard<'_, Model> {
-        self.model.lock().unwrap_or_else(|e| e.into_inner())
+        self.model.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 /// The work the engine gives `seen`, tracking the finds and transactions as it goes.
 fn interleave(model: &Mutex<Model>, engine: &dyn Adapter, seen: &Seen<'_>) -> Option<Write> {
-    let mut tracked = model.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tracked = model.lock().unwrap_or_else(PoisonError::into_inner);
     match (seen.method, seen.stage) {
         ("startTransaction", Stage::Before) => {
             if !engine.in_transaction() {
@@ -352,13 +352,13 @@ pub(super) fn string(text: &str) -> Value {
 }
 
 /// A document of `pairs`.
-pub(super) fn doc(pairs: Vec<(&str, Value)>) -> Document {
+pub(super) fn document(pairs: Vec<(&str, Value)>) -> Document {
     Document::from_pairs(pairs).expect("a document")
 }
 
 /// A player of `id` with `score`, leaving its status out.
 pub(super) fn player(id: &str, score: i64) -> Document {
-    doc(vec![("$id", string(id)), ("score", Value::Int(score))])
+    document(vec![("$id", string(id)), ("score", Value::Int(score))])
 }
 
 /// Stores an active player of score 1 per id.
@@ -366,7 +366,7 @@ pub(super) fn player(id: &str, score: i64) -> Document {
 /// PHP: `UpsertRaceTest::seed()`.
 pub(super) async fn seed(database: &Database, ids: &[&str]) {
     for id in ids {
-        let document = doc(vec![("$id", string(id)), ("score", Value::Int(1)), ("status", string("active"))]);
+        let document = document(vec![("$id", string(id)), ("score", Value::Int(1)), ("status", string("active"))]);
         database.create_document(PLAYERS, document).await.expect("seeded");
     }
 }
@@ -376,7 +376,9 @@ pub(super) async fn seed(database: &Database, ids: &[&str]) {
 /// PHP: `UpsertRaceTest::ban()`.
 pub(super) fn ban(peer: &Database, id: &str) -> Write {
     let (peer, id) = (peer.clone(), id.to_owned());
-    Box::pin(async move { peer.update_document(PLAYERS, &id, doc(vec![("status", string("banned"))])).await.map(drop) })
+    Box::pin(
+        async move { peer.update_document(PLAYERS, &id, document(vec![("status", string("banned"))])).await.map(drop) },
+    )
 }
 
 /// Runs `write` once, right after the first read of `players` that locks nothing: the
@@ -395,7 +397,7 @@ pub(super) fn after_existence_read(
         if read.collection != PLAYERS || read.locked {
             return None;
         }
-        let write = pending.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        let write = pending.lock().unwrap_or_else(PoisonError::into_inner).take()?;
         flag.store(true, Ordering::SeqCst);
         Some(write())
     });

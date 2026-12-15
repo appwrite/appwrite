@@ -7,9 +7,9 @@
 //! PHP: `tests/unit/Documents/UpsertRaceTest.php`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{Interleaving, Race, Read, Upsert, connect, doc, peer, string};
+use super::{Interleaving, Race, Read, Upsert, connect, document, peer, string};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::database::testing::block_on;
@@ -191,7 +191,7 @@ fn ids_of(documents: &[Document]) -> Vec<String> {
 }
 
 fn named(id: &str) -> Document {
-    doc(vec![("$id", string(id)), ("name", string(id))])
+    document(vec![("$id", string(id)), ("name", string(id))])
 }
 
 /// Runs `upsert`, inside a transaction of `database` when `enclosed`.
@@ -221,7 +221,7 @@ fn a_retried_upsert_stores_its_related_documents_once() {
             let context = format!("{upsert:?}");
             let Race { database, engine, .. } = related(ONE_TO_MANY).await;
             database
-                .create_document(TEAMS, doc(vec![("$id", string(TEAM)), ("name", string("old"))]))
+                .create_document(TEAMS, document(vec![("$id", string(TEAM)), ("name", string("old"))]))
                 .await
                 .expect("the team is created");
             let failed = Arc::new(AtomicBool::new(false));
@@ -231,7 +231,7 @@ fn a_retried_upsert_stores_its_related_documents_once() {
                 Err(Error::contention(DEADLOCK))
             }));
 
-            let team = doc(vec![
+            let team = document(vec![
                 ("$id", string(TEAM)),
                 ("name", string("renamed")),
                 (MEMBERS, list([Value::from(named("first")), Value::from(named("second"))])),
@@ -273,8 +273,11 @@ fn an_upsert_leaving_out_a_relationship_keeps_the_links_a_concurrent_write_made(
                 for member in ["replaced", "replacement"] {
                     database.create_document(MEMBERS, named(member)).await.expect("the member is created");
                 }
-                let team =
-                    doc(vec![("$id", string(TEAM)), ("name", string("old")), (side.key, list([string("replaced")]))]);
+                let team = document(vec![
+                    ("$id", string(TEAM)),
+                    ("name", string("old")),
+                    (side.key, list([string("replaced")])),
+                ]);
                 database.create_document(TEAMS, team).await.expect("the team is created");
                 let fired = Arc::new(AtomicBool::new(false));
                 let flag = fired.clone();
@@ -286,16 +289,16 @@ fn an_upsert_leaving_out_a_relationship_keeps_the_links_a_concurrent_write_made(
                     if last.collection != MEMBERS || !team.locked {
                         return None;
                     }
-                    let (peer, unlinked, linked) = pending.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+                    let (peer, unlinked, linked) = pending.lock().unwrap_or_else(PoisonError::into_inner).take()?;
                     flag.store(true, Ordering::SeqCst);
                     Some(Box::pin(async move {
-                        peer.update_document(MEMBERS, "replaced", doc(vec![(TEAM, unlinked)])).await?;
-                        peer.update_document(MEMBERS, "replacement", doc(vec![(TEAM, linked)])).await.map(drop)
+                        peer.update_document(MEMBERS, "replaced", document(vec![(TEAM, unlinked)])).await?;
+                        peer.update_document(MEMBERS, "replacement", document(vec![(TEAM, linked)])).await.map(drop)
                     }))
                 });
 
                 enclose(&database, enclosed, || async {
-                    let team = doc(vec![("$id", string(TEAM)), ("name", string("renamed"))]);
+                    let team = document(vec![("$id", string(TEAM)), ("name", string("renamed"))]);
                     database.upsert_documents(TEAMS, vec![team], BATCH_SIZE, None, None).await.map(drop)
                 })
                 .await
@@ -331,8 +334,11 @@ fn an_upsert_leaving_out_a_relationship_keeps_a_link_to_a_document_it_cannot_rea
                     let context = format!("{}, {upsert:?}, enclosed {enclosed}", side.name);
                     let Race { database, .. } = related(side).await;
                     database.create_document(side.related(), named("linked")).await.expect("the link is created");
-                    let stored =
-                        doc(vec![("$id", string("stored")), ("name", string("stored")), (side.key, string("linked"))]);
+                    let stored = document(vec![
+                        ("$id", string("stored")),
+                        ("name", string("stored")),
+                        (side.key, string("linked")),
+                    ]);
                     database.create_document(side.upserted, stored).await.expect("the linking document is created");
                     database
                         .skip_relationships(database.delete_document(side.related(), "linked"))
@@ -340,7 +346,7 @@ fn an_upsert_leaving_out_a_relationship_keeps_a_link_to_a_document_it_cannot_rea
                         .expect("the linked document is deleted, leaving the link stored");
 
                     enclose(&database, enclosed, || async {
-                        let renamed = doc(vec![("$id", string("stored")), ("name", string("renamed"))]);
+                        let renamed = document(vec![("$id", string("stored")), ("name", string("renamed"))]);
                         upsert.run(&database, side.upserted, renamed).await
                     })
                     .await

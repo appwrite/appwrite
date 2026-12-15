@@ -63,67 +63,74 @@ async fn an_upsert_in_a_transaction_keeps_a_link_committed_after_the_transaction
     let authorization = Arc::new(Authorization::new(true));
     authorization.add_role("any");
     let namespace = format!("myapp_{}", utopia_database::id::unique().unwrap());
-    let db = database(main, &authorization, &namespace);
     let other = database(second, &authorization, &namespace);
-    if db.exists(None).await.unwrap() {
-        db.delete(None).await.unwrap();
+    let database = database(main, &authorization, &namespace);
+    if database.exists(None).await.unwrap() {
+        database.delete(None).await.unwrap();
     }
-    db.create(None).await.unwrap();
+    database.create(None).await.unwrap();
 
     let permissions =
         vec![Permission::create(&Role::any()), Permission::read(&Role::any()), Permission::update(&Role::any())];
     for id in ["snapshotTargets", "snapshotParents"] {
-        db.create_collection(
-            Collection::create(
-                id,
-                "",
-                vec![Attribute::string("name", 32)],
-                vec![],
-                Some(permissions.clone()),
-                true,
-                Array::new(),
+        database
+            .create_collection(
+                Collection::create(
+                    id,
+                    "",
+                    vec![Attribute::string("name", 32)],
+                    vec![],
+                    Some(permissions.clone()),
+                    true,
+                    Array::new(),
+                )
+                .unwrap(),
             )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
+            .await
+            .unwrap();
     }
-    db.create_relationship("snapshotParents", Relationship::many_to_one("snapshotTargets").key("target"))
+    database
+        .create_relationship("snapshotParents", Relationship::many_to_one("snapshotTargets").key("target"))
         .await
         .unwrap();
-    db.create_document(
-        "snapshotParents",
-        document(vec![("$id", Value::from("parent")), ("name", Value::from("parent"))]),
-    )
-    .await
-    .unwrap();
-
-    let targets = db.get_collection("snapshotTargets").await.unwrap();
-    db.with_transaction(|| async {
-        db.adapter().find(&targets, Vec::new(), Find { limit: Some(1), ..Find::default() }).await?;
-
-        other
-            .create_document(
-                "snapshotTargets",
-                document(vec![("$id", Value::from("target")), ("name", Value::from("target"))]),
-            )
-            .await?;
-        other.update_document("snapshotParents", "parent", document(vec![("target", Value::from("target"))])).await?;
-
-        db.upsert_documents(
+    database
+        .create_document(
             "snapshotParents",
-            vec![document(vec![("$id", Value::from("parent")), ("name", Value::from("renamed"))])],
-            BATCH_SIZE,
-            None,
-            None,
+            document(vec![("$id", Value::from("parent")), ("name", Value::from("parent"))]),
         )
-        .await?;
-        Ok(())
-    })
-    .await
-    .unwrap();
+        .await
+        .unwrap();
 
-    let parent = db.get_document("snapshotParents", "parent", Vec::new(), false).await.unwrap();
+    let targets = database.get_collection("snapshotTargets").await.unwrap();
+    database
+        .with_transaction(|| async {
+            database.adapter().find(&targets, Vec::new(), Find { limit: Some(1), ..Find::default() }).await?;
+
+            other
+                .create_document(
+                    "snapshotTargets",
+                    document(vec![("$id", Value::from("target")), ("name", Value::from("target"))]),
+                )
+                .await?;
+            other
+                .update_document("snapshotParents", "parent", document(vec![("target", Value::from("target"))]))
+                .await?;
+
+            database
+                .upsert_documents(
+                    "snapshotParents",
+                    vec![document(vec![("$id", Value::from("parent")), ("name", Value::from("renamed"))])],
+                    BATCH_SIZE,
+                    None,
+                    None,
+                )
+                .await?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let parent = database.get_document("snapshotParents", "parent", Vec::new(), false).await.unwrap();
     assert_eq!(parent.get("name").map(to_text).as_deref(), Some("renamed"), "{engine:?}");
     let target = parent
         .get("target")

@@ -997,12 +997,13 @@ fn race_database(
         Call::Find { queries, options, .. } => {
             let ids: Vec<String> = queries
                 .iter()
-                .filter(|q| q.method() == utopia_query::Method::Equal && q.attribute() == "$id")
-                .flat_map(|q| {
-                    q.values()
+                .filter(|query| query.method() == utopia_query::Method::Equal && query.attribute() == "$id")
+                .flat_map(|query| {
+                    query
                         .values()
-                        .filter_map(|v| match v {
-                            utopia_query::Value::Str(s) => s.as_str().map(str::to_owned),
+                        .values()
+                        .filter_map(|value| match value {
+                            utopia_query::Value::Str(id) => id.as_str().map(str::to_owned),
                             _ => None,
                         })
                         .collect::<Vec<_>>()
@@ -1014,8 +1015,8 @@ fn race_database(
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|d| ids.iter().any(|id| id.eq_ignore_ascii_case(d.id())))
-                .map(|d| if inside { locked(d.clone()) } else { d.clone() })
+                .filter(|stored| ids.iter().any(|id| id.eq_ignore_ascii_case(stored.id())))
+                .map(|stored| if inside { locked(stored.clone()) } else { stored.clone() })
                 .collect();
             Some(Reply::Documents(found))
         }
@@ -1061,7 +1062,7 @@ fn an_upsert_merges_onto_the_row_its_transaction_locks() {
     block_on(async {
         let engine = Arc::new(Engine::default());
         engine.stored.lock().unwrap().push(raced("first", 1, "Read", 1, "2024-01-01 00:00:00.000"));
-        let (db, adapter) = race_database(
+        let (database, adapter) = race_database(
             engine,
             |mut row| {
                 row.put("title", string("Locked"));
@@ -1070,7 +1071,7 @@ fn an_upsert_merges_onto_the_row_its_transaction_locks() {
             |_, _, _| None,
         );
         let documents = vec![note(vec![("$id", string("first")), ("views", Value::Int(5))])];
-        assert_eq!(db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 1);
+        assert_eq!(database.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 1);
         assert_eq!(
             writes(&adapter),
             ["find", "startTransaction", "find locked", "upsertDocuments", "commitTransaction"]
@@ -1089,12 +1090,12 @@ fn an_update_is_stamped_after_the_stored_update() {
     block_on(async {
         let engine = Arc::new(Engine::default());
         engine.stored.lock().unwrap().push(raced("first", 1, "Stored", 1, "2999-01-01 00:00:00.000"));
-        let (db, adapter) = race_database(engine, |row| row, |_, _, _| None);
+        let (database, adapter) = race_database(engine, |row| row, |_, _, _| None);
         let documents = vec![
             note(vec![("$id", string("first")), ("views", Value::Int(5))]),
             note(vec![("$id", string("second")), ("$permissions", any_read()), ("views", Value::Int(1))]),
         ];
-        assert_eq!(db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 2);
+        assert_eq!(database.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 2);
         let changes = upserted_changes(&adapter);
         assert_eq!(changes[0][0].new.updated_at(), Some("2999-01-01 00:00:00.001"));
         let created = changes[0][1].new.updated_at().unwrap();
@@ -1111,7 +1112,7 @@ fn a_create_a_concurrent_write_stored_first_runs_again_as_an_update() {
     for refusal in [Error::duplicate("Document already exists"), Error::unique(crate::error::UNIQUE_MESSAGE)] {
         block_on(async {
             let engine = Arc::new(Engine::default());
-            let (db, adapter) = race_database(
+            let (database, adapter) = race_database(
                 engine,
                 |row| row,
                 move |engine, upserts, _| {
@@ -1124,12 +1125,15 @@ fn a_create_a_concurrent_write_stored_first_runs_again_as_an_update() {
             );
             let previous = Mutex::new(Vec::new());
             let mut on_next = |(_, old): (Document, Option<Document>)| {
-                previous.lock().unwrap().push(old.and_then(|o| o.get("title").cloned()));
+                previous.lock().unwrap().push(old.and_then(|old| old.get("title").cloned()));
                 Ok(())
             };
             let documents =
                 vec![note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(5))])];
-            assert_eq!(db.upsert_documents("testCol", documents, 1000, Some(&mut on_next), None).await.unwrap(), 1);
+            assert_eq!(
+                database.upsert_documents("testCol", documents, 1000, Some(&mut on_next), None).await.unwrap(),
+                1
+            );
             assert_eq!(
                 writes(&adapter),
                 [
@@ -1161,10 +1165,10 @@ fn a_collision_with_nothing_stored_fails_with_the_refusal() {
         let engine = Arc::new(Engine::default());
         let refusal = Error::unique(crate::error::UNIQUE_MESSAGE).with_string_code(b"23000");
         let answer = refusal.clone();
-        let (db, adapter) = race_database(engine, |row| row, move |_, _, _| Some(Reply::Error(answer.clone())));
+        let (database, adapter) = race_database(engine, |row| row, move |_, _, _| Some(Reply::Error(answer.clone())));
         let documents =
             vec![note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(5))])];
-        let error = db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap_err();
+        let error = database.upsert_documents("testCol", documents, 1000, None, None).await.unwrap_err();
         assert_eq!(error, refusal);
         assert_eq!(
             writes(&adapter),
@@ -1183,13 +1187,13 @@ fn a_create_colliding_on_every_attempt_fails_after_two_retries() {
             row.put("$sequence", Value::Int(100));
             row
         };
-        let (db, adapter) = race_database(engine, replaced, |engine, upserts, _| {
+        let (database, adapter) = race_database(engine, replaced, |engine, upserts, _| {
             *engine.stored.lock().unwrap() = vec![raced("first", 1, "Concurrent", 1, "2024-01-01 00:00:00.000")];
             Some(Reply::Error(Error::duplicate(format!("Refusal {upserts}"))))
         });
         let documents =
             vec![note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(5))])];
-        let error = db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap_err();
+        let error = database.upsert_documents("testCol", documents, 1000, None, None).await.unwrap_err();
         assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Refusal 2"));
         let changes = upserted_changes(&adapter);
         assert_eq!(changes.len(), 3);
@@ -1205,12 +1209,12 @@ fn a_document_resolving_to_one_an_earlier_batch_wrote_is_a_duplicate() {
     block_on(async {
         let engine = Arc::new(Engine::default());
         engine.stored.lock().unwrap().push(raced("abc", 1, "Stored", 1, "2024-01-01 00:00:00.000"));
-        let (db, adapter) = race_database(engine, |row| row, |_, _, _| None);
+        let (database, adapter) = race_database(engine, |row| row, |_, _, _| None);
         let documents = vec![
             note(vec![("$id", string("ABC")), ("views", Value::Int(5))]),
             note(vec![("$id", string("abc")), ("views", Value::Int(6))]),
         ];
-        let error = db.upsert_documents("testCol", documents, 1, None, None).await.unwrap_err();
+        let error = database.upsert_documents("testCol", documents, 1, None, None).await.unwrap_err();
         assert_eq!(
             (error.kind(), error.message()),
             (Kind::Duplicate, "Duplicate document IDs found in the input array.")
@@ -1228,16 +1232,16 @@ fn the_document_given_holds_what_its_batch_wrote() {
     block_on(async {
         let engine = Arc::new(Engine::default());
         engine.stored.lock().unwrap().push(raced("first", 1, "Stored", 1, "2024-01-01 00:00:00.000"));
-        let (db, _) = race_database(engine, |row| row, |_, _, _| None);
+        let (database, _) = race_database(engine, |row| row, |_, _, _| None);
 
         let given = crate::database::Given::default();
         let unchanged = note(vec![("$id", string("first")), ("views", Value::Int(1))]);
-        db.upsert_document_tracked("testCol", unchanged, Some(&given)).await.unwrap();
+        database.upsert_document_tracked("testCol", unchanged, Some(&given)).await.unwrap();
         assert_eq!(given.documents()[0].get("title"), Some(&string("Stored")));
         assert_eq!(given.documents()[0].sequence(), Some(&string("1")), "the stored document, as read");
 
         let changed = note(vec![("$id", string("first")), ("views", Value::Int(2))]);
-        db.upsert_document_tracked("testCol", changed, Some(&given)).await.unwrap();
+        database.upsert_document_tracked("testCol", changed, Some(&given)).await.unwrap();
         assert_eq!(given.documents()[0].get("views"), Some(&Value::Int(2)));
         assert_eq!(given.documents()[0].get("title"), Some(&string("Stored")));
     });
@@ -1249,10 +1253,11 @@ fn the_document_given_holds_what_its_batch_wrote() {
 fn a_document_given_without_an_id_keeps_the_id_assigned_when_its_write_fails() {
     block_on(async {
         let engine = Arc::new(Engine::default());
-        let (db, _) = race_database(engine, |row| row, |_, _, _| Some(Reply::Error(Error::database("Write failed"))));
+        let (database, _) =
+            race_database(engine, |row| row, |_, _, _| Some(Reply::Error(Error::database("Write failed"))));
         let given = crate::database::Given::default();
         let document = note(vec![("$permissions", any_read()), ("views", Value::Int(1))]);
-        let error = db.upsert_document_tracked("testCol", document, Some(&given)).await.unwrap_err();
+        let error = database.upsert_document_tracked("testCol", document, Some(&given)).await.unwrap_err();
         assert_eq!(error.message(), "Write failed");
         let documents = given.documents();
         assert!(!documents[0].id().is_empty());
@@ -1267,13 +1272,13 @@ fn a_document_given_without_an_id_keeps_the_id_assigned_when_its_write_fails() {
 fn the_document_given_waits_for_the_enclosing_commit() {
     block_on(async {
         let engine = Arc::new(Engine::default());
-        let (db, adapter) = race_database(engine, |row| row, |_, _, _| None);
+        let (database, adapter) = race_database(engine, |row| row, |_, _, _| None);
         let document = || note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(3))]);
 
         let given = crate::database::Given::default();
-        let inside = db
+        let inside = database
             .with_transaction(|| async {
-                db.upsert_document_tracked("testCol", document(), Some(&given)).await?;
+                database.upsert_document_tracked("testCol", document(), Some(&given)).await?;
                 Ok(given.documents()[0].created_at().map(str::to_owned))
             })
             .await
@@ -1283,7 +1288,7 @@ fn the_document_given_waits_for_the_enclosing_commit() {
 
         let given = crate::database::Given::default();
         crate::adapter::Adapter::start_transaction(adapter.as_ref()).await.unwrap();
-        db.upsert_document_tracked("testCol", document(), Some(&given)).await.unwrap();
+        database.upsert_document_tracked("testCol", document(), Some(&given)).await.unwrap();
         crate::adapter::Adapter::commit_transaction(adapter.as_ref()).await.unwrap();
         assert!(given.documents()[0].created_at().is_none(), "a commit the database does not see");
     });

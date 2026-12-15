@@ -235,8 +235,8 @@ async fn stored(engine: Engine, shared: bool) -> Option<Sql> {
     };
     let adapter = match Sql::connect(engine, config).await {
         Ok(adapter) => adapter,
-        Err(e) => {
-            eprintln!("skipping {engine:?}: {}", e.message());
+        Err(error) => {
+            eprintln!("skipping {engine:?}: {}", error.message());
             return None;
         }
     };

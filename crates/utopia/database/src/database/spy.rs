@@ -254,7 +254,7 @@ impl Spy {
 
     async fn interleaved(&self, seen: &Seen<'_>) -> Result<()> {
         let interleave = self.interleave.lock().unwrap().clone();
-        match interleave.and_then(|i| i(seen)) {
+        match interleave.and_then(|interleave| interleave(seen)) {
             Some(work) => work.await,
             None => Ok(()),
         }

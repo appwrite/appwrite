@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{PLAYERS, Race, Upsert, after_existence_read, assert_stored, doc, player, race, reads, seed, string};
+use super::{PLAYERS, Race, Upsert, after_existence_read, assert_stored, document, player, race, reads, seed, string};
 use crate::adapter::Adapter;
 use crate::database::testing::block_on;
 use crate::database::{BATCH_SIZE, Database, Given, Hook};
@@ -32,11 +32,11 @@ impl Lifecycle for Failing {
 }
 
 fn active(id: &str, score: i64) -> Document {
-    doc(vec![("$id", string(id)), ("score", Value::Int(score)), ("status", string("active"))])
+    document(vec![("$id", string(id)), ("score", Value::Int(score)), ("status", string("active"))])
 }
 
 fn banned(id: &str) -> Document {
-    doc(vec![("$id", string(id)), ("status", string("banned"))])
+    document(vec![("$id", string(id)), ("status", string("banned"))])
 }
 
 async fn upsert_many(database: &Database, documents: Vec<Document>, batch_size: i64) -> Result<i64> {
@@ -103,12 +103,12 @@ fn an_upsert_creating_a_document_another_writer_created_first_under_the_same_seq
         let fired = after_existence_read(&engine, move || {
             Box::pin(async move {
                 let rookie =
-                    doc(vec![("$id", string("rookie")), ("$sequence", string("7")), ("status", string("banned"))]);
+                    document(vec![("$id", string("rookie")), ("$sequence", string("7")), ("status", string("banned"))]);
                 peer.with_preserve_sequence(true, peer.upsert_document(PLAYERS, rookie)).await.map(drop)
             })
         });
 
-        let rookie = doc(vec![("$id", string("rookie")), ("$sequence", string("7")), ("score", Value::Int(1))]);
+        let rookie = document(vec![("$id", string("rookie")), ("$sequence", string("7")), ("score", Value::Int(1))]);
         database
             .with_preserve_sequence(true, upsert_many(&database, vec![rookie], BATCH_SIZE))
             .await
@@ -231,7 +231,7 @@ fn a_create_colliding_on_every_attempt_fails_after_two_retries() {
             let retired = format!("retired{}", renamed.fetch_add(1, Ordering::SeqCst));
             let peer = peer.clone();
             Some(Box::pin(async move {
-                peer.update_document(PLAYERS, "rookie", doc(vec![("$id", string(&retired))])).await?;
+                peer.update_document(PLAYERS, "rookie", document(vec![("$id", string(&retired))])).await?;
                 peer.create_document(PLAYERS, active("rookie", 1)).await.map(drop)
             }))
         });
@@ -255,7 +255,7 @@ fn an_upsert_leaves_the_given_operators_as_given() {
         seed(&database, &["player"]).await;
         let operator = Operator::string_concat("!");
 
-        let given = doc(vec![("$id", string("player")), ("status", operator.clone().into())]);
+        let given = document(vec![("$id", string("player")), ("status", operator.clone().into())]);
         upsert_many(&database, vec![given], BATCH_SIZE).await.expect("upserted");
 
         assert_eq!(operator.attribute(), "", "The given operator is not named after its attribute");
@@ -300,7 +300,7 @@ fn the_given_documents_hold_what_was_written_once_committed() {
         database
             .with_transaction(|| async {
                 database.upsert_document_tracked(PLAYERS, player("player", 2), Some(&stored)).await?;
-                let new = doc(vec![("score", Value::Int(1)), ("status", string("active"))]);
+                let new = document(vec![("score", Value::Int(1)), ("status", string("active"))]);
                 database.upsert_document_tracked(PLAYERS, new, Some(&created)).await?;
                 assert_eq!(
                     stored.documents()[0].get("status"),

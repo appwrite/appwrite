@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use php_std::datetime::{DateTime, TzInfo};
 
 use super::{
-    PLAYERS, Race, Upsert, after_existence_read, assert_stored, ban, doc, locked, locked_by_tenant, player, race,
+    PLAYERS, Race, Upsert, after_existence_read, assert_stored, ban, document, locked, locked_by_tenant, player, race,
     reads, seed, string, transactions, unlocked,
 };
 use crate::database::testing::block_on;
@@ -32,9 +32,12 @@ impl Racing {
 
     async fn run(self, peer: Database) -> Result<()> {
         match self {
-            Racing::Update => peer.update_document(PLAYERS, "player", doc(vec![("status", string("banned"))])).await,
+            Racing::Update => {
+                peer.update_document(PLAYERS, "player", document(vec![("status", string("banned"))])).await
+            }
             Racing::Upsert => {
-                peer.upsert_document(PLAYERS, doc(vec![("$id", string("player")), ("status", string("banned"))])).await
+                peer.upsert_document(PLAYERS, document(vec![("$id", string("player")), ("status", string("banned"))]))
+                    .await
             }
         }
         .map(drop)
@@ -53,8 +56,8 @@ async fn upsert_many(database: &Database, documents: Vec<Document>, batch_size: 
     database.upsert_documents(PLAYERS, documents, batch_size, None, None).await
 }
 
-// PHP: UpsertRaceTest::testAWriteToAnAttributeTheUpsertLeavesOutIsKept, for each upsert racing
-// `updateDocument` and `upsertDocument`.
+/// PHP: `UpsertRaceTest::testAWriteToAnAttributeTheUpsertLeavesOutIsKept`, for each upsert racing
+/// `updateDocument` and `upsertDocument`.
 #[test]
 fn a_write_to_an_attribute_the_upsert_leaves_out_is_kept() {
     block_on(async {
@@ -76,7 +79,7 @@ fn a_write_to_an_attribute_the_upsert_leaves_out_is_kept() {
     });
 }
 
-// PHP: UpsertRaceTest::testAWriteBetweenTheExistenceReadAndTheLockIsKept.
+/// PHP: `UpsertRaceTest::testAWriteBetweenTheExistenceReadAndTheLockIsKept`.
 #[test]
 fn a_write_between_the_existence_read_and_the_lock_is_kept() {
     block_on(async {
@@ -99,7 +102,7 @@ fn a_write_between_the_existence_read_and_the_lock_is_kept() {
     });
 }
 
-// PHP: UpsertRaceTest::testAWriteBetweenTwoBatchesIsKeptByTheLaterBatch.
+/// PHP: `UpsertRaceTest::testAWriteBetweenTwoBatchesIsKeptByTheLaterBatch`.
 #[test]
 fn a_write_between_two_batches_is_kept_by_the_later_batch() {
     block_on(async {
@@ -122,7 +125,7 @@ fn a_write_between_two_batches_is_kept_by_the_later_batch() {
     });
 }
 
-// PHP: UpsertRaceTest::testARetriedUpsertMergesOntoTheDocumentAsStoredAfterTheRollback.
+/// PHP: `UpsertRaceTest::testARetriedUpsertMergesOntoTheDocumentAsStoredAfterTheRollback`.
 #[test]
 fn a_retried_upsert_merges_onto_the_document_as_stored_after_the_rollback() {
     block_on(async {
@@ -141,7 +144,7 @@ fn a_retried_upsert_merges_onto_the_document_as_stored_after_the_rollback() {
     });
 }
 
-// PHP: UpsertRaceTest::testAnOuterTransactionRetryMergesOntoTheDocumentAsStoredAfterItsRollback.
+/// PHP: `UpsertRaceTest::testAnOuterTransactionRetryMergesOntoTheDocumentAsStoredAfterItsRollback`.
 #[test]
 fn an_outer_transaction_retry_merges_onto_the_document_as_stored_after_its_rollback() {
     block_on(async {
@@ -176,7 +179,7 @@ fn an_outer_transaction_retry_merges_onto_the_document_as_stored_after_its_rollb
     });
 }
 
-// PHP: UpsertRaceTest::testAnUpsertFailingInsideAnOuterTransactionIsRetriedOntoTheStoredDocument.
+/// PHP: `UpsertRaceTest::testAnUpsertFailingInsideAnOuterTransactionIsRetriedOntoTheStoredDocument`.
 #[test]
 fn an_upsert_failing_inside_an_outer_transaction_is_retried_onto_the_stored_document() {
     block_on(async {
@@ -210,14 +213,15 @@ fn an_upsert_failing_inside_an_outer_transaction_is_retried_onto_the_stored_docu
     });
 }
 
-// PHP: UpsertRaceTest::testAnUpsertLocksOnlyTheDocumentsItFound.
+/// PHP: `UpsertRaceTest::testAnUpsertLocksOnlyTheDocumentsItFound`.
 #[test]
 fn an_upsert_locks_only_the_documents_it_found() {
     block_on(async {
         let Race { database, engine, .. } = race(false).await;
         seed(&database, &["player"]).await;
         engine.forget_reads();
-        let active = |id: &str| doc(vec![("$id", string(id)), ("score", Value::Int(1)), ("status", string("active"))]);
+        let active =
+            |id: &str| document(vec![("$id", string(id)), ("score", Value::Int(1)), ("status", string("active"))]);
 
         upsert_many(&database, vec![player("player", 2), active("rookie"), active("newcomer")], BATCH_SIZE)
             .await
@@ -235,14 +239,14 @@ fn an_upsert_locks_only_the_documents_it_found() {
     });
 }
 
-// PHP: UpsertRaceTest::testAnUpsertOfOnlyNewDocumentsLocksNothing.
+/// PHP: `UpsertRaceTest::testAnUpsertOfOnlyNewDocumentsLocksNothing`.
 #[test]
 fn an_upsert_of_only_new_documents_locks_nothing() {
     block_on(async {
         let Race { database, engine, .. } = race(false).await;
         engine.forget_reads();
 
-        let rookie = doc(vec![("$id", string("rookie")), ("score", Value::Int(1)), ("status", string("active"))]);
+        let rookie = document(vec![("$id", string("rookie")), ("score", Value::Int(1)), ("status", string("active"))]);
         upsert_many(&database, vec![rookie], BATCH_SIZE).await.expect("upserted");
 
         assert_eq!(
@@ -254,13 +258,13 @@ fn an_upsert_of_only_new_documents_locks_nothing() {
     });
 }
 
-// PHP: UpsertRaceTest::testABatchAcrossTenantsLocksEachTenantsStoredDocumentsInOneRead.
+/// PHP: `UpsertRaceTest::testABatchAcrossTenantsLocksEachTenantsStoredDocumentsInOneRead`.
 #[test]
 fn a_batch_across_tenants_locks_each_tenants_stored_documents_in_one_read() {
     block_on(async {
         let Race { database, engine, peer } = race(true).await;
         for tenant in [1, 2] {
-            let document = doc(vec![
+            let document = document(vec![
                 ("$id", string("player")),
                 ("$tenant", Value::Int(tenant)),
                 ("score", Value::Int(1)),
@@ -281,7 +285,7 @@ fn a_batch_across_tenants_locks_each_tenants_stored_documents_in_one_read() {
         let tenanted = |id: &str, tenant: i64, score: i64, status: Option<&str>| {
             let mut pairs = vec![("$id", string(id)), ("$tenant", Value::Int(tenant)), ("score", Value::Int(score))];
             pairs.extend(status.map(|status| ("status", string(status))));
-            doc(pairs)
+            document(pairs)
         };
 
         upsert_many(
@@ -318,7 +322,7 @@ async fn upsert_case_variants(database: &Database, batch_size: i64) {
     assert_eq!(error.kind(), Kind::Duplicate, "{error:?}");
 }
 
-// PHP: UpsertRaceTest::testACaseVariantOfAStoredIdInTheSameBatchIsRefusedBeforeAnyWrite.
+/// PHP: `UpsertRaceTest::testACaseVariantOfAStoredIdInTheSameBatchIsRefusedBeforeAnyWrite`.
 #[test]
 fn a_case_variant_of_a_stored_id_in_the_same_batch_is_refused_before_any_write() {
     block_on(async {
@@ -331,7 +335,7 @@ fn a_case_variant_of_a_stored_id_in_the_same_batch_is_refused_before_any_write()
     });
 }
 
-// PHP: UpsertRaceTest::testACaseVariantOfAStoredIdInALaterBatchIsRefusedAfterTheEarlierBatchCommits.
+/// PHP: `UpsertRaceTest::testACaseVariantOfAStoredIdInALaterBatchIsRefusedAfterTheEarlierBatchCommits`.
 #[test]
 fn a_case_variant_of_a_stored_id_in_a_later_batch_is_refused_after_the_earlier_batch_commits() {
     block_on(async {
@@ -344,8 +348,8 @@ fn a_case_variant_of_a_stored_id_in_a_later_batch_is_refused_after_the_earlier_b
     });
 }
 
-// PHP: UpsertRaceTest::testAnUnchangedStoredDocumentAndACaseVariantOfItAreRefused, in the same
-// batch and in a later one.
+/// PHP: `UpsertRaceTest::testAnUnchangedStoredDocumentAndACaseVariantOfItAreRefused`, in the same
+/// batch and in a later one.
 #[test]
 fn an_unchanged_stored_document_and_a_case_variant_of_it_are_refused() {
     block_on(async {
@@ -363,7 +367,7 @@ fn an_unchanged_stored_document_and_a_case_variant_of_it_are_refused() {
     });
 }
 
-// PHP: UpsertRaceTest::testARenameBetweenTheExistenceReadAndTheLockUpdatesTheRenamedDocument.
+/// PHP: `UpsertRaceTest::testARenameBetweenTheExistenceReadAndTheLockUpdatesTheRenamedDocument`.
 #[test]
 fn a_rename_between_the_existence_read_and_the_lock_updates_the_renamed_document() {
     block_on(async {
@@ -373,7 +377,7 @@ fn a_rename_between_the_existence_read_and_the_lock_updates_the_renamed_document
             seed(&database, &["abc"]).await;
             let fired = after_existence_read(&engine, move || {
                 Box::pin(async move {
-                    peer.update_document(PLAYERS, "abc", doc(vec![("$id", string("ABC"))])).await.map(drop)
+                    peer.update_document(PLAYERS, "abc", document(vec![("$id", string("ABC"))])).await.map(drop)
                 })
             });
 
@@ -387,7 +391,7 @@ fn a_rename_between_the_existence_read_and_the_lock_updates_the_renamed_document
     });
 }
 
-// PHP: UpsertRaceTest::testAnUpdateIsStampedAfterTheStoredUpdateTime.
+/// PHP: `UpsertRaceTest::testAnUpdateIsStampedAfterTheStoredUpdateTime`.
 #[test]
 fn an_update_is_stamped_after_the_stored_update_time() {
     block_on(async {
@@ -397,7 +401,7 @@ fn an_update_is_stamped_after_the_stored_update_time() {
             let context = format!("{upsert:?}");
             let Race { database, .. } = race(false).await;
             seed(&database, &["player"]).await;
-            let stamp = doc(vec![("$updatedAt", string(&future))]);
+            let stamp = document(vec![("$updatedAt", string(&future))]);
             database
                 .with_preserve_dates(true, database.update_document(PLAYERS, "player", stamp))
                 .await
@@ -413,7 +417,7 @@ fn an_update_is_stamped_after_the_stored_update_time() {
     });
 }
 
-// PHP: UpsertRaceTest::testTheExistenceReadRunsBeforeTheBatchTransactionBegins.
+/// PHP: `UpsertRaceTest::testTheExistenceReadRunsBeforeTheBatchTransactionBegins`.
 #[test]
 fn the_existence_read_runs_before_the_batch_transaction_begins() {
     block_on(async {

@@ -832,7 +832,8 @@ impl Parts {
                 return self.create_documents_with(mirror, collection, documents, batch_size, other).await;
             }
         };
-        let on_next = decorating.as_mut().map(|d| d as &mut dyn Callback<(Document, Option<Document>)>);
+        let on_next =
+            decorating.as_mut().map(|decorating| decorating as &mut dyn Callback<(Document, Option<Document>)>);
         self.create_documents_with(mirror, collection, documents, batch_size, on_next).await
     }
 
@@ -1040,7 +1041,8 @@ impl Parts {
                 return self.upsert_documents_with(mirror, collection, documents, batch_size, other, increase).await;
             }
         };
-        let on_next = decorating.as_mut().map(|d| d as &mut dyn Callback<(Document, Option<Document>)>);
+        let on_next =
+            decorating.as_mut().map(|decorating| decorating as &mut dyn Callback<(Document, Option<Document>)>);
         self.upsert_documents_with(mirror, collection, documents, batch_size, on_next, increase).await
     }
 

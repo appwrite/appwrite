@@ -266,7 +266,7 @@ impl Sql {
                 .collect(),
         );
         php_std::sort::sort(&mut columns, php_std::sort::SortFlags::Regular)
-            .map_err(|e| Error::new(crate::Kind::Error, e.to_string()))?;
+            .map_err(|error| Error::new(crate::Kind::Error, error.to_string()))?;
         Ok((rows, columns.values().cloned().collect()))
     }
 
@@ -538,7 +538,7 @@ fn operator_signature(operators: &Operators) -> Result<String> {
         let _ = parts.push(Value::Str(Str::from(format!("{attribute}:{}:{values}", operation.method().as_str()))));
     }
     php_std::sort::sort(&mut parts, php_std::sort::SortFlags::Regular)
-        .map_err(|e| Error::new(crate::Kind::Error, e.to_string()))?;
+        .map_err(|error| Error::new(crate::Kind::Error, error.to_string()))?;
     Ok(parts.values().map(crate::value::to_text).collect::<Vec<_>>().join("|"))
 }
 

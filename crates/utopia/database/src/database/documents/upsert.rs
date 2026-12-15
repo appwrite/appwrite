@@ -342,7 +342,7 @@ impl Database {
             adapter: adapter.clone(),
             collection: &collection,
             attributes: collection.attributes()?.to_vec(),
-            internal: internal_attributes(true).iter().map(|a| a.key.as_str()).collect(),
+            internal: internal_attributes(true).iter().map(|attribute| attribute.key.as_str()).collect(),
             time,
             increase,
             kind,
@@ -374,7 +374,7 @@ impl Database {
 
             let mut batch = batch;
             for (document, (_, change)) in batch.iter_mut().zip(&changes) {
-                let sequence = |d: &Document| d.sequence().is_some_and(|s| !php_empty(s));
+                let sequence = |held: &Document| held.sequence().is_some_and(|sequence| !php_empty(sequence));
                 if !sequence(document) && sequence(&change.old) {
                     let stored = change.old.sequence().cloned().unwrap_or(Value::Null);
                     document.put(document::SEQUENCE, stored);
@@ -612,21 +612,13 @@ impl Database {
             keep_stored(&mut document, old, &unchanged);
         }
 
-        // PHP's extraction names the operators the document holds after their keys too.
-        let keys: Vec<crate::value::ArrayKey> = document.keys().map(|k| k.to_owned()).collect();
-        for key in keys {
-            if let Some(Value::Ext(Ext::Operator(operator))) = document.as_array_mut().get_mut(&key)
-                && (operator.attribute().is_empty() || operator.attribute() == "0")
-            {
-                operator.set_attribute(key_text(&key.as_ref()));
-            }
-        }
+        name_unnamed_operators_after_their_keys(&mut document);
         let extracted = Operator::extract_operators(document.as_array().clone());
         let updates: Vec<(String, Value)> = extracted
             .updates
             .iter()
-            .map(|(k, v)| (key_text(&k), v.clone()))
-            .filter(|(k, _)| !upsert.internal.contains(&k.as_str()))
+            .map(|(key, value)| (key_text(&key), value.clone()))
+            .filter(|(key, _)| !upsert.internal.contains(&key.as_str()))
             .collect();
 
         let mut keep_permissions = true;
@@ -639,7 +631,7 @@ impl Database {
         }
 
         let changed = !extracted.operators.is_empty()
-            || upsert.increase.is_some_and(|i| !i.is_empty())
+            || upsert.increase.is_some_and(|increase| !increase.is_empty())
             || !keep_permissions
             || changes_stored(old, &updates, upsert);
 
@@ -668,7 +660,7 @@ impl Database {
         let now = if old.is_empty() {
             upsert.time.clone()
         } else {
-            crate::datetime::now_after(old.updated_at().filter(|u| !u.is_empty()))?
+            crate::datetime::now_after(old.updated_at().filter(|updated_at| !updated_at.is_empty()))?
         };
         let id = if document.id().is_empty() { crate::id::unique()? } else { document.id().to_owned() };
         document
@@ -677,7 +669,7 @@ impl Database {
             .put(
                 document::UPDATED_AT,
                 Value::Str(Str::from(match updated_at {
-                    Some(u) if preserve_dates => u,
+                    Some(updated_at) if preserve_dates => updated_at,
                     _ => now,
                 })),
             );
@@ -687,13 +679,12 @@ impl Database {
         }
 
         let created_at = match document.created_at().map(str::to_owned) {
-            Some(c) if preserve_dates => Value::Str(Str::from(c)),
+            Some(created_at) if preserve_dates => Value::Str(Str::from(created_at)),
             _ if old.is_empty() => Value::Str(Str::from(upsert.time.as_str())),
-            _ => old.created_at().map_or(Value::Null, |c| Value::Str(Str::from(c))),
+            _ => old.created_at().map_or(Value::Null, |created_at| Value::Str(Str::from(created_at))),
         };
         document.put(document::CREATED_AT, created_at);
 
-        // Doesn't use decode, as that intentionally skips null defaults to reduce the payload size.
         for declared in &upsert.attributes {
             if document.has(&declared.key) || (declared.required && old.is_empty()) {
                 continue;
@@ -707,7 +698,7 @@ impl Database {
         }
 
         if keep_permissions {
-            let permissions = old.permissions()?.into_iter().map(|p| Value::Str(Str::from(p)));
+            let permissions = old.permissions()?.into_iter().map(|permission| Value::Str(Str::from(permission)));
             document.put(document::PERMISSIONS, crate::value::list(permissions));
         }
 
@@ -718,7 +709,7 @@ impl Database {
                         "Missing tenant. Tenant must be set when tenant per document is enabled.",
                     ));
                 };
-                if !old.is_empty() && !old.tenant().is_some_and(|t| t.strict_eq(&tenant)) {
+                if !old.is_empty() && !old.tenant().is_some_and(|stored| stored.strict_eq(&tenant)) {
                     return Err(Error::database("Tenant cannot be changed."));
                 }
             } else {
@@ -740,7 +731,7 @@ impl Database {
             self.assert_not_updated_after_request(old.updated_at(), true)?;
         }
 
-        if let Some(hook) = self.relationship_hook().filter(|h| h.is_enabled()) {
+        if let Some(hook) = self.relationship_hook().filter(|hook| hook.is_enabled()) {
             document = self.silent(hook.after_document_create(collection, document)).await?;
         }
 
@@ -945,7 +936,7 @@ impl Database {
     /// with the tenant when a batch can span tenants.
     fn upsert_key(&self, document: &Document) -> String {
         if self.shared_tables() && self.tenant_per_document() {
-            let tenant = document.tenant().map(|t| to_text(&t)).unwrap_or_default();
+            let tenant = document.tenant().map(|tenant| to_text(&tenant)).unwrap_or_default();
             format!("{tenant}:{}", document.id())
         } else {
             document.id().to_owned()
@@ -989,15 +980,29 @@ fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'
             let key = key_text(&key);
             !upsert.internal.contains(&key.as_str())
                 && !upsert.attributes.iter().any(|declared| declared.key == key)
-                && !updates.iter().any(|(k, _)| *k == key)
+                && !updates.iter().any(|(updated, _)| *updated == key)
         })
+}
+
+/// Names each operator `document` holds that names no attribute after the
+/// key it is held under, as PHP's `Operator::extractOperators()` names the
+/// very objects it extracts.
+fn name_unnamed_operators_after_their_keys(document: &mut Document) {
+    let keys: Vec<crate::value::ArrayKey> = document.keys().map(|key| key.to_owned()).collect();
+    for key in keys {
+        if let Some(Value::Ext(Ext::Operator(operator))) = document.as_array_mut().get_mut(&key)
+            && (operator.attribute().is_empty() || operator.attribute() == "0")
+        {
+            operator.set_attribute(key_text(&key.as_ref()));
+        }
+    }
 }
 
 /// Adds `id` to the batch of `tenant`, keyed by the tenant's text (empty
 /// for none), opening the batch on its first id.
 fn push_id(batches: &mut Vec<(String, Value, Vec<String>)>, tenant: Value, id: &str) {
     let key = if matches!(tenant, Value::Null) { String::new() } else { to_text(&tenant) };
-    match batches.iter_mut().find(|(k, _, _)| *k == key) {
+    match batches.iter_mut().find(|(batch, _, _)| *batch == key) {
         Some((_, _, ids)) => ids.push(id.to_owned()),
         None => batches.push((key, tenant, vec![id.to_owned()])),
     }

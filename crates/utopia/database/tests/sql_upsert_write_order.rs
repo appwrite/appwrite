@@ -57,7 +57,7 @@ async fn a_batch_can_move_a_unique_value_from_an_updated_document_to_a_created_o
         )
         .await;
 
-    assert_eq!(upserted.map_err(|e| e.message().to_owned()), Ok(2));
+    assert_eq!(upserted.map_err(|error| error.message().to_owned()), Ok(2));
     let first = database.get_document(COLLECTION, "first", vec![], false).await.unwrap();
     assert_eq!(first.get("code"), Some(&Value::from("new")));
     let second = database.get_document(COLLECTION, "second", vec![], false).await.unwrap();
