@@ -10,6 +10,8 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { CookieConsentBanner } from '@/components/global/shared/CookieConsentBanner'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
+import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
 import {
   canTrackAnalytics,
   setCookieConsentState,
@@ -58,6 +60,11 @@ function applyNonRegulatedRegion() {
 export function CookieConsentProvider({ children }: { children: ReactNode }) {
   const { features } = useConsoleProfile()
   const cookieBannerEnabled = features.cookieBanner
+  const isMarketing = useIsMarketingPage()
+  const [preferencesOpen, setPreferencesOpen] = useState(false)
+  const localeCheckReady = useMarketingIdleReady(
+    !isMarketing || preferencesOpen,
+  )
 
   const {
     data: locale,
@@ -65,7 +72,8 @@ export function CookieConsentProvider({ children }: { children: ReactNode }) {
     isError: localeError,
   } = useQuery({
     ...localeQueryOptions(),
-    enabled: cookieBannerEnabled && typeof window !== 'undefined',
+    enabled:
+      cookieBannerEnabled && localeCheckReady && typeof window !== 'undefined',
   })
   const bannerRequired = !cookieBannerEnabled
     ? false
@@ -75,7 +83,6 @@ export function CookieConsentProvider({ children }: { children: ReactNode }) {
         ? true
         : false
 
-  const [preferencesOpen, setPreferencesOpen] = useState(false)
   const [isReopening, setIsReopening] = useState(false)
   const [showBanner, setShowBanner] = useState(false)
   const [customizeOpen, setCustomizeOpen] = useState(false)

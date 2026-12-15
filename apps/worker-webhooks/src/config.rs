@@ -83,6 +83,9 @@ pub struct Redis {
     pub cache_dsn: Option<Secret<String>>,
     #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace", default = "")]
     pub cache_namespace: String,
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when empty.
+    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec", default = "")]
+    pub cache_codec: String,
     #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
     pub host: String,
     #[key(env = "_APP_REDIS_PORT", path = "redis.port", Range::new(1, 65535), default = 6379)]

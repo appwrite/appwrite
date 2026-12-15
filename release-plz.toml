@@ -1,0 +1,158 @@
+[workspace]
+publish = false
+git_release_enable = false
+changelog_update = false
+pr_draft = true
+pr_labels = ["release"]
+
+[[package]]
+name = "utopia-abuse"
+git_tag_name = "rs/abuse/{{ version }}"
+
+[[package]]
+name = "utopia-async"
+git_tag_name = "rs/async/{{ version }}"
+
+[[package]]
+name = "utopia-async-macros"
+git_tag_name = "rs/async-macros/{{ version }}"
+
+[[package]]
+name = "utopia-auth"
+git_tag_name = "rs/auth/{{ version }}"
+
+[[package]]
+name = "utopia-balancer"
+git_tag_name = "rs/balancer/{{ version }}"
+
+[[package]]
+name = "utopia-cache"
+git_tag_name = "rs/cache/{{ version }}"
+
+[[package]]
+name = "utopia-cdn"
+git_tag_name = "rs/cdn/{{ version }}"
+
+[[package]]
+name = "utopia-circuit-breaker"
+git_tag_name = "rs/circuit-breaker/{{ version }}"
+
+[[package]]
+name = "utopia-clickhouse"
+git_tag_name = "rs/clickhouse/{{ version }}"
+
+[[package]]
+name = "utopia-client"
+git_tag_name = "rs/client/{{ version }}"
+
+[[package]]
+name = "utopia-compression"
+git_tag_name = "rs/compression/{{ version }}"
+
+[[package]]
+name = "utopia-config"
+git_tag_name = "rs/config/{{ version }}"
+
+[[package]]
+name = "utopia-config-derive"
+git_tag_name = "rs/config-derive/{{ version }}"
+
+[[package]]
+name = "utopia-database"
+git_tag_name = "rs/database/{{ version }}"
+
+[[package]]
+name = "utopia-detector"
+git_tag_name = "rs/detector/{{ version }}"
+
+[[package]]
+name = "utopia-dns"
+git_tag_name = "rs/dns/{{ version }}"
+
+[[package]]
+name = "utopia-domains"
+git_tag_name = "rs/domains/{{ version }}"
+
+[[package]]
+name = "utopia-dsn"
+git_tag_name = "rs/dsn/{{ version }}"
+
+[[package]]
+name = "utopia-emails"
+git_tag_name = "rs/emails/{{ version }}"
+
+[[package]]
+name = "utopia-feed"
+git_tag_name = "rs/feed/{{ version }}"
+
+[[package]]
+name = "utopia-geo"
+git_tag_name = "rs/geo/{{ version }}"
+
+[[package]]
+name = "utopia-http"
+git_tag_name = "rs/http/{{ version }}"
+
+[[package]]
+name = "utopia-image"
+git_tag_name = "rs/image/{{ version }}"
+
+[[package]]
+name = "utopia-locale"
+git_tag_name = "rs/locale/{{ version }}"
+
+[[package]]
+name = "utopia-lock"
+git_tag_name = "rs/lock/{{ version }}"
+
+[[package]]
+name = "utopia-mongo"
+git_tag_name = "rs/mongo/{{ version }}"
+
+[[package]]
+name = "utopia-php-std"
+git_tag_name = "rs/php-std/{{ version }}"
+
+[[package]]
+name = "utopia-pools"
+git_tag_name = "rs/pools/{{ version }}"
+
+[[package]]
+name = "utopia-query"
+git_tag_name = "rs/query/{{ version }}"
+
+[[package]]
+name = "utopia-queue"
+git_tag_name = "rs/queue/{{ version }}"
+
+[[package]]
+name = "utopia-schedule"
+git_tag_name = "rs/schedule/{{ version }}"
+
+[[package]]
+name = "utopia-smtp"
+git_tag_name = "rs/smtp/{{ version }}"
+
+[[package]]
+name = "utopia-span"
+git_tag_name = "rs/span/{{ version }}"
+
+[[package]]
+name = "utopia-storage"
+git_tag_name = "rs/storage/{{ version }}"
+
+[[package]]
+name = "utopia-system"
+git_tag_name = "rs/system/{{ version }}"
+
+[[package]]
+name = "utopia-telemetry"
+git_tag_name = "rs/telemetry/{{ version }}"
+
+[[package]]
+name = "utopia-user-agent"
+git_tag_name = "rs/user-agent/{{ version }}"
+
+[[package]]
+name = "utopia-validators"
+git_tag_name = "rs/validators/{{ version }}"

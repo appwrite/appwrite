@@ -6,7 +6,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { resourceKindOf } from '@/lib/admin/resources'
 import { PaneSearch } from './Pane'
+import { ResourceSelector } from './Selectors'
 
 const ALL = '__all__'
 
@@ -86,18 +88,23 @@ export function IdFilter({
 /**
  * A resource: its type, then one resource of that type by ID, joined into
  * one control because an ID means nothing without its type. Changing the
- * type clears the ID.
+ * type clears the ID. With a project, the resource is picked from the
+ * project's own list.
  */
 export function ResourceFilter({
   type,
   id,
   types,
   onChange,
+  projectId,
+  organizationId,
 }: {
   type: string | undefined
   id: string | undefined
   types: readonly { value: string; label: string }[]
   onChange: (next: { type: string | undefined; id: string | undefined }) => void
+  projectId?: string
+  organizationId?: string
 }) {
   const label = types.find((option) => option.value === type)?.label
   // `Sites` names one as `Site ID`.
@@ -126,13 +133,26 @@ export function ResourceFilter({
           ))}
         </SelectContent>
       </Select>
-      <IdFilter
-        value={id}
-        onChange={(next) => onChange({ type, id: next })}
-        placeholder={noun ? `${noun} ID` : 'Resource ID'}
-        className="w-[10rem]"
-        inputClassName="rounded-s-none border-s-0"
-      />
+      {projectId && type && resourceKindOf(type) ? (
+        <ResourceSelector
+          variant="filter"
+          projectId={projectId}
+          organizationId={organizationId}
+          type={type}
+          value={id}
+          onChange={(next) => onChange({ type, id: next })}
+          emptyLabel="All"
+          className="rounded-s-none border-s-0"
+        />
+      ) : (
+        <IdFilter
+          value={id}
+          onChange={(next) => onChange({ type, id: next })}
+          placeholder={noun ? `${noun} ID` : 'Resource ID'}
+          className="w-[10rem]"
+          inputClassName="rounded-s-none border-s-0"
+        />
+      )}
     </div>
   )
 }

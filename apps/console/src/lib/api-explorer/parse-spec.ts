@@ -175,11 +175,9 @@ function* processAdditionalMethods(
                     ? { description: 'No Content' }
                     : {
                         content: {
-                          'application/json': {
-                            schema: responseModel
-                              ? { $ref: responseModel }
-                              : undefined,
-                          },
+                          'application/json': responseModel
+                            ? { schema: { $ref: responseModel } }
+                            : {},
                         },
                       },
               }
@@ -364,9 +362,9 @@ function sortMethodsByWeight(
 }
 
 /** Matches website references +page.svelte sortMethods: order within a group. */
-function sortMethodsByOperationOrder(
-  methods: ApiExplorerMethod[],
-): ApiExplorerMethod[] {
+function sortMethodsByOperationOrder<T extends ApiExplorerMethod>(
+  methods: T[],
+): T[] {
   return [...methods].sort((a, b) => {
     const orderA = getOperationOrder(a.summary)
     const orderB = getOperationOrder(b.summary)
@@ -461,10 +459,10 @@ export function formatResourceGroupLabel(group: string): string {
   return group.replace(/([a-z])([A-Z])/g, '$1 $2')
 }
 
-export function groupMethodsByResource(
-  methods: ApiExplorerMethod[],
-): Array<{ id: string; label: string; methods: ApiExplorerMethod[] }> {
-  const groups = new Map<string, ApiExplorerMethod[]>()
+export function groupMethodsByResource<T extends ApiExplorerMethod>(
+  methods: T[],
+): Array<{ id: string; label: string; methods: T[] }> {
+  const groups = new Map<string, T[]>()
   const groupOrder: string[] = []
 
   // Methods are weight-sorted in parseOpenApiSpec. Group order follows first

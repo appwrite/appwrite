@@ -173,6 +173,33 @@ async fn test_transaction_replaces_stateful_write_hook_on_reused_adapter() {
     assert_eq!(probe.tenant_hook().unwrap().column(), "new_tenant_column");
 }
 
+/// A transaction's `BEGIN` and `COMMIT`, which no delegated call times, are counted as their
+/// own phases in the request's timings (`commit_ms` on the slow-request line).
+#[utopia_async::test]
+async fn test_transaction_begin_and_commit_are_timed_as_phases() {
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { with_transaction(&pool, || async { Ok(()) }).await.unwrap() }).await;
+    let phases: Vec<(&str, u64)> = timings.phases().iter().map(|p| (p.phase(), p.count())).collect();
+    assert!(phases.contains(&(utopia_database::phase::SQL_BEGIN, 1)), "{phases:?}");
+    assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
+}
+
+/// The same on an adapter running one transaction per attempt (Mongo's sessions).
+#[utopia_async::test]
+async fn test_session_transaction_begin_and_commit_are_timed_as_phases() {
+    let mut probe = Probe::new("memory");
+    probe.with_sessions = true;
+    let probe = Arc::new(probe);
+    let pool = pool(&probe);
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { with_transaction(&pool, || async { Ok(()) }).await.unwrap() }).await;
+    let phases: Vec<(&str, u64)> = timings.phases().iter().map(|p| (p.phase(), p.count())).collect();
+    assert!(phases.contains(&(utopia_database::phase::SQL_BEGIN, 1)), "{phases:?}");
+    assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
+}
+
 #[utopia_async::test]
 async fn test_delegate_and_transaction_remove_a_write_hook_removed_from_the_pool() {
     let probe = Arc::new(Probe::new("memory"));
@@ -223,6 +250,27 @@ async fn test_pinned_adapter_resyncs_tenant_and_database_before_delegated_call()
 async fn test_memory_pool_delegates_without_requiring_timeouts() {
     let probe = Arc::new(Probe::new("memory"));
     assert!(pool(&probe).list().await.unwrap().is_empty());
+}
+
+#[utopia_async::test]
+async fn test_shared_indexes_are_the_borrowed_adapters() {
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    pool.set_shared_tables(true);
+    pool.set_tenant(Value::Int(1));
+    pool.create_collection("_metadata", &[], &[]).await.unwrap();
+    for (tenant, indexes) in [(1, r#"[{"$id":"own"}]"#), (2, r#"[{"$id":"Listed"},{"$id":"titled"}]"#)] {
+        let mut definition = Array::new();
+        definition.set(ArrayKey::from("$id"), Value::Str(Str::from("books")));
+        definition.set(ArrayKey::from("$tenant"), Value::Int(tenant));
+        definition.set(ArrayKey::from("indexes"), Value::Str(Str::from(indexes)));
+        pool.create_document(&collection("_metadata"), Document::new(definition).unwrap()).await.unwrap();
+    }
+    probe.clear_calls();
+
+    assert_eq!(pool.shared_indexes("books", &Value::Int(1)).await.unwrap(), ["listed", "titled"]);
+    assert_eq!(pool.shared_indexes("books", &Value::Int(2)).await.unwrap(), ["own"]);
+    assert_eq!(probe.calls(), ["getSharedIndexes", "getSharedIndexes"]);
 }
 
 #[utopia_async::test]

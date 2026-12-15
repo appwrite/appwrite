@@ -302,8 +302,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         self.journal.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    // ----- Commands -----
-
     /// Runs a command. A server error reply (`WRONGTYPE …`) is phpredis's
     /// `false`: the reply read as `T` from `nil` (or `0`); only a failure to
     /// talk to the server is an error ([`Kind::Redis`]).
@@ -412,8 +410,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         Ok(keys)
     }
 
-    // ----- Keys -----
-
     /// `KEY_PREFIX:{namespace}:{database}` (`ns()`).
     fn ns(&self) -> String {
         Self::ns_for(&self.namespace(), &self.database())
@@ -517,8 +513,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         Self::key(&all)
     }
 
-    // ----- Payloads -----
-
     /// A document as stored: `json_encode($document->getArrayCopy(), …)`
     /// (`encode()`).
     fn encode(document: &Document) -> Result<Vec<u8>> {
@@ -542,8 +536,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             )),
         }
     }
-
-    // ----- Journal -----
 
     /// Records a write in the innermost open transaction; outside one,
     /// nothing (`journal()`).
@@ -635,8 +627,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         }
         Ok(())
     }
-
-    // ----- Meta records -----
 
     /// The `attrs` field of a meta hash, as a list (`readAttributesField()`).
     async fn read_attributes(&self, meta_key: &str) -> Result<Vec<Value>> {
@@ -807,8 +797,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         Some(self)
     }
 
-    // ----- Transactions -----
-
     async fn start_transaction(&self) -> Result<bool> {
         self.frames().push(Vec::new());
         self.state.lock().in_transaction += 1;
@@ -851,8 +839,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         }
     }
 
-    // ----- Databases -----
-
     async fn create(&self, name: &str) -> Result<bool> {
         self.create_database(name).await
     }
@@ -884,8 +870,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         self.delete_database(name).await
     }
 
-    // ----- Collections -----
-
     async fn create_collection(&self, collection: &str, attributes: &[Attribute], indexes: &[Index]) -> Result<bool> {
         self.create_collection_keys(collection, attributes, indexes).await
     }
@@ -910,8 +894,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
     fn attribute_width(&self, _collection: &Collection) -> Result<i64> {
         Ok(0)
     }
-
-    // ----- Attributes -----
 
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool> {
         self.put_attribute(collection, attribute).await
@@ -948,8 +930,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         Ok(None)
     }
 
-    // ----- Indexes -----
-
     async fn create_index(
         &self,
         collection: &str,
@@ -968,7 +948,9 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         self.rename_index_keys(collection, old, new).await
     }
 
-    // ----- Documents -----
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.shared_index_keys(collection, owner).await
+    }
 
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {
         Ok(match self.insert_document(collection, document).await? {

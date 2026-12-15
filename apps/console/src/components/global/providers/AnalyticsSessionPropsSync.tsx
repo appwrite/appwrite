@@ -7,7 +7,9 @@ import { useI18n } from '@/lib/i18n'
 import {
   getAnalyticsPlanFromBillingId,
   getAnalyticsRoutePath,
+  getAnalyticsRouteTemplate,
   getAnalyticsSurface,
+  noteAnalyticsRoute,
   setAnalyticsSessionProps,
   trackPageView,
 } from '@/lib/analytics'
@@ -16,8 +18,9 @@ import { LONG_STALE_TIME } from '@/lib/react-query/hooks/constants'
 import { getConsoleRouteIds } from '@/lib/utils/page-title'
 
 /**
- * Keeps Plausible session custom properties (auth, plan, lang) in sync and
- * records pageviews.
+ * Keeps Plausible session custom properties (auth, plan, lang) in sync,
+ * records pageviews, and notes every page change so a page can say which one
+ * came before it.
  *
  * Marketing and docs must not wait on `account.get`. That 401 round trip
  * delayed the first `/home` pageview until after most bounce visitors had
@@ -95,10 +98,20 @@ export function AnalyticsSessionPropsSync() {
     leafRoute?.routeId,
     location.pathname,
   )
+  const routeTemplate = getAnalyticsRouteTemplate(
+    leafRoute?.routeId,
+    location.pathname,
+  )
   const surface = getAnalyticsSurface(routePath)
   const waitForAuth =
     surface === 'console' || surface === 'account' || surface === 'auth'
   const authGate = waitForAuth ? isFetched : true
+
+  // Not behind the auth gate: a page opened before auth loads still came
+  // from somewhere.
+  useEffect(() => {
+    noteAnalyticsRoute(routeTemplate)
+  }, [routeTemplate])
 
   useEffect(() => {
     loadPlausibleScript()
