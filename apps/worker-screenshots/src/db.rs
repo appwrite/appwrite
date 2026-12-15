@@ -1,5 +1,5 @@
 //! Platform and project database access backed by `utopia-database` (`Database`,
-//! `hook::Permissions`, `hook::Tenancy`, pooled MySQL/MariaDB/PostgreSQL adapters via
+//! `hook::Permissions`, `hook::Tenancy`, pooled MySQL/MariaDB/PostgreSQL/MongoDB adapters via
 //! `utopia-pools`, and `utopia-cache` document + query invalidation).
 
 use std::collections::HashMap;
@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use php_std::json::Flags as JsonFlags;
 use serde_json::{Map, Value};
 use utopia_cache::Cache;
+use utopia_database::adapter::mongo::{Mongo, from_client as mongo_err};
 use utopia_database::adapter::pool::{Pool as DbPool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
@@ -195,13 +196,59 @@ struct ShardPool {
 impl ShardPool {
     async fn connect(name: &str, raw_dsn: &str, default_schema: &str, size: usize) -> Result<Self, String> {
         let dsn = Dsn::parse(raw_dsn).map_err(|e| format!("invalid database DSN: {e}"))?;
+        let schema = dsn_schema(raw_dsn, default_schema);
+
+        if dsn.scheme() == "mongodb" {
+            let user = dsn.user().map(|u| String::from_utf8_lossy(u).into_owned()).unwrap_or_default();
+            let pass = dsn.password().map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default();
+            let mut cfg =
+                utopia_mongo::Config::new(&schema, dsn.host(), i64::from(dsn.port().unwrap_or(27017)), user, pass);
+            if let Ok(Some(auth_source)) = dsn.param("authSource") {
+                let auth_source = String::from_utf8_lossy(auth_source);
+                if !auth_source.is_empty() {
+                    cfg.auth_source = Some(auth_source.into_owned());
+                }
+            }
+            let tls_param = dsn.param("tls").ok().flatten().or_else(|| dsn.param("ssl").ok().flatten());
+            if let Some(raw_tls) = tls_param {
+                let v = String::from_utf8_lossy(raw_tls);
+                if v.eq_ignore_ascii_case("true") || v == "1" {
+                    cfg.tls = true;
+                }
+            }
+
+            let client = Arc::new(
+                utopia_mongo::Client::new(cfg)
+                    .map_err(mongo_err)
+                    .map_err(|e| format!("mongodb client init ({name}): {e}"))?,
+            );
+            let schema_clone = schema.clone();
+            let pool = ResourcePool::new(
+                Channel::new(),
+                name,
+                size.max(1),
+                move || {
+                    let (client, db_name) = (client.clone(), schema_clone.clone());
+                    async move {
+                        let adapter = Mongo::new(client).await?;
+                        adapter.set_database(&db_name);
+                        Ok::<_, utopia_database::Error>(Pooled::new(adapter))
+                    }
+                },
+                10.0,
+            )
+            .map_err(|e| format!("database pool init ({name}): {e}"))?;
+
+            DbPool::new(pool.clone()).warm().await.map_err(|e| format!("database warm ({name}): {e}"))?;
+            return Ok(Self { pool, schema });
+        }
+
         let engine = match dsn.scheme() {
             "mariadb" => Engine::MariaDb,
             "mysql" => Engine::MySql,
             "postgresql" | "postgres" | "pgsql" => Engine::Postgres,
             scheme => return Err(format!("unsupported database scheme '{scheme}'")),
         };
-        let schema = dsn_schema(raw_dsn, default_schema);
         let mut cfg = match engine {
             Engine::MariaDb | Engine::MySql => DriverConfig::mysql(dsn.host(), dsn.port().unwrap_or(3306)),
             _ => DriverConfig::postgres(dsn.host(), dsn.port().unwrap_or(5432)),
@@ -311,12 +358,10 @@ impl Databases {
             },
         };
         let tenant = if shared {
-            Some(
-                project
-                    .sequence
-                    .parse::<i64>()
-                    .map_err(|_| format!("invalid project sequence '{}'", project.sequence))?,
-            )
+            if project.sequence.is_empty() {
+                return Err("empty project sequence for shared-tables pool".to_owned());
+            }
+            Some(sequence_value(&project.sequence))
         } else {
             None
         };
@@ -325,12 +370,19 @@ impl Databases {
     }
 }
 
+fn sequence_value(sequence: &str) -> DbValue {
+    match sequence.parse::<i64>() {
+        Ok(id) => DbValue::Int(id),
+        Err(_) => DbValue::Str(DbStr::from(sequence)),
+    }
+}
+
 fn build_database(
     adapter: Arc<dyn Adapter>,
     cache: Arc<Cache>,
     schema: &str,
     namespace: &str,
-    tenant: Option<i64>,
+    tenant: Option<DbValue>,
 ) -> Result<Database, String> {
     let db = Database::new(adapter, cache);
     db.set_authorization(Arc::new(Authorization::new(false)));
@@ -341,7 +393,7 @@ fn build_database(
 
     if let Some(tenant_id) = tenant {
         let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
-        db.set_shared_tables(true).set_global_collections(&globals).set_tenant(DbValue::Int(tenant_id));
+        db.set_shared_tables(true).set_global_collections(&globals).set_tenant(tenant_id);
         db.add_hook(Hook::write(Arc::new(Tenancy::default()))).map_err(|e| format!("add tenancy hook: {e}"))?;
     } else {
         db.set_shared_tables(false).set_tenant(DbValue::Null);
@@ -529,14 +581,14 @@ async fn find_zero_transfer_secret_on(
     if project_sequence.is_empty() || team_internal_id.is_empty() {
         return Ok(None);
     }
-    let team_seq = match team_internal_id.parse::<i64>() {
-        Ok(id) => id,
-        Err(_) => return Ok(None),
+    let team_seq_query = match team_internal_id.parse::<i64>() {
+        Ok(id) => Query::equal("$sequence", [id]),
+        Err(_) => Query::equal("$sequence", [team_internal_id]),
     };
     let team = db
         .skip_filters(
             None::<&[&str]>,
-            db.find_one("teams", vec![Query::equal("$sequence", [team_seq]), Query::equal("billingPlan", ["zero"])]),
+            db.find_one("teams", vec![team_seq_query, Query::equal("billingPlan", ["zero"])]),
         )
         .await
         .map_err(|e| format!("find zero team: {e}"))?;
