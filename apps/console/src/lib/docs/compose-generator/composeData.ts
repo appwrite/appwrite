@@ -1509,7 +1509,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     environment:
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_ENV
-      - _APP_VERSION
       - _APP_EDITION
       - _APP_REGION
       - _APP_MEMORY_LIMIT
