@@ -150,19 +150,7 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
         if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
             return;
         }
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if line == "\r\n" || line.is_empty() {
-                break;
-            }
-            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = value.trim().parse().unwrap();
-            }
-        }
-        let mut body = vec![0; length];
-        reader.read_exact(&mut body).unwrap();
+        let body = read_body(&mut reader);
         let target = request_line.split(' ').nth(1).unwrap_or_default();
         let params = target
             .split_once('?')
@@ -183,6 +171,37 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             return;
         }
     }
+}
+
+fn read_body(reader: &mut BufReader<TcpStream>) -> Vec<u8> {
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    body
+}
+
+/// A single fallback request, echoing the original body as a JSON byte array.
+pub fn fake_php() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        reader.read_line(&mut String::new()).unwrap();
+        let body = serde_json::to_string(&read_body(&mut reader)).unwrap();
+        write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    });
+    endpoint
 }
 
 /// A percent-decoded query string value.
@@ -478,6 +497,7 @@ pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) 
         .unwrap();
     let rules = vec![
         Attribute::string("domain", 256),
+        Attribute::string("type", 64),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
     ];
@@ -621,6 +641,18 @@ pub async fn platform_with(
     hooks: Arc<dyn Hooks>,
     telemetry: Arc<dyn Telemetry>,
 ) -> Platform {
+    configured_platform(pools, clickhouse, redis_port, shadow, hooks, telemetry, |_| {}).await
+}
+
+pub async fn configured_platform(
+    pools: &HashMap<String, Connections>,
+    clickhouse: Option<&ClickHouse>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    telemetry: Arc<dyn Telemetry>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
     config.usage_stats = true;
@@ -631,6 +663,7 @@ pub async fn platform_with(
     config.openssl_key = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     config.executions_dsn = clickhouse.map(ClickHouse::dsn).unwrap_or_default();
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let cache: Arc<dyn DynAdapter> = Arc::new(Memory::new());

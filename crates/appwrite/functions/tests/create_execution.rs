@@ -49,6 +49,55 @@ async fn dry(api: &Platform, id: &str, headers: &[(&str, &str)], form: Value) ->
 }
 
 #[utopia_async::test]
+async fn a_custom_domain_owns_the_form_even_when_the_execution_route_is_retired() {
+    use utopia_database::Value as Field;
+    use utopia_telemetry::{Kind, MemoryTelemetry};
+
+    let pools = pools("execution-domain").await;
+    let seeded = seed(&pools).await;
+    let rule = document("site", &[], &[("domain", Field::from("site.example")), ("type", Field::from("deployment"))]);
+    seeded.platform.create_document("rules", rule).await.unwrap();
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let count = Arc::new(Count::default());
+    let api = support::configured_platform(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        None,
+        count.clone(),
+        telemetry.clone(),
+        |config| {
+            config.rules_md5 = false;
+            config.fallback = Some(support::fake_php());
+            config.fallback_retired = vec!["POST /v1/functions/:functionId/executions".to_owned()];
+        },
+    )
+    .await;
+
+    let path = "/v1/functions/fn1/executions";
+    let form = ("content-type", "application/x-www-form-urlencoded");
+    let body = "async=true&body=hello%2Bworld";
+    let reply = send_body(&api, "POST", path, &[("host", "site.example"), form], body.into()).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, json!(body.as_bytes()));
+    let api_reply = send_body(&api, "POST", path, &[form], body.into()).await;
+    assert_eq!(api_reply.status, 405);
+    assert_eq!(api_reply.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
+    let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+    for (reason, outcome) in [("domainDeployment", "forwarded"), ("executionForm", "retired")] {
+        assert!(
+            points.iter().any(|point| {
+                point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some(reason))
+                    && point.attributes.iter().any(|(name, value)| name == "outcome" && value.as_str() == Some(outcome))
+            }),
+            "missing {reason} / {outcome}"
+        );
+    }
+    assert_eq!(count.0.load(Ordering::Relaxed), 0);
+    remove_databases("execution-domain");
+}
+
+#[utopia_async::test]
 async fn immediate_only() {
     let pools = pools("admission").await;
     let seeded = seed(&pools).await;
