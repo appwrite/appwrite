@@ -194,6 +194,14 @@ async function mockAppwriteApi(
       return json(200, { total: rows.length, sandboxes: rows })
     }
 
+    // Sandbox sizes follow the plan's function runtime sizes.
+    if (apiPath === '/functions/specifications') {
+      return json(200, {
+        total: SPECIFICATIONS.length,
+        specifications: SPECIFICATIONS,
+      })
+    }
+
     const [, , sandboxId, resource, , leaf] = apiPath.split('/')
     const item = sandboxes.find((s) => s.$id === sandboxId)
     if (!item) return json(404, { message: 'Sandbox not found', code: 404 })
@@ -242,14 +250,6 @@ async function mockAppwriteApi(
       })
     }
     if (leaf === 'input' || leaf === 'size') return json(204, {})
-
-    // Sandbox sizes follow the plan's function runtime sizes.
-    if (apiPath === '/functions/specifications') {
-      return json(200, {
-        total: SPECIFICATIONS.length,
-        specifications: SPECIFICATIONS,
-      })
-    }
 
     return json(404, {
       message: 'Not found',
