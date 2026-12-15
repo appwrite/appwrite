@@ -9,8 +9,9 @@ use appwrite_core::unported::Reason;
 /// Why a Databases request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
-    /// A `transactionId`: reads of a transaction's staged changes (`TransactionState`), and
-    /// writes staged in one.
+    /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
+    /// does not replay, a staged write of a collection with relationships, or a staged upsert,
+    /// increment or decrement.
     Transaction,
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.
@@ -50,7 +51,7 @@ impl Reason for Unported {
 
     fn message(self) -> &'static str {
         match self {
-            Unported::Transaction => "Reading within a transaction is not served here yet.",
+            Unported::Transaction => "This request within a transaction is not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",

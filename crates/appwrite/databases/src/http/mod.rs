@@ -22,7 +22,9 @@ pub const ROUTES: &[Route] = &[
     databases::transactions::create::ROUTE,
     databases::transactions::get::ROUTE,
     databases::transactions::delete::ROUTE,
+    databases::transactions::operations::ROUTE,
     tablesdb::transactions::create::ROUTE,
     tablesdb::transactions::get::ROUTE,
     tablesdb::transactions::delete::ROUTE,
+    tablesdb::transactions::operations::ROUTE,
 ];

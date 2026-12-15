@@ -463,5 +463,15 @@
         "method": "DELETE",
         "path": "/v1/tablesdb/transactions/:transactionId",
         "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/databases/transactions/:transactionId/operations",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/tablesdb/transactions/:transactionId/operations",
+        "aliases": []
     }
 ]

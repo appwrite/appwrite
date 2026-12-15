@@ -1,6 +1,7 @@
 //! The Databases module (`src/Appwrite/Platform/Modules/Databases`): the document reads, the
-//! single document writes (create, update, delete) and the transactions (create, get, delete) of
-//! the legacy Databases API (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
+//! single document writes (create, update, delete), made or staged in a transaction, and the
+//! transactions (create, get, delete) of the legacy Databases API (`/v1/databases`) and their
+//! TablesDB names (`/v1/tablesdb`).
 //!
 //! PHP serves both APIs with the same actions: each TablesDB action extends the legacy one and
 //! only renames (`rows`, `tableId`, `rowId`), so each pair here is one implementation called
@@ -85,6 +86,7 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod staging;
 mod transaction;
 pub mod unported;
 mod write;
@@ -168,6 +170,13 @@ mod tests {
                 "databases",
                 "deleteTransaction",
             ),
+            (
+                "POST",
+                "/v1/databases/transactions/:transactionId/operations",
+                "createDatabasesTransactionOperations",
+                "databases",
+                "createOperations",
+            ),
             ("POST", "/v1/tablesdb/transactions", "createTransaction", "tablesDB", "createTransaction"),
             ("GET", "/v1/tablesdb/transactions/:transactionId", "getTransaction", "tablesDB", "getTransaction"),
             (
@@ -176,6 +185,13 @@ mod tests {
                 "deleteTransaction",
                 "tablesDB",
                 "deleteTransaction",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/transactions/:transactionId/operations",
+                "createOperations",
+                "tablesDB",
+                "createOperations",
             ),
         ];
         assert_eq!(routes, expected);

@@ -140,6 +140,7 @@ fn every_route_is_its_php_action() {
         let (group, resource) = (api.group_param(), api.resource_param());
         let params: Vec<&str> = match route.method.as_str() {
             "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
+            "POST" if route.path.ends_with("/operations") => vec!["transactionId", "operations"],
             _ if route.path.ends_with("/transactions/:transactionId") => vec!["transactionId"],
             "GET" if route.name.starts_with("list") => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]

@@ -7,7 +7,8 @@ mod support;
 
 use serde_json::json;
 use support::{
-    ADA, Answer, BOB, Stack, document, key, messages, remove_databases, send_json, stack, transaction_collections,
+    ADA, Answer, BOB, Stack, document, grant, key, messages, remove_databases, send_json, stack,
+    transaction_collections,
 };
 use utopia_database::{Query, Value};
 
@@ -734,4 +735,261 @@ async fn a_transaction_belongs_to_the_user_who_made_it() {
     assert_eq!(send_json(&stack.platform, "DELETE", &target, &[ADA], None).await.status, 204);
     assert_eq!(stack.get(&target, &[ADA]).await.status, 404);
     remove_databases("tx-owner");
+}
+
+/// `write` as `headers`' caller.
+async fn write(stack: &Stack, method: &str, target: &str, headers: &[(&str, &str)], body: serde_json::Value) -> Answer {
+    send_json(&stack.platform, method, target, headers, Some(&body)).await
+}
+
+/// The operations counted on transaction `id`, and how many are staged in it.
+async fn staged(stack: &Stack, id: &str) -> (i64, usize) {
+    let db = &stack.seeded.db;
+    let transaction = db.get_document("transactions", id, Vec::new(), true).await.unwrap();
+    let sequence = utopia_database::value::to_text(transaction.sequence().unwrap());
+    let queries = vec![Query::equal("transactionInternalId", [sequence.as_str()])];
+    let logs = db.find("transactionLogs", queries, utopia_database::PermissionType::Read).await.unwrap();
+    let Some(Value::Int(operations)) = transaction.get("operations") else { panic!("{transaction:?}") };
+    (*operations, logs.len())
+}
+
+/// `Documents/{Create,Update,Delete}.php` with a `transactionId`: each write is answered as made,
+/// counted and read back within the transaction, changes no stored document and sends no event.
+#[utopia_async::test]
+async fn a_key_stages_the_single_writes() {
+    let stack = serving("tx-stage-writes").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+
+    let body = json!({"documentId": "n1", "data": {"title": "Staged", "pages": 7}, "transactionId": "t1"});
+    let created = write(&stack, "POST", BOOKS, &keyed, body).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    assert!(
+        created.raw.starts_with(r#"{"$id":"n1","$collectionId":"books","$databaseId":"legacy","title":"Staged""#),
+        "{}",
+        created.raw
+    );
+    let body = json!({"data": {"pages": 8}, "permissions": ["write(\"any\")"], "transactionId": "t1"});
+    let updated = write(&stack, "PATCH", &format!("{BOOKS}/n1"), &keyed, body).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    assert_eq!((&updated.body["title"], &updated.body["pages"]), (&json!("Staged"), &json!(8)), "{}", updated.raw);
+    assert_eq!(updated.body["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]), "{}", updated.raw);
+    let body = json!({"data": {"title": "Dune Messiah"}, "transactionId": "t1"});
+    let stored = write(&stack, "PATCH", &format!("{BOOKS}/b1"), &keyed, body).await;
+    assert_eq!((&stored.body["title"], &stored.body["pages"]), (&json!("Dune Messiah"), &json!(412)), "{}", stored.raw);
+    let deleted = write(&stack, "DELETE", &format!("{BOOKS}/b2"), &keyed, json!({"transactionId": "t1"})).await;
+    assert_eq!((deleted.status, deleted.raw.as_str()), (204, ""));
+    let again = write(&stack, "DELETE", &format!("{BOOKS}/b2"), &keyed, json!({"transactionId": "t1"})).await;
+    assert_eq!((again.status, again.kind()), (404, "document_not_found"), "{}", again.raw);
+
+    assert_eq!(staged(&stack, "t1").await, (4, 4));
+    let read = stack.get(&format!("{TRANSACTION}/t1", TRANSACTION = TRANSACTIONS[0]), &keyed).await;
+    assert_eq!(read.body["operations"], 4, "{}", read.raw);
+    let listed = stack.get(&format!("{BOOKS}?transactionId=t1"), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "n1"]), 2), "{}", listed.raw);
+    let listed = stack.get(BOOKS, &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "b2"]), 2), "{}", listed.raw);
+    support::settle().await;
+    assert_eq!(messages(&stack.sent, "PUBLISH", "realtime"), Vec::<serde_json::Value>::new());
+    remove_databases("tx-stage-writes");
+}
+
+/// `Operations/Create.php`: operations are staged together, each checked as the ones before it
+/// leave its document, through either API.
+#[utopia_async::test]
+async fn operations_are_staged_in_order() {
+    let stack = serving("tx-operations").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let of = |action: &str, id: &str, data: serde_json::Value| json!({"action": action, "databaseId": "legacy", "collectionId": "books", "documentId": id, "data": data});
+    let target = format!("{}/t1/operations", TRANSACTIONS[0]);
+    let operations = json!({"operations": [
+        of("create", "n1", json!({"title": "Staged"})),
+        of("update", "n1", json!({"pages": 7, "$permissions": ["write(\"any\")"]})),
+        of("delete", "b2", json!([])),
+    ]});
+    let answer = write(&stack, "POST", &target, &keyed, operations).await;
+    assert_eq!((answer.status, &answer.body["operations"]), (201, &json!(3)), "{}", answer.raw);
+    assert_eq!(answer.body.as_object().unwrap().len(), 6, "{}", answer.raw);
+
+    let rows = json!({"operations": [
+        {"action": "update", "databaseId": "tables", "tableId": "people", "rowId": "r1", "data": {"name": "Grace"}},
+    ]});
+    let answer = write(&stack, "POST", &format!("{}/t1/operations", TRANSACTIONS[1]), &keyed, rows).await;
+    assert_eq!((answer.status, &answer.body["operations"]), (201, &json!(4)), "{}", answer.raw);
+    assert_eq!(staged(&stack, "t1").await, (4, 4));
+
+    let read = stack.get(&format!("{BOOKS}/n1?transactionId=t1"), &keyed).await;
+    assert_eq!((&read.body["title"], &read.body["pages"]), (&json!("Staged"), &json!(7)), "{}", read.raw);
+    assert_eq!(read.body["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]), "{}", read.raw);
+    let missing = json!({"operations": [
+        of("create", "n2", json!({"title": "Never"})),
+        of("update", "b2", json!({"title": "Gone"})),
+    ]});
+    let answer = write(&stack, "POST", &target, &keyed, missing).await;
+    assert_eq!((answer.status, answer.kind()), (404, "document_not_found"), "{}", answer.raw);
+    assert_eq!(staged(&stack, "t1").await, (4, 4), "nothing of a refused request is staged");
+    remove_databases("tx-operations");
+}
+
+/// The transaction's checks before a write is staged, and the `Operation` validator's.
+#[utopia_async::test]
+async fn refused_stagings_stage_nothing() {
+    let stack = serving("tx-stage-refused").await;
+    let db = &stack.seeded.db;
+    stage(&stack, "open", "pending", &[], &[]).await;
+    stage(&stack, "done", "committed", &[], &[]).await;
+    for (id, operations, expires) in
+        [("late", 0, "2020-01-01T00:00:00.000+00:00"), ("full", 100, "2999-01-01T00:00:00.000+00:00")]
+    {
+        let fields = [
+            ("status", Value::from("pending")),
+            ("type", Value::from("legacy")),
+            ("operations", Value::Int(operations)),
+            ("expiresAt", Value::from(expires)),
+        ];
+        db.create_document("transactions", document(id, &[], &fields)).await.unwrap();
+    }
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let delete = json!({"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"});
+    let full = "Transaction already has 100 operations, adding 1 would exceed the maximum of 100";
+    for (id, status, row, operations, message) in [
+        ("nope", 404, "transaction_not_found", "transaction_not_found", None),
+        ("done", 400, "transaction_not_ready", "general_bad_request", None),
+        ("late", 410, "transaction_expired", "transaction_expired", None),
+        ("full", 400, "transaction_limit_exceeded", "transaction_limit_exceeded", Some(full)),
+    ] {
+        let answer = write(&stack, "DELETE", &format!("{BOOKS}/b1"), &keyed, json!({"transactionId": id})).await;
+        assert_eq!((answer.status, answer.kind()), (status, row), "{id}: {}", answer.raw);
+        let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
+        let batch = write(&stack, "POST", &target, &keyed, json!({"operations": [delete]})).await;
+        assert_eq!((batch.status, batch.kind()), (status, operations), "{id}: {}", batch.raw);
+        if let Some(message) = message {
+            assert_eq!((&answer.body["message"], &batch.body["message"]), (&json!(message), &json!(message)));
+        }
+    }
+
+    let with = |key: &str, value: serde_json::Value| {
+        let mut operation = delete.clone();
+        operation[key] = value;
+        json!([operation])
+    };
+    for (operations, message) in [
+        (json!([]), "Operations array cannot be empty"),
+        (json!(["delete"]), "Value must be an array"),
+        (json!([{"action": "delete"}]), "Missing required key: databaseId"),
+        (with("databaseId", json!(" ")), "Key 'databaseId' must be a non\u{2011}empty string"),
+        (
+            with("action", json!("drop")),
+            "Key 'action' must be one of: create, update, upsert, delete, increment, decrement, bulkCreate, bulkUpdate, bulkUpsert, bulkDelete",
+        ),
+        (with("documentId", json!("")), "Key 'documentId' must be a non-empty string"),
+        (with("action", json!("update")), "Missing required key: data"),
+        (with("data", json!({})), "Key 'data' must be an array"),
+        (with("data", json!({"title": "x"})), "Key 'data' must be empty for delete"),
+    ] {
+        let target = format!("{}/open/operations", TRANSACTIONS[0]);
+        let answer = write(&stack, "POST", &target, &keyed, json!({"operations": operations})).await;
+        assert_eq!(answer.status, 400, "{}", answer.raw);
+        assert!(answer.body["message"].as_str().unwrap().ends_with(message), "{message}: {}", answer.raw);
+    }
+    assert_eq!(staged(&stack, "open").await, (0, 0));
+    remove_databases("tx-stage-refused");
+}
+
+/// A user's write the collection does not allow is refused before anything is staged.
+#[utopia_async::test]
+async fn users_stage_nothing_they_may_not_write() {
+    let stack = serving("tx-stage-forbidden").await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap().to_owned();
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+    let operations = format!("{}/{id}/operations", TRANSACTIONS[0]);
+    let update = json!({"data": {"text": "Changed"}, "transactionId": id});
+    let of = |action: &str, note: &str, data: serde_json::Value| {
+        json!({"operations": [
+            {"action": action, "databaseId": "legacy", "collectionId": "notes", "documentId": note, "data": data},
+        ]})
+    };
+
+    // `n2` is anyone's to read and nobody's to change.
+    for (method, target, body) in [
+        ("PATCH", format!("{notes}/n2"), update),
+        ("POST", notes.to_owned(), json!({"documentId": "n9", "data": {"text": "New"}, "transactionId": id})),
+        ("POST", operations.clone(), of("update", "n2", json!({"text": "Changed"}))),
+        ("POST", operations.clone(), of("create", "n9", json!({"text": "New"}))),
+        ("POST", operations.clone(), of("delete", "n2", json!([]))),
+    ] {
+        let refused = write(&stack, method, &target, &[ADA], body).await;
+        assert_eq!((refused.status, refused.kind()), (401, "user_unauthorized"), "{target}: {}", refused.raw);
+    }
+
+    assert_eq!(staged(&stack, &id).await, (0, 0));
+    remove_databases("tx-stage-forbidden");
+}
+
+/// A user stages what the collection lets them write, only in a transaction of their own; a grant
+/// of a role they do not hold is refused.
+#[utopia_async::test]
+async fn users_stage_what_they_may_write() {
+    let stack = serving("tx-stage-users").await;
+    // Before the first request: the server keeps the definition it read.
+    grant(&stack.seeded, "notes", &["create(\"users\")", "update(\"users\")", "delete(\"users\")"]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap().to_owned();
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+    let operations = format!("{}/{id}/operations", TRANSACTIONS[0]);
+    let update = json!({"data": {"text": "Changed"}, "transactionId": id});
+    let of = |data: serde_json::Value| {
+        json!({"operations": [
+            {"action": "create", "databaseId": "legacy", "collectionId": "notes", "documentId": "n9", "data": data},
+        ]})
+    };
+
+    let updated = write(&stack, "PATCH", &format!("{notes}/n2"), &[ADA], update.clone()).await;
+    assert_eq!((updated.status, &updated.body["text"]), (200, &json!("Changed")), "{}", updated.raw);
+    let foreign = of(json!({"text": "New", "$permissions": ["read(\"user:u2\")"]}));
+    let foreign = write(&stack, "POST", &operations, &[ADA], foreign).await;
+    assert_eq!((foreign.status, foreign.kind()), (401, "user_unauthorized"), "{}", foreign.raw);
+    let created = write(&stack, "POST", &operations, &[ADA], of(json!({"text": "New"}))).await;
+    assert_eq!((created.status, &created.body["operations"]), (201, &json!(2)), "{}", created.raw);
+
+    let others = write(&stack, "PATCH", &format!("{notes}/n2"), &[BOB], update).await;
+    assert_eq!((others.status, others.kind()), (404, "transaction_not_found"), "{}", others.raw);
+    assert_eq!(staged(&stack, &id).await, (2, 2));
+    remove_databases("tx-stage-users");
+}
+
+/// What is not ported is refused before anything is staged: other actions, wherever they stand
+/// in the request, and collections with relationships.
+#[utopia_async::test]
+async fn unported_operations_go_to_php() {
+    let stack = serving("tx-stage-unported").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let first = json!({"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"});
+    for (second, reason) in [
+        (json!({"action": "upsert"}), "transaction"),
+        (json!({"action": "increment"}), "transaction"),
+        (json!({"action": "bulkDelete"}), "bulk"),
+        (
+            json!({"action": "delete", "databaseId": "legacy", "collectionId": "posts", "documentId": "p1"}),
+            "transaction",
+        ),
+        (
+            json!({"action": "delete", "databaseId": "remote", "collectionId": "books", "documentId": "b1"}),
+            "dedicatedDatabase",
+        ),
+    ] {
+        let target = format!("{}/t1/operations", TRANSACTIONS[0]);
+        let answer = write(&stack, "POST", &target, &keyed, json!({"operations": [first, second]})).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some(reason), "{second}");
+    }
+    assert_eq!(staged(&stack, "t1").await, (0, 0));
+    remove_databases("tx-stage-unported");
 }

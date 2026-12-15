@@ -18,6 +18,7 @@ use appwrite_core::{Error, Result};
 
 use crate::api;
 use crate::metadata::{Graph, Metadata};
+use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, Catalog, Refusals, WRITE_LIMITS};
 use crate::{Api, DOCUMENTS_WRITE, model};
@@ -41,7 +42,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 }
 
 /// `Documents\Update::action()`: the document `documentId` (`rowId`) updated with `data` and,
-/// when given, `permissions`.
+/// when given, `permissions`; staged in `transactionId` when one is named.
 pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> {
     write::transaction_param(context)?;
     let db = context.db()?;
@@ -67,11 +68,13 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
 
     let database = api::database(context, &db, &database_id).await?;
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
-    if !transaction_id.is_null() {
+    if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }
     let relationship_keys = write::sensitive(&parents.collection);
-    write::parse_operators(&mut data, &relationship_keys)?;
+    if transaction_id.is_null() {
+        write::parse_operators(&mut data, &relationship_keys)?;
+    }
 
     let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
@@ -80,9 +83,17 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
 
-    // Read permission is not required to update.
-    let read = databases_db.get_document(&parents.table, &document_id, Vec::new(), false);
-    let document = databases_db.authorization().skip(databases_db.skip_relationships(read)).await?;
+    let mut transaction = Document::empty();
+    let document = if let Json::String(transaction_id) = &transaction_id {
+        write::request_timestamp(context)?;
+        transaction = staging::transaction(context, &db, transaction_id).await?;
+        let known = staging::known(&db, &transaction).await?;
+        staging::document(context, &databases_db, &known, &parents.table, &document_id).await?
+    } else {
+        // Read permission is not required to update.
+        let read = databases_db.get_document(&parents.table, &document_id, Vec::new(), false);
+        databases_db.authorization().skip(databases_db.skip_relationships(read)).await?
+    };
     if document.is_empty() {
         return Err(api.not_found(&document_id));
     }
@@ -104,6 +115,24 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
     let writes = write::writes(&parents.collection, &[&data], &mut catalog).await?;
     let database_sequence = parents.database_sequence();
     context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
+
+    if let Json::String(transaction_id) = &transaction_id {
+        let not_ready = || Error::new(appwrite_core::ErrorType::TransactionNotReady);
+        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        if !privileged {
+            databases_db
+                .authorize_update(&parents.table, &document, &new_document, None)
+                .await
+                .map_err(|error| staging::refused(error, api, &collection_id))?;
+        }
+        let log = staging::log(&parents, &transaction, Some(&document_id), "update", data.clone());
+        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        let parts = [&document.array_copy(), &data];
+        let answer = staging::answer(api, &document_id, &collection_id, &database_id, &parts);
+        // `$queueForEvents->reset()`.
+        context.events.event = Some(String::new());
+        return Ok(model::document(context, api, answer));
+    }
 
     write::validate_timestamps(api, &data, &databases_db)?;
 
