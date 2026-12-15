@@ -23,6 +23,33 @@ pub struct SesTransport {
     ensured: Mutex<HashSet<String>>,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Bulk<'a> {
+    from_email_address: String,
+    default_content: &'a Value,
+    bulk_email_entries: Vec<Entry<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_addresses: Option<[String; 1]>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Entry<'a> {
+    destination: Destination<'a>,
+    replacement_email_content: &'a Value,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Destination<'a> {
+    to_addresses: [&'a str; 1],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    cc_addresses: &'a [String],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    bcc_addresses: &'a [String],
+}
+
 struct Reply {
     status: u16,
     body: Value,
@@ -76,7 +103,7 @@ impl SesTransport {
         self
     }
 
-    async fn dispatch(&self, path: &str, payload: &Value) -> Result<Reply, TransportError> {
+    async fn dispatch(&self, path: &str, payload: &impl serde::Serialize) -> Result<Reply, TransportError> {
         let host = format!("email.{}.amazonaws.com", self.region);
         let bytes = json::to_vec(payload, Flags::NONE).map_err(|_| rejected())?;
         let request = self
@@ -130,30 +157,39 @@ impl SesTransport {
         hash.update([0, if mail.html.is_empty() { b'0' } else { b'1' }]);
         let name = format!("utopia-{}", &format!("{:x}", hash.finalize())[..57]);
         let mut pending: Vec<_> = (0..mail.to.len()).collect();
-        let mut results: Vec<_> = mail.to.iter().map(|r| outcome(r, Some("SES rejected message"))).collect();
+        let mut accepted = vec![false; mail.to.len()];
+        let cc: Vec<_> = mail.cc.iter().map(Recipient::formatted).collect();
+        let bcc: Vec<_> = mail.bcc.iter().map(Recipient::formatted).collect();
+        let mut default_content = json!({"Template":{"TemplateName":name,"TemplateData":"{}"}});
+        if !mail.headers.is_empty() {
+            default_content["Template"]["Headers"] =
+                Value::Array(mail.headers.iter().map(|(k, v)| json!({"Name":k,"Value":v})).collect());
+        }
+        let replacement = json!({"ReplacementTemplate":{"ReplacementTemplateData":"{}"}});
         for attempt in 0..2 {
-            let entries:Vec<_>=pending.iter().map(|&i|{
-                let mut destination=json!({"ToAddresses":[mail.to[i].email]});
-                for (field,items) in [("CcAddresses",&mail.cc),("BccAddresses",&mail.bcc)]{
-                    if !items.is_empty(){destination[field]=json!(items.iter().map(Recipient::formatted).collect::<Vec<_>>());}
-                }
-                json!({"Destination":destination,"ReplacementEmailContent":{"ReplacementTemplate":{"ReplacementTemplateData":"{}"}}})
-            }).collect();
-            let mut body = json!({"FromEmailAddress":mail.from.formatted(),
-                "DefaultContent":{"Template":{"TemplateName":name,"TemplateData":"{}"}},
-                "BulkEmailEntries":entries});
-            if !mail.headers.is_empty() {
-                body["DefaultContent"]["Template"]["Headers"] =
-                    Value::Array(mail.headers.iter().map(|(k, v)| json!({"Name":k,"Value":v})).collect());
-            }
-            reply_to(mail, &mut body);
+            let body = Bulk {
+                from_email_address: mail.from.formatted(),
+                default_content: &default_content,
+                bulk_email_entries: pending
+                    .iter()
+                    .map(|&i| Entry {
+                        destination: Destination {
+                            to_addresses: [&mail.to[i].email],
+                            cc_addresses: &cc,
+                            bcc_addresses: &bcc,
+                        },
+                        replacement_email_content: &replacement,
+                    })
+                    .collect(),
+                reply_to_addresses: mail.effective_reply_to().map(|r| [r.formatted()]),
+            };
             let reply = self.dispatch("outbound-bulk-emails", &body).await?;
             if let Some(items) = reply.body["BulkEmailEntryResults"].as_array() {
                 let mut missing = Vec::new();
                 for (position, &i) in pending.iter().enumerate() {
                     let item = items.get(position).ok_or_else(unknown)?;
                     match item["Status"].as_str() {
-                        Some("SUCCESS") => results[i] = outcome(&mail.to[i], None),
+                        Some("SUCCESS") => accepted[i] = true,
                         Some("TEMPLATE_NOT_FOUND" | "TEMPLATE_DOES_NOT_EXIST") => missing.push(i),
                         Some("") | None => return Err(unknown()),
                         Some(_) => {}
@@ -171,7 +207,13 @@ impl SesTransport {
             }
             self.ensure(mail, &name).await?;
         }
-        Ok(report(results))
+        Ok(report(
+            mail.to
+                .iter()
+                .zip(accepted)
+                .map(|(recipient, success)| outcome(recipient, (!success).then_some("SES rejected message")))
+                .collect(),
+        ))
     }
 
     async fn raw(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
