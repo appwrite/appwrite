@@ -1,10 +1,10 @@
 import type { DateRange } from 'react-day-picker'
 import {
   formatCompactCount,
-  formatCompactCountAxis,
 } from '@/lib/usage/format-metric'
 import {
   fetchProjectUsageMetricsOverview,
+  USAGE_RESOURCE_BREAKDOWN_DIMENSIONS,
   type FetchUsageOverviewOptions,
   type UsageChartInterval,
   type UsageChartPoint,
@@ -21,8 +21,6 @@ export const FUNCTION_EXECUTIONS_EVENT_METRICS = ['functions.executions'] as con
 
 /** Site execution counts. */
 export const SITE_EXECUTIONS_EVENT_METRICS = ['sites.executions'] as const
-
-const EXECUTIONS_BREAKDOWN_DIMENSIONS = ['resourceId', 'resourceType'] as const
 
 export type ExecutionsChartPoint = UsageChartPoint
 export type ExecutionsTopConsumer = UsageTopEndpoint
@@ -56,7 +54,7 @@ async function fetchExecutionsOverviewForMetrics(
     dateRange,
     metrics,
     interval,
-    EXECUTIONS_BREAKDOWN_DIMENSIONS,
+    USAGE_RESOURCE_BREAKDOWN_DIMENSIONS,
     COMPUTE_BREAKDOWN_RESOURCE_LIMIT,
     options,
   )

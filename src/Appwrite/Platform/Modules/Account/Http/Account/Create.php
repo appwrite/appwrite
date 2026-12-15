@@ -159,6 +159,11 @@ class Create extends Action
             throw new Exception(Exception::USER_PASSWORD_PWNED);
         }
 
+        // With a session, $user is the caller: clear it so the new account inherits nothing
+        foreach (\array_keys($user->getArrayCopy()) as $key) {
+            $user->removeAttribute($key);
+        }
+
         $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, true]);
 
         $passwordHistory = $project->getAttribute('auths', [])['passwordHistory'] ?? 0;

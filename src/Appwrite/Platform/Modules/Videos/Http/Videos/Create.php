@@ -162,13 +162,17 @@ class Create extends Base
             }
         }
 
+        // An API key or a privileged console caller spends the project's encode budget. Any signed-in user holds
+        // videos.write, so a client caller is counted on its own: one account cannot spend the budget the
+        // project's own servers rely on, or lock every other user out of creating videos.
         $isRateLimited = $timelimit(
-            'url:/v1/videos,projectId:{projectId}',
+            self::videoAbuseKey($isAPIKey || $isPrivilegedUser),
             self::VIDEO_LIMIT,
             self::ENCODE_PERIOD,
-            function (TimeLimit $timeLimit) use ($project, $response): bool {
+            function (TimeLimit $timeLimit) use ($project, $user, $response): bool {
                 $timeLimit = $timeLimit->withParams([
                     '{projectId}' => (string) $project->getId(),
+                    '{userId}' => (string) $user->getId(),
                 ]);
 
                 $enabled = System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') !== 'disabled';
@@ -218,5 +222,16 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic($video, Response::MODEL_VIDEO);
+    }
+
+    /**
+     * The count a video create is kept against: the project's own for a trusted caller, and per user within the
+     * project for a client caller.
+     */
+    public static function videoAbuseKey(bool $trusted): string
+    {
+        return $trusted
+            ? 'url:/v1/videos,projectId:{projectId}'
+            : 'url:/v1/videos,projectId:{projectId},userId:{userId}';
     }
 }

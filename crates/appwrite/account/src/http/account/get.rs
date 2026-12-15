@@ -23,5 +23,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     };
     // `Response::dynamic()`: the impersonated account names its impersonator.
     let impersonator = context.target_user.as_ref().and(context.user.as_ref()).map(|actor| actor.id.as_str());
-    Ok(context.ok(&AccountModel { user, render: context.render(), impersonator_user_id: impersonator }))
+    let extension = context.state.hooks.account_model(context, user).await?;
+    Ok(context.ok(&AccountModel {
+        user,
+        render: context.render(),
+        impersonator_user_id: impersonator,
+        extension: &extension,
+    }))
 }

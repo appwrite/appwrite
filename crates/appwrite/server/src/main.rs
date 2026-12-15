@@ -10,12 +10,11 @@
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use appwrite_core::config::Config;
 use appwrite_core::platform::{DefaultHooks, Module, Platform, State};
-use utopia_http::ServerOptions;
+use appwrite_server::{MODULES, Routing};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -34,30 +33,6 @@ fn main() {
     }
 }
 
-/// Whether the router sends a module's routes to this binary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Routing {
-    Live,
-    /// PHP serves it; only a shadow tee sends it here.
-    Shadow,
-    /// Served in development only (`_APP_ENV=development`), to this process's own requests:
-    /// the router never sends it here.
-    Development,
-}
-
-/// Every module this binary serves, in registration order.
-const MODULES: [(&dyn Module, Routing); 9] = [
-    (&appwrite_users::Users, Routing::Live),
-    (&appwrite_account::Account, Routing::Live),
-    (&appwrite_teams::Teams, Routing::Live),
-    (&appwrite_databases::Databases, Routing::Shadow),
-    (&appwrite_storage::Storage, Routing::Live),
-    (&appwrite_functions::Functions, Routing::Shadow),
-    (&appwrite_messaging::Messaging, Routing::Live),
-    (&appwrite_health::Health, Routing::Shadow),
-    (&appwrite_account::mock::Mock, Routing::Development),
-];
-
 /// The routes of `modules`, each alias of a route as a route of its own (static list, no I/O).
 fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'static str)> {
     modules
@@ -70,11 +45,11 @@ fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'s
 }
 
 /// The Traefik matcher of the [`Routing::Live`] routes: a `Method` group per method, each route
-/// a `Path`, or a `PathRegexp` with `[^/]+` for each param. Compose files escape its `$` as `$$`.
+/// a `Path`, or a `PathRegexp` with `[^/]+` for each param, one per line. Compose files escape its `$` as `$$`.
 fn traefik() -> String {
     let live = MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module);
     let routes = routes(live);
-    let mut groups = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
     for method in ["GET", "PATCH", "POST", "PUT", "DELETE"] {
         let mut matchers: Vec<String> = Vec::new();
         for (_, path) in routes.iter().filter(|(m, _)| m == method) {
@@ -89,86 +64,27 @@ fn traefik() -> String {
                 matchers.push(matcher);
             }
         }
-        if !matchers.is_empty() {
-            groups.push(format!("(Method(`{method}`) && ({}))", matchers.join(" || ")));
+        if matchers.is_empty() {
+            continue;
         }
-    }
-    groups.join(" || ")
-}
-
-/// mysql_async's shared packet buffers (`MYSQL_ASYNC_BUFFER_POOL_CAP` and
-/// `MYSQL_ASYNC_BUFFER_SIZE_CAP`, read once when the first connection opens):
-/// how many it keeps for reuse, and the size each is shrunk to when handed back.
-const MYSQL_BUFFER_POOL: [(&str, &str); 2] =
-    [("MYSQL_ASYNC_BUFFER_POOL_CAP", "16"), ("MYSQL_ASYNC_BUFFER_SIZE_CAP", "65536")];
-
-/// Sets [`MYSQL_BUFFER_POOL`], unless the environment sets them.
-///
-/// # Safety
-///
-/// No other thread may be running.
-unsafe fn cap_mysql_buffers() {
-    for (name, value) in MYSQL_BUFFER_POOL {
-        if std::env::var_os(name).is_none() {
-            unsafe { std::env::set_var(name, value) };
+        let or = if lines.is_empty() { "" } else { "|| " };
+        lines.push(format!("{or}(Method(`{method}`) && ("));
+        for (i, matcher) in matchers.iter().enumerate() {
+            lines.push(if i == 0 { matcher.clone() } else { format!("|| {matcher}") });
         }
+        lines.push("))".to_owned());
     }
-}
-
-/// mimalloc 3's `mi_option_purge_delay` and `mi_option_generic_collect`.
-const MI_OPTION_PURGE_DELAY: std::ffi::c_int = 15;
-const MI_OPTION_GENERIC_COLLECT: std::ffi::c_int = 34;
-
-/// What mimalloc is set to at startup, unless the environment sets the option: freed memory
-/// goes back to the OS at once rather than after 1 s, and each thread collects its free pages
-/// every 1,000 allocations rather than every 10,000. A process that answers in bursts otherwise
-/// holds memory it no longer uses.
-const ALLOCATOR_OPTIONS: [(&str, std::ffi::c_int, std::ffi::c_long); 2] = [
-    ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 0),
-    ("MIMALLOC_GENERIC_COLLECT", MI_OPTION_GENERIC_COLLECT, 1_000),
-];
-
-unsafe extern "C" {
-    fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
-}
-
-/// Sets [`ALLOCATOR_OPTIONS`].
-fn tune_allocator() {
-    for (name, option, value) in ALLOCATOR_OPTIONS {
-        if std::env::var_os(name).is_none() {
-            // SAFETY: mimalloc is the global allocator, and its options may be set at any time.
-            unsafe { mi_option_set(option, value) };
-        }
-    }
+    lines.join("\n")
 }
 
 fn serve() {
     // SAFETY: the process has one thread until the runtime is built below.
-    unsafe { cap_mysql_buffers() };
-    tune_allocator();
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .with_ansi(false)
-        .init();
-
+    unsafe { appwrite_core::process::init() };
     let workers = appwrite_core::config::env_int("_APP_CPU_NUM", appwrite_core::config::cpus() as i64).max(1) as usize;
-    let runtime = utopia_async::Builder::multi_thread()
-        .threads(workers)
-        .blocking_threads((workers * 4).max(8))
-        // Headroom for unoptimized builds, whose futures keep every
-        // temporary on the stack. Transactions box their callbacks' futures
-        // (`Database::with_transaction`), so the deepest routes
-        // (`DELETE /v1/account`, an invite accepted with an account claim)
-        // fit in the default 2 MiB even there.
-        .stack_size(8 * 1024 * 1024)
-        .build()
-        .expect("async runtime");
+    let runtime = appwrite_core::process::runtime(workers);
 
-    appwrite_core::span::install();
     runtime.block_on(async move {
         let config = Config::from_env();
-        let port = config.port;
         let development = config.development;
         let state = match State::new(config, Arc::new(DefaultHooks)).await {
             Ok(s) => Arc::new(s),
@@ -177,62 +93,14 @@ fn serve() {
                 std::process::exit(1);
             }
         };
-        let telemetry = state.telemetry.clone();
-        let shadow = state.shadow.is_some();
         let platform = MODULES
             .iter()
             .filter(|(_, routing)| development || *routing != Routing::Development)
-            .fold(Platform::new(state), |platform, (module, _)| platform.module(*module));
-        let addr = SocketAddr::from(([0, 0, 0, 0], port));
-        // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
-        let max_body = 12 * 1024 * 1024;
-        // Most requests carry no body, so the concurrency cap alone does not
-        // bound memory (4,096 × 12 MiB is 48 GiB). Request bodies in memory
-        // are bounded together instead: past 1 GiB, a request gets a 503.
-        let body_memory = appwrite_core::config::env_int("_APP_RUST_MAX_BODY_MEMORY", 1024 * 1024 * 1024);
-        let options = ServerOptions {
-            max_body,
-            // The shared default of 1,000 rejects this process once a slow minute
-            // (a busy machine, preview renders, chunked uploads) holds that many
-            // requests. The benchmark client opens up to 1,040 of them at 500
-            // req/s, and each rejection was a 503. 4,096 still bounds a flood.
-            max_concurrency: max_concurrency(
-                appwrite_core::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
-                shadow,
-            ),
-            max_body_memory: body_memory.max(max_body as i64) as usize,
-            ..ServerOptions::default()
-        };
+            .fold(Platform::new(state.clone()), |platform, (module, _)| platform.module(*module));
         tracing::info!(workers, "appwrite rust api starting");
-        let served = utopia_http::serve(addr, platform.into_service(), options, shutdown_signal()).await;
-        telemetry.collect().await;
-        appwrite_core::span::flush();
-        if let Err(e) = served {
-            tracing::error!(error = %e, "server error");
-            std::process::exit(1);
-        }
-        tracing::info!("shutdown complete");
+        let served = appwrite_core::process::serve(&state, platform.into_service()).await;
+        appwrite_core::process::finish(&state, served).await;
     });
-}
-
-/// Requests a shadow process holds before it answers 503. A request keeps running after the API
-/// stops waiting for its copy, so without a cap a burst piles up until the pod runs out of memory.
-const SHADOW_MAX_CONCURRENCY: usize = 256;
-
-/// The server's cap on requests in flight: `configured`, and at most [`SHADOW_MAX_CONCURRENCY`]
-/// in shadow mode.
-fn max_concurrency(configured: usize, shadow: bool) -> usize {
-    if shadow { configured.min(SHADOW_MAX_CONCURRENCY) } else { configured }
-}
-
-async fn shutdown_signal() {
-    use utopia_async::signal::{Kind, Signal};
-    let mut term = Signal::new(Kind::Terminate).expect("SIGTERM handler");
-    utopia_async::select! {
-        _ = term.recv() => {}
-        _ = utopia_async::signal::ctrl_c() => {}
-    }
-    tracing::info!("shutdown signal received");
 }
 
 #[cfg(test)]
@@ -240,33 +108,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    use super::{MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, mi_option_set};
-
-    unsafe extern "C" {
-        fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
-    }
-    use super::{MODULES, Routing, SHADOW_MAX_CONCURRENCY, max_concurrency};
-
-    /// The option numbers name the options meant: mimalloc 3's defaults for them are 1,000 ms
-    /// and 10,000 allocations (unless the environment sets them).
-    #[test]
-    fn allocator_options_are_the_ones_meant() {
-        // SAFETY: mimalloc is this test binary's global allocator too.
-        unsafe {
-            for (name, option, default) in [
-                ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 1_000),
-                ("MIMALLOC_GENERIC_COLLECT", MI_OPTION_GENERIC_COLLECT, 10_000),
-            ] {
-                if std::env::var_os(name).is_none() {
-                    assert_eq!(mi_option_get(option), default, "{name}");
-                }
-            }
-            let purge_delay = mi_option_get(MI_OPTION_PURGE_DELAY);
-            mi_option_set(MI_OPTION_PURGE_DELAY, purge_delay + 1);
-            assert_eq!(mi_option_get(MI_OPTION_PURGE_DELAY), purge_delay + 1);
-            mi_option_set(MI_OPTION_PURGE_DELAY, purge_delay);
-        }
-    }
+    use super::{MODULES, Routing};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -318,17 +160,57 @@ mod tests {
             })
     }
 
+    /// `rule` as Traefik reads it: whitespace collapsed, none inside parentheses.
+    fn normalised(rule: &str) -> String {
+        let mut rule = rule.split_whitespace().collect::<Vec<_>>().join(" ");
+        loop {
+            let tightened = rule.replace("( ", "(").replace(" )", ")");
+            if tightened == rule {
+                return rule;
+            }
+            rule = tightened;
+        }
+    }
+
+    /// The `rule` label of `router` as Compose reads it, through a `*alias` and a `>-` block.
+    fn compose_rule(compose: &str, router: &str) -> String {
+        let lines: Vec<&str> = compose.lines().collect();
+        let key = format!("traefik.http.routers.{router}.rule:");
+        let at = lines
+            .iter()
+            .position(|line| line.trim_start().starts_with(&key))
+            .unwrap_or_else(|| panic!("the {router} router (labels as a map, `{key} ...`)"));
+        let value = lines[at].trim_start()[key.len()..].trim();
+        let at = match value.strip_prefix('*') {
+            Some(anchor) => {
+                let anchored = format!("&{anchor} ");
+                lines
+                    .iter()
+                    .position(|line| line.contains(&anchored))
+                    .unwrap_or_else(|| panic!("the anchor &{anchor} the {router} router names"))
+            }
+            None => at,
+        };
+        let indent = |line: &str| line.len() - line.trim_start().len();
+        let head = lines[at];
+        let value = head.split_once(':').map_or("", |(_, value)| value).trim();
+        let value =
+            value.strip_prefix('&').map_or(value, |anchored| anchored.split_once(' ').map_or("", |(_, rest)| rest));
+        if value != ">-" {
+            return value.to_owned();
+        }
+        lines[at + 1..]
+            .iter()
+            .take_while(|line| !line.trim().is_empty() && indent(line) > indent(head))
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn traefik_rule() -> Rule {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let rule_of = |router: &str| -> String {
-            let label = format!("traefik.http.routers.{router}.rule=");
-            compose
-                .lines()
-                .find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule))
-                .unwrap_or_else(|| panic!("the {router} router"))
-                // Compose's escape of a literal `$`.
-                .replace("$$", "$")
-        };
+        // Compose's escape of a literal `$`.
+        let rule_of = |router: &str| normalised(&compose_rule(&compose, router)).replace("$$", "$");
         let rule = rule_of("appwrite_rust_http");
         assert_eq!(rule, rule_of("appwrite_rust_https"), "the HTTP and HTTPS routers match different requests");
         let values = |rule: &str, matcher: &str| -> Vec<String> {
@@ -401,20 +283,18 @@ mod tests {
     /// The compose file's rule is the one `appwrite-rust traefik` prints, so adding a route to a
     /// live module routes it.
     #[test]
-    fn a_shadow_process_holds_at_most_the_shadow_cap() {
-        assert_eq!(max_concurrency(4_096, true), SHADOW_MAX_CONCURRENCY);
-        assert_eq!(max_concurrency(64, true), 64);
-        assert_eq!(max_concurrency(4_096, false), 4_096);
-    }
-
-    #[test]
     fn the_traefik_rule_is_generated_from_the_live_modules() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let generated = super::traefik().replace('$', "$$");
+        let printed = super::traefik().replace('$', "$$");
+        let lines: Vec<&str> = compose.lines().map(str::trim).collect();
+        let printed_lines: Vec<&str> = printed.lines().collect();
+        assert!(
+            lines.windows(printed_lines.len()).any(|window| window == printed_lines.as_slice()),
+            "replace the rule's matcher lines with the output of `appwrite-rust traefik`, each `$` doubled"
+        );
+        let generated = normalised(&printed);
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
-            let label = format!("traefik.http.routers.{router}.rule=");
-            let rule = compose.lines().find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule));
-            let rule = rule.unwrap_or_else(|| panic!("the {router} router"));
+            let rule = normalised(&compose_rule(&compose, router));
             assert!(
                 rule.contains(&format!(" && ({generated}) && ")),
                 "{router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"
@@ -432,7 +312,7 @@ mod tests {
         let php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
         let mut rust = BTreeSet::new();
-        for (module, routing) in MODULES {
+        for &(module, routing) in MODULES {
             for (method, path) in super::routes(std::iter::once(module)) {
                 match routing {
                     Routing::Live => {
@@ -527,8 +407,7 @@ mod tests {
         }
     }
 
-    /// The Storage writes and the file contents (download, view, preview, push) stay on PHP,
-    /// and so does the S3 API.
+    /// The Storage writes and push stay on PHP, and so does the S3 API.
     #[test]
     fn traefik_keeps_the_storage_writes_and_contents_on_php() {
         let rule = traefik_rule();
@@ -539,9 +418,6 @@ mod tests {
             ("POST", "/v1/storage/buckets/:bucketId/files"),
             ("PUT", "/v1/storage/buckets/:bucketId/files/:fileId"),
             ("DELETE", "/v1/storage/buckets/:bucketId/files/:fileId"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/download"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/view"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/push"),
             ("GET", "/v1/s3"),
             ("GET", "/v1/s3/*"),
@@ -553,8 +429,11 @@ mod tests {
             "/v1/storage/buckets/:bucketId",
             "/v1/storage/buckets/:bucketId/files",
             "/v1/storage/buckets/:bucketId/files/:fileId",
+            "/v1/storage/buckets/:bucketId/files/:fileId/download",
+            "/v1/storage/buckets/:bucketId/files/:fileId/view",
+            "/v1/storage/buckets/:bucketId/files/:fileId/preview",
         ] {
-            assert!(rule.routes("GET", path), "GET {path} stays on PHP");
+            assert!(rule.routes("GET", path), "GET {path} reaches Rust");
         }
     }
 
@@ -611,6 +490,7 @@ mod tests {
             "/v1/storage/buckets/:bucketId/files/:fileId",
             "/v1/functions/:functionId/executions",
             "/v1/messaging/topics/:topicId/subscribers",
+            "/v1/sites/:siteId/logs",
         ] {
             assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
         }

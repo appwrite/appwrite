@@ -12,7 +12,6 @@ mod aborted;
 /// PHP: `Response::CONTENT_TYPE_*`.
 pub mod content_type;
 mod cookie;
-mod head;
 mod reason;
 /// The `SameSite` values of a cookie.
 ///
@@ -35,7 +34,6 @@ use crate::headers::Headers;
 
 pub use aborted::Aborted;
 pub use cookie::Cookie;
-pub(crate) use head::Head;
 pub use reason::reason;
 pub(crate) use stream::Stream;
 pub use wire::Wire;
@@ -479,12 +477,13 @@ impl Response {
     fn stream_head(&mut self, body: Option<Bytes>) {
         let Some(stream) = self.stream.as_mut() else { return };
         if let Some(tx) = stream.head.take() {
-            let head = Head {
-                status: self.wire.status.unwrap_or(200),
-                headers: self.wire.headers.clone(),
-                cookies: self.wire.cookies.clone(),
-                body,
+            // Build the HTTP response from the borrowed wire state. Hooks
+            // can still inspect it after sending, without a second snapshot.
+            let body = match body {
+                Some(bytes) => full_body(bytes),
+                None => stream.chunks(),
             };
+            let head = head_response(self.wire.status.unwrap_or(200), &self.wire.headers, &self.wire.cookies, body);
             let _ = tx.send(head);
         }
     }
@@ -609,14 +608,7 @@ impl Response {
         self.append_cookies();
 
         let mut compressed: Option<Vec<u8>> = None;
-        if !self.has_header("Content-Encoding")
-            && !self.accept_encoding.is_empty()
-            && self.accept_encoding != "0"
-            && compression::compressible(&self.content_type)
-            && body.len() > self.compression_min_size
-            && let Some(algorithm) =
-                compression::from_accept_encoding(&self.accept_encoding, &self.compression_supported)
-        {
+        if let Some(algorithm) = self.compression_for(body.len()) {
             let out = algorithm.compress(&body);
             self.remove_header("Content-Length");
             self.add_header("Content-Length", out.len().to_string());
@@ -664,6 +656,30 @@ impl Response {
         }
         self.sent = true;
         self.disable_payload = true;
+    }
+
+    /// The algorithm [`send`](Self::send) compresses a body of `length` bytes with: the client
+    /// accepts it, the content type is compressible, the body is larger than the minimum size
+    /// and not already encoded.
+    fn compression_for(&self, length: usize) -> Option<compression::Algorithm> {
+        if self.has_header("Content-Encoding")
+            || self.accept_encoding.is_empty()
+            || self.accept_encoding == "0"
+            || !compression::compressible(&self.content_type)
+            || length <= self.compression_min_size
+        {
+            return None;
+        }
+        compression::from_accept_encoding(&self.accept_encoding, &self.compression_supported)
+    }
+
+    /// Whether [`flush`](Self::flush) compresses a staged body of more than `size` bytes: work
+    /// that grows with the body, for a caller to run off an async worker.
+    pub fn compresses_staged_over(&self, size: usize) -> bool {
+        if self.sent || self.headers_sent || self.staged_body.is_some() {
+            return false;
+        }
+        self.staged.as_ref().is_some_and(|body| body.len() > size && self.compression_for(body.len()).is_some())
     }
 
     /// The bytes the headers take, as the response size counts them.
@@ -894,13 +910,12 @@ impl Response {
 
     /// The hyper response for what was sent (sends the staged body first).
     pub fn into_http(mut self) -> http::Response<Body> {
-        use http_body_util::BodyExt;
         self.flush();
         let streamed = self.staged_body.take();
         let wire = self.wire;
         let body = match streamed {
             Some((body, _)) => body,
-            None => http_body_util::Full::new(Bytes::from(wire.body)).map_err(|never| match never {}).boxed(),
+            None => full_body(Bytes::from(wire.body)),
         };
         let mut response = head_response(wire.status.unwrap_or(200), &wire.headers, &wire.cookies, body);
         *response.extensions_mut() = self.extensions;
@@ -934,8 +949,13 @@ impl futures_util::Stream for Exclusive {
     }
 }
 
+fn full_body(bytes: Bytes) -> Body {
+    use http_body_util::BodyExt;
+    http_body_util::Full::new(bytes).map_err(|never| match never {}).boxed()
+}
+
 /// A hyper response from a head and a body.
-pub(crate) fn head_response(
+fn head_response(
     status: u16,
     headers: &[(String, Vec<String>)],
     cookies: &[Cookie],

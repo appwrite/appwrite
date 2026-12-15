@@ -12,10 +12,10 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS ffmpeg
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
 
-# Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
-# Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
+# The FFmpeg line packages/video is written against (docs/design.md).
+# Alpine's apk ffmpeg is an older line.
 # GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
 # a presigned URL, and without a TLS library ffmpeg has no https at all.
 # Cloned from the GitHub mirror at the release tag, like every other pinned source
@@ -48,7 +48,7 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS extension-toolchain
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -80,38 +80,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-# The executions queue's worker (apps/worker-executions), a static binary.
-FROM extension-toolchain AS worker-executions
-
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY apps/worker-executions ./apps/worker-executions
-
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
-
-RUN --mount=type=cache,target=/usr/local/src/apps/worker-executions/target \
-    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
-    . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml \
-    && cp apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
-
-# The mails queue's worker (apps/worker-mails), a static binary.
-FROM extension-toolchain AS worker-mails
-
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY app/config/locale/templates ./app/config/locale/templates
-COPY apps/worker-mails ./apps/worker-mails
-
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
-
-RUN --mount=type=cache,target=/usr/local/src/apps/worker-mails/target \
-    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
-    . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-mails/Cargo.toml \
-    && cp apps/worker-mails/target/release/worker-mails /usr/local/bin/worker-mails
-
-FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS base
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -152,8 +121,6 @@ COPY --from=composer /usr/local/src/vendor /usr/src/code/vendor
 COPY ./app /usr/src/code/app
 COPY ./public /usr/src/code/public
 COPY ./bin /usr/local/bin
-COPY --from=worker-executions /usr/local/bin/worker-executions /usr/local/bin/worker-executions
-COPY --from=worker-mails /usr/local/bin/worker-mails /usr/local/bin/worker-mails
 COPY ./src /usr/src/code/src
 COPY ./packages /usr/src/code/packages
 COPY ./dev /usr/src/code/dev
@@ -229,7 +196,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-functions && \
     chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
@@ -257,7 +223,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.6.2-xdebug@sha256:bfb1b5d646d26f64214cc196488344745292bee766862abe16c33d96f6656824 AS xdebug
+FROM appwrite/base:2.7.0-xdebug@sha256:4afa822287c61cbc2d20d4f7566013b957ac96f0b9a1a0d91f0147a4e3677e0b AS xdebug
 
 FROM base AS development
 

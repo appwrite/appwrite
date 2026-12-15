@@ -159,6 +159,12 @@ impl Leasable {
         });
     }
 
+    /// `recoverCompletions()`: completions (and every other swap) go
+    /// through again.
+    pub(crate) fn recover_completions(&self) {
+        self.intercepts.write().unwrap().swap = None;
+    }
+
     /// `FailingRegistrationCache::failRegistrations()`: the next `count`
     /// registrations (writes of a `#state` record with owners) are refused.
     pub(crate) fn fail_registrations(&self, count: usize) {

@@ -14,9 +14,7 @@ publish = false
 [workspace]
 
 [dependencies]
-# Queue metrics, exported as analytics' are: OTLP/HTTP protobuf over utopia-client.
-opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
+appwrite-worker = { path = "../../crates/appwrite/worker" }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 # preserve_order: the payload is re-decoded through php-std, and the stored document keeps the
 # key order PHP's json_decode gives it.
@@ -29,7 +27,6 @@ utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-span = { path = "../../crates/utopia/span" }
-utopia-telemetry = { path = "../../crates/utopia/telemetry", features = ["otlp"] }
 utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]

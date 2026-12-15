@@ -6,7 +6,8 @@
 //!
 //! The cases split between one process per CPU, each this test again with
 //! `COMPAT_PART`: the adapters keep PHP's static state (formats, filters) in
-//! process globals, so cases do not share a process concurrently.
+//! process globals, so cases do not share a process concurrently. With
+//! `COMPAT_SERVICES=1` one part runs them all: parts would share the servers.
 
 use std::num::NonZero;
 use std::path::Path;
@@ -31,7 +32,12 @@ fn recorded_php_results_hold_in_rust() {
         replay_part();
         return;
     }
-    let count = std::thread::available_parallelism().map_or(1, NonZero::get);
+    // With services the parts would share one Redis, and opening a cache flushes it.
+    let count = if std::env::var_os("COMPAT_SERVICES").is_some() {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, NonZero::get)
+    };
     let binary = std::env::current_exe().expect("the test binary");
     let parts: Vec<_> = (1..=count)
         .map(|index| {

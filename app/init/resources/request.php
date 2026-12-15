@@ -20,8 +20,8 @@ use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception;
 use Appwrite\Functions\EventProcessor;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Geo\Geo;
+use Appwrite\GraphQL\Complexity;
 use Appwrite\GraphQL\ResolverLock;
 use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
@@ -42,9 +42,7 @@ use Appwrite\Utopia\Database\Hook\Usage;
 use Appwrite\Utopia\Database\Hook\UserEvents;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
-use GraphQL\Error\Error as GraphQLError;
 use OpenRuntimes\Orchestrator\Jobs;
-use Swoole\Table;
 use Utopia\Agents\Adapters\Appwrite as AppwriteAdapter;
 use Utopia\Audit\Adapter\Database as AdapterDatabase;
 use Utopia\Audit\Audit;
@@ -62,7 +60,6 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime as DatabaseDateTime;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
@@ -72,7 +69,6 @@ use Utopia\Http\Http;
 use Utopia\Locale\Locale;
 use Utopia\Lock\Distributed as DistributedLock;
 use Utopia\Pools\Group;
-use Utopia\Query\Method;
 use Utopia\Queue\Publisher\Synchronous as Publisher;
 use Utopia\Queue\Queue;
 use Utopia\Registry\Registry;
@@ -240,15 +236,15 @@ return function (Container $context): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
+    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Request $request) => $databaseFactory->platform(
         APP_DATABASE_TIMEOUT_MILLISECONDS_API,
         APP_DATABASE_QUERY_MAX_VALUES,
-        ['host' => \gethostname(), 'project' => 'console']
-    ), ['databaseFactory']);
+        ['host' => \gethostname(), 'project' => 'console', 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
+    ), ['databaseFactory', 'request']);
 
-    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
+    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Request $request) {
 
-        return function (Document $project) use ($databaseFactory, $dbForPlatform) {
+        return function (Document $project) use ($databaseFactory, $dbForPlatform, $request) {
             if ($project->isEmpty() || $project->getId() === 'console') {
                 return $dbForPlatform;
             }
@@ -262,10 +258,10 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
         };
-    }, ['databaseFactory', 'dbForPlatform']);
+    }, ['databaseFactory', 'dbForPlatform', 'request']);
 
     /**
      * List of allowed request hostnames for the request: where it may come from and redirect to.
@@ -274,8 +270,14 @@ return function (Container $context): void {
     $context->set('allowedHostnames', function (array $platform, Document $project, Document $rule, Request $request, string $mode): array {
         $allowed = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowed = Platform::getConsoleHostnames($allowed, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         if (! empty($consoleHostname)) {
             $allowed[] = $consoleHostname;
         }
@@ -835,7 +837,7 @@ return function (Container $context): void {
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_API,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId()]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
         );
 
         $queueForEventsClone = new Event($publisher);
@@ -860,37 +862,11 @@ return function (Container $context): void {
 
     $context->set('schema', function ($utopia, $dbForProject, $authorization) {
 
-        $complexity = function (int $complexity, array $args) {
-            $rawQueries = $args['queries'] ?? [];
-
-            if (!\is_array($rawQueries)) {
-                if (\is_string($rawQueries)) {
-                    $rawQueries = [$rawQueries];
-                } else {
-                    throw new GraphQLError('Parameter "queries" must be an array of query strings.');
-                }
-            }
-
-            try {
-                $queries = Query::parseQueries($rawQueries);
-            } catch (QueryException $e) {
-                throw new GraphQLError($e->getMessage());
-            }
-
-            $query = Query::getByType($queries, [Method::Limit])[0] ?? null;
-            $limit = $query ? $query->getValue() : APP_LIMIT_LIST_DEFAULT;
-
-            // Anything past the cap fails the query either way; capping keeps the sum an int.
-            $over = (int) System::getEnv('_APP_GRAPHQL_MAX_COMPLEXITY', 250) + 1;
-            if (!\is_int($limit) || $limit < 1 || $limit >= $over) {
-                return $over;
-            }
-
-            // graphql-php still runs the list resolver (a REST find() + count()) when @skip/@include
-            // removes every selected field and the child complexity is 0, so charge at least one unit
-            // per row; otherwise the same field aliased many times repeats unbounded work at no cost.
-            return \min(\max($complexity, 1) * $limit, $over);
-        };
+        $complexity = fn (int $complexity, array $args): int => Complexity::list(
+            $complexity,
+            $args,
+            (int) System::getEnv('_APP_GRAPHQL_MAX_COMPLEXITY', 250),
+        );
 
         $attributes = function (int $limit, int $offset) use ($dbForProject, $authorization) {
             $attrs = $authorization->skip(fn () => $dbForProject->find('attributes', [
@@ -1207,7 +1183,7 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
 
             $timeout = \intval($request->getHeaderLine('x-appwrite-timeout'));
@@ -1285,9 +1261,5 @@ return function (Container $context): void {
         timeout: (int) System::getEnv('_APP_EMBEDDING_TIMEOUT', '30000'),
     ));
 
-    $context->set('geo', fn (Locale $locale, ?GeoClient $geoClient, Table $geoRecords) => new Geo(
-        $geoClient,
-        $locale,
-        $geoRecords
-    ), ['locale', 'geoClient', 'geoRecords']);
+    $context->set('geo', fn (Locale $locale) => new Geo(null, $locale), ['locale']);
 };

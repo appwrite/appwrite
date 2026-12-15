@@ -20,20 +20,31 @@ use utopia_telemetry::Value;
 use super::context::Context;
 use super::hooks::init::{
     abuse, admin_console, auth, auth_methods, certificates, console_forbidden, context, mfa_fresh, recent_session,
-    request, security, session_active,
+    request, router, security, session_active,
 };
 use super::hooks::resources::{self, hostnames};
-use super::hooks::{error, shutdown};
+use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
-use crate::shadow::{DryRun, Outcome};
-use crate::telemetry::Matched;
+use crate::shadow::{DryRun, Outcome, WriteResult};
+use crate::telemetry::{Matched, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
+///
+/// Tells apart whether its database calls may have applied something
+/// ([`utopia_database::adapter::pool::tracking_writes`]), which the error hook reads.
+pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+    utopia_database::adapter::pool::tracking_writes(Box::pin(dispatch(platform, request))).await
+}
+
+/// [`run`]'s request: a routed preflight ([`options`]) or one served.
+async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
+    if request.method() == Method::OPTIONS {
+        return options(platform, request).await;
+    }
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
     let (route, params) = match platform.routes.router.find(method, &request.route_path()) {
@@ -76,7 +87,41 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    serve(platform, request, route, params).await
+    let write = !crate::shadow::serves(request.method());
+    let path = route.path;
+    let response = serve(platform, request, route, params).await;
+    if write {
+        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
+        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+    }
+    response
+}
+
+/// A preflight on another host than the platform's (PHP: `Http::options()`, which runs `router()`
+/// first): the router's refusal or PHP's answer when it declines, else the preflight.
+async fn options(platform: &Platform, request: Request) -> Response {
+    let state = platform.state.clone();
+    let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
+    match routed_preflight(&mut context).await {
+        Ok(()) => preflight::preflight(&state, &context.request),
+        Err(error) => {
+            let mut response = finalize(context, Err(error));
+            response.extensions_mut().insert(Matched::default());
+            response
+        }
+    }
+}
+
+/// The router's steps for a preflight: PHP's `Http::options()` resolves the project (the error
+/// page's title) as it injects it, then runs `router()`.
+async fn routed_preflight(context: &mut Context) -> Result<()> {
+    let platform_db = context.platform_db()?;
+    let host = router::lookup(&context.state, &platform_db, context.hostname.clone()).await?;
+    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
+        return Err(unported::refuse(context, reason));
+    }
+    resources::project::resolve_alone(context).await;
+    router::route(context, &platform_db, &host).await
 }
 
 /// The refusal of a route `_APP_RUST_ROUTES_DISABLED` switches off, before anything of it runs.
@@ -88,10 +133,11 @@ fn disabled(state: &super::State, route: &Route) -> Response {
         mode = unported::mode(state),
         "refused as not implemented"
     );
+    unported::count(state, reason, route.path);
     let mut response =
         refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path), project: String::new() });
+    response.extensions_mut().insert(Matched { route: Some(route.path), ..Matched::default() });
     response
 }
 
@@ -115,6 +161,11 @@ fn refusal(state: &super::State, error: &crate::Error) -> Response {
 pub(super) struct Pending {
     run: Arc<DryRun>,
     body: bytes::Bytes,
+    results: utopia_telemetry::Counter,
+    route: &'static str,
+    /// The error type answered, if any: [`super::layers::TelemetryLayer`] takes it from the
+    /// response before [`finish_dry_run`] runs.
+    error: &'static str,
 }
 
 /// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
@@ -126,9 +177,11 @@ async fn dry_run(
     route: Arc<Route>,
     params: Vec<(String, String)>,
 ) -> Response {
+    let (results, path) = (platform.state.dry_run_results.clone(), route.path);
     let mut response = run.scope(serve(platform, request, route, params)).await;
     let body = response.staged().cloned().unwrap_or_default();
-    response.extensions_mut().insert(Pending { run, body });
+    let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
+    response.extensions_mut().insert(Pending { run, body, results, route: path, error });
     response
 }
 
@@ -137,9 +190,21 @@ async fn dry_run(
 /// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
 /// (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
-    let Some(Pending { run, body }) = response.extensions_mut().remove::<Pending>() else {
+    let Some(Pending { run, body, results, route, error }) = response.extensions_mut().remove::<Pending>() else {
         return response;
     };
+    let status = response.status().as_u16();
+    let result = WriteResult::of(status, response.has_header(unported::HEADER));
+    results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(route))]);
+    tracing::info!(
+        metric = "rust_shadow_dry_run_result",
+        result = result.name(),
+        route,
+        status,
+        error,
+        mode = run.mode().as_str(),
+        "shadow dry run ended"
+    );
     if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
         run.scope(job.capture(&run, response.size())).await;
     }
@@ -168,28 +233,36 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
+    let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
     let mut context = Context::new(state.clone(), request, route, params);
-    let result = AssertUnwindSafe(async {
-        // Every init hook is bound to a group (`api`, `web`, ...): a route
-        // outside them (the OAuth2 callbacks) runs its action alone.
-        if context.route.has_group(Group::Api) {
-            authenticate(&mut context).await?;
-            state.hooks.init(&mut context).await?;
-        } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
-            resources::project::resolve_alone(&mut context).await;
-        }
-        // Hooks run group by group, in the route's order: these groups'
-        // come after every `api` hook.
-        console_forbidden::console_forbidden(&context)?;
-        // A hook sent the response (`$response->isSent()`): no action
-        // (`finalize` sends it).
-        if context.sent.is_some() {
-            return Ok(Response::new());
-        }
-        let action = context.route.action;
-        action(&mut context).await
-    })
-    .catch_unwind()
+    if unmatched {
+        context.error_view = Some(Vec::new());
+    }
+    // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
+    // scope polls it, and the hooks' and action's futures are large.
+    let result = utopia_cache::ReadAhead::scope(Box::pin(
+        AssertUnwindSafe(async {
+            // Every init hook is bound to a group (`api`, `web`, ...): a route
+            // outside them (the OAuth2 callbacks) runs its action alone.
+            if context.route.has_group(Group::Api) {
+                authenticate(&mut context).await?;
+                state.hooks.init(&mut context).await?;
+            } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
+                resources::project::resolve_alone(&mut context).await;
+            }
+            // Hooks run group by group, in the route's order: these groups'
+            // come after every `api` hook.
+            console_forbidden::console_forbidden(&context)?;
+            // A hook sent the response (`$response->isSent()`): no action
+            // (`finalize` sends it).
+            if context.sent.is_some() {
+                return Ok(Response::new());
+            }
+            let action = context.route.action;
+            action(&mut context).await
+        })
+        .catch_unwind(),
+    ))
     .await;
     let result = match result {
         Ok(result) => result,
@@ -199,6 +272,13 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             Err(panicked(panic.as_ref()))
         }
     };
+    // PHP serves a declined request in this one's place and counts it against the same limits;
+    // one from a fallback (or claiming to be) is not sent on, so it stays counted here.
+    let declined = context.response_headers.iter().any(|(name, _)| *name == unported::HEADER);
+    let sent_on = state.config.fallback.is_some() && !context.request.has_header(crate::fallback::MARKER);
+    if declined && sent_on && result.is_err() && context.route.has_group(Group::Api) {
+        abuse::give_back(&context).await;
+    }
     // The error hook still resolves the project (its name titles the error page).
     if result.is_err() && !context.route.has_group(Group::Api) {
         resources::project::resolve_alone(&mut context).await;
@@ -207,8 +287,18 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         route: (!std::ptr::eq(Arc::as_ptr(&context.route), Arc::as_ptr(&platform.routes.wildcard)))
             .then_some(context.route.path),
         project: context.project.id.clone(),
+        user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
+        mode: context.mode.name(),
+    };
+    let stage = if result.is_err() && state.http.list_timeouts_enabled() {
+        context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
+    } else {
+        None
     };
     let mut response = finalize(context, result);
+    if let Some(stage) = stage {
+        response.extensions_mut().insert(stage);
+    }
     response.extensions_mut().insert(matched);
     response
 }
@@ -231,14 +321,32 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // -- rule (the custom domain the request comes from) -------------------
     // Its lookup needs no project, so it runs while the project is resolved: one round trip to
     // the platform database instead of two. The project's failure still comes first.
+    // -- router (the custom domain the request is sent to) --------------------
+    // Its rule is read alongside: a rule PHP serves (a function or site domain, a redirect) is
+    // declined before anything could refuse the request otherwise, and PHP serves it whole.
     let domain = hostnames::origin_domain(&context.request);
-    let (supplied_project, rule) = futures_util::future::join(
-        resources::project::resolve(context, &platform_db, &header_project),
+    let hostname = context.hostname.clone();
+    // The loads the user's lookup and the action make start alongside the project's lookup,
+    // from the copy of the project kept in process (`super::read_ahead`).
+    let ahead = super::read_ahead::start(context);
+    let (supplied_project, rule, host, ()) = futures_util::future::join4(
+        resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+        router::lookup(&state, &platform_db, hostname),
+        async {
+            if let Some(ahead) = ahead {
+                ahead.await;
+            }
+        },
     )
     .await;
+    let host = host?;
+    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
+        return Err(unported::refuse(context, reason));
+    }
     let supplied_project = supplied_project?;
-    context.rule = hostnames::rule_for(&state, &context.project, rule?);
+    let rule = rule?;
+    context.rule = hostnames::rule_for(&state, &context.project, &rule);
     // After the rule, which only reads the platform database: a refusal keeps the custom
     // domain's CORS headers, as PHP's error hook resolves the rule for them. The hook may serve
     // another project in place of the one named (`projectId`, which the mode and the key's
@@ -259,10 +367,14 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
             found: &mut context.project_found,
         })
         .await?;
+    // PHP's `rule` resource reads the project the request acts in: a custom domain of the
+    // project served in place of the one named (a Cloud environment's site) is its origin.
+    if context.project.id != named {
+        context.rule = hostnames::rule_for(&state, &context.project, &rule);
+    }
     resources::mode::resolve(context, &supplied_project, &named);
     state.hooks.credentials(context, Credential::Mode).await?;
     admin_console::admin_console(context)?;
-    request::formats(context);
     resources::user::resolve(context).await?;
     let key_header = context.request.header_or_empty("x-appwrite-key").to_owned();
     state.hooks.credentials(context, Credential::Key).await?;
@@ -272,6 +384,10 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
         resources::key::resolve(context, &platform_db, &header_project, &named, &key_header).await?
     };
     state.hooks.credentials(context, Credential::KeyResolved).await?;
+    // `general.php`'s router hook: `router()` once its injections (the user, the key) are
+    // resolved, then the response format, whose warning a refusal is sent without.
+    router::route(context, &platform_db, &host).await?;
+    request::formats(context);
     request::filters(context).await?;
     request::force_https(context)?;
     security::security(context)?;
@@ -281,7 +397,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
-    session_active::session_active(context)?;
+    session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
     auth_methods::auth_methods(context).await?;

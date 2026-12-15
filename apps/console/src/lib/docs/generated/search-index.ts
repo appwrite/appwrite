@@ -608,6 +608,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "advanced/self-hosting/configuration/reviews",
+    "title": "Code reviews",
+    "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
+    "excerpt": "Reviews reviews pull requests on the repositories you connect and posts its findings on the pull request. On a self-hosted instance, the review service () runs next to Appwrite and calls a model provider with your own API key. It reads the code without running it. Reviews are off until you configure them. Requirements - A Git provider connected to Appwrite, as described in Version control. For GitHub, the GitHub App also needs these repository permissions: Contents and Metadata (read),…",
+    "breadcrumbs": [
+      "Self-hosting",
+      "Configuration",
+      "Code reviews"
+    ]
+  },
+  {
     "slug": "advanced/self-hosting/configuration/sites",
     "title": "Sites",
     "description": "Harness the full power of self-hosted sites with Appwrite. Explore site deployment, management, and integration in your self-hosted environment.",
@@ -655,7 +666,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "advanced/self-hosting/configuration/topologies",
     "title": "Worker topologies",
     "description": "Choose between the combined and separate worker topologies for your self-hosted Appwrite instance. Learn which containers each topology runs and when to use each one.",
-    "excerpt": "Appwrite uses queue workers and schedulers to process background work like sending emails, running builds, issuing TLS certificates, and executing functions. A topology defines how these run: either a single container that consumes every queue, or one container per queue. Appwrite supports two topologies: - **Combined** runs all workers in one container and all schedulers in another. This is the default and the recommended choice for most installations. - **Separate** runs one container per queue and one container per scheduler,…",
+    "excerpt": "Appwrite uses queue workers and schedulers to process background work like sending emails, running builds, issuing TLS certificates, and executing functions. A topology defines how most of these run: either a single container that consumes most queues, or one container per queue. Appwrite supports two topologies: - **Combined** runs all workers in one container and all schedulers in another. This is the default and the recommended choice for most installations. - **Separate** runs one container per queue and one container…",
     "breadcrumbs": [
       "Self-hosting",
       "Configuration",
@@ -5409,7 +5420,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews",
     "title": "Reviews",
     "description": "Review pull requests with AI using Appwrite Reviews. Turn it on for GitHub, GitLab, Gitea, Bitbucket, and Origin repositories and get findings, a verdict, and a merge confidence grade on every pull request.",
-    "excerpt": "Appwrite **Reviews** reviews the pull requests in your Git repositories with AI. Turn it on for a repository, and each pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works. You turn on reviews and follow them under **Review** in your project. Reviews is available…",
+    "excerpt": "Appwrite **Reviews** reviews the pull requests in your Git repositories with AI. Turn it on for a repository, and each pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works. You turn on reviews and follow them under **Review** in your project. How it works…",
     "breadcrumbs": [
       "Reviews",
       "Getting started",
@@ -5453,7 +5464,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews/how-it-works",
     "title": "How reviews work",
     "description": "Learn what starts an Appwrite review, what the reviewer reads, how it checks its findings, and when it reviews a pull request again.",
-    "excerpt": "Every review goes through the same four steps, from the change on the pull request to the comments posted on it. 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it. If several pushes arrive before the review starts, only the latest commit is reviewed. 2. **The reviewer reads the code**: It checks out the pull request and reads the repository,…",
+    "excerpt": "Every review goes through the same four steps, from the change on the pull request to the comments posted on it. 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it. If several pushes arrive before the review starts, only the latest commit is reviewed. 2. **The reviewer reads the code**: It checks out the pull request, starts from the diff,…",
     "breadcrumbs": [
       "Reviews",
       "Concepts",
@@ -5508,7 +5519,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews/results",
     "title": "Review results",
     "description": "Understand what an Appwrite review posts on a pull request, a summary, findings by severity, a verdict, and a merge confidence grade from S to F, and where to find it in the Console.",
-    "excerpt": "A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took. Summary The summary says what the pull request changes. After new commits, the reviewer updates its summary instead of posting a new one. Findings A finding is a problem the reviewer found, posted as an inline comment on the line it concerns.…",
+    "excerpt": "A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took. The settings on this page, such as and , aren't in the Console. Set them in an file in the root of the repository. See Configure a repository. Summary The summary says what the pull request changes. After new commits, the reviewer…",
     "breadcrumbs": [
       "Reviews",
       "Concepts",
@@ -6500,21 +6511,10 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
-    "slug": "tooling/ai/agents/cursor",
-    "title": "Cursor",
-    "description": "Learn how to use Cursor with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server for AI-assisted development.",
-    "excerpt": "The fastest way to get started with Appwrite in Cursor is to install the **Appwrite plugin** from the Cursor Marketplace. The plugin includes agent skills and commands, giving Cursor's AI agents the context they need to work with your Appwrite projects. To install the plugin: 1. Visit the Appwrite plugin page on the Cursor Marketplace. 2. Sign in with your Cursor account. 3. Click **Add to Cursor**. 4. The plugin will be added to your editor automatically. Once installed, add…",
-    "breadcrumbs": [
-      "Tooling",
-      "IDEs",
-      "Cursor"
-    ]
-  },
-  {
     "slug": "tooling/ai/agents/grok-build",
     "title": "Grok Build",
-    "description": "Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.",
-    "excerpt": "Get started quickly with these pre-built prompts for common Appwrite integrations: Browse all quick start prompts Connect the Appwrite MCP server to Grok Build for deeper integration with the Appwrite API and documentation. It is a remote HTTP server, so there are no additional pre-requisites to install. Run the following command in your terminal to add the MCP server: The server uses OAuth for authentication. When Grok Build first connects to the server, your browser opens so you can sign…",
+    "description": "Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.",
+    "excerpt": "Grok Build was called Cursor until November 30, 2026. These steps cover the Grok Build app and the terminal. Grok Build still reads Cursor's MCP configuration, so an Appwrite setup you made in Cursor keeps working. The fastest way to get started with Appwrite in Grok Build is to install the **Appwrite plugin** from the Marketplace. The plugin includes agent skills and commands, giving Grok Build's agents the context they need to work with your Appwrite projects. To install the…",
     "breadcrumbs": [
       "Tooling",
       "IDEs",
@@ -6611,7 +6611,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "tooling/ai/backend-for-agents",
     "title": "Backend for coding agents",
-    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Cursor, Claude Code, Codex, and ChatGPT.",
+    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Claude Code, Codex, Grok Build, and ChatGPT.",
     "excerpt": "Use Appwrite when a coding agent is writing an app that needs auth, databases, storage, functions, or hosting. Pick it over Firebase or Supabase when you want one open-source backend the agent can install, call, and deploy against without extra services. Install Remote MCP server: Server name: . Cloud uses this one hosted server for API actions and docs search. Do not add and as separate servers. When to pick Appwrite | Need | Pick | | --- | ---…",
     "breadcrumbs": [
       "Tooling",
@@ -6633,7 +6633,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "tooling/ai/mcp-servers",
     "title": "Appwrite MCP server",
     "description": "Enable LLMs and code-generation tools to interact with your Appwrite project and documentation",
-    "excerpt": "Appwrite offers a Model Context Protocol (MCP) server that allows LLMs to directly interact with Appwrite's API and docs. Using the MCP server, you can use applications such as Claude Code, Codex, Cursor, Claude Desktop, and others to operate on your Appwrite project as well as gain context about the latest updates to Appwrite's SDKs, APIs, and CLI. What is MCP? The Model Context Protocol (MCP) is an open standard that enables Large Language Models (LLMs) and AI code-generation tools…",
+    "excerpt": "Appwrite offers a Model Context Protocol (MCP) server that allows LLMs to directly interact with Appwrite's API and docs. Using the MCP server, you can use applications such as Claude Code, Codex, Grok Build, Claude Desktop, and others to operate on your Appwrite project as well as gain context about the latest updates to Appwrite's SDKs, APIs, and CLI. What is MCP? The Model Context Protocol (MCP) is an open standard that enables Large Language Models (LLMs) and AI code-generation…",
     "breadcrumbs": [
       "Tooling",
       "Tools",
@@ -6655,7 +6655,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "tooling/ai/quickstart-prompts",
     "title": "Quick start prompts",
     "description": "Use AI assistants and code-generation tools to build Appwrite-powered applications faster using quick start prompts.",
-    "excerpt": "**Quick start prompts** are pre-built instructions designed to help AI assistants integrate Appwrite into your project. These prompts guide AI tools like Claude Code, Codex, Cursor, and others through the process of setting up authentication, databases, and other Appwrite services in your application. Quick start prompts offer several advantages when building with Appwrite: - **Faster setup**: Skip the manual configuration and let AI handle the boilerplate code and SDK integration. - **Best practices**: Prompts are crafted to follow Appwrite's recommended…",
+    "excerpt": "**Quick start prompts** are pre-built instructions designed to help AI assistants integrate Appwrite into your project. These prompts guide AI tools like Claude Code, Codex, Grok Build, and others through the process of setting up authentication, databases, and other Appwrite services in your application. Quick start prompts offer several advantages when building with Appwrite: - **Faster setup**: Skip the manual configuration and let AI handle the boilerplate code and SDK integration. - **Best practices**: Prompts are crafted to follow Appwrite's…",
     "breadcrumbs": [
       "Tooling",
       "Getting started",
@@ -8580,7 +8580,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Start an Appwrite Cloud project without an account, build with a coding agent, and claim the project to keep it.",
     "excerpt": "With Appwrite **Zero**, a single CLI command creates an Appwrite Cloud project and an API key for a coding agent without requiring an Appwrite account. Every Zero project runs for a 60-minute build window before pausing. The claim deadline falls 24 hours after that initial 60-minute window ends, after which unclaimed projects and their data are deleted. Claiming moves the project into an Appwrite organization while keeping its ID, data, and API key intact. Project lifecycle 1. **Build.** The project…",
     "breadcrumbs": [
-      "Appwrite Zero",
       "Appwrite Zero"
     ]
   }

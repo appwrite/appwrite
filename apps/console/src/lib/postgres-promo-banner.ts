@@ -6,7 +6,6 @@ export {
   getConsoleBannerById,
   isConsoleBannerScheduled,
 } from '@/lib/console-banners/catalog'
-export { isConsoleBannerVisible as isPostgresPromoBannerVisible } from '@/lib/console-banners/visibility'
 import {
   getConsoleBannerById,
   POSTGRES_PROMO_BANNER_ID,

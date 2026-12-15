@@ -272,6 +272,8 @@ class TransactionState
             if (!$docState['exists']) {
                 $adjustedCount -= $committedRows[$docId] ?? 0;
             } elseif ($docState['action'] === 'create') {
+                // A create over a row the transaction deleted takes the place of its joined rows.
+                $adjustedCount -= $committedRows[$docId] ?? 0;
                 if ($this->documentMatchesFilters($docState['document'], $filters)) {
                     $adjustedCount++;
                 }
@@ -853,11 +855,7 @@ class TransactionState
                     if (!$docId) {
                         break;
                     }
-                    $state[$collectionId][$docId] = [
-                        'action' => 'upsert',
-                        'document' => new Document($data),
-                        'exists' => true
-                    ];
+                    $this->upsert($state, $collectionId, $docId, $data);
                     break;
 
                 case 'delete':
@@ -950,19 +948,7 @@ class TransactionState
                                 continue;
                             }
 
-                            if (isset($state[$collectionId][$docId])) {
-                                $existingDocument = $state[$collectionId][$docId]['document'];
-                                foreach ($doc as $key => $value) {
-                                    $existingDocument->setAttribute($key, $value);
-                                    unset($state[$collectionId][$docId]['increments'][$key]);
-                                }
-                            } else {
-                                $state[$collectionId][$docId] = [
-                                    'action' => 'upsert',
-                                    'document' => new Document($doc),
-                                    'exists' => true
-                                ];
-                            }
+                            $this->upsert($state, $collectionId, $docId, $doc);
                         }
                     }
                     break;
@@ -991,6 +977,33 @@ class TransactionState
         }
 
         return $state;
+    }
+
+    /**
+     * An upsert of one document, as commit applies it: laid over a staged document, or a new document when the
+     * transaction deleted it, so reads do not merge the deleted stored row back in.
+     *
+     * @param array<string, array<string, array<string, mixed>>> $state
+     * @param array<string, mixed> $data
+     */
+    private function upsert(array &$state, string $collectionId, string $documentId, array $data): void
+    {
+        $data['$id'] = $documentId;
+        $entry = $state[$collectionId][$documentId] ?? null;
+
+        if ($entry === null || !$entry['exists']) {
+            $state[$collectionId][$documentId] = [
+                'action' => $entry === null ? 'upsert' : 'create',
+                'document' => new Document($data),
+                'exists' => true
+            ];
+            return;
+        }
+
+        foreach ($data as $key => $value) {
+            $entry['document']->setAttribute($key, $value);
+            unset($state[$collectionId][$documentId]['increments'][$key]);
+        }
     }
 
     /**

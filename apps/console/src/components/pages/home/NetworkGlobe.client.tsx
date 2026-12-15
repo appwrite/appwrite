@@ -21,20 +21,22 @@ export function NetworkGlobe({
   className?: string
 }) {
   const { config: globeConfig, themeKey } = useGlobeThemeConfig()
-  const segmentColors = useMemo(() => getNetworkSegmentColors(), [themeKey])
   const globePresence = useMemo(
-    () => buildCombinedNetworkGlobeData(segmentColors),
-    [segmentColors],
+    () =>
+      globeConfig
+        ? buildCombinedNetworkGlobeData(getNetworkSegmentColors())
+        : null,
+    [globeConfig],
   )
 
-  if (!globeConfig) {
+  if (!globeConfig || !globePresence) {
     return null
   }
 
   return (
     <div
       className={cn(
-        'h-full w-full',
+        'h-full w-full transition-opacity duration-700 ease-out motion-reduce:transition-none',
         ready ? 'opacity-100' : 'opacity-0',
         className,
       )}

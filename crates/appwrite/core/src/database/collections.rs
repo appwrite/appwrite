@@ -130,6 +130,20 @@ pub const FUNCTIONS: Schema = Schema {
     ],
 };
 
+/// `Queries\Sites`.
+pub const SITES: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("enabled", BOOLEAN, false),
+        ("framework", STRING, false),
+        ("deploymentId", STRING, false),
+        ("buildCommand", STRING, false),
+        ("installCommand", STRING, false),
+        ("outputDirectory", STRING, false),
+        ("installationId", STRING, false),
+    ],
+};
+
 /// `Queries\Deployments`, which also takes `select` queries ([`DEPLOYMENTS_SELECTABLE`]).
 pub const DEPLOYMENTS: Schema = Schema {
     attributes: &[
@@ -256,6 +270,18 @@ pub const MESSAGES: Schema = Schema {
         ("scheduledAt", DATETIME, false),
         ("deliveredAt", DATETIME, false),
         ("deliveredTotal", INTEGER, false),
+    ],
+};
+
+/// `Queries\Logs`: `Queries\Executions` without `trigger`.
+pub const LOGS: Schema = Schema {
+    attributes: &[
+        ("status", STRING, false),
+        ("responseStatusCode", INTEGER, false),
+        ("duration", FLOAT, false),
+        ("requestMethod", STRING, false),
+        ("requestPath", STRING, false),
+        ("deploymentId", STRING, false),
     ],
 };
 
@@ -453,6 +479,26 @@ mod tests {
                 .collect();
             assert_eq!(rust, php_schema(class, collection), "{class}");
         }
+    }
+
+    /// The attributes of `Queries\Sites` and `Queries\Logs`, in their order.
+    #[test]
+    fn sites_and_logs_are_php_s() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../src/Appwrite/Utopia/Database/Validator/Queries");
+        for (file, schema) in [("Sites.php", &SITES), ("Logs.php", &LOGS)] {
+            let source = std::fs::read_to_string(dir.join(file)).unwrap();
+            let (_, rest) = source.split_once("ALLOWED_ATTRIBUTES = [").unwrap();
+            let (list, _) = rest.split_once("];").unwrap();
+            let php: Vec<&str> = list.split('\'').skip(1).step_by(2).collect();
+            let rust: Vec<&str> = schema.attributes.iter().map(|(key, _, _)| *key).collect();
+            assert_eq!(rust, php, "{file}");
+        }
+        let (logs, executions): (Vec<_>, Vec<_>) = (
+            LOGS.attributes.to_vec(),
+            EXECUTIONS.attributes.iter().filter(|(k, _, _)| *k != "trigger").copied().collect(),
+        );
+        assert_eq!(logs, executions, "a log's attribute is typed as an execution's");
     }
 
     fn check(schema: &Schema, queries: &[&str]) -> Result<(), String> {

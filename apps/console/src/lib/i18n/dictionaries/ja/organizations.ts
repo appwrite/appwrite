@@ -125,6 +125,17 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': '請求先住所を次から削除しました',
   'Billing address removed': '請求先住所を削除しました',
   'Billing address updated': '請求先住所を更新しました',
+  'Add your billing address': '請求先住所を追加してください',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'インド政府の税務規則に従い、GST登録事業者からは有効な請求先住所と物品サービス税識別番号（GSTIN）をご提供いただく必要があります。正確な税額計算と請求書発行のため、正確で最新の情報をご入力ください。',
+  'Add a billing address': '請求先住所を追加',
+  'Billing address saved': '請求先住所を保存しました',
+  'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',
+  'Enter a GSTIN to buy for a business.': '事業者として購入するには GSTIN を入力してください。',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    '請求書にはメインカードの請求先住所が使われます。',
+  'Postal code can be at most 10 characters.': '郵便番号は 10 文字以内で入力してください。',
   'Billing alerts': '請求アラート',
   'Billing and payment management only.': '請求と支払いの管理のみ。',
   'Brief summary of your issue': '問題の簡単な概要',
@@ -384,7 +395,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'マーケットプレイスでの発見用の任意ラベル。',
   'Only PNG, JPEG, or WebP images are supported':
     'PNG、JPEG、または WebP 画像のみサポートしています',
-  'Upload image': '画像をアップロード',
   Tags: 'タグ',
   'Import Zone File': 'ゾーンファイルをインポート',
   'Import zone file': 'ゾーンファイルをインポート',
@@ -753,6 +763,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Your billing address has been updated': '請求先住所を更新しました',
   'Your current plan includes up to': '現在のプランには次まで含まれます',
   'Your feedback': 'フィードバック',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'もう少し詳しく教えていただけますか？何が問題だったかを一文書いていただけると改善に役立ちます。',
+  'How likely are you to recommend Appwrite to someone else?': 'Appwrite を他の人に勧める可能性はどのくらいありますか？',
+  'Not likely': '可能性は低い',
+  'Very likely': '可能性は非常に高い',
   'Your plan changes immediately.': 'プランはすぐに変更されます。',
   'Your support ticket has been submitted': 'サポートチケットを送信しました',
   'Your transfer code': '移管コード',
@@ -1378,6 +1392,11 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   Name: '名前',
   Nameserver: 'ネームサーバー',
   Nameservers: 'ネームサーバー',
+  'DNS managed by Appwrite': 'DNS は Appwrite が管理',
+  'Renews automatically': '自動更新',
+  'Auto renewal off': '自動更新オフ',
+  'Expires in {count} days': 'あと {count} 日で期限切れ',
+  'Expires tomorrow': '明日期限切れ',
   'Nameservers not pointed to Appwrite':
     'ネームサーバーが Appwrite を指していません',
   'Appwrite nameservers': 'Appwrite のネームサーバー',
@@ -1911,44 +1930,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'この組織にアクセスできなくなります。',
   'The {plan} plan ends and billing for this organization stops.':
     '{plan} プランが終了し、この組織への請求が停止します。',
-  'Reason for leaving':
-    '削除の理由',
-  'Tell us more':
-    '詳しく教えてください',
   'What could we have done better?':
     '改善できた点があれば教えてください。',
-  'Write a few more words so we can act on it.':
-    '改善に役立てられるよう、もう少し詳しくご記入ください。',
-  'Your feedback goes straight to the Appwrite team.':
-    'フィードバックは Appwrite チームに直接届きます。',
-  'I\'m moving to another service':
-    '別のサービスに移行する',
-  'It\'s missing features I need':
-    '必要な機能が足りない',
-  'It\'s too expensive':
-    '料金が高すぎる',
-  'It\'s hard to use':
-    '使いにくい',
-  'Performance or reliability problems':
-    'パフォーマンスや信頼性の問題',
-  'I don\'t need it anymore':
-    'もう必要なくなった',
-  'Something else':
-    'その他',
-  'Which service are you moving to, and why?':
-    'どのサービスに移行しますか？その理由も教えてください。',
-  'Which features do you need?':
-    'どの機能が必要ですか？',
-  'What would a fair price look like for you?':
-    'どのくらいの料金なら妥当だと思いますか？',
-  'What was hard to use?':
-    'どこが使いにくかったですか？',
-  'What problems did you run into?':
-    'どのような問題が発生しましたか？',
-  'What did you use Appwrite for?':
-    'Appwrite を何に使っていましたか？',
-  'Tell us what happened.':
-    '何があったか教えてください。',
   'Checking projects...':
     'プロジェクトを確認しています...',
   "Couldn't load this organization's projects":
@@ -1969,4 +1952,46 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Near limit': '上限間近',
   'Limit reached': '上限に到達',
   'Usage could not be loaded.': '使用量を読み込めませんでした。',
+  // Upgrade checkout
+  'Buying for a business': '法人として購入',
+  'Add your tax ID to every invoice for this organization.': 'この組織のすべての請求書に税務 ID を記載します。',
+  'VAT, GST, EIN or ABN number': 'VAT、GST、EIN、ABN の番号',
+  '{plan} plan': '{plan} プラン',
+  'Credits and taxes are applied when your card is added.': 'クレジットと税金は、カードを追加すると適用されます。',
+  'Due today': '本日のお支払い',
+  'Then {amount} / month, plus usage beyond your plan': '以降は月額 {amount}、プランを超えた使用量は別途',
+  'Renews monthly. Change or cancel your plan any time.': '毎月更新されます。プランはいつでも変更・キャンセルできます。',
+  'Usage beyond the included amounts is billed at the end of each cycle.': '含まれる量を超えた使用量は、各請求サイクルの終わりに請求されます。',
+  'Payment method not eligible': 'この支払い方法は利用できません',
+  'Estimate unavailable': '見積もりを表示できません',
+  'Select a different payment method, or choose another plan.': '別の支払い方法を選択するか、別のプランを選んでください。',
+  'Add coupon code': 'クーポンコードを追加',
+  'Stop usage charges past a monthly limit.': '月間の上限を超える使用料金を止めます。',
+  'Monthly budget cap': '月間予算上限',
+  'Saved cards': '保存済みのカード',
+  'New card': '新しいカード',
+  'Compare all features': 'すべての機能を比較',
+  'Downgrade to {plan}': '{plan} にダウングレード',
+  'Back to plans': 'プラン一覧に戻る',
+  'Continue with {plan}': '{plan} で続ける',
+  'Create free organization': '無料の組織を作成',
+  'No longer available.': '現在は利用できません。',
+  'Enter an organization name.': '組織名を入力してください。',
+  'Pick a card, or add a new one.': 'カードを選択するか、新しいカードを追加してください。',
+  'Payment authentication is required but the server did not return a client secret.': '支払いの認証が必要ですが、サーバーから client secret が返されませんでした。',
+  'Create organization · Pay {amount}': '組織を作成 · {amount} を支払う',
+  'Upgrade to {plan} · Pay {amount}': '{plan} にアップグレード · {amount} を支払う',
+  'Saving card...': 'カードを保存中...',
+  'Creating organization...': '組織を作成中...',
+  'Upgrading...': 'アップグレード中...',
+  'Confirming payment...': '支払いを確認中...',
+  'Activating {plan}...': '{plan} を有効化中...',
+  'Finishing up...': '最終処理中...',
+  'Upgrade complete': 'アップグレード完了',
+  'Organization created': '組織を作成しました',
+  '{organization} is on {plan}': '{organization} は {plan} プランになりました',
+  'Billed to {card}. Invoices are in billing.': '{card} に請求されます。請求書は「請求」で確認できます。',
+  'Invoices are in billing.': '請求書は「請求」で確認できます。',
+  'Now included': 'プランに含まれるもの',
+  'Go to organization': '組織へ移動',
 }

@@ -30,7 +30,10 @@
 //! thread of the runtime, so letting every call wait lets a burst that has
 //! every connection out take every thread, and the tasks holding the
 //! connections never run again to hand them back. [`Pool::warm`] answers the
-//! questions kept per pool ahead of the first synchronous call.
+//! questions kept per pool ahead of the first synchronous call. The answers
+//! that hang on the engine alone (whether a failure is retryable, column and
+//! index types, attribute widths and counts) come from the pinned connection
+//! or the last one checked out, without a checkout.
 //!
 //! A [`ReadWritePool`] (`Pool::read_write`) sends reads to its read pool
 //! and every other call to its write pool, and keeps reads on the write
@@ -54,8 +57,8 @@ use utopia_pools::{Connection as Lent, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Adapter, Casting, Connection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships,
-    Schemaless, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Adapter, Casting, Connection, ExtraConnection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery,
+    Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -220,7 +223,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A pool failure as a database error: PHP lets the pool's exception
-/// through (`Exception`, or `InvalidArgumentException`).
+/// through (`Exception`, or `InvalidArgumentException`). A pool that lent no
+/// connection in time is told apart by its [`EXHAUSTED_STATE`] ([`is_exhausted`]).
 fn pool_error(error: utopia_pools::Error) -> Error {
     match error {
         utopia_pools::Error::Init(cause) => match cause.downcast::<Error>() {
@@ -228,8 +232,47 @@ fn pool_error(error: utopia_pools::Error) -> Error {
             Err(cause) => Error::new(Kind::Exception, cause.to_string()),
         },
         utopia_pools::Error::InvalidArgument(message) => Error::new(Kind::InvalidArgument, message),
+        utopia_pools::Error::Exhausted(message) => {
+            Error::new(Kind::Exception, message).with_string_code(EXHAUSTED_STATE.as_bytes())
+        }
         other => Error::new(Kind::Exception, other.to_string()),
     }
+}
+
+utopia_async::task_local! {
+    static APPLIED: Arc<AtomicBool>;
+}
+
+/// `future`, telling apart whether a call of it may have applied something to a pooled
+/// database ([`may_have_applied`]): an API request.
+pub async fn tracking_writes<F: Future>(future: F) -> F::Output {
+    APPLIED.scope(Arc::new(AtomicBool::new(false)), future).await
+}
+
+/// Whether, in [`tracking_writes`], a write or a transaction got a pooled connection, and so
+/// may have applied something; `true` outside it. Overstates doubt (a write that failed, a
+/// transaction rolled back), never understates it, as Cloud's `Pool::$applied` does.
+pub fn may_have_applied() -> bool {
+    APPLIED.try_with(|applied| applied.load(Ordering::Relaxed)).unwrap_or(true)
+}
+
+/// The calls [`Pool::is_write`] counts as writes that apply nothing.
+const NOT_APPLYING: [&str; 4] = ["getSequences", "reconnect", "rollbackTransaction", "analyzeCollection"];
+
+/// A call of the current [`tracking_writes`] may have applied something.
+fn applied() {
+    let _ = APPLIED.try_with(|applied| applied.store(true, Ordering::Relaxed));
+}
+
+/// The [`Error::state`] of a call whose pool lent it no connection in time
+/// ([`utopia_pools::Error::Exhausted`]).
+pub const EXHAUSTED_STATE: &str = "exhausted";
+
+/// Whether `error` is a call's pool lending it no connection in time: PHP's
+/// `Pool '...' could not provide a connection ...` `\Exception`, which Cloud's
+/// `Failure::isRefusal()` tells apart by its message.
+pub fn is_exhausted(error: &Error) -> bool {
+    error.kind() == Kind::Exception && error.state() == Some(EXHAUSTED_STATE)
 }
 
 /// The message of a call to a feature the pooled adapter lacks
@@ -296,6 +339,85 @@ fn block<F: Future>(future: F) -> Option<F::Output> {
             Some(utopia_async::block_in_place(|| handle.block_on(future)))
         }
         _ => None,
+    }
+}
+
+/// The [`Error::state`] of a read a [`Lane`] shed.
+pub const SHED_STATE: &str = "shed";
+
+/// What a [`Lane`] calls when it sheds a read, with the read's method (`find`, `count`, `sum`).
+type OnShed = Arc<dyn Fn(&'static str) + Send + Sync>;
+
+/// A cap on how many connections of a pool the reads that may run long (`find`, `count` and
+/// `sum`) hold at once, shared by every handle given it ([`Pool::with_lane`]). Such a read
+/// takes a slot before it checks a connection out and gives it back with the connection. One
+/// that finds no slot free within the lane's wait is shed: it fails with [`Lane::is_shed`]
+/// without running, and the lane's `on_shed` is called. The other calls (a document by id, the
+/// schema) never take a slot, so the rest of the pool stays theirs however slow the lists get.
+/// A call inside a transaction runs on its pinned connection and takes no slot either.
+///
+/// Not in PHP.
+#[derive(Clone)]
+pub struct Lane {
+    slots: Arc<utopia_async::sync::Semaphore>,
+    size: usize,
+    wait: std::time::Duration,
+    on_shed: Option<OnShed>,
+}
+
+impl std::fmt::Debug for Lane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lane").field("size", &self.size).field("wait", &self.wait).finish_non_exhaustive()
+    }
+}
+
+impl Lane {
+    /// A lane of `size` slots (at least one), whose reads wait at most `wait` for one.
+    pub fn new(size: usize, wait: std::time::Duration) -> Self {
+        let size = size.max(1);
+        Lane { slots: Arc::new(utopia_async::sync::Semaphore::new(size)), size, wait, on_shed: None }
+    }
+
+    /// The lane, calling `on_shed` with the read's method whenever it sheds one, in the task
+    /// that made the read.
+    pub fn on_shed(mut self, on_shed: impl Fn(&'static str) + Send + Sync + 'static) -> Self {
+        self.on_shed = Some(Arc::new(on_shed));
+        self
+    }
+
+    /// The slots.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The slots free now.
+    pub fn free(&self) -> usize {
+        self.slots.available_permits()
+    }
+
+    /// Whether `error` is a read this lane, or any other, shed.
+    pub fn is_shed(error: &Error) -> bool {
+        error.kind() == Kind::Exception && error.state() == Some(SHED_STATE)
+    }
+
+    /// A slot for `method`, held until the guard drops; [`Lane::is_shed`] when none came free
+    /// within the wait.
+    async fn enter(&self, pool: &str, method: &'static str) -> Result<utopia_async::sync::OwnedSemaphorePermit> {
+        if let Ok(Ok(slot)) = utopia_async::timeout(self.wait, self.slots.clone().acquire_owned()).await {
+            return Ok(slot);
+        }
+        if let Some(on_shed) = &self.on_shed {
+            on_shed(method);
+        }
+        Err(Error::new(
+            Kind::Exception,
+            format!(
+                "Pool '{pool}' shed a {method}: its {} slots for long reads stayed taken for {} ms",
+                self.size,
+                self.wait.as_millis()
+            ),
+        )
+        .with_string_code(SHED_STATE.as_bytes()))
     }
 }
 
@@ -376,6 +498,8 @@ pub struct Pool<S = Stack<Pooled>> {
     /// The last connection this handle checked out: the limits come from
     /// it when no connection can be had.
     last: Mutex<Option<Arc<dyn Adapter>>>,
+    /// The cap on the connections its long reads hold ([`Pool::with_lane`]).
+    lane: Option<Lane>,
 }
 
 /// A pool that sends reads to replicas (`Pool::read_write`).
@@ -405,6 +529,25 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             answers,
             replica: None,
             last: Mutex::new(None),
+            lane: None,
+        }
+    }
+
+    /// This handle, its `find`, `count` and `sum` calls taking a slot of `lane` first
+    /// ([`Lane`]). Give every handle over one pool the same lane: the cap is the lane's.
+    ///
+    /// Not in PHP.
+    pub fn with_lane(mut self, lane: Lane) -> Self {
+        self.lane = Some(lane);
+        self
+    }
+
+    /// A slot of the lane for `method`, unless the handle has no lane or the call runs on the
+    /// pinned connection of a transaction.
+    async fn slot(&self, method: &'static str) -> Result<Option<utopia_async::sync::OwnedSemaphorePermit>> {
+        match &self.lane {
+            Some(lane) if self.pin().is_none() => lane.enter(self.pool.name(), method).await.map(Some),
+            _ => Ok(None),
         }
     }
 
@@ -600,7 +743,25 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     /// Runs `f` on a connection (`delegate()` / `borrowAndInvoke()`): the
     /// pinned one, else one checked out of the pool the call goes to.
+    /// A write that got a connection may have applied something ([`may_have_applied`]).
     async fn delegate<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
+    where
+        F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
+        Fut: Future<Output = Result<R>> + Send,
+        R: Send,
+    {
+        let result = self.route(method, decides_write, f).await;
+        if Self::is_write(method, decides_write)
+            && !NOT_APPLYING.contains(&method)
+            && !result.as_ref().is_err_and(is_exhausted)
+        {
+            applied();
+        }
+        result
+    }
+
+    /// [`Pool::delegate`]'s call, on the pool it goes to.
+    async fn route<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
     where
         F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
         Fut: Future<Output = Result<R>> + Send,
@@ -700,6 +861,22 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             (Some(replica), true) => self.borrow_sync(None, &replica.read, f),
             _ => self.borrow_sync(pinned, &self.pool, f),
         }
+    }
+
+    /// Runs a call whose answer hangs on the engine alone, not on a connection or this
+    /// handle's settings, on the pinned connection or the last one checked out, so a burst
+    /// that has every connection out does not fail it; the first call of a handle checks one
+    /// out. A [`ReadWritePool`] opens its sticky window for it as for the write it stands for.
+    fn answer<R>(&self, method: &'static str, f: impl FnOnce(&dyn Adapter) -> Result<R>) -> Result<R> {
+        let Some(adapter) = self.pin().or_else(|| lock(&self.last).clone()) else {
+            return self.delegate_sync(method, f);
+        };
+        if let Some(replica) = &self.replica
+            && Self::is_write(method, false)
+        {
+            replica.stick();
+        }
+        f(&*adapter)
     }
 
     fn borrow_sync<R>(
@@ -943,8 +1120,37 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn spare_connections(&self) -> Option<Spare> {
+        let pool = self.read_pool();
+        let free = if self.pin().is_some() { 0 } else { pool.count() };
+        Some(Spare {
+            free,
+            size: pool.size(),
+            waiting: pool.waiting(),
+            longest_wait: pool.longest_wait(),
+            pool: pool.identity(),
+        })
+    }
+
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(self.read_pool().timeout().clamp(0.0, 1e9)))
+    }
+
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
+        if self.pin().is_some() {
+            return None;
+        }
+        let write = self.pool.extra(most(self.pool.size()))?;
+        match &self.replica {
+            Some(replica) => {
+                replica.read.extra(most(replica.read.size())).map(|read| ExtraConnection::new((write, read)))
+            }
+            None => Some(ExtraConnection::new(write)),
+        }
+    }
+
     fn is_retryable(&self, failure: &Error) -> bool {
-        self.delegate_sync("isRetryable", |a| Ok(a.is_retryable(failure))).unwrap_or(false)
+        self.answer("isRetryable", |a| Ok(a.is_retryable(failure))).unwrap_or(false)
     }
 
     async fn create(&self, name: &str) -> Result<bool> {
@@ -996,15 +1202,15 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     fn attribute_width(&self, collection: &Collection) -> Result<i64> {
-        self.delegate_sync("getAttributeWidth", |a| a.attribute_width(collection))
+        self.answer("getAttributeWidth", |a| a.attribute_width(collection))
     }
 
     fn count_of_attributes(&self, collection: &Collection) -> Result<i64> {
-        self.delegate_sync("getCountOfAttributes", |a| a.count_of_attributes(collection))
+        self.answer("getCountOfAttributes", |a| a.count_of_attributes(collection))
     }
 
     fn count_of_indexes(&self, collection: &Collection) -> Result<i64> {
-        self.delegate_sync("getCountOfIndexes", |a| a.count_of_indexes(collection))
+        self.answer("getCountOfIndexes", |a| a.count_of_indexes(collection))
     }
 
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool> {
@@ -1040,11 +1246,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     fn schema_index_type(&self, kind: IndexType) -> IndexType {
-        self.delegate_sync("getSchemaIndexType", |a| Ok(a.schema_index_type(kind))).unwrap_or(kind)
+        self.answer("getSchemaIndexType", |a| Ok(a.schema_index_type(kind))).unwrap_or(kind)
     }
 
     fn column_type(&self, attribute: &Attribute) -> Result<Option<String>> {
-        self.delegate_sync("getColumnType", |a| a.column_type(attribute))
+        self.answer("getColumnType", |a| a.column_type(attribute))
     }
 
     async fn create_index(
@@ -1059,6 +1265,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         delegate!(self, "deleteIndex", |a| a.delete_index(collection, key).await)
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        delegate!(self, "getSharedIndexes", |a| a.shared_indexes(collection, owner).await)
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
@@ -1152,10 +1362,12 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         let decides_write = options.for_permission != PermissionType::Read;
+        let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
+        let _slot = self.slot("count").await?;
         delegate!(self, "count", |a| a.count(collection, queries, max).await)
     }
 
@@ -1166,6 +1378,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         queries: Vec<Query>,
         max: Option<i64>,
     ) -> Result<Value> {
+        let _slot = self.slot("sum").await?;
         delegate!(self, "sum", |a| a.sum(collection, attribute, queries, max).await)
     }
 
@@ -1203,6 +1416,9 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     ) -> std::result::Result<BoxFuture<'a, Result<()>>, TransactionBody<'a>> {
         Ok(Box::pin(async move {
             let result = self.transaction(body).await;
+            if !result.as_ref().is_err_and(is_exhausted) {
+                applied();
+            }
             if let Some(replica) = &self.replica {
                 replica.stick();
             }
@@ -1212,6 +1428,14 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 }
 
 impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
+    /// The pool a read goes to: the replicas unless the handle sticks to the write pool.
+    fn read_pool(&self) -> &utopia_pools::Pool<Pooled, S> {
+        match &self.replica {
+            Some(replica) if !replica.is_sticky() => &replica.read,
+            _ => &self.pool,
+        }
+    }
+
     async fn transaction(&self, body: TransactionBody<'_>) -> Result<()> {
         if let Some(pinned) = self.pin() {
             body(pinned).await;

@@ -103,8 +103,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// derived (not set explicitly) and the port is not the scheme's default.
 fn default_url(context: &Context) -> String {
     let config = &context.state.config;
-    let protocol =
-        if std::env::var("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Ok("disabled") { "http" } else { "https" };
+    let protocol = config.link_scheme;
     let port = context.request.port();
     let mut base = config.platform.get("consoleUrl").and_then(Json::as_str).unwrap_or("").to_owned();
     let default = if protocol == "https" { "443" } else { "80" };

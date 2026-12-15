@@ -1,5 +1,3 @@
-// Keep global CSS in the static entry graph so Start includes it in SSR HTML.
-import './styles.css'
 import { createRouter } from '@tanstack/react-router'
 import * as TanstackQuery from './integrations/tanstack-query/root-provider'
 import { setupQueryClientRouterIntegration } from './integrations/tanstack-query/ssr-integration'
@@ -79,8 +77,8 @@ async function buildRouter() {
     // Fires when any route CatchBoundary catches - before the error UI mounts.
     // Critical for max-update-depth and other crashes that can break the error page.
     defaultOnCatch: (error, errorInfo) => {
-      // Stale hashed chunks often surface here as a generic TypeError from
-      // lazyRouteComponent, not as an unhandled import rejection.
+      // A failed route chunk load surfaces here as the rejected import, which
+      // names the hashed /assets/ URL, not as an unhandled rejection.
       if (tryReloadForStaleChunk(error)) return
       reportRouterCaughtError(error, errorInfo, {
         source: 'router-defaultOnCatch',
@@ -98,6 +96,29 @@ async function buildRouter() {
   setupQueryClientRouterIntegration(router, rqContext.queryClient)
 
   if (!router.isServer) {
+    // TanStack Router initializes `_scroll.n = true` and emits `onRendered`
+    // once hydration settles, which calls `window.scrollTo({ top: 0, left: 0 })`
+    // even when no navigation happened. That snaps users who scrolled (or
+    // landed on `#section` / `#:~:text=` fragments) before hydration straight
+    // back to the top. Defer TanStack's scroll reset until the first real
+    // client-side navigation (leaving `history.scrollRestoration` untouched).
+    const normalizePath = (pathname: string) =>
+      pathname.replace(/\/+$/, '') || '/'
+    let hasClientNavigated = false
+    router.subscribe('onBeforeNavigate', (event) => {
+      if (!event.fromLocation) return
+      const samePath =
+        normalizePath(event.fromLocation.pathname) ===
+        normalizePath(event.toLocation.pathname)
+      if (!samePath || event.hashChanged) {
+        hasClientNavigated = true
+      }
+    })
+    router.update({
+      ...router.options,
+      scrollRestoration: () => hasClientNavigated,
+    })
+
     // Clear only after a successful settle. Clearing on init defeated the
     // one-reload guard and caused infinite reload loops when a route chunk
     // was still missing after the first recovery attempt (MIME text/html).
@@ -123,16 +144,12 @@ async function buildRouter() {
     // Do not reload on the event alone (Firefox cancels intent preloads with
     // the same signal). tryReloadForStaleChunk only reloads after MIME / 404
     // confirmation on a hashed /assets/ URL.
+    // Never preventDefault: Vite then resolves the import to `undefined`, and
+    // the caller crashes reading its export instead of seeing the load error.
+    // A failed CSS dependency therefore fails the import too (Vite's default).
     const onVitePreloadError = (event: Event) => {
       const payload = (event as Event & { payload?: unknown }).payload
-      if (
-        tryReloadForStaleChunk(payload, {
-          event,
-          fromVitePreload: true,
-        })
-      ) {
-        event.preventDefault()
-      }
+      tryReloadForStaleChunk(payload, { event, fromVitePreload: true })
     }
     window.addEventListener('unhandledrejection', onUnhandledRejection)
     window.addEventListener('error', onWindowError, true)

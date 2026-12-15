@@ -296,7 +296,10 @@ abstract class Base extends Action
         }
     }
 
-    /** Videos one project may create within ENCODE_PERIOD. */
+    /**
+     * Videos one caller may create within ENCODE_PERIOD: the project's API keys and console admins share one
+     * budget, and each signed-in user has a budget of their own.
+     */
     public const VIDEO_LIMIT = 10;
 
     /**

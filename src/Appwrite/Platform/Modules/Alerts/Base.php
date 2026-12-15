@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Alerts;
 
+use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Rules;
 use Appwrite\Alert\Schedules;
@@ -190,8 +191,9 @@ class Base extends Action
             return;
         }
 
-        $escalation = $authorization->skip(fn () => $dbForPlatform->getDocument('escalations', $escalationId));
-        if ($escalation->isEmpty() || $escalation->getAttribute('teamInternalId') !== (string) $project->getAttribute('teamInternalId', '')) {
+        $teamInternalId = (string) $project->getAttribute('teamInternalId', '');
+        $escalation = $authorization->skip(fn () => $dbForPlatform->getDocument('escalations', Escalations::id($teamInternalId, $escalationId)));
+        if ($escalation->isEmpty() || $escalation->getAttribute('teamInternalId') !== $teamInternalId) {
             throw new Exception(Exception::ESCALATION_NOT_FOUND);
         }
     }

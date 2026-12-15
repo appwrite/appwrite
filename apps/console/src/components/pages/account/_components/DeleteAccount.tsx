@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useMutation,
   useQueries,
@@ -32,11 +32,7 @@ import {
   organizationsQueryOptions,
   useOrganizations,
 } from '@/lib/react-query/hooks'
-import {
-  type DeletionFeedbackDraft,
-  isDeletionFeedbackReady,
-  submitDeletionFeedback,
-} from '@/lib/feedback'
+import { submitDeletionFeedback } from '@/lib/feedback'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isPayingBillingPlan } from '@/lib/utils/plan-filter'
@@ -129,12 +125,13 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     organizationsQuery.isError ||
     ownerQueries.some((query) => query.isError || !query.data)
   const ownershipKnown = !checkingOwnership && !ownershipFailed
-  const checkOwnership = () => {
-    void organizationsQuery.refetch()
+  const { refetch: refetchOrganizations } = organizationsQuery
+  const checkOwnership = useCallback(() => {
+    void refetchOrganizations()
     void queryClient.invalidateQueries({
       queryKey: ['organization', 'owners'],
     })
-  }
+  }, [queryClient, refetchOrganizations])
   const onlyOwnerOf = ownership.filter((entry) => entry.onlyOwner)
   const blocking = onlyOwnerOf.filter((entry) => entry.paying)
 
@@ -147,10 +144,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
   )
   const [stepIndex, setStepIndex] = useState(0)
   const step = steps[stepIndex]
-  const [feedback, setFeedback] = useState<DeletionFeedbackDraft>({
-    reason: null,
-    message: '',
-  })
+  const [feedback, setFeedback] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState<string | null>(null)
   const feedbackSent = useRef(false)
@@ -162,18 +156,16 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     setConfirmation('')
     setError(null)
     checkOwnership()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [open, checkOwnership])
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
       // Feedback goes first: once the account is gone there is no session.
-      if (collectFeedback && feedback.reason && !feedbackSent.current) {
+      if (collectFeedback && feedback.trim() && !feedbackSent.current) {
         try {
           await submitDeletionFeedback({
             subject: 'account',
-            reason: feedback.reason,
-            message: feedback.message,
+            message: feedback,
             email: account?.email ?? '',
             name: account?.name,
             route: FEEDBACK_ROUTE,
@@ -188,7 +180,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     onSuccess: () => {
       trackEvent('Resource Deleted', {
         resource: 'account',
-        reason: feedback.reason ?? undefined,
+        feedback: feedback.trim().length > 0,
         organizations: organizations.length,
       })
       clearConsoleAccountCache()
@@ -214,7 +206,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
   const confirmed = !!confirmationValue && confirmation === confirmationValue
   const canContinue =
     (step === 'impact' && ownershipKnown && blocking.length === 0) ||
-    (step === 'feedback' && isDeletionFeedbackReady(feedback))
+    step === 'feedback'
   const isLastStep = stepIndex === steps.length - 1
 
   const header = {

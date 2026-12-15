@@ -527,6 +527,87 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(20, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId(), pending: $pending)->getAttribute('total'));
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function upsertActions(): array
+    {
+        return [
+            'upsert' => ['upsert'],
+            'bulkUpsert' => ['bulkUpsert'],
+        ];
+    }
+
+    #[DataProvider('upsertActions')]
+    public function testUpsertAfterAStagedDeleteStartsANewDocument(string $action): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'delete', $order, [], self::ORDERS_INTERNAL_ID);
+        $data = ['customerId' => 'cy'];
+        $this->stage($transaction, $action, $order, $action === 'bulkUpsert' ? [['$id' => $order, ...$data]] : $data, self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId());
+
+        $this->assertSame('cy', $document->getAttribute('customerId'));
+        $this->assertNull($document->getAttribute('total'), 'the deleted row\'s total is not merged back in');
+    }
+
+    public function testJoinedCountAfterAStagedDeleteAndUpsertMatchesTheList(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'delete', 'bob', []);
+        $this->stage($transaction, 'upsert', 'bob', ['name' => 'Robert']);
+
+        $rows = $this->state->listDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers());
+
+        $this->assertSame(\count($rows), $this->state->countDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers()));
+    }
+
+    public function testUpsertAfterAStagedCreateKeepsItsOtherAttributes(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'bob', 'total' => 7], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', 'new', ['total' => 9], self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId());
+
+        $this->assertSame(['bob', 9], [$document->getAttribute('customerId'), $document->getAttribute('total')]);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, int}>
+     */
+    public static function upsertsAfterAnIncrement(): array
+    {
+        return [
+            'of another attribute keeps the increment' => [['customerId' => 'cy'], 20],
+            'of the incremented attribute replaces it' => [['total' => 30], 30],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    #[DataProvider('upsertsAfterAnIncrement')]
+    public function testUpsertAfterAStagedIncrement(array $data, int $total): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', $order, $data, self::ORDERS_INTERNAL_ID);
+
+        $this->assertSame($total, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId())->getAttribute('total'));
+    }
+
+    public function testUpsertOfANewDocumentCarriesItsId(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'upsert', 'new', ['customerId' => 'cy'], self::ORDERS_INTERNAL_ID);
+
+        $this->assertSame('new', $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId())->getId());
+    }
+
     public function testStoredVersionsOfRowsTheTransactionHasNotTouched(): void
     {
         $transaction = $this->shop();

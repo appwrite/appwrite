@@ -136,7 +136,13 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     context.authorization.remove_role("guests");
     context.authorization.add_role(&user_role(&user.id));
     context.authorization.add_role("users");
-    let response = context.created(&AccountModel { user: &user, render: context.render(), impersonator_user_id: None });
+    let extension = context.state.hooks.account_model(context, &user).await?;
+    let response = context.created(&AccountModel {
+        user: &user,
+        render: context.render(),
+        impersonator_user_id: None,
+        extension: &extension,
+    });
     context.events.actor = Some(user.message_payload());
     context.user = Some(user);
     Ok(response)

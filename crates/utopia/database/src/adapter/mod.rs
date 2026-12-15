@@ -573,7 +573,9 @@ impl State {
 /// assert_eq!(utopia_database::adapter::filter("my db!"), "mydb");
 /// ```
 pub fn filter(value: &str) -> String {
-    value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect()
+    let mut out = String::with_capacity(value.len());
+    out.extend(value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-'));
+    out
 }
 
 /// `Adapter::escapeWildcards()`: `%`, `_`, `[`, `]`, `^`, `-`, `.`, `*`,
@@ -584,6 +586,40 @@ pub fn escape_wildcards(value: &str) -> String {
         out = out.replace(wildcard, &format!("\\{wildcard}"));
     }
     out
+}
+
+/// What a pool can lend at once ([`Adapter::spare_connections`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spare {
+    /// Connections a caller could have without waiting: idle ones and those not opened yet.
+    pub free: usize,
+    /// The connections the pool holds at most.
+    pub size: usize,
+    /// Callers waiting for one of them to be handed back.
+    pub waiting: usize,
+    /// How long the caller waiting longest has waited; zero while none waits.
+    pub longest_wait: std::time::Duration,
+    /// The pool's identity ([`utopia_pools::Pool::identity`]): equal for handles over one pool.
+    pub pool: usize,
+}
+
+/// A caller's leave to read on a second connection of a pool at once with its first
+/// ([`Adapter::extra_connection`]), given back when dropped.
+pub struct ExtraConnection {
+    _held: Box<dyn Send + Sync>,
+}
+
+impl ExtraConnection {
+    /// The leave `held` stands for, given back when `held` drops.
+    pub fn new(held: impl Send + Sync + 'static) -> Self {
+        ExtraConnection { _held: Box::new(held) }
+    }
+}
+
+impl std::fmt::Debug for ExtraConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ExtraConnection").finish_non_exhaustive()
+    }
 }
 
 /// The storage engine under a database.
@@ -599,8 +635,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// `getDriver()` returns the connection; Rust callers downcast the
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
-
-    // ---- What the adapter offers -------------------------------------
 
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
@@ -687,8 +721,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn upserts(&self) -> Option<&dyn Upserts> {
         None
     }
-
-    // ---- Settings ------------------------------------------------------
 
     /// `setAuthorization()`.
     fn set_authorization(&self, authorization: Arc<Authorization>) {
@@ -872,8 +904,6 @@ pub trait Adapter: Send + Sync + 'static {
         hooks.iter().fold(row, |row, hook| hook.decorate_row(row, &metadata))
     }
 
-    // ---- Transactions --------------------------------------------------
-
     /// Starts a transaction, or a savepoint inside one.
     async fn start_transaction(&self) -> Result<bool>;
 
@@ -893,6 +923,32 @@ pub trait Adapter: Send + Sync + 'static {
     /// `inTransaction()`.
     fn in_transaction(&self) -> bool {
         self.state().lock().in_transaction > 0
+    }
+
+    /// The connections a read could be lent right now without waiting, of how many the pool
+    /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
+    /// inside a transaction (its calls share the pinned one). A caller that would run reads at
+    /// once asks first, so it does not wait on a busy pool for a second connection. No PHP
+    /// counterpart: PHP never reads at once.
+    fn spare_connections(&self) -> Option<Spare> {
+        None
+    }
+
+    /// How long the adapter makes a call wait for a connection before it fails: `None` for an
+    /// adapter that is no pool. No PHP counterpart.
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        None
+    }
+
+    /// Leave to read on a second connection at once, while fewer than `most(size)` callers of a
+    /// pool of `size` hold one: `None` for an adapter that is no pool, inside a transaction, and
+    /// when that many callers already do. Callers that each saw the pool idle at once take their
+    /// second connections together; the leave bounds how many they add. A pool with replicas
+    /// leaves both its sides, each bounded by its own size, since a write can turn its reads
+    /// to the write side while they run. No PHP counterpart.
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
+        let _ = most;
+        None
     }
 
     /// Ends what the connection may still hold of a failed outermost
@@ -924,8 +980,6 @@ pub trait Adapter: Send + Sync + 'static {
         crate::connection::is_lost(error)
     }
 
-    // ---- Databases -----------------------------------------------------
-
     /// Creates a database (`create()`).
     async fn create(&self, name: &str) -> Result<bool>;
 
@@ -943,8 +997,6 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Deletes a database (`delete()`).
     async fn delete(&self, name: &str) -> Result<bool>;
-
-    // ---- Collections ---------------------------------------------------
 
     /// Creates a collection's storage (`createCollection()`).
     async fn create_collection(&self, collection: &str, attributes: &[Attribute], indexes: &[Index]) -> Result<bool>;
@@ -980,8 +1032,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn count_of_indexes(&self, collection: &Collection) -> Result<i64> {
         Ok(collection.indexes()?.len() as i64 + self.limits().default_indexes)
     }
-
-    // ---- Attributes ----------------------------------------------------
 
     /// Adds an attribute's column (`createAttribute()`).
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool>;
@@ -1022,8 +1072,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// (`getColumnType()`).
     fn column_type(&self, attribute: &Attribute) -> Result<Option<String>>;
 
-    // ---- Indexes -------------------------------------------------------
-
     /// Creates an index (`createIndex()`): `attribute_types` maps each
     /// attribute to its type, `collation` each to its collation.
     async fn create_index(
@@ -1037,10 +1085,17 @@ pub trait Adapter: Send + Sync + 'static {
     /// Drops an index (`deleteIndex()`).
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool>;
 
+    /// The lowercased keys of the indexes listed by the definitions of the
+    /// collection a tenant other than `owner` holds, under shared tables on
+    /// an adapter that names an index by its key alone, so the one physical
+    /// index of each key serves those tenants too (`getSharedIndexes()`).
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let _ = (collection, owner);
+        Ok(Vec::new())
+    }
+
     /// Renames an index (`renameIndex()`).
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool>;
-
-    // ---- Documents -----------------------------------------------------
 
     /// Stores a new document (`createDocument()`).
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document>;
@@ -1079,7 +1134,10 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Adds `value` to an attribute, within `min` and `max`
     /// (`increaseDocumentAttribute()`); numbers may be numeric strings.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn increase_document_attribute(
         &self,
         collection: &Collection,
@@ -1259,6 +1317,23 @@ where
     }
 }
 
+/// `adapter.start_transaction()`, its time counted as [`crate::phase::SQL_BEGIN`]: no
+/// delegated call times it.
+async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let begun = adapter.start_transaction().await;
+    crate::phase::record(crate::phase::SQL_BEGIN, started.elapsed());
+    begun
+}
+
+/// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
+async fn commit<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let committed = adapter.commit_transaction().await;
+    crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
+    committed
+}
+
 /// The attempts of [`with_transaction`] on `adapter`.
 async fn attempts<A, T, F, Fut>(adapter: &A, mut callback: F) -> Result<T>
 where
@@ -1294,7 +1369,7 @@ where
     for attempt in 0..=RETRIES {
         let mut started = false;
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            begin(adapter).await?;
             started = true;
             let value = callback().await?;
             if in_transaction() <= depth {
@@ -1302,7 +1377,7 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            adapter.commit_transaction().await?;
+            commit(adapter).await?;
             Ok(value)
         }
         .await;
@@ -1372,9 +1447,9 @@ where
     let mut attempt: u32 = 0;
     loop {
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            begin(adapter).await?;
             let value = callback().await?;
-            adapter.commit_transaction().await?;
+            commit(adapter).await?;
             Ok(value)
         }
         .await;
@@ -1613,6 +1688,39 @@ pub(crate) fn regex_matched(
         Ok(r) => Ok(matches!(r.value, php_std::pcre::Value::Int(1))),
         Err(_) => Ok(false),
     }
+}
+
+/// The lowercased `$id` of each index a stored index list holds, given as
+/// its JSON text or as an array (`indexKeys()`).
+#[cfg(any(feature = "memory", feature = "mariadb", feature = "mongo", feature = "redis"))]
+pub(crate) fn index_keys(indexes: &Value) -> Vec<String> {
+    let decoded;
+    let indexes = match indexes {
+        Value::Str(text) => {
+            decoded = php_std::json::decode_ext::<crate::value::Ext>(
+                text.as_bytes(),
+                Some(true),
+                php_std::json::DEFAULT_DEPTH,
+                php_std::json::Flags::NONE,
+            )
+            .unwrap_or(Value::Null);
+            &decoded
+        }
+        other => other,
+    };
+    let Value::Array(indexes) = indexes else {
+        return Vec::new();
+    };
+    indexes
+        .values()
+        .filter_map(|index| match index {
+            Value::Array(index) => match index.get_str(crate::document::ID) {
+                Some(Value::Str(key)) => Some(String::from_utf8_lossy(key.as_bytes()).to_ascii_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// The sum of the numeric values of a Memory or Redis read (`sum()`): the

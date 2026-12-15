@@ -46,7 +46,8 @@ pub(crate) async fn update(context: &mut Context, updates: Document) -> Result<U
 
 /// The account after a write, with the write's `userId` event param. An
 /// impersonator writes nothing here, so the account names none.
-pub(crate) fn updated(context: &mut Context, user: &User) -> Response {
+pub(crate) async fn updated(context: &mut Context, user: &User) -> Result<Response> {
     context.event_param("userId", user.id.clone());
-    context.ok(&AccountModel { user, render: context.render(), impersonator_user_id: None })
+    let extension = context.state.hooks.account_model(context, user).await?;
+    Ok(context.ok(&AccountModel { user, render: context.render(), impersonator_user_id: None, extension: &extension }))
 }

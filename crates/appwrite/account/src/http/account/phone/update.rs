@@ -58,5 +58,5 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         }
         Err(e) => return Err(e.into()),
     };
-    Ok(updated(context, &user))
+    updated(context, &user).await
 }

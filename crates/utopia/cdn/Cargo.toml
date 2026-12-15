@@ -1,7 +1,7 @@
 [package]
 name = "utopia-cdn"
 description = "CDN cache purges (Cloudflare, Fastly, and a fan-out over several) and certificate providers (Cloudflare custom hostnames, Fastly domains and TLS subscriptions, and a proxy routing between them)."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -26,3 +26,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 [package.metadata.utopia]
 category = "integrations"
 php-sync = "eb6d87356c0f51f2c52986888816bee7a72c4214"
+
+[lints]
+workspace = true

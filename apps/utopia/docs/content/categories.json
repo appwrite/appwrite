@@ -28,7 +28,7 @@
     {
       "id": "platform",
       "title": "Platform",
-      "description": "The ground a service runs on: CLIs and consoles, configuration, dependency injection and registries, system information, locks, pools, circuit breakers, events, and the PHP engine semantics the Rust crates share."
+      "description": "The ground a service runs on: CLIs and consoles, configuration, dependency injection and registries, system information, locks, pools, circuit breakers and events."
     },
     {
       "id": "utilities",

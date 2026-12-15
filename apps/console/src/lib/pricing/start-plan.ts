@@ -30,6 +30,23 @@ export const START_PLAN_ELIGIBLE_COUNTRIES = [
   'KH',
   'ET',
   'TZ',
+  'ID',
+  'CM',
+  'CI',
+  'SN',
+  'BJ',
+  'TG',
+  'BF',
+  'RW',
+  'ZM',
+  'ZW',
+  'MW',
+  'CD',
+  'AO',
+  'MG',
+  'PE',
+  'BO',
+  'JO',
 ] as const
 
 export type StartPlanEligibleCountry =
@@ -101,16 +118,16 @@ function planEligibleCountries(
  * Hide country-gated catalogue entries (Start plan regions) until location is known.
  * Always keep the organization's current plan so existing subscribers can see it.
  */
-export function filterBillingPlansByLocation(
-  plans: Record<string, LocationGatedPlan> | null | undefined,
+export function filterBillingPlansByLocation<T extends LocationGatedPlan>(
+  plans: Record<string, T> | null | undefined,
   countryCode: string | null | undefined,
   currentPlanRef?: string | null,
-): Record<string, LocationGatedPlan> {
+): Record<string, T> {
   if (!plans) return {}
 
   const country = normalizeCountryCode(countryCode)
   const currentId = currentPlanRef?.trim() ?? ''
-  const filtered: Record<string, LocationGatedPlan> = {}
+  const filtered: Record<string, T> = {}
 
   for (const [key, plan] of Object.entries(plans)) {
     if (!plan) continue

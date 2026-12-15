@@ -11,7 +11,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { DateRange } from 'react-day-picker'
 import { fetchProjectAlertsFiredOverview } from '@/lib/usage/alerts-usage'
 import {
@@ -57,6 +57,10 @@ import {
   USAGE_BREAKDOWN_DRAWER_LIMIT,
 } from '@/lib/usage/breakdown-limits'
 import { PREMIUM_GEO_REQUEST_DIMENSIONS } from '@/lib/usage/usage-filter-configs'
+import {
+  readProjectListRequests,
+  writeProjectListRequests,
+} from '@/lib/usage/project-list-requests-cache'
 import {
   PremiumGeoRequiredError,
   type PremiumGeoState,
@@ -122,6 +126,9 @@ import {
   fetchProjectRealtimeMessagesOverview,
 } from '@/lib/usage/realtime-usage'
 import {
+  AUTH_MAU_GAUGE_METRIC,
+  type AuthActiveUsersGaugeMetric,
+  type AuthUsageChartOverview,
   fetchProjectAuthMauOverview,
   fetchProjectAuthOtpOverview,
   fetchProjectAuthSignupsOverview,
@@ -276,37 +283,12 @@ const usageEventsQueryOptionsBase = {
   },
 }
 
-function keepPreviousUsageChartDataForResource<T>(
-  projectId: string | null | undefined,
-  resourceType: string,
-  resourceId: string | null | undefined,
-) {
-  return (
-    previousData: T | undefined,
-    previousQuery: Query<T> | undefined,
-  ): T | undefined => {
-    if (
-      previousData === undefined ||
-      !previousQuery ||
-      !projectId ||
-      !resourceId
-    ) {
-      return undefined
-    }
-    return isUsageQueryKeyForResource(
-      previousQuery.queryKey,
-      projectId,
-      resourceType,
-      resourceId,
-    )
-      ? previousData
-      : undefined
-  }
-}
-
+/** Key scope: chart + breakdown, chart only, or breakdown only. */
 function usageOverviewQueryScope(
   includeBreakdown: boolean,
-): 'overview' | 'chart' {
+  includeChart = true,
+): 'overview' | 'chart' | 'breakdown' {
+  if (!includeChart) return 'breakdown'
   return includeBreakdown ? 'overview' : 'chart'
 }
 
@@ -344,6 +326,7 @@ export function bandwidthOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -353,11 +336,11 @@ export function bandwidthOverviewQueryOptions(
       [
         'usage-events',
         'bandwidth',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -367,7 +350,7 @@ export function bandwidthOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -481,6 +464,7 @@ export function requestsOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -490,11 +474,11 @@ export function requestsOverviewQueryOptions(
       [
         'usage-events',
         'requests',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -504,7 +488,7 @@ export function requestsOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -527,6 +511,7 @@ export function executionsOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -536,11 +521,11 @@ export function executionsOverviewQueryOptions(
       [
         'usage-events',
         'executions',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -550,7 +535,7 @@ export function executionsOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -818,6 +803,7 @@ export function gbHoursOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -827,11 +813,11 @@ export function gbHoursOverviewQueryOptions(
       [
         'usage-events',
         'gb-hours',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -841,7 +827,7 @@ export function gbHoursOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -1410,6 +1396,7 @@ export function useProjectBandwidthOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1427,21 +1414,25 @@ export function useProjectBandwidthOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectBandwidthOverview>(
-      queryClient,
-      projectId,
-      bandwidthOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectBandwidthOverview>(
+          queryClient,
+          projectId,
+          bandwidthOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -1452,6 +1443,7 @@ export function useProjectRequestsOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1469,21 +1461,25 @@ export function useProjectRequestsOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectRequestsOverview>(
-      queryClient,
-      projectId,
-      requestsOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectRequestsOverview>(
+          queryClient,
+          projectId,
+          requestsOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -1494,6 +1490,7 @@ export function useProjectExecutionsOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1511,21 +1508,25 @@ export function useProjectExecutionsOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectExecutionsOverview>(
-      queryClient,
-      projectId,
-      executionsOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectExecutionsOverview>(
+          queryClient,
+          projectId,
+          executionsOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -1612,6 +1613,7 @@ export function useProjectGbHoursOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1629,21 +1631,25 @@ export function useProjectGbHoursOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectGbHoursOverview>(
-      queryClient,
-      projectId,
-      gbHoursOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectGbHoursOverview>(
+          queryClient,
+          projectId,
+          gbHoursOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -2334,7 +2340,7 @@ export function useProjectRequestsBreakdownDrawer(
   dimension: UsageEventBreakdownDimension | null | undefined,
   enabled = true,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   return useQuery({
     ...requestsBreakdownDrawerQueryOptions(
@@ -2409,7 +2415,8 @@ export function useProjectRequestsBreakdowns(
   allowCity = true,
   premiumGeo: PremiumGeoState = 'on',
 ): RequestsBreakdownQueryEntry[] {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries, logRetentionHours, dateRangePresetId } =
+    useUsageSectionFilterQueries()
   const sections = useMemo(
     () =>
       REQUESTS_BREAKDOWN_SECTIONS.filter(
@@ -2732,6 +2739,8 @@ export type ProjectListRequestsUsageEntry = {
   isLoading: boolean
   isError: boolean
   data: ProjectRequestsChartOverview | undefined
+  /** `data` is the line from the last visit; the fresh one is still loading. */
+  isRefreshing?: boolean
   /** Skip fetch / show unavailable UI (e.g. org budget-locked projects). */
   unavailable?: boolean
 }
@@ -2746,7 +2755,6 @@ export function useProjectListRequestsUsage(
   plan?: UsageChartIntervalPlan,
 ): Map<string, ProjectListRequestsUsageEntry> {
   const dateRange = useMemo(() => getProjectListRequestsChartDateRange(), [])
-  const planIntervalsKey = plan?.usageLogsIntervals?.join(',') ?? ''
   const chartInterval = useMemo(
     () =>
       resolveUsageChartInterval(
@@ -2754,7 +2762,7 @@ export function useProjectListRequestsUsage(
         dateRange,
         plan,
       ),
-    [dateRange, plan, planIntervalsKey],
+    [dateRange, plan],
   )
   const uniqueIds = useMemo(
     () => [...new Set(projectIds.filter(Boolean))],
@@ -2762,15 +2770,42 @@ export function useProjectListRequestsUsage(
   )
 
   const queries = useQueries({
-    queries: uniqueIds.map((projectId) => ({
-      ...requestsChartOverviewQueryOptions(
+    queries: uniqueIds.map((projectId) => {
+      const options = requestsChartOverviewQueryOptions(
         projectId,
         dateRange,
         chartInterval,
-      ),
-      enabled: enabled && !!projectId,
-    })),
+      )
+      const keepPrevious =
+        keepPreviousUsageChartDataForProject<ProjectRequestsChartOverview>(
+          projectId,
+        )
+      return {
+        ...options,
+        enabled: enabled && !!projectId,
+        // Far regions answer seconds after the list paints: show the line
+        // this browser had last time until the fresh one arrives.
+        placeholderData: enabled
+          ? (
+              previousData: ProjectRequestsChartOverview | undefined,
+              previousQuery: Query<ProjectRequestsChartOverview> | undefined,
+            ) =>
+              keepPrevious(previousData, previousQuery) ??
+              readProjectListRequests(projectId)
+          : undefined,
+      }
+    }),
   })
+
+  useEffect(() => {
+    writeProjectListRequests(
+      uniqueIds.flatMap((projectId, index) => {
+        const query = queries[index]
+        if (!query?.isSuccess || query.isPlaceholderData) return []
+        return [{ projectId, data: query.data, savedAt: query.dataUpdatedAt }]
+      }),
+    )
+  }, [uniqueIds, queries])
 
   return useMemo(() => {
     const map = new Map<string, ProjectListRequestsUsageEntry>()
@@ -2780,6 +2815,7 @@ export function useProjectListRequestsUsage(
         isLoading: query.isPending && !query.data && !query.isError,
         isError: query.isError,
         data: query.data,
+        isRefreshing: query.isPlaceholderData,
       })
     })
     return map
@@ -3256,7 +3292,7 @@ export function useProjectDatabaseReadsBreakdownDrawer(
   dimension: UsageEventBreakdownDimension | null | undefined,
   enabled = true,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   return useQuery({
     ...databaseReadsBreakdownDrawerQueryOptions(
@@ -3275,7 +3311,7 @@ export function useProjectDatabaseWritesBreakdownDrawer(
   dimension: UsageEventBreakdownDimension | null | undefined,
   enabled = true,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   return useQuery({
     ...databaseWritesBreakdownDrawerQueryOptions(
@@ -3301,7 +3337,7 @@ export function useProjectDatabaseReadsBreakdowns(
   dateRange: DateRange | undefined,
   enabled = true,
 ): DatabaseReadsBreakdownQueryEntry[] {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   const queries = useQueries({
     queries: DATABASE_OPERATIONS_BREAKDOWN_SECTIONS.map((section) => ({
@@ -3344,7 +3380,7 @@ export function useProjectDatabaseWritesBreakdowns(
   dateRange: DateRange | undefined,
   enabled = true,
 ): DatabaseWritesBreakdownQueryEntry[] {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   const queries = useQueries({
     queries: DATABASE_OPERATIONS_BREAKDOWN_SECTIONS.map((section) => ({
@@ -3698,6 +3734,7 @@ export function authMauChartQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  metric: AuthActiveUsersGaugeMetric = AUTH_MAU_GAUGE_METRIC,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -3707,7 +3744,7 @@ export function authMauChartQueryOptions(
       [
         'usage-gauges',
         'auth',
-        'mau',
+        metric,
         'chart',
         'project',
         projectId,
@@ -3722,10 +3759,18 @@ export function authMauChartQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
+        metric,
       ),
     enabled: !!projectId,
     ...usageEventsQueryOptionsBase,
-    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    // Keep the series across range changes, never across periods: a monthly
+    // series must not show under the daily title while daily loads.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[2] === metric
+        ? keepPreviousUsageChartDataForProject<AuthUsageChartOverview>(
+            projectId,
+          )(previousData, previousQuery)
+        : undefined,
     refetchOnMount: refetchOnMountRolling
       ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
@@ -3822,6 +3867,7 @@ export function useProjectAuthMauChart(
   dateRange: DateRange | undefined,
   enabled = true,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  metric: AuthActiveUsersGaugeMetric = AUTH_MAU_GAUGE_METRIC,
 ) {
   const {
     filterQueries,
@@ -3838,6 +3884,7 @@ export function useProjectAuthMauChart(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      metric,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
   })

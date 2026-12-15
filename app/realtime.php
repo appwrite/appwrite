@@ -143,6 +143,7 @@ if (!function_exists('getConsoleDB')) {
         return $ctx['dbForPlatform'] = (new DatabaseFactory($pools, getCache(), new Authorization()))->platform(APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => '_console',
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -173,6 +174,7 @@ if (!function_exists('getProjectDB')) {
         return $ctx['dbForProject'][$project->getSequence()] = (new DatabaseFactory($pools, getCache(), new Authorization()))->project($project, APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => $project->getId(),
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -561,6 +563,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
     $register->set('telemetry.connectionCounter', fn () => $telemetry->createUpDownCounter('realtime.server.open_connections'));
     $register->set('telemetry.connectionCreatedCounter', fn () => $telemetry->createCounter('realtime.server.connection.created'));
     $register->set('telemetry.messageSentCounter', fn () => $telemetry->createCounter('realtime.server.message.sent'));
+    $register->set('telemetry.pubsubReconnectionCounter', fn () => $telemetry->createCounter('realtime.server.pubsub.reconnection'));
     // Fan-out cost is driven by bytes, not message count: one large document to many
     // subscribers allocates far more than many small ones. Without this, a burst that
     // moves hundreds of MB is invisible next to a flat message rate.
@@ -785,6 +788,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
 
             Console::error('Pub/sub error: ' . $th->getMessage());
             $attempts++;
+            $register->get('telemetry.pubsubReconnectionCounter')->add(1, $register->get('telemetry.workerAttributes'));
             sleep(DATABASE_RECONNECT_SLEEP);
             continue;
         } finally {

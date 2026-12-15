@@ -124,7 +124,7 @@ async function mockAppwriteApi(
   await page.addInitScript(() => {
     localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { reviews: true } }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 
@@ -962,9 +962,9 @@ test.describe('reviews', () => {
       page.getByRole('cell', { name: 'appwrite-review-loop', exact: true }),
     ).toBeVisible()
 
-    await page.getByRole('tab', { name: 'Cursor' }).click()
+    await page.getByRole('tab', { name: 'Grok Build' }).click()
     await expect(
-      page.getByRole('link', { name: 'Open Cursor Marketplace' }),
+      page.getByRole('link', { name: 'Open Marketplace' }),
     ).toHaveAttribute('href', 'https://cursor.com/marketplace/appwrite')
   })
 })

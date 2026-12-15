@@ -132,6 +132,8 @@ export const jaFunctionsDictionary: Record<string, string> = {
   'Failed to delete deployments': 'デプロイの削除に失敗しました',
   'Failed to delete execution': '実行の削除に失敗しました',
   'Failed to delete executions': '実行の削除に失敗しました',
+  'Failed to load execution': '実行の読み込みに失敗しました',
+  'Failed to load log': 'ログの読み込みに失敗しました',
   'Failed to delete function': '関数の削除に失敗しました',
   'Failed to delete functions': '関数の削除に失敗しました',
   'Failed to disconnect repository': 'リポジトリの切断に失敗しました',
@@ -253,7 +255,8 @@ export const jaFunctionsDictionary: Record<string, string> = {
   'Please select a repository': 'リポジトリを選択してください',
   'Please select an installation and repository':
     'インストールとリポジトリを選択してください',
-  'Please upload a .tar.gz file': '.tar.gz ファイルをアップロードしてください',
+  'Please upload a .tar or .tar.gz file':
+    '.tar または .tar.gz ファイルをアップロードしてください',
   'Prepare for deployment': 'デプロイの準備',
   'Previous match': '前の一致',
   'Production branch': '本番ブランチ',
@@ -534,8 +537,8 @@ export const jaFunctionsDictionary: Record<string, string> = {
     'エンドユーザーが利用できるようにします。',
   'Try adjusting filters or search, or clear everything to see the full catalog.':
     'フィルターや検索条件を調整するか、すべてクリアしてカタログ全体を表示してください。',
-  'Upload a .tar.gz archive containing your function code':
-    '関数のコードを含む .tar.gz アーカイブをアップロードしてください',
+  'Upload a .tar or .tar.gz archive containing your function code':
+    '関数のコードを含む .tar または .tar.gz アーカイブをアップロードしてください',
   'Verification failed. Check DNS and retry.':
     '確認に失敗しました。DNS を確認してもう一度お試しください。',
   'Wait for the build to finish or cancel it first':

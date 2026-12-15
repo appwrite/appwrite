@@ -44,6 +44,7 @@
         "appwrite/appwrite": "^32.2.0"
     },
     "require-dev": {
+        "ext-pdo_mysql": "*",
         "phpbench/phpbench": "1.*"
     },
     "config": {

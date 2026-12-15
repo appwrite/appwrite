@@ -56,6 +56,8 @@ pub struct Probe {
     pub with_schemaless: bool,
     /// Spatial values, decoded as MariaDB's are, and the form it names (`None`: none).
     pub with_spatial: Option<Option<Geometry>>,
+    /// Answers [`TransactionStrategy::Sessions`], as Mongo does, instead of savepoints.
+    pub with_sessions: bool,
     schemaless: AtomicBool,
     /// `$timeouts` and `$timeout` of `TimeoutRecordingMemory`.
     timeouts: Mutex<(Vec<(Event, i64)>, i64)>,
@@ -65,6 +67,8 @@ pub struct Probe {
     pub checkouts: AtomicUsize,
     mutation: Mutex<Option<Mutation>>,
     pause: Mutex<Option<Pause>>,
+    /// How long each `find` and `count` takes before it runs ([`Probe::slow_reads`]).
+    slow_reads: Mutex<std::time::Duration>,
 }
 
 impl Probe {
@@ -76,6 +80,7 @@ impl Probe {
             with_timeouts: false,
             with_schemaless: false,
             with_spatial: None,
+            with_sessions: false,
             schemaless: AtomicBool::new(false),
             timeouts: Mutex::new((Vec::new(), 0)),
             snapshots: Mutex::new(Vec::new()),
@@ -83,6 +88,7 @@ impl Probe {
             checkouts: AtomicUsize::new(0),
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
+            slow_reads: Mutex::new(std::time::Duration::ZERO),
         }
     }
 
@@ -142,6 +148,18 @@ impl Probe {
         *self.pause.lock().unwrap() = Some(Box::new(pause));
     }
 
+    /// Makes every `find` and `count` take `duration` before it runs, as a slow list does.
+    pub fn slow_reads(&self, duration: std::time::Duration) {
+        *self.slow_reads.lock().unwrap() = duration;
+    }
+
+    async fn slow(&self) {
+        let duration = *self.slow_reads.lock().unwrap();
+        if !duration.is_zero() {
+            utopia_async::sleep(duration).await;
+        }
+    }
+
     pub fn set_own_schemaless(&self, schemaless: bool) {
         self.schemaless.store(schemaless, Ordering::SeqCst);
     }
@@ -172,6 +190,17 @@ impl Probe {
 impl Adapter for Probe {
     fn state(&self) -> &State {
         self.inner.state()
+    }
+
+    async fn transaction_strategy(&self) -> utopia_database::Result<utopia_database::adapter::TransactionStrategy> {
+        if self.with_sessions {
+            return Ok(utopia_database::adapter::TransactionStrategy::Sessions {
+                conflict_code: 112,
+                conflict_retries: 0,
+                conflict_wait: std::time::Duration::ZERO,
+            });
+        }
+        self.inner.transaction_strategy().await
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -370,6 +399,11 @@ impl Adapter for Probe {
         self.inner.delete_index(collection, key).await
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.log("getSharedIndexes");
+        self.inner.shared_indexes(collection, owner).await
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         self.log("renameIndex");
         self.inner.rename_index(collection, old, new).await
@@ -455,11 +489,13 @@ impl Adapter for Probe {
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         self.log("find");
+        self.slow().await;
         self.inner.find(collection, queries, options).await
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
         self.log("count");
+        self.slow().await;
         self.inner.count(collection, queries, max).await
     }
 

@@ -40,7 +40,7 @@ class Get extends Base
         [$bucketId, $key] = $this->parts($request);
 
         if ($bucketId === '') {
-            $this->authorize($request, $project, $team, $user, ['buckets.read']);
+            $this->authorize($request, $project, $team, $user, $queueForEvents, ['buckets.read']);
             if ($isHead) {
                 $response->send('');
                 return;
@@ -56,7 +56,7 @@ class Get extends Base
                 || $this->hasQuery($request, 'acl')
                 || $this->hasQuery($request, 'location')
                 || $this->unsupportedSubresource($request);
-            $this->authorize($request, $project, $team, $user, [$bucketOperation ? 'buckets.read' : 'files.read']);
+            $this->authorize($request, $project, $team, $user, $queueForEvents, [$bucketOperation ? 'buckets.read' : 'files.read']);
             $bucket = $this->bucket($dbForProject, $bucketId);
 
             if ($isHead) {
@@ -108,7 +108,7 @@ class Get extends Base
             return;
         }
 
-        $this->authorize($request, $project, $team, $user, ['files.read']);
+        $this->authorize($request, $project, $team, $user, $queueForEvents, ['files.read']);
         $bucket = $this->bucket($dbForProject, $bucketId);
 
         if ($this->query($request, 'uploadId') !== '') {

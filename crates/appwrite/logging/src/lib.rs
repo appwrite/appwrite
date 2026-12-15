@@ -1,6 +1,7 @@
 //! Error reporting shared by Appwrite's Rust processes (PHP: `app/init/span.php`): the Sentry
 //! span exporter `_APP_LOGGING_CONFIG` names. The API and the queue workers install it next to
 //! their own exporters, so a span that finishes with an error becomes a Sentry issue.
+#![forbid(unsafe_code)]
 
 use utopia_dsn::Dsn;
 use utopia_span::Sentry;
@@ -21,7 +22,7 @@ pub struct Logging {
 }
 
 /// The attributes sent as Sentry tags; every other one goes to the event's context.
-pub const TAGS: [&str; 10] = [
+pub const TAGS: [&str; 12] = [
     "region",
     "project.id",
     "project.region",
@@ -32,6 +33,8 @@ pub const TAGS: [&str; 10] = [
     "resource.region",
     "domain",
     "type",
+    "mail.template",
+    "mail.smtp_type",
 ];
 
 /// Where an attribute goes in a Sentry event: a tag when [`TAGS`] lists it, the context

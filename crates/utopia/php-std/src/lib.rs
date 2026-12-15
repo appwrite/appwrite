@@ -35,6 +35,7 @@ pub mod glob;
 pub mod igbinary;
 pub mod json;
 pub mod mb;
+pub mod msgpack;
 pub mod net;
 pub mod number;
 pub mod path;

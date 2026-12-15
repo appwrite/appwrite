@@ -16,7 +16,8 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | Environment variable | YAML path | Default | Purpose |
 |---|---|---|---|
 | `_APP_MAILS_QUEUE_NAME` | `queue.name` | `v1-mails` | Queue name |
-| `_APP_CONNECTIONS_QUEUE_MAILS` | `queue.dsn` | `_APP_REDIS_*` | `nats://` or `redis://` queue DSN |
+| `_APP_CONNECTIONS_QUEUE_MAILS` | `queue.dsn` | `_APP_REDIS_*` | `nats://` or `redis://` queue DSN, or a connection's name in `_APP_CONNECTIONS_QUEUE` |
+| `_APP_CONNECTIONS_QUEUE` | `connections.queue` | | Shared queue connections, `name=dsn[,name=dsn]`; the `queue` one unless the variable above names another |
 | `_APP_CONNECTIONS_CACHE` | `cache.dsn` | `_APP_REDIS_*` | Redis DSN for project SMTP circuit breaker (`none://` disables) |
 | `_APP_REDIS_HOST` / `_APP_REDIS_PORT` / `_APP_REDIS_USER` / `_APP_REDIS_PASS` | `redis.*` (`_APP_REDIS_PASS` env-only) | `redis:6379` | Self-hosted Redis fallback for queue and cache |
 | `_APP_SMTP_HOST` / `_APP_SMTP_PORT` / `_APP_SMTP_USERNAME` / `_APP_SMTP_PASSWORD` / `_APP_SMTP_SECURE` | `smtp.*` (`_APP_SMTP_PASSWORD` env-only) | `""` / `25` | Platform/default SMTP server |

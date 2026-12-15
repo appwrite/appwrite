@@ -119,6 +119,10 @@ use crate::validator::authorization::Authorization;
 use crate::validator::queries::documents::Documents as DocumentsValidator;
 use crate::value::Value;
 
+/// The branches every fan-out on a database runs beside its callers' unless
+/// [`Database::set_fan_out`] says otherwise: a cold user's eight sub-queries in one round.
+pub const FAN_OUT: usize = 7;
+
 /// Per-relationship nested selections: relationship key => the select
 /// queries to apply on the related collection, in PHP's key order.
 ///
@@ -224,7 +228,7 @@ pub(crate) struct Toggles {
     pub(crate) filtering: Scoped<bool>,
     /// `$filterExclusions`: the names of the filters turned off (with
     /// whether each is), `None` for PHP's `null`.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "spells out PHP's nullable, shared filter list where it is declared")]
     pub(crate) filter_exclusions: Scoped<Option<Arc<Vec<(String, bool)>>>>,
     /// `$validation`.
     pub(crate) validation: Scoped<bool>,
@@ -238,6 +242,9 @@ pub(crate) struct Toggles {
     pub(crate) grant_checking: Scoped<bool>,
     /// `$rewriting`: whether query hooks rewrite the queries of reads.
     pub(crate) rewriting: Scoped<bool>,
+    /// Whether a read may select a relationship attribute's stored column (internal: the
+    /// relationship hook's own reads, which skip population).
+    pub(crate) relationship_columns: Scoped<bool>,
 }
 
 impl Default for Toggles {
@@ -254,6 +261,7 @@ impl Default for Toggles {
             ignoring_duplicates: Scoped::new(false),
             grant_checking: Scoped::new(false),
             rewriting: Scoped::new(true),
+            relationship_columns: Scoped::new(false),
         }
     }
 }
@@ -321,6 +329,8 @@ pub(crate) struct Settings {
     pub(crate) sum_validators: HashMap<String, Arc<crate::validator::query::aggregate::Aggregate>>,
     /// `$definitionFillsFail` (`Trait\Transactions`).
     pub(crate) definition_fills_fail: bool,
+    /// The branches every fan-out on this database may run beside its caller's ([`Database::fan_out`]).
+    pub(crate) fan_out: Arc<utopia_async::sync::Semaphore>,
 }
 
 impl Database {
@@ -366,6 +376,7 @@ impl Database {
                     documents_validators: HashMap::new(),
                     sum_validators: HashMap::new(),
                     definition_fills_fail: false,
+                    fan_out: Arc::new(utopia_async::sync::Semaphore::new(FAN_OUT)),
                 }),
                 toggles: Toggles::default(),
                 replays_reads: AtomicBool::new(false),
@@ -396,6 +407,25 @@ impl Database {
             database.settings().codecs = Some(Arc::new(RwLock::new(registry)));
         }
         Ok(database)
+    }
+
+    /// Up to `wanted` branches a fan-out may run beside its caller's own, held until the permit
+    /// drops; `None` when none is free. Each branch holds at most one connection at a time, so
+    /// nested fan-outs (a page of users, each user's sub-queries) together hold at most
+    /// [`Database::set_fan_out`] connections more than their caller. Never waits, so a nested
+    /// fan-out that finds none runs its branches one by one instead.
+    pub fn fan_out(&self, wanted: usize) -> Option<utopia_async::sync::OwnedSemaphorePermit> {
+        let branches = self.settings().fan_out.clone();
+        let count = u32::try_from(wanted.min(branches.available_permits())).ok().filter(|count| *count > 0)?;
+        branches.try_acquire_many_owned(count).ok()
+    }
+
+    /// How many branches every fan-out on this database may run at once beside their callers'
+    /// ([`Database::fan_out`]): [`FAN_OUT`] unless set. A database on a pool sets it from the
+    /// pool's size, so one request cannot take the whole pool.
+    pub fn set_fan_out(&self, branches: usize) -> &Self {
+        self.settings().fan_out = Arc::new(utopia_async::sync::Semaphore::new(branches));
+        self
     }
 
     /// Locks the settings for one read or write. Never hold the guard
@@ -623,7 +653,8 @@ impl Database {
 
     /// Runs `read`, and once more when it failed with a lost connection
     /// ([`crate::connection::is_lost`]) and this database replays reads outside a transaction,
-    /// whose statements belong to the connection that held it.
+    /// whose statements belong to the connection that held it. It stacks on the driver's own
+    /// reconnect-and-rerun of a statement, as `DedicatedPool::attempt()` stacks on PHP's `PDO::__call()`.
     pub(crate) async fn replaying<T, F, Fut>(&self, read: F) -> Result<T>
     where
         F: Fn() -> Fut,
@@ -654,8 +685,9 @@ impl Database {
         self
     }
 
-    /// `$cacheWriterTimeout`.
-    pub(crate) fn cache_writer_timeout(&self) -> i64 {
+    /// `$cacheWriterTimeout`: what [`Database::set_cache_writer_timeout`] set, or
+    /// [`crate::cache::Scope::WRITER_TIMEOUT`].
+    pub fn cache_writer_timeout(&self) -> i64 {
         self.settings().cache_writer_timeout
     }
 

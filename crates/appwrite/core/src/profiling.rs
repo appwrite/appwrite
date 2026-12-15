@@ -1,10 +1,11 @@
 //! (Rust only) Opt-in continuous CPU profiling, pushed to Pyroscope.
 //!
-//! Off unless `_APP_RUST_PROFILING_URL` is set: no signal handler, timer, task or allocation
-//! exists without it. With it, a `SIGPROF` sampler (pprof-rs) interrupts whichever thread is on
-//! the CPU `rate` times per second of CPU time the process uses and records its stack. Every
-//! `interval` the samples are resolved to function names, encoded as a gzipped pprof profile and
-//! sent to `POST <url>/ingest`, the endpoint Pyroscope and Grafana Alloy's
+//! Off unless `_APP_RUST_PROFILING_URL` is set: no signal handler, timer, thread, task or
+//! allocation exists without it. With it, a `SIGPROF` sampler (pprof-rs) interrupts whichever
+//! thread is on the CPU `rate` times per second of CPU time the process uses and records its
+//! stack. Every `interval` the samples are resolved to function names and encoded as a gzipped
+//! pprof profile on the profiler's own thread (`cpu-profiler`), and a task sends it to
+//! `POST <url>/ingest`, the endpoint Pyroscope and Grafana Alloy's
 //! `pyroscope.receive_http` both serve. A push that fails is dropped and logged (at most one
 //! warning every ten minutes); it never reaches a request.
 //!
@@ -27,10 +28,13 @@
 //!
 //! While on, the sampler holds a fixed-size table of stacks, replaced every interval: about
 //! 150 MB of resident memory more than without it, and briefly twice the table when it is
-//! replaced.
+//! replaced. The functions of each address sampled are kept for the next intervals (up to
+//! [`MAX_ADDRESSES`] addresses, a few MB), so an address is resolved once, not once per stack
+//! and interval.
 
 use std::collections::HashMap;
 use std::io::Write as _;
+use std::sync::Arc;
 #[cfg(any(target_os = "linux", test))]
 use std::time::Instant;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -48,6 +52,10 @@ const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Shared objects a sample is dropped in when its innermost frame is theirs.
 #[cfg(target_os = "linux")]
 const BLOCKLIST: [&str; 4] = ["libc", "libgcc", "pthread", "vdso"];
+
+/// The most addresses whose functions are kept between intervals; past it they are all dropped.
+#[cfg(target_os = "linux")]
+const MAX_ADDRESSES: usize = 1 << 16;
 
 /// What `_APP_RUST_PROFILING_*` ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,9 +171,9 @@ fn label_value(value: &str) -> String {
 /// One function of a sampled stack.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Frame {
-    pub name: String,
+    pub name: Arc<str>,
     /// The source file, empty when the binary has no debug information.
-    pub file: String,
+    pub file: Arc<str>,
     /// The line in `file`, 0 when unknown.
     pub line: u32,
 }
@@ -316,7 +324,11 @@ fn bytes_field(out: &mut Vec<u8>, field: u64, bytes: &[u8]) {
 /// The running profiler. Dropping it stops the sampler; the samples of the interval in progress
 /// are not sent.
 pub struct Profiler {
+    /// The push task.
     task: JoinHandle<()>,
+    /// Held while the profiler runs: dropping it wakes the sampling thread, which stops the
+    /// sampler and ends.
+    _stop: std::sync::mpsc::Sender<()>,
 }
 
 impl Drop for Profiler {
@@ -340,7 +352,7 @@ pub fn start(settings: Option<&Settings>) -> Option<Profiler> {
         interval_s = settings.interval.as_secs(),
         "cpu profiling on"
     );
-    Some(Profiler { task: utopia_async::spawn(run(settings)) })
+    spawn(settings)
 }
 
 /// Lets one warning through per [`WARN_EVERY`] and counts the ones held back.
@@ -363,61 +375,98 @@ impl Throttle {
         self.last = Some(now);
         Some(std::mem::take(&mut self.suppressed))
     }
-}
 
-#[cfg(target_os = "linux")]
-async fn run(settings: Settings) {
-    let client = utopia_client::Client::new().with_timeout(PUSH_TIMEOUT).with_trace_propagation(false);
-    let endpoint = format!("{}/ingest", settings.url);
-    let mut throttle = Throttle::default();
-    let mut warn = |error: &str, what: &'static str| {
-        if let Some(suppressed) = throttle.allow(Instant::now()) {
+    /// Logs `error` as `what`, when [`Throttle::allow`] lets it through.
+    fn warn(&mut self, error: &str, what: &'static str) {
+        if let Some(suppressed) = self.allow(Instant::now()) {
             tracing::warn!(error, suppressed, "{what}");
-        }
-    };
-    let rate = settings.rate;
-    let mut sampler = utopia_async::spawn_blocking(move || Sampler::start(rate)).await.ok();
-    loop {
-        utopia_async::sleep(settings.interval).await;
-        // Stopping, restarting and resolving symbols are blocking work (the first resolution
-        // parses the binary's symbol table).
-        let turn = utopia_async::spawn_blocking(move || {
-            let collected = sampler.map(|sampler| sampler.and_then(Sampler::finish));
-            let next = Sampler::start(rate);
-            (collected.map(|collected| collected.map(|unresolved| unresolved.resolve())), next)
-        });
-        let Ok((collected, next)) = turn.await else { return };
-        sampler = Some(next);
-        let samples = match collected {
-            Some(Ok(samples)) => samples,
-            Some(Err(error)) => {
-                warn(&error, "cpu profiler did not sample");
-                continue;
-            }
-            None => continue,
-        };
-        if samples.stacks.is_empty() {
-            continue;
-        }
-        let until = samples.from + samples.duration;
-        let body = encode(&samples, rate);
-        let sent = client
-            .post(endpoint.as_str())
-            .query(&settings.query(samples.from, until))
-            .header("content-type", "application/octet-stream")
-            .body(body)
-            .send()
-            .await;
-        match sent {
-            Ok(response) if response.status().is_success() => {}
-            Ok(response) => warn(&format!("status {}", response.status().as_u16()), "cpu profile push refused"),
-            Err(error) => warn(&error.to_string(), "cpu profile push failed"),
         }
     }
 }
 
+/// One interval's encoded profile, on its way to Pyroscope.
+#[cfg(target_os = "linux")]
+struct Push {
+    from: SystemTime,
+    until: SystemTime,
+    body: Vec<u8>,
+}
+
+/// Starts the sampling thread and the push task.
+///
+/// Every turn (stopping the sampler, starting the next, resolving and encoding the samples) runs
+/// on one thread that lives as long as the profiler. A blocking-pool thread per turn would do the
+/// same work, but on an idle process the pool retires its thread between turns (tokio keeps one
+/// 10 s), so every turn ran on a new thread: what a turn keeps (the next sampler's table, the
+/// [`Symbols`] it adds) was allocated by a thread that then exited, and mimalloc does not reuse an
+/// exited thread's pages for the next one. Idle pods grew about 15 MiB an hour that way.
+#[cfg(target_os = "linux")]
+fn spawn(settings: Settings) -> Option<Profiler> {
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    // One profile waiting while the last one is sent; a turn finding it still there drops its
+    // own (the push is late, so a newer profile would be too).
+    let (pushes, mut pending) = utopia_async::sync::mpsc::channel::<Push>(1);
+    let (rate, interval) = (settings.rate, settings.interval);
+    let sampling = std::thread::Builder::new().name("cpu-profiler".to_owned()).spawn(move || {
+        let mut throttle = Throttle::default();
+        let mut sampler = Sampler::start(rate);
+        let mut symbols = Symbols::default();
+        // Until the profiler is dropped (its `stop` sender with it).
+        while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(interval) {
+            let collected = sampler.and_then(Sampler::finish);
+            if let Err(std::sync::mpsc::TryRecvError::Disconnected) = stopped.try_recv() {
+                return;
+            }
+            sampler = Sampler::start(rate);
+            let samples = match collected {
+                Ok(unresolved) => unresolved.resolve(&mut symbols),
+                Err(error) => {
+                    throttle.warn(&error, "cpu profiler did not sample");
+                    continue;
+                }
+            };
+            if samples.stacks.is_empty() {
+                continue;
+            }
+            let push =
+                Push { from: samples.from, until: samples.from + samples.duration, body: encode(&samples, rate) };
+            if let Err(utopia_async::sync::mpsc::error::TrySendError::Closed(_)) = pushes.try_send(push) {
+                return;
+            }
+        }
+    });
+    if let Err(error) = sampling {
+        tracing::warn!(%error, "cpu profiler thread did not start: profiling stays off");
+        return None;
+    }
+    let task = utopia_async::spawn(async move {
+        let client = utopia_client::Client::new().with_timeout(PUSH_TIMEOUT).with_trace_propagation(false);
+        let endpoint = format!("{}/ingest", settings.url);
+        let mut throttle = Throttle::default();
+        while let Some(push) = pending.recv().await {
+            let sent = client
+                .post(endpoint.as_str())
+                .query(&settings.query(push.from, push.until))
+                .header("content-type", "application/octet-stream")
+                .body(push.body)
+                .send()
+                .await;
+            match sent {
+                Ok(response) if response.status().is_success() => {}
+                Ok(response) => {
+                    throttle.warn(&format!("status {}", response.status().as_u16()), "cpu profile push refused")
+                }
+                Err(error) => throttle.warn(&error.to_string(), "cpu profile push failed"),
+            }
+        }
+    });
+    Some(Profiler { task, _stop: stop })
+}
+
 #[cfg(not(target_os = "linux"))]
-async fn run(_settings: Settings) {}
+fn spawn(_settings: Settings) -> Option<Profiler> {
+    None
+}
 
 /// The `SIGPROF` sampler while it runs: pprof-rs's handler and `ITIMER_PROF` timer, both
 /// process-wide, so one at a time.
@@ -448,30 +497,88 @@ impl Sampler {
 #[cfg(target_os = "linux")]
 impl Unresolved {
     /// Resolves each address to its functions (several when debug information lists inlined
-    /// ones) from the symbols of the binary and its shared objects. A frame with no symbol is
-    /// left out.
-    fn resolve(self) -> Samples {
+    /// ones) from the symbols of the binary and its shared objects, through `symbols`. A frame
+    /// with no symbol is left out, and so are pprof's signal handler and the frame after it.
+    fn resolve(self, symbols: &mut Symbols) -> Samples {
         let stacks = self
             .0
             .data
             .into_iter()
             .filter(|(_, count)| *count > 0)
-            .map(|(frames, count)| {
-                let frames = pprof::Frames::from(frames)
-                    .frames
-                    .iter()
-                    .flatten()
-                    .map(|symbol| Frame {
-                        name: symbol.name(),
-                        file: symbol.filename.as_ref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
-                        line: symbol.lineno.unwrap_or(0),
-                    })
-                    .collect::<Vec<_>>();
+            .map(|(unresolved, count)| {
+                let mut frames = Vec::new();
+                let mut addresses = unresolved.frames.iter();
+                while let Some(frame) = addresses.next() {
+                    let functions = symbols.functions(frame);
+                    if functions.handler {
+                        addresses.next();
+                        continue;
+                    }
+                    frames.extend(functions.frames.iter().cloned());
+                }
                 Stack { frames, count: count as u64 }
             })
             .filter(|stack| !stack.frames.is_empty())
             .collect();
         Samples { stacks, from: self.0.timing.start_time, duration: self.0.timing.duration }
+    }
+}
+
+/// The functions at one address.
+#[cfg(target_os = "linux")]
+struct Functions {
+    frames: Box<[Frame]>,
+    /// Whether one of them is pprof's `SIGPROF` handler.
+    handler: bool,
+}
+
+/// The functions of the addresses resolved so far, with their names and files shared.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Symbols {
+    addresses: HashMap<usize, Functions>,
+    strings: std::collections::HashSet<Arc<str>>,
+}
+
+#[cfg(target_os = "linux")]
+impl Symbols {
+    /// The functions at `frame`'s address, named as `pprof::Frames` names them.
+    fn functions(&mut self, frame: &backtrace::Frame) -> &Functions {
+        let address = frame.ip() as usize;
+        if self.addresses.len() >= MAX_ADDRESSES && !self.addresses.contains_key(&address) {
+            self.addresses.clear();
+            self.strings.clear();
+        }
+        let strings = &mut self.strings;
+        self.addresses.entry(address).or_insert_with(|| {
+            let mut intern = |string: String| -> Arc<str> {
+                if let Some(known) = strings.get(string.as_str()) {
+                    return known.clone();
+                }
+                let string: Arc<str> = string.into();
+                strings.insert(string.clone());
+                string
+            };
+            let (mut frames, mut handler) = (Vec::new(), false);
+            backtrace::resolve_frame(frame, |symbol| {
+                let symbol = pprof::Symbol {
+                    name: symbol.name().map(|name| name.as_bytes().to_vec()),
+                    addr: None,
+                    lineno: symbol.lineno(),
+                    filename: symbol.filename().map(|file| file.to_owned()),
+                };
+                let name = symbol.name();
+                handler |= matches!(name.as_str(), "perf_signal_handler" | "_perf_signal_handler");
+                frames.push(Frame {
+                    name: intern(name),
+                    file: intern(
+                        symbol.filename.as_ref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
+                    ),
+                    line: symbol.lineno.unwrap_or(0),
+                });
+            });
+            Functions { frames: frames.into_boxed_slice(), handler }
+        })
     }
 }
 
@@ -650,7 +757,7 @@ mod tests {
 
     #[test]
     fn a_profile_lists_each_function_once_and_merges_equal_stacks() {
-        let frame = |name: &str, line: u32| Frame { name: name.to_owned(), file: "src/lib.rs".to_owned(), line };
+        let frame = |name: &str, line: u32| Frame { name: name.into(), file: "src/lib.rs".into(), line };
         let samples = Samples {
             stacks: vec![
                 Stack { frames: vec![frame("leaf", 7), frame("main", 1)], count: 3 },
@@ -708,6 +815,30 @@ mod tests {
         assert_eq!(throttle.allow(start + Duration::from_secs(599)), None);
         assert_eq!(throttle.allow(start + WARN_EVERY), Some(2));
         assert_eq!(throttle.allow(start + WARN_EVERY + Duration::from_secs(1)), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_address_is_resolved_once_with_demangled_names() {
+        let mut captured = Vec::new();
+        backtrace::trace(|frame| {
+            captured.push(frame.clone());
+            true
+        });
+        let mut symbols = Symbols::default();
+        let here = captured
+            .iter()
+            .find(|frame| {
+                symbols.functions(frame).frames.iter().any(|f| f.name.ends_with("resolved_once_with_demangled_names"))
+            })
+            .expect("this test's frame");
+        let functions = symbols.functions(here);
+        assert!(!functions.handler);
+        assert!(functions.frames.iter().all(|f| !f.name.starts_with("_ZN") && !f.name.starts_with("_R")));
+        let name = functions.frames[0].name.clone();
+        let known = symbols.addresses.len();
+        assert!(Arc::ptr_eq(&name, &symbols.functions(here).frames[0].name));
+        assert_eq!(symbols.addresses.len(), known);
     }
 
     #[test]

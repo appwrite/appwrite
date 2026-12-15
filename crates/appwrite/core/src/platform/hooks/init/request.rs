@@ -14,6 +14,9 @@ use crate::platform::hooks::resources::string_param;
 use crate::response::Version;
 use crate::{Result, VERSION};
 
+/// The server's version, parsed once: the response formats before it get the older filters.
+static SERVER_VERSION: std::sync::LazyLock<Option<Version>> = std::sync::LazyLock::new(|| Version::parse(VERSION));
+
 /// The response format (`X-Appwrite-Response-Format`) and the locale.
 pub(in crate::platform) fn formats(context: &mut Context) {
     let state = context.state.clone();
@@ -35,7 +38,7 @@ pub(in crate::platform) fn formats(context: &mut Context) {
                 ),
             ));
         }
-        if f < Version::parse(VERSION).expect("valid version") {
+        if SERVER_VERSION.is_some_and(|server| f < server) {
             context.format = Some(f);
         }
     }
@@ -74,13 +77,23 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
             collection_id: path("collectionId"),
         });
         crate::request::apply(format, &model, &mut params, related).await?;
-        if matches!(context.request.method(), "POST" | "PUT" | "PATCH" | "DELETE") {
-            context.request.set_payload(params);
-        } else {
-            context.request.set_query(params);
+        set_params(context, params);
+    } else if context.format.is_none() && !context.route.namespace.is_empty() {
+        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+        let mut params = context.request.params().clone();
+        if crate::request::unversioned(&model, &mut params) {
+            set_params(context, params);
         }
     }
     Ok(())
+}
+
+fn set_params(context: &mut Context, params: serde_json::Map<String, Value>) {
+    if matches!(context.request.method(), "POST" | "PUT" | "PATCH" | "DELETE") {
+        context.request.set_payload(params);
+    } else {
+        context.request.set_query(params);
+    }
 }
 
 /// Forced HTTPS (`_APP_OPTIONS_FORCE_HTTPS`).

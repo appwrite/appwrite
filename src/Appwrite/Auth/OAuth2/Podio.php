@@ -151,11 +151,7 @@ class Podio extends OAuth2
         $mainMailIndex = \array_search($user['mail'], \array_map(fn ($m) => $m['mail'], $mails));
         $mainMain = $mails[$mainMailIndex];
 
-        if ($mainMain['verified'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($mainMain['verified'] ?? null);
     }
 
     /**

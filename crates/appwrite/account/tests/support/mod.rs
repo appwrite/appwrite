@@ -484,6 +484,7 @@ async fn user_collections(db: &Database) {
                 Attribute::string("token", 512),
                 Attribute::string("code", 64),
                 Attribute::datetime("expire"),
+                filtered("qr", "json"),
             ],
         ),
         ("authenticators", authenticators),
@@ -839,6 +840,8 @@ pub struct Stack {
     pub db: Database,
     pub cache: Arc<CountingCache>,
     pub sent: Arguments,
+    /// The databases' connections, for a second platform over them.
+    pub pools: HashMap<String, Connections>,
 }
 
 pub async fn stack(test: &str, auths: &str) -> Stack {
@@ -856,7 +859,7 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, configure)
         .await
         .module(&appwrite_account::Account);
-    Stack { platform, console, db, cache, sent }
+    Stack { platform, console, db, cache, sent, pools }
 }
 
 /// [`stack`] with the mock OAuth2 provider's routes too.
@@ -871,7 +874,7 @@ pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
         .await
         .module(&appwrite_account::Account)
         .module(&appwrite_account::mock::Mock);
-    Stack { platform, console, db, cache, sent }
+    Stack { platform, console, db, cache, sent, pools }
 }
 
 impl Stack {

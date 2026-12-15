@@ -183,7 +183,6 @@ impl Sql {
     /// The rows of an upsert batch: each document's columns, decorated by
     /// the write hooks, and the sorted union of their columns and the
     /// operators' (the shared part of `executeUpsertBatch()`).
-    #[allow(clippy::type_complexity)]
     fn upsert_rows(
         &self,
         changes: &[Change],
@@ -272,7 +271,10 @@ impl Sql {
     /// `executeUpsertBatch()`: `INSERT ... ON DUPLICATE KEY UPDATE` /
     /// `ON CONFLICT ... DO UPDATE` through the builder (SQLite writes its
     /// own statement).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn execute_upsert_batch(
         &self,
         name: &str,
@@ -391,7 +393,10 @@ impl Sql {
 
     /// `SQLite::executeUpsertBatch()`: `INSERT ... ON CONFLICT (...) DO
     /// UPDATE SET ...` with named bindings.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn sqlite_execute_upsert_batch(
         &self,
         name: &str,

@@ -1,0 +1,216 @@
+---
+layout: post
+title: "How to migrate from Plausible to Appwrite Analytics"
+description: Move from Plausible to Appwrite Analytics step by step. Keep cookieless visitor counting and custom events while adding bot and AI crawler visibility, signed-in user activity, and mobile tracking in the same project as your backend.
+date: 2026-12-07
+cover: /images/blog/migrate-from-plausible-to-appwrite-analytics/cover.avif
+timeToRead: 6
+author: atharva
+category: tutorials
+featured: false
+faqs:
+  - question: "Can Appwrite Analytics import historical data from Plausible?"
+    answer: "No. Appwrite Analytics cannot import historical exports from Plausible. Run both tools side by side for 2 to 4 weeks to build baseline history in Appwrite, and download a CSV ZIP archive from Plausible before removing its script."
+  - question: "Do existing UTM and ref campaign links keep working in Appwrite Analytics?"
+    answer: "Links using utm_source, utm_medium, utm_campaign, utm_content, and utm_term work without edits, and ad click IDs such as gclid, gbraid, wbraid, msclkid, and dclid place visits in the paid channel. Links that use Plausible's ref or source query parameters should switch to utm_source, because Appwrite reads only UTM parameters and falls back to the referrer otherwise."
+  - question: "Why do visitor numbers differ slightly between Plausible and Appwrite Analytics?"
+    answer: "Both tools count cookieless visitors with a daily rotating hash, so daily unique visitor totals land close. Small gaps come from Appwrite displaying bot traffic until the dashboard is filtered to Humans, skipping visitors with Do Not Track enabled by default in the Web SDK, counting each hostname separately, and merging signed-in users across devices when that setting is active."
+  - question: "How much does Appwrite Analytics cost?"
+    answer: "Appwrite Analytics is included in Appwrite plans. Free covers 50K events a month per organization with 30 days of history. Start covers 50K events a month per project and Pro covers 100K events a month per project, both with 90 days of history and $3 per additional 100K events, while Enterprise supports custom retention."
+---
+
+Teams often choose Plausible for simple, cookieless web metrics, then run into plan and maintenance limits as a product grows. Plausible Cloud has no free tier after its 30-day trial, and custom properties, funnels, ecommerce revenue goals, and the Stats API all sit on the Business plan. Self-hosting Plausible Community Edition (CE) requires maintaining Docker, PostgreSQL, and ClickHouse, and leaves out features like funnels, ecommerce revenue goals, and data center IP bot filtering.
+
+Plausible also leaves gaps once analytics needs to work with the rest of an application. It filters bots out silently, keeping AI crawlers and agents reading a site invisible. It offers no official mobile SDKs, does not identify signed-in users, and stays separate from the backend, hosting, and firewall behind an app.
+
+Moving to Appwrite Analytics preserves the same cookieless foundation. Both tools count visitors with a daily-rotating one-way hash and end a visit after 30 minutes of inactivity, with no cookies or browser storage. Most of the migration comes down to porting custom events (application actions recorded explicitly alongside automatic pageviews) and running both trackers side by side for 2 to 4 weeks before retiring Plausible.
+
+# How Appwrite Analytics and Plausible compare
+
+![The Appwrite logo and the Plausible logo side by side with "vs" between them](/images/blog/migrate-from-plausible-to-appwrite-analytics/appwrite-vs-plausible.avif)
+
+Appwrite tracks each website or app as a property and never stores visitor IP addresses with events. Read [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite) for the full design.
+
+| | Appwrite Analytics | Plausible |
+| --- | --- | --- |
+| Cookies and visitor IDs | Cookieless daily-rotating hash; honors Do Not Track by default in the Web SDK | Cookieless daily-rotating hash |
+| Bots and AI traffic | Bots, AI crawlers, and AI assistants labeled by name and category, with a separate `ai` channel for AI referrals | Filtered out and not reported (CE checks user agent and referrer spam only) |
+| Signed-in users | Optional **Identify signed-in users** setting via Appwrite Auth; stores only the user ID | Not identified |
+| Mobile apps | Appwrite's SDKs for Android, Apple, Flutter, and React Native track screens and events | Events API or community-made SDKs |
+| Custom properties | Every plan, up to 16 key-value pairs per event | Business plan, up to 30 per event |
+| Analysis | One dashboard with filters, saved views, comparisons, chart notes, PDF and CSV export, and a metrics API via API key | Dashboard, segments, funnels, revenue goals, and Stats API (Business; funnels and revenue goals absent in CE) |
+| Where it lives | Same project as Auth, Databases, Functions, Sites, and Firewall | Standalone on Plausible Cloud or self-hosted CE with PostgreSQL and ClickHouse |
+| History | 30 days on Free, 90 days on Start and Pro, custom on Enterprise | No retention limit on paid plans |
+| Price | Included in Appwrite plans: Free covers 50K events/month per organization; Start covers 50K and Pro covers 100K per project, then $3 per additional 100K events | 30-day trial, then from $9/month for 10K pageviews |
+
+# Add Appwrite next to the Plausible script
+
+![The Install tracking screen in the Appwrite Console confirming that the first pageview event arrived](/images/blog/migrate-from-plausible-to-appwrite-analytics/install-tracking.avif)
+
+Open **Analytics** in the Appwrite Console, create a Web property, and copy its property ID using the [website setup guide](/blog/post/add-appwrite-analytics-to-your-website). Register the site's hostname as a Web app under **Apps** in the same project, including `localhost` while developing, because Appwrite rejects browser events from unregistered hostnames with a `403` response. Add the tracker tag to `<head>` alongside Plausible and keep both running for 2 to 4 weeks before removing the old script.
+
+```html
+<script defer src="https://sdk.appwrite.io/web/29.4.0/tracker.js"
+        data-endpoint="https://<REGION>.cloud.appwrite.io/v1"
+        data-project="<PROJECT_ID>"
+        data-property="<PROPERTY_ID>"></script>
+```
+
+Sites built with a JavaScript framework and a build step (React, Next.js, Vue, SvelteKit, and similar) can install the Appwrite Web SDK from npm instead of adding the script tag:
+
+```sh
+npm install appwrite
+```
+
+Connect to the Appwrite project, point at the property, and call `start()` to begin tracking pageviews (including route changes in single-page apps), outbound link clicks, scroll depth, and time on page:
+
+```client-web
+import { Client, Analytics, Tracking } from 'appwrite';
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>');
+
+const tracking = new Tracking(new Analytics(client), '<PROPERTY_ID>');
+tracking.start();
+```
+
+Create one tracker per page load and start it once. In frameworks that render on the server, run this code in the browser only, for example in a component that mounts once at the root of the app.
+
+Sites on Appwrite Sites need no code changes: turn on **Web analytics** in the site's settings and Appwrite adds the tracker on production domains. Leave Plausible's current per-site snippet and inline `plausible.init()` block (or the older `data-domain` tag) in place until the parallel run finishes.
+
+# Map Plausible's optional measurements
+
+![Plausible's Script installation screen showing the per-site snippet and Optional measurements checkboxes for Outbound links, File downloads, and Form submissions](/images/blog/migrate-from-plausible-to-appwrite-analytics/plausible-snippet.avif)
+
+Plausible configures extra browser tracking through the **Optional measurements** checkboxes on its installation screen. Most of those behaviors run automatically in Appwrite, while two move to a flag or an explicit event.
+
+- **Pageviews and single-page apps:** Appwrite records pageviews on load, on client-side route changes (History API), and on hash changes automatically. Unlike Plausible's `hashBasedRouting: true` option, hash routes need no extra configuration.
+- **Outbound links:** Plausible's **Outbound Link: Click** goal maps to Appwrite's automatic `outbound_link` event with `hostname` and `href` props (key-value string pairs attached to an event for extra context). Links between subdomains of the same domain do not count as outbound.
+- **File downloads:** Plausible's **File Download** goal maps to Appwrite's `file_download` event (`filename`, `extension`, and `href` props). Download tracking starts off by default; turn it on with `data-track-downloads="true"` on the script tag or by calling `tracking.enableAutoDownloadTracking()` in the Web SDK.
+- **Form submissions:** Plausible tracks forms automatically. In Appwrite, send a custom event from the form's submit handler.
+- **404 pages:** Replace `plausible('404')` on error pages with a custom event such as `page_not_found`.
+- **Scroll depth and engagement:** Appwrite sends `scroll_depth` and `engagement_time` automatically, covering Plausible's scroll depth and time-on-page metrics.
+
+# Port goals and custom events
+
+![Plausible's Goals settings page listing Newsletter Signup, Purchase, Checkout Started, Add to Cart, Form: Submission, File Download, Outbound Link: Click, and 404 as custom events](/images/blog/migrate-from-plausible-to-appwrite-analytics/plausible-goals.avif)
+
+Plausible requires adding each custom event as a goal in site settings before it appears on the dashboard. Appwrite skips goal registration: any event name sent through `track()` appears automatically in the **Custom events** card (see [Track custom events](/docs/products/analytics/custom-events)). Start from an existing Plausible event call:
+
+```js
+plausible('Purchase', {
+    props: { product: 'merino-hoodie', payment: 'card' },
+});
+```
+
+Send the equivalent event to Appwrite Analytics with `tracking.track()`:
+
+```client-web
+tracking.track('purchase_completed', {
+    props: { product: 'merino-hoodie', payment: 'card' },
+});
+```
+
+Plausible's tagged CSS classes (`plausible-event-name=Signup` and `plausible-event-<prop>=<value>`) have no Appwrite equivalent, so send those events from a click handler instead. When using the script tag, Appwrite exposes the tracker on `window.__appwriteTracker`:
+
+```html
+<button id="signup">Start free trial</button>
+<script>
+    document.getElementById('signup').addEventListener('click', () => {
+        window.__appwriteTracker.track('signup_clicked', {
+            props: { plan: 'starter' },
+        });
+    });
+</script>
+```
+
+- **Revenue goals:** Plausible's Business plan sums amounts in revenue goals (not included in CE). Appwrite ranks prop values by count and never sums them, so store order amounts in your database (such as Appwrite Databases) and pass the product or plan name as a prop.
+- **Name and prop limits:** Appwrite event names take 1 to 64 characters. Each event accepts up to 16 string key-value prop pairs, with values up to 255 characters.
+- **Non-interactive events:** Both tools support `interactive: false`. Passing `interactive: false` in Appwrite keeps the event from ending a visit's bounce.
+
+# Keep campaign links working
+
+![The Traffic sources card in Appwrite Analytics on the UTM campaigns tab listing campaigns by unique visitors](/images/blog/migrate-from-plausible-to-appwrite-analytics/campaigns.avif)
+
+Existing UTM links work without changes. Appwrite reads `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, and `utm_term` from landing URLs and displays results under **Campaigns** in the **Traffic sources** card. Visits carrying ad click IDs (`gclid`, `gbraid`, `wbraid`, `msclkid`, or `dclid`) land in Appwrite's `paid` channel (Plausible reads `gclid` and `msclkid`).
+
+Plausible also reads `ref` and `source` query parameters as the traffic source, such as `?ref=producthunt`. Appwrite reads only UTM parameters, so update those links to `utm_source` (for example, `?utm_source=producthunt`); otherwise Appwrite attributes the visit from its referrer.
+
+# Replace the Events API with server events
+
+![The Create API key panel in the Appwrite Console with the analytics.write scope selected](/images/blog/migrate-from-plausible-to-appwrite-analytics/api-key.avif)
+
+Plausible's Events API accepts unauthenticated `POST /api/event` requests and identifies visitors from the `User-Agent` and `X-Forwarded-For` headers. Appwrite browser events still need no API key, while server events require an API key with the `analytics.write` scope. Pass the visitor's `ip` and `userAgent` to join a server event to their browser visit, or pass `userId` to attribute it to one of your users (see [Track events from your server](/docs/products/analytics/server-side)).
+
+```server-nodejs
+import { Client, Analytics } from 'node-appwrite';
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey(process.env.APPWRITE_API_KEY);
+
+const analytics = new Analytics(client);
+
+await analytics.createEvent({
+    propertyId: '<PROPERTY_ID>',
+    name: 'purchase_completed',
+    url: 'https://example.com/checkout',
+    ip: '<VISITOR_IP>',
+    userAgent: '<VISITOR_USER_AGENT>',
+    props: ['product', 'merino-hoodie', 'payment', 'card'],
+});
+```
+
+Server SDKs accept `props` as a flat list of keys and values. To replace Plausible's Stats API v2 (Business plan) for reports in your own code, query Appwrite's `listMetrics` endpoint with an `analytics.read` API key; it returns visitors, visits, and other metrics broken down by things like country or channel (see [Metrics](/docs/products/analytics/metrics)).
+
+# Identify signed-in users
+
+![The Analytics tab of a user in Appwrite Auth showing events, visits, views, active days, and properties used over the last 30 days](/images/blog/migrate-from-plausible-to-appwrite-analytics/user-analytics.avif)
+
+Plausible does not tie visits to authenticated accounts. Turn on **Identify signed-in users** in the property's **Settings** tab so events from signed-in Appwrite Auth sessions include the user's ID. One person browsing on a phone and a laptop on the same day counts as a single visitor.
+
+Appwrite stores only the user ID, never an email address or name. Each account in **Auth** gains an **Analytics** tab showing that user's events, visits, views, active days, and properties used over the last 30 days.
+
+# See the bots and AI agents Plausible filtered out
+
+![The AI agents and crawlers card in Appwrite Analytics listing bots by name next to the Technology card](/images/blog/migrate-from-plausible-to-appwrite-analytics/technology-bots.avif)
+
+Plausible strips bots before writing reports, leaving bots, AI crawlers, and AI agents invisible. Appwrite identifies automated traffic by user agent, referrer spam domains, and datacenter networks, then labels categories including AI crawlers (such as GPTBot, ClaudeBot, and PerplexityBot), AI assistants (ChatGPT User, Claude User, and Perplexity User), search crawlers, social previews, and site monitors (see [Bots and AI traffic](/docs/products/analytics/bots)).
+
+Visitors who click through from an AI assistant appear in the `ai` channel, and events from datacenter networks do not count toward the plan's event limit. On a property linked to an Appwrite Site, right-click any bot name and select **Create firewall rule** to block it with Appwrite Firewall.
+
+# Why the numbers won't match exactly
+
+![The Traffic sources card on the Channels tab next to the Humans vs bots card in Appwrite Analytics](/images/blog/migrate-from-plausible-to-appwrite-analytics/traffic-sources.avif)
+
+Because both tools rely on a cookieless daily-rotating hash, daily unique visitor counts should land close during the parallel run. Five measurement differences account for the remaining gap:
+
+- **Bots:** Plausible removes bots before reporting. Appwrite shows bots on the dashboard, and top-line metrics include them until filtered to **Humans**.
+- **Bounce rate:** Plausible counts a visit as a bounce unless it has more than one pageview or a custom event. Appwrite also marks a visit as engaged after 10 seconds between its first and last event, so Appwrite's bounce rate usually reads lower.
+- **Do Not Track:** The Appwrite Web SDK skips visitors who enable Do Not Track by default.
+- **Signed-in users:** With **Identify signed-in users** enabled, one person visiting across multiple devices counts once that day in Appwrite.
+- **Hostnames:** Appwrite counts each hostname independently, so `example.com` and `docs.example.com` record separate visitors.
+
+# Export Plausible data, remove the script, and mark the switch
+
+![Plausible's Imports & exports settings showing the Export data panel with a prepared acme_store_20261207.zip archive ready to download](/images/blog/migrate-from-plausible-to-appwrite-analytics/plausible-export.avif)
+
+Appwrite cannot import historical Plausible data, so save a copy before removing the script. In Plausible, open **Site settings > Imports & exports > Export data** and select **Prepare download** to build a ZIP archive with one CSV per report (visitors, sources, pages, entry and exit pages, locations, devices, browsers, operating systems, custom events, and custom props), recorded as one row per item per day across all data to date. On Plausible Cloud, that export omits data previously imported into Plausible. Going forward, the Appwrite dashboard also exports PDF reports and CSV data.
+
+After 2 to 4 weeks of side-by-side data, remove both Plausible script tags (or the legacy `data-domain` tag) and any remaining `plausible(...)` calls. On the cutover day, select **Add note** on the Appwrite chart to mark the switch so everyone on the team sees where Plausible data ends.
+
+# Conclusion
+
+Moving from Plausible to Appwrite Analytics preserves cookieless measurement while bringing web traffic, mobile tracking, bot and AI crawler visibility, and signed-in user activity into the same project as your backend. Running both tools side by side for a few weeks builds reliable baselines before retiring the old snippet. Bring any migration questions to the [Appwrite Discord](https://appwrite.io/discord).
+
+# Resources
+
+- [Introducing Appwrite Analytics](/blog/post/introducing-appwrite-analytics)
+- [How to add Appwrite Analytics to your website](/blog/post/add-appwrite-analytics-to-your-website)
+- [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite)
+- [How to migrate from Google Analytics 4 to Appwrite Analytics](/blog/post/migrate-from-google-analytics-to-appwrite-analytics)
+- [Track custom events](/docs/products/analytics/custom-events)
+- [Track events from your server](/docs/products/analytics/server-side)
+- [Bots and AI traffic](/docs/products/analytics/bots)

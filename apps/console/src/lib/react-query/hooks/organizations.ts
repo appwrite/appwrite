@@ -13,7 +13,7 @@ import {
   queryOptions,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Query, ID, type Models } from '@appwrite.io/console'
 import {
@@ -63,6 +63,7 @@ import {
 } from './constants'
 import {
   applyScreenshotModeOrganizationName,
+  isScreenshotModeActive,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
 
@@ -139,10 +140,6 @@ export async function resolveProjectTeamIdFromConsole(
   if (!projectId) return null
   try {
     const orgs = await fetchOrganizations()
-    const { listConsoleProjects } = await import(
-      '@/lib/appwrite/console-projects'
-    )
-    const { Query } = await import('@appwrite.io/console')
     for (const org of orgs.teams ?? []) {
       try {
         const list = await listConsoleProjects({
@@ -406,16 +403,7 @@ export async function fetchOrganizationScopes(
     return { roles: [...DEFAULT_ROLES], scopes: [...DEFAULT_SCOPES] }
   }
   try {
-    const orgService = sdk.forConsole.organizations as unknown as {
-      getScopes?(params: {
-        organizationId: string
-        projectId?: string
-      }): Promise<{ roles?: string[]; scopes?: string[] }>
-    }
-    if (typeof orgService.getScopes !== 'function') {
-      return { roles: [...DEFAULT_ROLES], scopes: [...DEFAULT_SCOPES] }
-    }
-    const response = await orgService.getScopes({
+    const response = await sdk.forConsole.organizations.getScopes({
       organizationId,
       ...(projectId ? { projectId } : {}),
     })
@@ -601,6 +589,9 @@ export function organizationInvoiceQueryOptions(
     retry: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    // Outlive the billing loader: the client's gcTime of 0 would drop it
+    // before the page mounts, and the plan card would grow when it refetched.
+    gcTime: organizationId && invoiceId ? 5 * 60 * 1000 : 0,
   })
 }
 
@@ -650,6 +641,7 @@ export function organizationBillingAggregationQueryOptions(
     retry: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    gcTime: organizationId && aggregationId ? 5 * 60 * 1000 : 0,
   })
 }
 
@@ -788,26 +780,11 @@ export async function fetchBillingAddress(billingAddressId: string) {
  */
 export async function fetchBillingPlans() {
   try {
-    // Use console service to fetch plans
-    // Console service exposes getPlans() (not plans()) - SDK types may not include it in all builds
-    const consoleService = sdk.forConsole.console as unknown as {
-      getPlans(): Promise<{ plans: unknown[]; total: number }>
-      getPlan(params: { planId: string }): Promise<unknown>
-    }
+    const consoleService = sdk.forConsole.console
     const response = await consoleService.getPlans()
-
-    // Transform array response to object format keyed by plan $id
-    // Response format: { total: number, plans: BillingPlan[] }
-    // We need: { plans: { [planId]: planData } }
     const plansObject: Record<string, Models.BillingPlan> = {}
-
-    if (response.plans && Array.isArray(response.plans)) {
-      response.plans.forEach((plan: unknown) => {
-        const p = plan as Models.BillingPlan
-        if (p.$id) {
-          plansObject[p.$id] = p
-        }
-      })
+    for (const plan of response.plans) {
+      if (plan.$id) plansObject[plan.$id] = plan
     }
 
     // The API gates Start by request IP, so the debug country mock adds it back.
@@ -816,9 +793,9 @@ export async function fetchBillingPlans() {
       isStartPlanEligibleCountry(readMockLocaleCountryCookie()) &&
       !plansObject[START_PLAN_ID]
     ) {
-      const startPlan = (await consoleService
+      const startPlan = await consoleService
         .getPlan({ planId: START_PLAN_ID })
-        .catch(() => null)) as Models.BillingPlan | null
+        .catch(() => null)
       if (startPlan?.$id) {
         plansObject[startPlan.$id] = startPlan
         total += 1
@@ -1227,21 +1204,6 @@ export async function updateOrganizationBillingAddress(params: {
   })
 }
 
-/** Plan methods the generated Console SDK does not declare. */
-type BillingService = {
-  updatePlan?: (...args: unknown[]) => Promise<Models.Organization>
-  updateSelectedProjects?: (
-    organizationId: string,
-    projectIds: string[],
-  ) => Promise<Models.Organization>
-}
-
-/**
- * Mutation function to update organization billing plan
- *
- * @param params - Plan update parameters
- * @returns Updated organization or error response
- */
 export async function updateOrganizationPlan(params: {
   organizationId: string
   billingPlan: BillingPlanTierType
@@ -1252,69 +1214,10 @@ export async function updateOrganizationPlan(params: {
   budget?: number
   taxId?: string | null
 }) {
-  try {
-    // Try billing service first (if it exists)
-    const billing = (sdk.forConsole as { billing?: BillingService }).billing
-    if (billing?.updatePlan) {
-      return await billing.updatePlan(
-        params.organizationId,
-        params.billingPlan,
-        params.paymentMethodId,
-        params.billingAddressId,
-        params.couponId,
-        params.invites,
-        params.budget,
-        params.taxId,
-      )
-    }
-    // Fallback to organizations service
-    return await sdk.forConsole.organizations.updatePlan({
-      organizationId: params.organizationId,
-      billingPlan: params.billingPlan,
-      paymentMethodId: params.paymentMethodId,
-      billingAddressId: params.billingAddressId,
-      couponId: params.couponId,
-      invites: params.invites,
-      budget: params.budget,
-      taxId: params.taxId || undefined,
-    })
-  } catch (error) {
-    throw error
-  }
-}
-
-/**
- * Mutation function to update selected projects for an organization
- *
- * @param organizationId - The organization ID
- * @param projectIds - Array of project IDs to keep
- * @returns Updated organization
- */
-export async function updateSelectedProjects(
-  organizationId: string,
-  projectIds: string[],
-) {
-  if (!organizationId) {
-    throw new Error('Organization ID is required')
-  }
-  try {
-    // Try billing service first (if it exists)
-    const billing = (sdk.forConsole as { billing?: BillingService }).billing
-    if (billing?.updateSelectedProjects) {
-      return await billing.updateSelectedProjects(organizationId, projectIds)
-    }
-    // Fallback to organizations service
-    const organizations = sdk.forConsole.organizations as BillingService
-    if (organizations.updateSelectedProjects) {
-      return await organizations.updateSelectedProjects(
-        organizationId,
-        projectIds,
-      )
-    }
-    throw new Error('updateSelectedProjects method not available')
-  } catch (error) {
-    throw error
-  }
+  return sdk.forConsole.organizations.updatePlan({
+    ...params,
+    taxId: params.taxId || undefined,
+  })
 }
 
 /**
@@ -1331,7 +1234,10 @@ export async function validateOrganization(
   if (!organizationId) {
     throw new Error('Organization ID is required')
   }
-  return sdk.forConsole.organizations.validatePayment(organizationId, invites)
+  return sdk.forConsole.organizations.validatePayment({
+    organizationId,
+    invites,
+  })
 }
 
 /**
@@ -1346,18 +1252,32 @@ export async function createDowngradeFeedback(params: {
   message: string
   fromPlanId: string
   toPlanId: string
+  /** Likelihood to recommend Appwrite, 1 to 5, null when skipped. */
+  score: number | null
 }) {
   if (!params.organizationId) {
     throw new Error('Organization ID is required')
   }
+  // Called directly: `score` is not in a released Console SDK yet.
+  const client = sdk.forConsole.client
   try {
-    return await sdk.forConsole.organizations.createDowngradeFeedback({
-      organizationId: params.organizationId,
-      reason: params.reason,
-      message: params.message,
-      fromPlanId: params.fromPlanId,
-      toPlanId: params.toPlanId,
-    })
+    return await client.call(
+      'post',
+      new URL(
+        `${client.config.endpoint}/organizations/${encodeURIComponent(params.organizationId)}/feedbacks/downgrade`,
+      ),
+      {
+        'X-Appwrite-Project': client.config.project,
+        'content-type': 'application/json',
+      },
+      {
+        reason: params.reason,
+        message: params.message,
+        fromPlanId: params.fromPlanId,
+        toPlanId: params.toPlanId,
+        ...(params.score === null ? {} : { score: params.score }),
+      },
+    )
   } catch {
     // Don't throw - feedback is optional
   }
@@ -1940,13 +1860,11 @@ export function useOrganizations() {
     refetch,
   } = useQuery(organizationsQueryOptions())
   const { plans: billingPlans } = useBillingPlans()
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
 
   // Map the API response to our Organization type
   const organizations = useMemo(() => {
@@ -1962,7 +1880,7 @@ export function useOrganizations() {
         billingPlanDowngrade?: unknown
         status?: string
       }
-      const mocked = applyScreenshotModeOrganizationName(o)
+      const mocked = screenshotMode ? applyScreenshotModeOrganizationName(o) : o
       const plan = resolveOrganizationCanonicalPlan({
         billingPlan: o.billingPlan,
         billingPlanId: o.billingPlanId,
@@ -1982,7 +1900,7 @@ export function useOrganizations() {
         billingPlanDowngrade: o.billingPlanDowngrade,
       }
     }) as Organization[]
-  }, [organizationsData, screenshotModeEpoch, billingPlans])
+  }, [organizationsData, screenshotMode, billingPlans])
 
   return {
     organizations,
@@ -2025,13 +1943,11 @@ export function useOrganizationById(orgId: string | null | undefined) {
     refetch,
   } = useQuery(organizationQueryOptions(orgId))
   const { plans: billingPlans } = useBillingPlans()
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
 
   // Map the API response to include plan information
   const organization = useMemo(() => {
@@ -2043,7 +1959,9 @@ export function useOrganizationById(orgId: string | null | undefined) {
       plans: billingPlans,
     })
     const planName = plan
-    const mocked = applyScreenshotModeOrganizationName(orgData)
+    const mocked = screenshotMode
+      ? applyScreenshotModeOrganizationName(orgData)
+      : orgData
 
     return {
       ...mocked,
@@ -2051,7 +1969,7 @@ export function useOrganizationById(orgId: string | null | undefined) {
       planName,
       billingPlan: orgData.billingPlan,
     }
-  }, [orgData, screenshotModeEpoch, billingPlans])
+  }, [orgData, screenshotMode, billingPlans])
 
   return {
     organization,
@@ -2258,6 +2176,7 @@ export function paymentMethodsQueryOptions() {
     refetchOnMount: false, // Data is prefetched in route loader, no need to refetch on mount
     refetchOnWindowFocus: false, // Prevent refetch when switching tabs/windows
     refetchOnReconnect: false, // Prevent refetch on network reconnect
+    gcTime: 5 * 60 * 1000,
   })
 }
 
@@ -2275,6 +2194,7 @@ export function billingAddressesQueryOptions() {
     refetchOnMount: false, // Data is prefetched in route loader, no need to refetch on mount
     refetchOnWindowFocus: false, // Prevent refetch when switching tabs/windows
     refetchOnReconnect: false, // Prevent refetch on network reconnect
+    gcTime: 5 * 60 * 1000,
   })
 }
 
@@ -2371,6 +2291,32 @@ export function billingAddressQueryOptions(
     refetchOnReconnect: false, // Prevent refetch on network reconnect
     // Don't keep disabled queries in cache
     gcTime: billingAddressId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/**
+ * Query options for an organization's billing address (org-scoped, so every
+ * member reads it, not only the card owner it was copied for).
+ */
+export function organizationBillingAddressQueryOptions(
+  organizationId: string | null | undefined,
+  billingAddressId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: [
+      'billing-address',
+      'organization',
+      organizationId,
+      billingAddressId,
+    ],
+    queryFn: () =>
+      sdk.forConsole.organizations.getBillingAddress({
+        organizationId: organizationId!,
+        billingAddressId: billingAddressId!,
+      }),
+    enabled: !!organizationId && !!billingAddressId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
   })
 }
 
@@ -3249,7 +3195,8 @@ export function useUpdateOrganizationPlan() {
       if (
         !data ||
         typeof data !== 'object' ||
-        typeof (data as { $id?: unknown }).$id !== 'string'
+        !('$id' in data) ||
+        typeof data.$id !== 'string'
       ) {
         return
       }
@@ -3261,31 +3208,6 @@ export function useUpdateOrganizationPlan() {
       })
       queryClient.invalidateQueries({
         queryKey: ['organizations', 'console'],
-      })
-    },
-  })
-}
-
-/**
- * Hook to update selected projects for an organization
- *
- * @returns Mutation object with mutate function
- */
-export function useUpdateSelectedProjects() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      organizationId,
-      projectIds,
-    }: {
-      organizationId: string
-      projectIds: string[]
-    }) => updateSelectedProjects(organizationId, projectIds),
-    onSuccess: (_, variables) => {
-      // Invalidate organization query
-      queryClient.invalidateQueries({
-        queryKey: ['organization', variables.organizationId],
       })
     },
   })

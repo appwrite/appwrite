@@ -672,6 +672,15 @@ impl Rig {
         points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
+    /// The writes `counter` (`shadow.dry_run.results` or `rust.writes.results`) counted under `result`.
+    fn results(&self, counter: &str, result: &str) -> f64 {
+        let points = self.metrics.points(Kind::Counter, counter).unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            point.attributes.iter().any(|(name, value)| name == "result" && *value == result.into())
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
     async fn rows(&self) -> String {
         rows(&self.platform_db, &self.project_db).await
     }
@@ -851,6 +860,23 @@ fn job<'a>(envelope: &'a Json, queue: &str) -> &'a Json {
         .find(|j| j["queue"] == queue)
         .map(|j| &j["payload"])
         .unwrap_or_else(|| panic!("no {queue} job in {}", envelope["effects"]["queues"]))
+}
+
+#[utopia_async::test]
+async fn a_jwt_fills_the_users_cache_entry_as_php_s_read_does() {
+    let rig = Rig::new("jwt_cache").await;
+    let body = r#"{"sessionId":"recent()","duration":600}"#;
+    let hit = |rig: &Rig| rig.cache.hits.lock().unwrap().iter().any(|key| key.contains("u2"));
+
+    // Test for SUCCESS
+    let (status, answer, _, purges) = rig.live("POST", "/v1/users/u2/jwts", body).await;
+    assert_eq!(status, 201, "{answer}");
+    assert!(!purges.iter().any(|key| key.contains("u2")), "{purges:?}");
+    assert!(!hit(&rig), "the first JWT found the user cached");
+    let (status, answer, _, _) = rig.live("POST", "/v1/users/u2/jwts", body).await;
+    assert_eq!(status, 201, "{answer}");
+    assert!(hit(&rig), "the second JWT read the user from the database again");
+    rig.done();
 }
 
 #[utopia_async::test]
@@ -1049,6 +1075,8 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     rig.assert_untouched(&untouched).await;
     let outcomes = ["ran", "forbidden", "refused", "skewed", "invalid", "live"];
     assert_eq!(outcomes.map(|outcome| rig.dry_runs(outcome)), [2.0, 4.0, 2.0, 2.0, 4.0, 0.0]);
+    let results = ["success", "refused", "conflict", "validation", "error"];
+    assert_eq!(results.map(|result| rig.results("shadow.dry_run.results", result)), [2.0, 0.0, 0.0, 0.0, 0.0]);
     // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
     // it carries, and nothing is written, cached, queued or counted against a rate limit.
     settle().await;
@@ -1083,6 +1111,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert_ne!(rig.rows().await, untouched.0, "the live write wrote nothing");
+    assert_eq!(results.map(|result| rig.results("rust.writes.results", result)), [1.0, 0.0, 0.0, 0.0, 0.0]);
     // The live requests' background work is over once the stores stop changing.
     let mut untouched = rig.stores().await;
     for _ in 0..20 {
@@ -1179,8 +1208,29 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     rig.done();
 }
 
+/// The log lines written while it is the subscriber's writer.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[utopia_async::test]
 async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_that_are_gone() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    // For the process: another test's thread may reach the log line first, and a thread without
+    // a subscriber would turn it off for all of them.
+    tracing::subscriber::set_global_default(subscriber).unwrap();
     let rig = Rig::new("create-delete").await;
     let create = r#"{"userId":"unique()","email":"bob@example.com","name":"Bob"}"#;
 
@@ -1195,6 +1245,10 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     // Run again over what PHP left, the create finds the user it made.
     let (status, body) = send(&rig.shadowed, "POST", "/v1/users", &replay_body(create, &json!({}), &[]), &REPLAY).await;
     assert_eq!(status, 409, "{body}");
+    let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    let ended: Vec<&str> = logged.lines().filter(|line| line.contains("shadow dry run ended")).collect();
+    let refused = |line: &&str| line.contains("status=409") && line.contains("error=\"user_already_exists\"");
+    assert!(ended.iter().any(refused), "{ended:?}");
 
     // Told that neither document existed, and the ids PHP generated, it answers as PHP did.
     let absent = json!({ "users": { user_id.as_str(): null }, "targets": { target_id.as_str(): null } });
@@ -1270,6 +1324,21 @@ async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_
     let (status, body, _, _) = rig.live("PATCH", "/v1/users/u2/mfa", r#"{"mfa":false}"#).await;
     assert_eq!(status, 200, "{body}");
     assert!(effects(&rig.live_redis).contains(&"PUBLISH mqtt".to_owned()), "{:?}", effects(&rig.live_redis));
+    rig.done();
+}
+
+#[utopia_async::test]
+async fn a_key_s_audit_names_the_user_agent_it_forwards() {
+    let rig = Rig::new("audit-user-agent").await;
+    let agents = [("user-agent", "server-sdk"), ("x-forwarded-user-agent", "Mozilla/5.0")];
+
+    let before = rig.live_jobs.jobs().len();
+    let (status, body) = send(&rig.live, "PUT", "/v1/users/u1/labels", r#"{"labels":["vip"]}"#, &agents).await;
+    settle().await;
+    assert_eq!(status, 200, "{body}");
+    let jobs = rig.live_jobs.jobs().split_off(before);
+    let audit = &jobs.iter().find(|(queue, _)| queue == "v1-audits").unwrap().1;
+    assert_eq!(audit["userAgent"], "Mozilla/5.0");
     rig.done();
 }
 

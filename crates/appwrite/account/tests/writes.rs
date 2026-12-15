@@ -36,10 +36,11 @@ async fn the_name_is_updated() {
     assert_eq!(audits[0]["hostname"], "localhost");
     assert!(audits[0].get("payload").is_none(), "{}", audits[0]);
 
-    // The same name again still moves `$updatedAt`, as PHP's update does.
+    // The same name again changes nothing, so `$updatedAt` stays, as PHP's
+    // update does since utopia-php/database 10.4.1.
     let same = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "Ada L."})).await;
     assert_eq!(same.status, 200, "{}", same.body);
-    assert_ne!(same.body["$updatedAt"], answer.body["$updatedAt"]);
+    assert_eq!(same.body["$updatedAt"], answer.body["$updatedAt"]);
     assert_eq!((stack.events().await.len(), stack.audits().await.len()), (1, 1));
 
     // FAILURE: the validator's errors, a guest and an impersonator.

@@ -14,7 +14,9 @@ use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::database::Hook;
 use utopia_database::event::Domain;
 use utopia_database::hook::Lifecycle;
+use utopia_database::hook::relationships::Relationships;
 use utopia_database::query::Query;
+use utopia_database::relationship::Relationship;
 use utopia_database::value::{Array, ArrayKey, Value, to_text};
 use utopia_database::{Attribute, Authorization, Collection, Database, Document, Error, PermissionType};
 
@@ -255,4 +257,33 @@ async fn the_hooks_error_rolls_each_write_back_with_what_the_hook_wrote() {
     {
         assert_eq!(value(&db, id).await, stored, "{id}");
     }
+}
+
+/// A document a write creates through a relationship is written silently, yet the hook is still
+/// handed its event in the write's transaction, as PHP's Cloud database records it.
+#[utopia_async::test]
+async fn a_nested_relationship_write_hands_its_event_to_the_hook() {
+    let (db, outbox, after) = setup().await;
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::new(true)))).unwrap();
+    db.create_collection(Collection::create("p", "p", vec![], vec![], None, false, Array::new()).unwrap())
+        .await
+        .unwrap();
+    db.create_relationship("p", Relationship::many_to_one("t").key("child")).await.unwrap();
+
+    let child = doc(vec![("$id", Value::from("n")), ("v", Value::Int(7))]);
+    db.create_document("p", doc(vec![("$id", Value::from("q")), ("child", Value::from(child))])).await.unwrap();
+
+    let expected = entries(&[("create", &["n"])]);
+    assert_eq!(*outbox.handed.lock().unwrap(), expected);
+    assert_eq!(logged(&db).await, expected, "what the hook wrote committed with the write");
+    assert!(after.0.lock().unwrap().is_empty(), "a hook outside the transaction stays silenced");
+    assert_eq!(value(&db, "n").await, Some(7));
+
+    outbox.fail.store(true, Ordering::SeqCst);
+    let child = doc(vec![("$id", Value::from("m")), ("v", Value::Int(8))]);
+    assert!(
+        db.create_document("p", doc(vec![("$id", Value::from("r")), ("child", Value::from(child))])).await.is_err()
+    );
+    assert_eq!(value(&db, "m").await, None, "the hook's error rolled the nested write back");
+    assert_eq!(logged(&db).await, expected, "nothing the failing hook wrote committed");
 }

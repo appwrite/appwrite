@@ -10,7 +10,7 @@ use std::sync::Arc;
 use utopia_cache::Cache;
 
 use super::testing::{Leasable, leasable, memory, over};
-use super::{Entry, Invalidator, Query, Region, Scope, Target};
+use super::{Entry, Invalidator, Mutation, Query, Region, Scope, Target, Unfinished};
 use crate::attribute::Attribute;
 use crate::document::Document;
 use crate::error::Kind;
@@ -1107,5 +1107,140 @@ fn query_results_refilled_after_eviction_are_retired_when_the_writer_finishes() 
             None,
             "a completed writer retires results filled after its registration disappeared"
         );
+    });
+}
+
+/// `finish()` that fails with the cache refusing completions.
+async fn failed_finish(mutation: &Mutation, key: &str, token: &str, timeout: i64) {
+    let error = mutation.finish(key, token, timeout).await.expect_err("an owner release failure was not propagated");
+    assert_eq!(error.kind(), Kind::CacheUnavailable);
+}
+
+async fn epoch(mutation: &Mutation, key: &str, timeout: i64) -> Option<String> {
+    mutation.read(key, timeout).await.unwrap().value
+}
+
+#[test]
+fn an_owner_whose_release_failed_is_released_once_the_cache_recovers() {
+    block_on(async {
+        Unfinished::reset();
+        let (adapter, cache) = leasable();
+        let mutation = Mutation::new(cache);
+        mutation.begin("recovering", "owner", Scope::WRITER_TIMEOUT).await.unwrap();
+        adapter.fail_completions();
+        failed_finish(&mutation, "recovering", "owner", Scope::WRITER_TIMEOUT).await;
+        assert_eq!(
+            epoch(&mutation, "recovering", Scope::WRITER_TIMEOUT).await,
+            None,
+            "still blocked while releases fail"
+        );
+        adapter.recover_completions();
+        assert!(
+            epoch(&mutation, "recovering", Scope::WRITER_TIMEOUT).await.is_some(),
+            "the first read after recovery releases the owner"
+        );
+    });
+}
+
+#[test]
+fn a_failed_finish_past_the_writer_timeout_still_retires_the_epoch() {
+    block_on(async {
+        Unfinished::reset();
+        let (adapter, cache) = leasable();
+        let mutation = Mutation::new(cache);
+        mutation.begin("expired", "slow", 2).await.unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let during = epoch(&mutation, "expired", 2).await;
+        assert!(during.is_some(), "a writer past its timeout no longer blocks the collection");
+        adapter.fail_completions();
+        failed_finish(&mutation, "expired", "slow", 2).await;
+        adapter.recover_completions();
+        assert_ne!(epoch(&mutation, "expired", 2).await, during, "entries filled during the slow write are retired");
+    });
+}
+
+#[test]
+fn a_read_whose_release_keeps_losing_the_race_returns_the_blocked_state() {
+    block_on(async {
+        Unfinished::reset();
+        let (adapter, cache) = leasable();
+        let mutation = Mutation::new(cache);
+        mutation.begin("contended", "owner", Scope::WRITER_TIMEOUT).await.unwrap();
+        adapter.fail_completions();
+        failed_finish(&mutation, "contended", "owner", Scope::WRITER_TIMEOUT).await;
+        adapter.on_swap(|_, _, _| Some(Ok(None)));
+        assert_eq!(
+            epoch(&mutation, "contended", Scope::WRITER_TIMEOUT).await,
+            None,
+            "a release that never wins leaves the read blocked"
+        );
+        adapter.recover_completions();
+        assert!(
+            epoch(&mutation, "contended", Scope::WRITER_TIMEOUT).await.is_some(),
+            "the next access that wins applies the release"
+        );
+    });
+}
+
+#[test]
+fn unfinished_writers_of_keys_never_accessed_again_expire() {
+    Unfinished::reset();
+    Unfinished::add("once", "first", 1);
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    Unfinished::add("other", "second", 60);
+    assert_eq!(Unfinished::count(), 1);
+    assert!(Unfinished::of("once").is_empty());
+    assert_eq!(Unfinished::of("other"), ["second"]);
+}
+
+#[test]
+fn the_first_failure_of_a_second_sweeps_expired_writers() {
+    Unfinished::reset();
+    Unfinished::add("expiring", "old", 1);
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    Unfinished::add("burst", "first", 60);
+    Unfinished::add("expiring", "fresh", 60);
+    assert_eq!(Unfinished::count(), 2);
+    assert_eq!(Unfinished::of("expiring"), ["fresh"]);
+}
+
+#[test]
+fn a_short_timeout_read_releasing_a_failed_owner_keeps_other_writers_for_longer_timeouts() {
+    block_on(async {
+        Unfinished::reset();
+        let (adapter, cache) = leasable();
+        let mutation = Mutation::new(cache);
+        mutation.begin("short_read", "in-flight", Scope::WRITER_TIMEOUT).await.unwrap();
+        mutation.begin("short_read", "failed", Scope::WRITER_TIMEOUT).await.unwrap();
+        adapter.fail_completions();
+        failed_finish(&mutation, "short_read", "failed", Scope::WRITER_TIMEOUT).await;
+        adapter.recover_completions();
+        mutation.read("short_read", 0).await.unwrap();
+        assert_eq!(
+            epoch(&mutation, "short_read", Scope::WRITER_TIMEOUT).await,
+            None,
+            "a shorter timeout keeps writers a longer one counts"
+        );
+    });
+}
+
+#[test]
+fn releasing_a_failed_owner_leaves_a_writer_still_in_flight() {
+    block_on(async {
+        Unfinished::reset();
+        let (adapter, cache) = leasable();
+        let mutation = Mutation::new(cache);
+        mutation.begin("in_flight", "failed", Scope::WRITER_TIMEOUT).await.unwrap();
+        mutation.begin("in_flight", "in-flight", Scope::WRITER_TIMEOUT).await.unwrap();
+        adapter.fail_completions();
+        failed_finish(&mutation, "in_flight", "failed", Scope::WRITER_TIMEOUT).await;
+        adapter.recover_completions();
+        assert_eq!(
+            epoch(&mutation, "in_flight", Scope::WRITER_TIMEOUT).await,
+            None,
+            "an unfinished writer keeps the collection blocked"
+        );
+        mutation.finish("in_flight", "in-flight", Scope::WRITER_TIMEOUT).await.unwrap();
+        assert!(epoch(&mutation, "in_flight", Scope::WRITER_TIMEOUT).await.is_some());
     });
 }

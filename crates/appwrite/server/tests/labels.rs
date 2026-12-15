@@ -12,7 +12,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use appwrite_core::platform::{Limit, Module, Route};
+use appwrite_core::platform::{Limit, Route};
+use appwrite_server::MODULES;
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -22,23 +23,22 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
     ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
     ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    ("POST", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
+    ("PATCH", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    ("DELETE", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
+    ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    // The preview loads and writes its own response cache, which reads the storage device tier
+    // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
+    // `cache` labels stay off so those hooks do not run on it too.
+    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache"),
+    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resource"),
+    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resourceType"),
 ];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
-
-fn modules() -> [&'static dyn Module; 8] {
-    [
-        &appwrite_users::Users,
-        &appwrite_account::Account,
-        &appwrite_teams::Teams,
-        &appwrite_databases::Databases,
-        &appwrite_storage::Storage,
-        &appwrite_functions::Functions,
-        &appwrite_health::Health,
-        &appwrite_account::mock::Mock,
-    ]
 }
 
 /// A PHP value, as far as a label needs one.
@@ -398,7 +398,7 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in modules().iter().flat_map(|module| module.routes()) {
+    for route in MODULES.iter().flat_map(|(module, _)| module.routes()) {
         let method = route.method.as_str();
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path).collect();

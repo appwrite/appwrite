@@ -192,29 +192,26 @@ class Get extends Action
             return;
         }
 
-        $source = '';
+        // Null until the stored bytes are decrypted or decompressed: an empty or `0` result is still the file.
+        $source = null;
         if (!empty($file->getAttribute('openSSLCipher'))) { // Decrypt
             $source = $encryption->decrypt((string) $deviceForFiles->read($path));
         }
 
         switch ($file->getAttribute('algorithm', Compression::NONE)) {
             case Compression::ZSTD:
-                if (empty($source)) {
-                    $source = (string) $deviceForFiles->read($path);
-                }
+                $source ??= (string) $deviceForFiles->read($path);
                 $compressor = new Zstd();
                 $source = $compressor->decompress($source);
                 break;
             case Compression::GZIP:
-                if (empty($source)) {
-                    $source = (string) $deviceForFiles->read($path);
-                }
+                $source ??= (string) $deviceForFiles->read($path);
                 $compressor = new GZIP();
                 $source = $compressor->decompress($source);
                 break;
         }
 
-        if (!empty($source)) {
+        if ($source !== null) {
             if (!empty($rangeHeader)) {
                 $response->send(substr($source, $start, ($end - $start + 1)));
                 return;

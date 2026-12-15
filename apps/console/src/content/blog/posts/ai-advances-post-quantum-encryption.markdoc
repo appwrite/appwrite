@@ -16,7 +16,7 @@ faqs:
   - question: "What is post-quantum key exchange?"
     answer: "It is the step where two computers agree on an encryption key, done with an algorithm built to resist quantum computers. Appwrite uses X25519MLKEM768, a hybrid that pairs NIST's ML-KEM standard with the classical X25519 algorithm."
   - question: "Does self-hosted Appwrite support post-quantum encryption?"
-    answer: "Yes. The Traefik 3.6 proxy that ships with self-hosted Appwrite negotiates post-quantum key exchange with no extra configuration. Avoid overriding its TLS key-exchange settings unless the list includes X25519MLKEM768."
+    answer: "Yes. The Traefik 3.8 proxy that ships with self-hosted Appwrite negotiates post-quantum key exchange with no extra configuration. Avoid overriding its TLS key-exchange settings unless the list includes X25519MLKEM768."
 ---
 
 AI models are now making real progress on the math that encryption depends on. This week, the US government asked the industry to speed up its move to post-quantum cryptography, and we're already moving.

@@ -41,6 +41,7 @@ import {
 } from '@/lib/utils/overlay-lock'
 import { useT } from '@/lib/i18n/translate'
 import { CreateMonitorMenuItem } from '../../monitors/_components/MonitorShortcuts'
+import { DomainMonitorContextSub } from '../../monitors/_components/DomainMonitor'
 
 export type SiteContextMenuSite = {
   $id: string
@@ -67,11 +68,12 @@ export function SiteContextMenu({
     return <>{children}</>
   }
 
-  const navigateToTab = (tab: string) => {
-    const base = `/projects/${projectId}/sites/${site.$id}`
-    const path = tab === 'deployments' ? base : `${base}/${tab}`
+  const navigateToTab = (
+    tab: 'deployments' | 'domains' | 'logs' | 'variables' | 'settings',
+  ) => {
+    const base = '/projects/$projectId/sites/$siteId'
     navigate({
-      to: path as '/projects/$projectId/sites/$siteId/',
+      to: tab === 'deployments' ? base : `${base}/${tab}`,
       params: { projectId, siteId: site.$id },
     })
   }
@@ -128,6 +130,11 @@ export function SiteContextMenu({
               resourceType: 'site',
               resourceId: site.$id,
             }}
+          />
+          <DomainMonitorContextSub
+            projectId={projectId}
+            resourceType="site"
+            resourceId={site.$id}
           />
           <ContextMenuSeparator />
           <ContextMenuSub>

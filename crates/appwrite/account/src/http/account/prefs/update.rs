@@ -32,7 +32,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     // The request model's value: the `json` filter encodes it as PHP does.
     updates.put("prefs", Value::from_json(&prefs));
     let user = update(context, updates).await?;
-    Ok(updated(context, &user))
+    updated(context, &user).await
 }
 
 /// A JSON param as the action receives it: an empty object is the empty

@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from '@tanstack/react-router'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useProvider, useProject } from '@/lib/react-query/hooks'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../../../shared/ServiceHeader'
@@ -31,7 +31,6 @@ import { MessagingProviderIcon } from '@/components/global/shared/MessagingProvi
 
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import { patchMessagingProvider } from '@/lib/messaging/patch-messaging-provider'
 import {
@@ -43,6 +42,22 @@ import { AwsSesRegionSelect } from '../../_components/AwsSesRegionSelect'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import type { Models } from '@appwrite.io/console'
 import { ProviderDeliveriesCard } from '../../_components/ProviderDeliveriesCard'
+
+// Provider credentials and options are provider-specific objects in the SDK.
+function providerText(fields: object | undefined, key: string): string {
+  if (!fields || !Object.hasOwn(fields, key)) return ''
+  const value: unknown = Reflect.get(fields, key)
+  return typeof value === 'string' ? value : ''
+}
+
+function serviceAccountJson(provider: Models.Provider) {
+  const credentials = provider.credentials ?? {}
+  const raw =
+    'serviceAccountJSON' in credentials
+      ? credentials.serviceAccountJSON
+      : undefined
+  return typeof raw === 'string' ? raw : formatJsonConfig(raw ?? {})
+}
 
 function formatJsonConfig(value: unknown) {
   try {
@@ -69,7 +84,6 @@ export function View({
   initialProvider?: Models.Provider
 } = {}) {
   const t = useT()
-  const { features } = useConsoleProfile()
   const { projectId, providerId } = useParams({
     strict: false,
   })
@@ -157,52 +171,27 @@ export function View({
     setEnabled(provider.enabled || false)
 
     if (provider.type === 'email') {
-      setFromEmail(provider.options?.fromEmail || '')
-      setFromName(provider.options?.fromName || '')
-      setReplyToEmail(provider.options?.replyToEmail || '')
-      setReplyToName(provider.options?.replyToName || '')
+      setFromEmail(providerText(provider.options, 'fromEmail'))
+      setFromName(providerText(provider.options, 'fromName'))
+      setReplyToEmail(providerText(provider.options, 'replyToEmail'))
+      setReplyToName(providerText(provider.options, 'replyToName'))
       if (provider.provider === 'ses') {
         const credentials = provider.credentials ?? {}
-        setSesAccessKey(
-          typeof credentials.accessKey === 'string' ? credentials.accessKey : '',
-        )
-        setSesSecretKey(
-          typeof credentials.secretKey === 'string' ? credentials.secretKey : '',
-        )
-        setSesRegion(
-          typeof credentials.region === 'string' ? credentials.region : '',
-        )
+        setSesAccessKey(providerText(credentials, 'accessKey'))
+        setSesSecretKey(providerText(credentials, 'secretKey'))
+        setSesRegion(providerText(credentials, 'region'))
       }
     } else if (provider.type === 'sms') {
       setSmsCredentialsJson(formatJsonConfig(provider.credentials))
       setSmsOptionsJson(formatJsonConfig(provider.options))
     } else if (provider.type === 'push') {
       if (provider.provider === 'fcm') {
-        const raw = provider.credentials?.serviceAccountJSON
-        setFcmServiceAccountJson(
-          typeof raw === 'string' ? raw : formatJsonConfig(raw ?? {}),
-        )
+        setFcmServiceAccountJson(serviceAccountJson(provider))
       } else if (provider.provider === 'apns') {
-        setApnsAuthKey(
-          typeof provider.credentials?.authKey === 'string'
-            ? provider.credentials.authKey
-            : '',
-        )
-        setApnsAuthKeyId(
-          typeof provider.credentials?.authKeyId === 'string'
-            ? provider.credentials.authKeyId
-            : '',
-        )
-        setApnsTeamId(
-          typeof provider.credentials?.teamId === 'string'
-            ? provider.credentials.teamId
-            : '',
-        )
-        setApnsBundleId(
-          typeof provider.credentials?.bundleId === 'string'
-            ? provider.credentials.bundleId
-            : '',
-        )
+        setApnsAuthKey(providerText(provider.credentials, 'authKey'))
+        setApnsAuthKeyId(providerText(provider.credentials, 'authKeyId'))
+        setApnsTeamId(providerText(provider.credentials, 'teamId'))
+        setApnsBundleId(providerText(provider.credentials, 'bundleId'))
       } else if (provider.provider === 'appwrite') {
         const { qos, expiry } = (provider.options ?? {}) as AppwritePushOptions
         setAppwriteQos(qos == null ? 'default' : String(qos))
@@ -216,17 +205,17 @@ export function View({
     if (provider.type === 'email') {
       const o = provider.options
       const emailChanged =
-        fromEmail.trim() !== (o?.fromEmail || '').trim() ||
-        fromName.trim() !== (o?.fromName || '').trim() ||
-        replyToEmail.trim() !== (o?.replyToEmail || '').trim() ||
-        replyToName.trim() !== (o?.replyToName || '').trim()
+        fromEmail.trim() !== providerText(o, 'fromEmail').trim() ||
+        fromName.trim() !== providerText(o, 'fromName').trim() ||
+        replyToEmail.trim() !== providerText(o, 'replyToEmail').trim() ||
+        replyToName.trim() !== providerText(o, 'replyToName').trim()
       if (provider.provider !== 'ses') return emailChanged
       const c = provider.credentials ?? {}
       return (
         emailChanged ||
-        sesAccessKey !== (typeof c.accessKey === 'string' ? c.accessKey : '') ||
-        sesSecretKey !== (typeof c.secretKey === 'string' ? c.secretKey : '') ||
-        sesRegion !== (typeof c.region === 'string' ? c.region : '')
+        sesAccessKey !== providerText(c, 'accessKey') ||
+        sesSecretKey !== providerText(c, 'secretKey') ||
+        sesRegion !== providerText(c, 'region')
       )
     }
     if (provider.type === 'sms') {
@@ -239,18 +228,16 @@ export function View({
       )
     }
     if (provider.type === 'push' && provider.provider === 'fcm') {
-      const raw = provider.credentials?.serviceAccountJSON
-      const baseline =
-        typeof raw === 'string' ? raw : formatJsonConfig(raw ?? {})
+      const baseline = serviceAccountJson(provider)
       return !jsonStableEqual(fcmServiceAccountJson, baseline)
     }
     if (provider.type === 'push' && provider.provider === 'apns') {
       const c = provider.credentials
       return (
-        apnsAuthKey !== (typeof c?.authKey === 'string' ? c.authKey : '') ||
-        apnsAuthKeyId !== (typeof c?.authKeyId === 'string' ? c.authKeyId : '') ||
-        apnsTeamId !== (typeof c?.teamId === 'string' ? c.teamId : '') ||
-        apnsBundleId !== (typeof c?.bundleId === 'string' ? c.bundleId : '')
+        apnsAuthKey !== providerText(c, 'authKey') ||
+        apnsAuthKeyId !== providerText(c, 'authKeyId') ||
+        apnsTeamId !== providerText(c, 'teamId') ||
+        apnsBundleId !== providerText(c, 'bundleId')
       )
     }
     if (provider.type === 'push' && provider.provider === 'appwrite') {
@@ -925,8 +912,7 @@ export function View({
                     </div>
                   </>
                 )}
-                {features.appwritePush &&
-                  provider.type === 'push' &&
+                {provider.type === 'push' &&
                   provider.provider === 'appwrite' && (
                     <>
                       <div>

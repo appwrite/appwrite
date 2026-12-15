@@ -62,6 +62,8 @@ pub fn mode(state: &State) -> &'static str {
 }
 
 /// The refusal of the request for `reason`: names the reason in the response, logs and counts it.
+/// Only before the action has written anything: a live process with a fallback has PHP serve the
+/// request whatever its method ([`crate::fallback`]).
 pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
     tracing::info!(
         reason = reason.name(),
@@ -78,12 +80,17 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
 /// response and counts it.
 pub fn decline(context: &mut Context, reason: impl Reason) {
     context.response_headers.push((HEADER, reason.name().to_owned()));
-    context.state.unported.add(
+    count(&context.state, reason, context.route.path);
+}
+
+/// Counts a request on `route` declined for `reason` (`unported.requests`).
+pub fn count(state: &State, reason: impl Reason, route: &str) {
+    state.unported.add(
         1,
         &[
             ("reason", Value::from(reason.name())),
-            ("http.route", Value::from(context.route.path)),
-            ("mode", Value::from(mode(&context.state))),
+            ("http.route", Value::from(route)),
+            ("mode", Value::from(mode(state))),
         ],
     );
 }

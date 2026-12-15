@@ -23,7 +23,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let team_id = context.required_str("teamId", &uid())?;
     let team = team_or_404(context, &team_id).await?;
     let attributes = context.state.hooks.team_attributes(context);
-    Ok(context.ok(&TeamModel { team: &team, attributes }))
+    let extension = context.state.hooks.team_model(context, &team);
+    Ok(context.ok(&TeamModel { team: &team, attributes, extension: extension.as_deref() }))
 }
 
 /// `$dbForProject->getDocument('teams', $teamId)`, or `team_not_found`: a

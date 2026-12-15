@@ -6,7 +6,11 @@ import {
   listInitPresences,
   mapPresencesToOnlineUsers,
 } from '@/lib/init/presence'
-import type { LaunchEvent, LaunchEventOnlineUser } from '@/lib/init/types'
+import type {
+  LaunchEventDayView,
+  LaunchEvent,
+  LaunchEventOnlineUser,
+} from '@/lib/init/types'
 
 const RAFFLE_PARTICIPANT_LIMIT = 1000
 
@@ -18,7 +22,7 @@ export function filterInitRaffleParticipants(
 }
 
 export async function fetchInitRaffleParticipants(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
 ): Promise<LaunchEventOnlineUser[]> {
   const allowlist = buildInitPresenceActivityAllowlist(event)
   const presences = await listInitPresences(event.id, 'online', RAFFLE_PARTICIPANT_LIMIT)

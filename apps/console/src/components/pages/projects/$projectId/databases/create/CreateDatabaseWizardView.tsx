@@ -81,6 +81,7 @@ import {
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   SERVERLESS_DATABASE_SPEC_ID,
+  STANDARD_PLUS_SPEC_ID,
   TABLE_DB_SPEC_OPTIONS as SPEC_OPTIONS,
   getDefaultEnabledSpecId,
   hasEnabledDedicatedComputeOptions,
@@ -97,6 +98,7 @@ import {
 import { useAnalytics } from '@/hooks/use-analytics'
 import {
   calculateDedicatedDatabaseMonthlyCost,
+  DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT,
   formatDedicatedMonthlyPrice,
   getDedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
@@ -270,14 +272,6 @@ export function CreateDatabaseWizardView({
     () => mapDedicatedDatabaseSpecifications(specificationsData?.specifications),
     [specificationsData?.specifications],
   )
-  const dedicatedPricing = useMemo(
-    () =>
-      getDedicatedDatabaseCreatePricing(
-        organizationPlan,
-        specificationsData?.pricing ?? null,
-      ),
-    [organizationPlan, specificationsData?.pricing],
-  )
   const dedicatedCloudEnabled = isCloudDedicatedDatabasesEnabled()
   const dedicatedTypeSpecSources = useMemo(() => {
     const items: { id: DatabaseTypeOption; source: DedicatedDatabaseSource }[] =
@@ -328,7 +322,9 @@ export function CreateDatabaseWizardView({
     return unavailable
   }, [dedicatedTypeSpecQueries, dedicatedTypeSpecSources])
   const [specId, setSpecId] = useState<string | null>(null)
-  const [haReplicaCount, setHaReplicaCount] = useState(0)
+  const [haReplicaCount, setHaReplicaCount] = useState(
+    DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT,
+  )
   const [pitrEnabled, setPitrEnabled] = useState(false)
   const [selectedBackupPresets, setSelectedBackupPresets] = useState<
     BackupPolicyPresetId[]
@@ -448,6 +444,16 @@ export function CreateDatabaseWizardView({
     () => (specId ? selectableSpecs.find((s) => s.id === specId) : null),
     [specId, selectableSpecs],
   )
+  const dedicatedPricing = useMemo(
+    () =>
+      getDedicatedDatabaseCreatePricing(
+        organizationPlan,
+        specificationsData?.specifications.find(
+          (spec) => spec.slug === selectedSpec?.id,
+        ),
+      ),
+    [organizationPlan, selectedSpec?.id, specificationsData?.specifications],
+  )
   const selectedDbType = useMemo(
     () => (dbType ? dbTypeOptions.find((opt) => opt.id === dbType) : null),
     [dbType, dbTypeOptions],
@@ -469,6 +475,9 @@ export function CreateDatabaseWizardView({
       !selectedSpec.comingSoon &&
       typeof selectedSpec.priceUsd === 'number',
   )
+  // Replicas and PITR start on, so they apply only where their options show.
+  const replicas = showDedicatedOptions ? haReplicaCount : 0
+  const pitr = showDedicatedOptions && pitrEnabled
 
   const basePriceUsd = selectedSpec?.priceUsd ?? 0
 
@@ -504,7 +513,10 @@ export function CreateDatabaseWizardView({
     ) {
       return
     }
-    const nextSpecId = getDefaultEnabledSpecId(selectableSpecs)
+    const nextSpecId = getDefaultEnabledSpecId(
+      selectableSpecs,
+      STANDARD_PLUS_SPEC_ID,
+    )
     if (nextSpecId && nextSpecId !== specId) {
       setSpecId(nextSpecId)
     }
@@ -517,8 +529,9 @@ export function CreateDatabaseWizardView({
   ])
 
   useEffect(() => {
-    setHaReplicaCount(0)
-    setPitrEnabled(false)
+    setHaReplicaCount(DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT)
+    // Only Postgres and MySQL enable PITR at creation.
+    setPitrEnabled(isNativeDatabaseType(dbType))
   }, [dbType])
 
   useEffect(() => {
@@ -723,9 +736,9 @@ export function CreateDatabaseWizardView({
     if (option.id === 'TablesDB') {
       setSpecId(SERVERLESS_DATABASE_SPEC_ID)
     } else if (option.id === 'DocumentsDB' || option.id === 'VectorsDB') {
-      setSpecId(getDefaultEnabledSpecId(apiSpecOptions))
+      setSpecId(getDefaultEnabledSpecId(apiSpecOptions, STANDARD_PLUS_SPEC_ID))
     } else {
-      setSpecId(getDefaultEnabledSpecId(apiSpecOptions))
+      setSpecId(getDefaultEnabledSpecId(apiSpecOptions, STANDARD_PLUS_SPEC_ID))
     }
     track('Wizard Option Selected', {
       surface: 'create_database_wizard',
@@ -748,7 +761,7 @@ export function CreateDatabaseWizardView({
     if (option.id === 'TablesDB') {
       setSpecId(SERVERLESS_DATABASE_SPEC_ID)
     } else {
-      setSpecId(getDefaultEnabledSpecId(apiSpecOptions))
+      setSpecId(getDefaultEnabledSpecId(apiSpecOptions, STANDARD_PLUS_SPEC_ID))
     }
     track('Wizard Option Selected', {
       surface: 'create_database_wizard',
@@ -795,14 +808,14 @@ export function CreateDatabaseWizardView({
           engine: nativeDatabaseEngine(dbType),
           specification: specId,
           region: project?.region,
-          haReplicaCount,
-          pitrEnabled,
+          haReplicaCount: replicas,
+          pitrEnabled: pitr,
         })
       }
       return createProjectDatabase(pid, data, wizardBackend(dbType), {
         specification: specId ?? undefined,
         region: project?.region,
-        haReplicaCount,
+        haReplicaCount: replicas,
       })
     },
   })
@@ -902,9 +915,9 @@ export function CreateDatabaseWizardView({
 
     const trimmedName = name.trim()
     const showProvisioningStep = usesDedicatedCompute
-    const showHaStep = haReplicaCount > 0
+    const showHaStep = replicas > 0
     // Product APIs have no PITR mutation; never enable/wait via engine for product IDs.
-    const showPitrStep = pitrEnabled && isNativeDatabaseType(dbType)
+    const showPitrStep = pitr && isNativeDatabaseType(dbType)
     const shouldCreateBackupPolicies =
       features.databaseBackups &&
       planBackupsEnabled === true &&
@@ -963,7 +976,7 @@ export function CreateDatabaseWizardView({
           pid,
           database.$id,
           workspaceKind,
-          haReplicaCount,
+          replicas,
         )
         if (!haReady) {
           throw new Error(
@@ -1096,8 +1109,8 @@ export function CreateDatabaseWizardView({
           showSpecs={Boolean(dbType && showSpecsForType)}
           selectedSpec={selectedSpec ?? null}
           showDedicatedOptions={showDedicatedOptions}
-          replicaCount={haReplicaCount}
-          pitrEnabled={pitrEnabled}
+          replicaCount={replicas}
+          pitrEnabled={pitr}
           monthlyCost={monthlyCost}
           showBackupPolicies={showBackupPoliciesSection && showNameForm}
           backupPoliciesLabel={backupPoliciesSummaryLabel}

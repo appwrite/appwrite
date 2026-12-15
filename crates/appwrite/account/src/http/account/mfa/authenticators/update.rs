@@ -82,5 +82,5 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     // A session left short of factors no longer authorizes its MQTT connections.
     context.mqtt_revoke(&user.id).await;
     context.event_param("userId", user.id.clone());
-    Ok(updated(context, &user))
+    updated(context, &user).await
 }

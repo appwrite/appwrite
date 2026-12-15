@@ -839,7 +839,10 @@ impl Engine {
         Ok(report)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn shrink(
         &mut self,
         lib: &str,
@@ -884,7 +887,10 @@ impl Engine {
     /// kills it again (the drivers are restarted after it as well). A driver
     /// whose heap an earlier input corrupted dies on a later, harmless one:
     /// `COMPAT_FUZZ_DUMP` keeps the inputs to replay them one by one.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn killer(
         &mut self,
         side: &'static str,

@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{ADA, BOB, Stack, bearer, key, remove_databases, stack};
+use support::{ADA, BOB, EVE, Stack, bearer, key, remove_databases, stack};
 
 const B1: &str = "/v1/databases/legacy/collections/books/documents/b1";
 const R1: &str = "/v1/tablesdb/tables/tables/people/rows/r1";
@@ -134,6 +134,48 @@ async fn permissions_decide_who_reads_a_document() {
     remove_databases("permissions");
 }
 
+/// `app/init/resources/request.php` (`targetUser`) and `api.php` (`$rolesSource`): an
+/// impersonator naming a user by ID, email or phone reads as that user, with that user's roles
+/// alone. A user who is not an impersonator reads as itself whatever it names.
+#[utopia_async::test]
+async fn an_impersonator_reads_documents_as_the_user_it_names() {
+    let stack = serving("impersonation").await;
+    let n1 = "/v1/databases/legacy/collections/notes/documents/n1";
+    let n3 = "/v1/databases/legacy/collections/notes/documents/n3";
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+
+    // Eve, as herself, reads her own note and not Ada's.
+    assert_eq!(stack.get(n3, &[EVE]).await.status, 200);
+    assert_eq!(stack.get(n1, &[EVE]).await.status, 404);
+
+    for target in [
+        ("x-appwrite-impersonate-user-id", "u1"),
+        ("x-appwrite-impersonate-user-email", "ADA@example.com"),
+        ("x-appwrite-impersonate-user-phone", "+15550100"),
+    ] {
+        let headers = [EVE, target];
+        let answer = stack.get(n1, &headers).await;
+        assert_eq!(answer.status, 200, "{}: {}", target.0, answer.raw);
+        assert_eq!(answer.body["$id"], "n1");
+        assert_eq!(answer.body["$permissions"], serde_json::json!(["read(\"user:u1\")"]), "{}", target.0);
+
+        // Eve's own roles are not added to Ada's: her note is not found.
+        let own = stack.get(n3, &headers).await;
+        assert_eq!((own.status, own.kind()), (404, "document_not_found"), "{}: {}", target.0, own.raw);
+
+        let listed = stack.get(notes, &headers).await;
+        assert_eq!(listed.status, 200, "{}: {}", target.0, listed.raw);
+        let ids: Vec<_> = listed.body["documents"].as_array().unwrap().iter().map(|d| d["$id"].clone()).collect();
+        assert_eq!(ids, ["n1", "n2"], "{}", target.0);
+        assert_eq!(listed.body["total"], 2, "{}", target.0);
+    }
+
+    // Bob is no impersonator: the header changes nothing.
+    let headers = [BOB, ("x-appwrite-impersonate-user-id", "u1")];
+    assert_eq!(stack.get(n1, &headers).await.status, 404);
+    remove_databases("impersonation");
+}
+
 /// `Get.php:88-99`: a database or collection that is missing, of another API or disabled is
 /// not found, unless a key reads what is disabled.
 #[utopia_async::test]
@@ -229,6 +271,10 @@ async fn queries_select_attributes() {
     assert!(answer.body.get("pages").is_none(), "{}", answer.raw);
     let answer = stack.get(&format!("{B1}?queries[]=nope"), &[ADA]).await;
     assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
+    // Keyed as a map (`queries[2]=`), the select still applies.
+    let answer = stack.get(&format!("{B1}?queries[2]={}", urlencode(select)), &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert!(answer.body.get("pages").is_none(), "{}", answer.raw);
     remove_databases("select");
 }
 
@@ -239,7 +285,8 @@ async fn unported_reads_are_refused_with_their_reason() {
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     for (target, reason) in [
-        (format!("{B1}?transactionId=t1"), "transaction"),
+        // A transaction read of a collection with relationships stays with PHP.
+        ("/v1/databases/legacy/collections/posts/documents/p1?transactionId=t1".to_owned(), "transaction"),
         ("/v1/databases/remote/collections/books/documents/b1".to_owned(), "dedicatedDatabase"),
     ] {
         let answer = stack.get(&target, &keyed).await;

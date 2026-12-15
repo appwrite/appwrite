@@ -88,6 +88,6 @@ impl Job {
         }
         let mut message = event::usage_message(self.project.trimmed_payload(), &metrics);
         self.state.hooks.usage(&self.project, &self.request.query, &mut message);
-        self.publish(&self.state.config.queue_usage, &message).await;
+        self.publish_value(&self.state.config.queue_usage, message).await;
     }
 }

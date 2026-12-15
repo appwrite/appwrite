@@ -28,6 +28,8 @@ pub(crate) const PROVIDER_PHONE: &str = "phone";
 pub(crate) const PROVIDER_TOKEN: &str = "token";
 /// `SESSION_PROVIDER_PASSKEY`.
 pub(crate) const PROVIDER_PASSKEY: &str = "passkey";
+/// `SESSION_PROVIDER_QR`.
+pub(crate) const PROVIDER_QR: &str = "qr";
 
 /// `$project->getAttribute('auths', [])['duration'] ?? TOKEN_EXPIRATION_LOGIN_LONG`.
 pub(crate) fn max_duration(context: &Context) -> i64 {
@@ -153,15 +155,9 @@ pub(crate) async fn respond(context: &mut Context, issued: Issued, device: Optio
     Ok(response)
 }
 
-/// `$user->tokenVerify(null, $secret, $proof)`: the first token of `owner` (its `tokens`
-/// sub-query) that `secret` proves and that has not expired. Every token proof of the sign-in
-/// routes is a SHA-256 hash, so the token and code proofs check alike.
-pub(crate) fn token_verify(owner: &Document, secret: &str) -> Option<Document> {
-    token_verify_of(owner, None, secret)
-}
-
-/// `$user->tokenVerify($type, $secret, $proof)`: [`token_verify`] among the tokens of `kind`
-/// when one is given.
+/// `$user->tokenVerify($type, $secret, $proof)`: the first token of `owner` (its `tokens`
+/// sub-query), of `kind` when one is given, that `secret` proves and that has not expired. Every
+/// token proof of the sign-in routes is a SHA-256 hash, so the token and code proofs check alike.
 pub(crate) fn token_verify_of(owner: &Document, kind: Option<i64>, secret: &str) -> Option<Document> {
     let now = Timestamp::now();
     owner
@@ -205,16 +201,34 @@ fn token_type(token: &Document) -> Option<i64> {
     token.json("type").and_then(|t| t.as_i64())
 }
 
-/// `createSession()`: the token `secret` proves, the one stored under `token_id` (else a token
-/// of `user_id`'s, else the one stored under `user_id`), exchanged for a session. The token is
+/// `verifyToken()`: the token stored under `token_id`, else a token of the account `token_id`
+/// names, for clients that predate tokenId and send the account's ID that magic URL and OAuth2
+/// redirects and server-created tokens gave them.
+pub(crate) async fn verify_token(
+    context: &mut Context,
+    token_id: &str,
+    secret: &str,
+    kind: Option<i64>,
+) -> Result<(Document, Option<Document>)> {
+    let filed = verify_filed_token(context, token_id, secret, kind).await?;
+    if filed.1.is_some() {
+        return Ok(filed);
+    }
+    let db = context.db()?;
+    let account = db.authorization().skip(db.get_document("users", token_id, Vec::new(), false)).await?;
+    let verified = if account.is_empty() { None } else { token_verify_of(&account, kind, secret) };
+    Ok((account, verified))
+}
+
+/// `createSession()`: the token `secret` proves, named by `token_id` (see `verify_token`),
+/// exchanged for a session. The token is
 /// claimed and the session stored in one transaction, so of concurrent exchanges only one gets
 /// a session. Proving an unverified address claims the account: whoever registered it keeps no
 /// other way in. A session secret is `secret_length` characters (the route's token proof's).
 pub(crate) async fn create_session(
     context: &mut Context,
-    user_id: &str,
-    secret: &str,
     token_id: &str,
+    secret: &str,
     secret_length: Option<i64>,
 ) -> Result<Response> {
     let device = context.auth_device().await?;
@@ -233,17 +247,7 @@ pub(crate) async fn create_session(
     }
     let secret = secret.as_str();
 
-    let (owner, token) = if !token_id.is_empty() {
-        verify_filed_token(context, token_id, secret, None).await?
-    } else {
-        let db = context.db()?;
-        let owner = db.authorization().skip(db.get_document("users", user_id, Vec::new(), false)).await?;
-        match if owner.is_empty() { None } else { token_verify(&owner, secret) } {
-            Some(token) => (owner, Some(token)),
-            // Clients that predate tokenId send the userId a token creation returned: its ID.
-            None => verify_filed_token(context, user_id, secret, None).await?,
-        }
-    };
+    let (owner, token) = verify_token(context, token_id, secret, None).await?;
     let Some(token) = token else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };
@@ -265,6 +269,7 @@ pub(crate) async fn create_session(
         Some(proofs::TOKEN_TYPE_PHONE) => "phone",
         Some(proofs::TOKEN_TYPE_GENERIC) => "token",
         Some(proofs::TOKEN_TYPE_PASSKEY) => "passkey",
+        Some(proofs::TOKEN_TYPE_QR) => "qr",
         _ => return Err(Error::new(ErrorType::UserInvalidToken)),
     };
     let provider = match (kind, &oauth) {
@@ -272,6 +277,7 @@ pub(crate) async fn create_session(
         (Some(proofs::TOKEN_TYPE_PHONE), _) => PROVIDER_PHONE,
         (Some(proofs::TOKEN_TYPE_OAUTH2), Some((provider, _))) => provider.as_str(),
         (Some(proofs::TOKEN_TYPE_PASSKEY), _) => PROVIDER_PASSKEY,
+        (Some(proofs::TOKEN_TYPE_QR), _) => PROVIDER_QR,
         _ => PROVIDER_TOKEN,
     };
     let expire = Timestamp::now().add_seconds(duration);
@@ -301,6 +307,20 @@ pub(crate) async fn create_session(
     if kind == Some(proofs::TOKEN_TYPE_PASSKEY) {
         session.put("factors", documents::strings(&["passkey".to_owned(), "userVerification".to_owned()]));
         session.put("mfaUpdatedAt", Timestamp::now().into());
+    }
+    // The device that approved holds the second factor already, so the user is not asked for it
+    // again. Nothing was verified on this device, so mfaUpdatedAt stays empty and changing MFA
+    // settings here still needs a challenge.
+    if kind == Some(proofs::TOKEN_TYPE_QR) {
+        let db = context.db()?;
+        let challenge = db.authorization().skip(db.get_document("challenges", token.id(), Vec::new(), false)).await?;
+        let carries_mfa = match challenge.get("qr") {
+            Some(Value::Array(qr) | Value::Object(qr)) => matches!(qr.get_str("mfa"), Some(Value::Bool(true))),
+            _ => false,
+        };
+        if challenge.string("type").as_deref() == Some("qr") && carries_mfa {
+            session.put("factors", documents::strings(&[factor.to_owned(), "mfa".to_owned()]));
+        }
     }
     session.put("$permissions", owner_permissions(&user.id));
     context.authorization.add_role(&user_role(&user.id));
