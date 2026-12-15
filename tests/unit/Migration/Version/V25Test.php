@@ -625,36 +625,49 @@ final class V25Test extends TestCase
         }
         $database->createCollection(Collection::create(id: 'audit'));
 
-        $row = $database->createDocument('databases', new Document([
-            '$id' => 'legacy',
-            'name' => 'Legacy',
-            'enabled' => true,
-        ]));
-
         // A database created before these attributes existed: its collection metadata is
         // built from the current template minus the two the migration has to add.
+        //
+        // Both products, because the migration walks every database whatever its type and
+        // reads the declaration once from the shared databases config. VectorsDB keeps its
+        // own template -- dimension and metadata are its alone -- so this also covers the
+        // attribute being added to a collection shaped unlike the one it was declared in.
         $added = ['description', 'columnPermissions'];
-        $template = $collections['databases']['collections'];
-        $database->createCollection(Collection::create(
-            id: 'database_' . $row->getSequence(),
-            attributes: \array_values(\array_filter(
-                $template['attributes'],
-                static fn (Attribute $attribute): bool => !\in_array($attribute->key, $added, true)
-            )),
-            indexes: \array_values($template['indexes']),
-        ));
+        $tables = [];
+
+        foreach (['tablesdb' => 'databases', 'vectorsdb' => 'vectorsdb'] as $type => $group) {
+            $row = $database->createDocument('databases', new Document([
+                '$id' => $type,
+                'name' => $type,
+                'type' => $type,
+                'enabled' => true,
+            ]));
+
+            $template = $collections[$group]['collections'];
+            $tables[$type] = 'database_' . $row->getSequence();
+            $database->createCollection(Collection::create(
+                id: $tables[$type],
+                attributes: \array_values(\array_filter(
+                    $template['attributes'],
+                    static fn (Attribute $attribute): bool => !\in_array($attribute->key, $added, true)
+                )),
+                indexes: \array_values($template['indexes']),
+            ));
+        }
 
         $migration = new V25();
         $migration->setProject(new Document(['$id' => 'project', '$sequence' => '1']), $database, $database, $authorization);
         $migration->execute();
         $migration->execute();
 
-        $attributes = \array_map(
-            fn (Document $attribute) => $attribute->getId(),
-            $database->getCollection('database_' . $row->getSequence())->getAttribute('attributes', [])
-        );
-        foreach ($added as $attribute) {
-            $this->assertContains($attribute, $attributes);
+        foreach ($tables as $type => $table) {
+            $attributes = \array_map(
+                fn (Document $attribute) => $attribute->getId(),
+                $database->getCollection($table)->getAttribute('attributes', [])
+            );
+            foreach ($added as $attribute) {
+                $this->assertContains($attribute, $attributes, "{$type} must gain \"{$attribute}\"");
+            }
         }
     }
 
