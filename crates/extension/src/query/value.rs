@@ -377,7 +377,8 @@ fn array_of(zval: &Zval) -> PhpResult<Zval> {
         thrown()?;
         return array.map_err(PhpException::from);
     }
-    typed(zval)?.array()
+    let query = query_of(zval).ok_or_else(|| type_error("Argument #1 ($q) must be of type Utopia\\Query\\Query"))?;
+    Query::array(query)
 }
 
 /// `$query->shape()`, likewise.
@@ -776,19 +777,24 @@ impl Query {
         true
     }
 
-    /// `toArray()`.
-    fn array(&self) -> PhpResult<Zval> {
+    /// `toArray()`: snapshots the scalar fields and releases the payload borrow before recursing,
+    /// so a nested PHP subclass overriding `toArray()` can mutate this query without a borrow error.
+    fn array(this: &ZendClassObject<Query>) -> PhpResult<Zval> {
         overflowed().map_or(Ok(()), Err)?;
-        let mut array = ZendHashTable::new();
-        array.insert("method", self.method.as_str()).map_err(PhpException::from)?;
-        if !self.attribute.is_empty() && *self.attribute != *b"0" {
-            array.insert("attribute", string(&self.attribute)).map_err(PhpException::from)?;
-        }
-        if !self.alias.is_empty() {
-            array.insert("alias", string(&self.alias)).map_err(PhpException::from)?;
-        }
+        let (mut array, held_values) = {
+            let query = this.try_borrow()?;
+            let mut array = ZendHashTable::new();
+            array.insert("method", query.method.as_str()).map_err(PhpException::from)?;
+            if !query.attribute.is_empty() && *query.attribute != *b"0" {
+                array.insert("attribute", string(&query.attribute)).map_err(PhpException::from)?;
+            }
+            if !query.alias.is_empty() {
+                array.insert("alias", string(&query.alias)).map_err(PhpException::from)?;
+            }
+            (array, query.values.shallow_clone())
+        };
         let mut values = Vec::new();
-        for value in self.values() {
+        for value in held_values.array().into_iter().flat_map(ZendHashTable::values) {
             values.push(if query_of(value).is_some() { array_of(value)? } else { value.shallow_clone() });
         }
         array.insert("values", list(values)?).map_err(PhpException::from)?;
@@ -1338,8 +1344,8 @@ impl Query {
     }
 
     #[php(name = "toArray")]
-    pub fn to_array(&self) -> PhpResult<Zval> {
-        self.array()
+    pub fn to_array(self_: &ZendClassObject<Query>) -> PhpResult<Zval> {
+        Query::array(self_)
     }
 
     pub fn compile(self_: &ZendClassObject<Query>, compiler: &Zval) -> PhpResult<Zval> {
