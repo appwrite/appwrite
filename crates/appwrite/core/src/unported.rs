@@ -1,5 +1,4 @@
-//! A request PHP serves that a Rust route refuses, because the Rust API has no port of what it
-//! asks for yet: `general_not_implemented`, with the reason named in the response's
+//! A request Rust declines for PHP to serve, with the reason named in the response's
 //! `X-Appwrite-Unported-Reason` and in one log line.
 //!
 //! Each service names its reasons from a closed list of its own ([`Reason`]): the header's value
@@ -37,6 +36,20 @@ impl Reason for Disabled {
 
     fn message(self) -> &'static str {
         "This route is switched off here."
+    }
+}
+
+/// PHP can process form strings as bytes. Rust parameters require UTF-8.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidFormEncoding;
+
+impl Reason for InvalidFormEncoding {
+    fn name(self) -> &'static str {
+        "invalidFormEncoding"
+    }
+
+    fn message(self) -> &'static str {
+        "Form field names and text values must be valid UTF-8."
     }
 }
 
