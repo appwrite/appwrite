@@ -399,6 +399,38 @@ fn fake_php() -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
     (endpoint, received)
 }
 
+/// Startup reports what the registered routes matched, even before the first refusal.
+#[utopia_async::test]
+async fn fallback_retirement_at_startup() {
+    let pools = pools("retirement", &MemoryTelemetry::new()).await;
+    for (edition, export, entries, expected) in [
+        ("cloud", true, vec!["GET /v1/users", "get /v1/users", "POST /v1/users", "typo"], Some((2, 1))),
+        ("cloud", true, vec![], Some((0, 0))),
+        ("cloud", false, vec!["GET /v1/users"], None),
+        ("self-hosted", true, vec!["GET /v1/users"], None),
+    ] {
+        let telemetry = Arc::new(MemoryTelemetry::new());
+        let api = platform(&pools, telemetry.clone(), Duration::ZERO, |config| {
+            config.edition = edition.to_owned();
+            config.telemetry_endpoint = export.then(|| "http://localhost:4318/v1/metrics".to_owned());
+            config.fallback = Some("http://localhost".to_owned());
+            config.fallback_retired = entries.into_iter().map(str::to_owned).collect();
+        })
+        .await;
+        let _service = api.into_service();
+        let points = telemetry.points(Kind::Gauge, "fallback.retirement").unwrap_or_default();
+        let Some((retired, unknown)) = expected else {
+            assert!(points.is_empty());
+            continue;
+        };
+        assert_eq!(points.len(), 2);
+        for (status, count) in [("retired", retired), ("unknown", unknown)] {
+            let point = points.iter().find(|p| p.attributes == [("status".to_owned(), status.into())]).unwrap();
+            assert_eq!(point.value, count.into());
+        }
+    }
+}
+
 #[utopia_async::test]
 async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
     let telemetry = Arc::new(MemoryTelemetry::new());
