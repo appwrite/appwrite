@@ -60,6 +60,7 @@ const ONBOARDING: &[&str] = &[
     "messaging.createMsg91Provider",
     "messaging.createTelesignProvider",
     "messaging.createTextmagicProvider",
+    "messaging.createTelnyxProvider",
     "messaging.createTwilioProvider",
     "messaging.createVonageProvider",
     "messaging.createBirdSMSProvider",
