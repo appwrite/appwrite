@@ -27,9 +27,6 @@ use crate::validator::spatial::Spatial;
 use crate::validator::structure::formats;
 use crate::value::{Array, Value};
 
-/// The `attributes` field of a stored index (`INDEX_ATTRIBUTES`).
-const INDEX_ATTRIBUTES: &str = "attributes";
-
 /// `number_format($n)`.
 fn number_format(n: Number) -> String {
     String::from_utf8_lossy(&php_std::format::number_format(n, 0, b".", b",")).into_owned()
@@ -961,7 +958,7 @@ fn replacing(attributes: &[Attribute], key: &str, replacement: &Attribute) -> Ve
 
 /// Every index on `old`, whatever its case, pointed at `new`
 /// (`renameIndexedAttribute()`).
-fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Vec<Index> {
+pub(super) fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Vec<Index> {
     indexes
         .iter()
         .map(|index| {
@@ -984,16 +981,6 @@ fn indexes_attribute(index: &Index, key: &str) -> bool {
         let indexed = indexed.to_ascii_lowercase();
         indexed == key || indexed.strip_prefix(&key).is_some_and(|rest| rest.starts_with('.'))
     })
-}
-
-/// The index over `attributes`, read back from its stored form
-/// (`withIndexedAttributes()`).
-///
-/// Fails ([`crate::Kind::Index`]) as [`Index::from_document`] does.
-pub(crate) fn with_indexed_attributes(index: &Index, attributes: &[String]) -> Result<Index> {
-    let mut document = index.to_document();
-    document.set(INDEX_ATTRIBUTES, super::collections::string_list(attributes))?;
-    Index::from_document(&document)
 }
 
 /// Stores `attributes` as the definition's attributes (`writeAttributes()`).

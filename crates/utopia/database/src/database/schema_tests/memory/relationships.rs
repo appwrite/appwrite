@@ -1419,7 +1419,11 @@ fn a_failed_junction_index_rename_is_an_incomplete_rollback_when_every_rollback_
                 }
                 match call {
                     Call::RenameIndex { old, new, .. } if new == "_index_writers" => {
-                        rollbacks.lock().unwrap().push(format!("index {old}->{new}"));
+                        let step = format!("index {old}->{new}");
+                        let mut rollbacks = rollbacks.lock().unwrap();
+                        if rollbacks.last() != Some(&step) {
+                            rollbacks.push(step);
+                        }
                         Some(Reply::Error(runtime("the index rename could not be reversed")))
                     }
                     Call::UpdateDocument { collection, id, document, .. } if collection.id() == METADATA => {
