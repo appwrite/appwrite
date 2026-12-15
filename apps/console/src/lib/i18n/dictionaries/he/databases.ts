@@ -1196,6 +1196,10 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': 'בחרו רמת מחשוב כדי להמשיך.',
   'Select a deletion method': 'בחרו שיטת מחיקה',
   'Select a relation': 'בחרו קשר',
+  'Child side: this column was added by the relationship created on the related table.':
+    'צד הילד: העמודה הזו נוספה על ידי הקשר שנוצר בטבלה הקשורה.',
+  'Parent side: the relationship was created on this table.':
+    'צד ההורה: הקשר נוצר בטבלה הזו.',
   'Select a schema first': 'בחרו סכימה תחילה',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'בחרו סכימה בסרגל הצד כדי לחקור טבלאות, תצוגות וקשרים.',
   'Select a schema in the sidebar to manage enum types.': 'בחרו סכימה בסרגל הצד כדי לנהל סוגי enum.',
