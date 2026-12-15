@@ -2,11 +2,8 @@ Identity:
   - 'src/Appwrite/Platform/Modules/Account/**'
   - 'src/Appwrite/Network/Validator/Origin.php'
   - 'src/Appwrite/Network/Validator/Redirect.php'
-  - 'src/Appwrite/Auth/OAuth2/**'
-  - 'src/Appwrite/Auth/OIDC/**'
-  - 'src/Appwrite/Auth/Passkey/**'
-  - 'src/Appwrite/Auth/MFA/**'
-  - 'src/Appwrite/Auth/OTPToken.php'
+  - 'src/Appwrite/Auth/**'
+  - 'src/Appwrite/Platform/Modules/Mock/**'
   - 'apps/worker-mails/**'
   - 'app/config/oAuthProviders.php'
   - 'packages/messaging/**'
@@ -42,6 +39,7 @@ TablesDB:
   - 'tests/e2e/Services/TablesDB/**'
 
 Functions:
+  - 'src/Executor/**'
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
@@ -56,6 +54,7 @@ Functions:
   - 'tests/e2e/Services/Functions/**'
 
 Schedules:
+  - 'src/Appwrite/Schedule/Source/{Database,Executions,Functions}.php'
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'apps/worker-functions/**'
@@ -71,6 +70,8 @@ Schedules:
   - 'tests/e2e/Services/VCSOrigin/**'
 
 Events:
+  - 'src/Appwrite/Messaging/*.php'
+  - 'src/Appwrite/Schedule/Source/{Database,Messages}.php'
   - 'src/Appwrite/Platform/Modules/Messaging/**'
   - 'src/Appwrite/Platform/Workers/Messaging.php'
   - 'src/Appwrite/Platform/Tasks/ScheduleMessages.php'
@@ -110,6 +111,8 @@ Events:
 
 Platform:
   - 'src/Appwrite/Platform/Modules/Project/**'
+  - 'src/Appwrite/Platform/Modules/Projects/Http/Stages/**'
+  - 'src/Appwrite/Usage/**'
   - 'src/Appwrite/Platform/Workers/StatsResources.php'
   - 'src/Appwrite/Platform/Workers/StatsUsage.php'
   - 'packages/smtp/**'
@@ -145,6 +148,7 @@ Platform:
   - 'tests/e2e/Services/Reviews/**'
 
 Documents:
+  - 'src/Appwrite/Schedule/Source/{Database,Escalations}.php'
   - 'src/Appwrite/Platform/Modules/Alerts/**'
   - 'src/Appwrite/Alert/**'
   - 'src/Appwrite/Schedule/Source/Alerts.php'
@@ -163,6 +167,8 @@ Documents:
   - 'tests/e2e/Services/Migrations/**'
 
 Projects:
+  - 'src/Executor/**'
+  - 'src/Appwrite/Schedule/Source/{Database,MaintenanceProjects}.php'
   - 'src/Appwrite/Platform/Modules/Projects/**'
   - 'src/Appwrite/Platform/Workers/StatsResources.php'
   - 'src/Appwrite/Platform/Workers/StatsUsage.php'
@@ -199,6 +205,7 @@ Realtime:
   - 'tests/e2e/Services/Realtime/**'
 
 Sites:
+  - 'src/Executor/**'
   - 'src/Appwrite/Platform/Modules/Sites/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
@@ -264,6 +271,11 @@ shared:
   - 'app/config/{auth,collections,console,cors,errors,events,frameworks,function-frameworks,onboarding,platform,protocols,regions,roles,runtimes-v2,runtimes,sdks,services,specifications,template-runtimes,usage,variables,vcs}.php'
   - 'app/config/{avatars,collections,scopes,sdks,storage,templates}/**'
   - 'src/Appwrite/Platform/*.php'
+  - 'src/Appwrite/Platform/{Installer,Services}/**'
+  - 'src/Appwrite/Platform/Modules/Core.php'
+  - 'src/Appwrite/Platform/Tasks/{Doctor,Encryption,Install,Maintenance,Migrate,SDKs,SSL,Specs,TimeTravel,Upgrade,Vars,Version}.php'
+  - 'src/Appwrite/Auth/{EncryptionKey,JobsSecret,Key}.php'
+  - 'src/Appwrite/{Migration,SDK}/**'
   - 'src/Appwrite/{Abuse,Advisor,Autogravity,AvatarPhotos,Bus,ClickHouse,Console,Database,Deletes,Deployment,Detector,Docker,Event,Execution,Extend,Filter,Functions,Geo,Hooks,Installer,Locale,Locking,Logs,Network,OpenSSL,Promises,PubSub,Reference,Reviews,SMTP,Screenshots,Task,Template,Transformation,URL,Utopia,Vcs,Workers}/**'
   - 'packages/{abuse,analytics,audit,auth,balancer,bus,cache,cdn,circuit-breaker,cli,client,compression,config,console,di,dns,domains,emails,http,image,lock,migration,mqtt,nats,openapi,orchestration,platform,pools,psr7,query,queue,registry,servers,span,storage,system,telemetry,usage,user-agent,validators,websocket}/{src/**,composer.json}'
   - 'tests/e2e/{Client.php,Scopes/**,Traits/**}'
@@ -273,6 +285,9 @@ shared:
   - '.env'
 
 rust:
+  - 'src/Appwrite/Databases/TransactionState.php'
+  - 'tests/e2e/dry-run/**'
+  - 'tests/e2e/Services/Databases/test_atomic_counters.py'
   - 'tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php'
   - 'crates/**'
   - 'Cargo.toml'
@@ -344,6 +359,12 @@ extension:
   - 'app/config/storage/**'
   - 'app/assets/security/**'
 
+projectCleanup:
+  - 'src/Appwrite/Platform/Workers/Deletes.php'
+  - 'src/Appwrite/Database/Factory.php'
+  - 'app/config/collections.php'
+  - 'app/config/collections/**'
+
 database:
   - 'crates/utopia/database*/**'
   - 'crates/utopia/{mongo,query}/**'
@@ -360,6 +381,8 @@ console:
   - '.github/filters.yml'
 
 server:
+  - 'package.json'
+  - 'package-lock.json'
   - 'app/**'
   - 'src/**'
   - 'packages/**'

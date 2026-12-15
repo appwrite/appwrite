@@ -40,20 +40,12 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
-      extension: >-
-        ${{ github.event_name != 'pull_request'
-        || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
-      database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      server: ${{ steps.matrix.outputs.server }}
+      extension: ${{ steps.matrix.outputs.extension }}
+      database: ${{ steps.matrix.outputs.database }}
       services: ${{ steps.matrix.outputs.services }}
       groups: ${{ steps.matrix.outputs.groups }}
-      databases: >-
-        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
-        && '["MariaDB","PostgreSQL","MongoDB"]' || '["MariaDB"]' }}
-      modes: >-
-        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
-        || steps.filter.outputs.database == 'true')
-        && '["dedicated","shared"]' || '["dedicated"]' }}
+      modes: ${{ steps.matrix.outputs.modes }}
       # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
       # instead. Every runs-on below reads this one value.
       gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -75,13 +67,11 @@ jobs:
         id: matrix
         env:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
-          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared == 'true' }}
+          ALL: ${{ github.event_name != 'pull_request' }}
+          EXTENDED: ${{ github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x') }}
         run: |
-          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
-            [.services[] | select($all or (.name | IN($changes[])))] as $services
-            | "services=\($services | tojson)",
-              "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
-          ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
+          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" --argjson extended "$EXTENDED" \
+            -f .github/ci/select.jq .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
   dependencies:
     name: Checks / Dependencies
@@ -253,6 +243,10 @@ jobs:
                 phpstan-${{ github.workspace }}-
 
       - parallel:
+          - name: Check CI selection
+            if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+            run: node --test .github/ci/select.test.mjs
+
           - name: Audit dependencies
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
             env:
@@ -1867,9 +1861,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: ${{ fromJSON(needs.changes.outputs.databases) }}
-        mode: ${{ fromJSON(needs.changes.outputs.modes) }}
-        service: ${{ fromJSON(needs.changes.outputs.services) }}
+        include: ${{ fromJSON(needs.changes.outputs.services) }}
     env:
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728

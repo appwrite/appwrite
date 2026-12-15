@@ -14,6 +14,8 @@
     "app/config/specs"
   ],
   "devDependencies": {
+    "js-yaml": "4.3.2",
+    "picomatch": "4.0.7",
     "prettier": "^3.9.0"
   }
 }
