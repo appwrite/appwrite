@@ -141,6 +141,8 @@ function reportAssetFetchFailure(assetUrl: string, status: number): void {
         { source: 'asset-fetch', status, assetUrl },
       )
     },
+    // The reporter is a chunk too, and the same outage can fail it.
+    () => reportedAssetFailures.delete(assetUrl),
   )
 }
 
