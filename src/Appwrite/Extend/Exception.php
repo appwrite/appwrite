@@ -397,6 +397,7 @@ class Exception extends \Exception
 
     /** Integrity */
     public const string INTEGRITY_TOKEN_INVALID = 'integrity_token_invalid';
+    public const string INTEGRITY_VERIFICATION_FAILED = 'integrity_verification_failed';
 
     /** Video */
     public const string VIDEO_NOT_FOUND = 'video_not_found';
