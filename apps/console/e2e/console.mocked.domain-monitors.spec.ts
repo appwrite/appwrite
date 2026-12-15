@@ -461,7 +461,7 @@ test.describe('domain monitors', () => {
       page.getByRole('menuitem', { name: `${DOMAINS.monitored} Firing` }),
     ).toBeVisible()
     await expect(
-      page.getByRole('menuitem', { name: new RegExp(DOMAINS.pending) }),
+      page.getByRole('menuitem', { name: DOMAINS.pending }),
     ).toBeDisabled()
     await attachScreenshot(page, 'sites-list-menu')
 

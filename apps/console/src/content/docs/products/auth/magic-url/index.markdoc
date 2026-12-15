@@ -27,6 +27,56 @@ const token = await account.createMagicURLToken({
 });
 ```
 
+```client-flutter
+import 'package:appwrite/appwrite.dart';
+
+final client = Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1') // Your API Endpoint
+    .setProject('<PROJECT_ID>');                 // Your project ID
+
+final account = Account(client);
+
+final token = await account.createMagicURLToken(
+    userId: ID.unique(),
+    email: 'email@example.com',
+    url: 'https://example.com/verify'
+);
+```
+
+```client-apple
+import Appwrite
+
+let client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1") // Your API Endpoint
+    .setProject("<PROJECT_ID>")                  // Your project ID
+
+let account = Account(client)
+
+let token = try await account.createMagicURLToken(
+    userId: ID.unique(),
+    email: "email@example.com",
+    url: "https://example.com/verify"
+)
+```
+
+```client-android-kotlin
+import io.appwrite.Client
+import io.appwrite.ID
+import io.appwrite.services.Account
+
+val client = Client(context)
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1") // Your API Endpoint
+    .setProject("<PROJECT_ID>")                  // Your project ID
+
+val account = Account(client)
+
+val token = account.createMagicURLToken(
+    userId = ID.unique(),
+    email = "email@example.com",
+    url = "https://example.com/verify"
+)
+```
+
 ```graphql
 mutation {
     accountCreateMagicURLToken(
@@ -47,6 +97,8 @@ mutation {
 
 The `url` parameter specifies where users will be redirected after clicking the magic link.
 The `tokenId` and `secret` will be automatically appended as query parameters to this URL.
+
+In a mobile app, the URL must open your app. Use an [Android App Link](https://developer.android.com/training/app-links) or an [Apple Universal Link](https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app) on a hostname added to your project as a Web platform. Don't leave `url` empty: the link then opens a page on the Appwrite Console, which can't sign users in to your app.
 
 # Login {% #login %}
 
@@ -72,6 +124,67 @@ const user = await account.createSession({
     secret
 });
 ```
+
+```client-flutter
+import 'package:appwrite/appwrite.dart';
+
+final client = Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1') // Your API Endpoint
+    .setProject('<PROJECT_ID>');                // Your project ID
+
+final account = Account(client);
+
+// Call this with the link that opened your app, for example from the app_links package
+Future<void> onMagicURL(Uri uri) async {
+    final user = await account.createSession(
+        tokenId: uri.queryParameters['tokenId']!,
+        secret: uri.queryParameters['secret']!
+    );
+}
+```
+
+```client-apple
+import Appwrite
+import Foundation
+
+let client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1") // Your API Endpoint
+    .setProject("<PROJECT_ID>")                 // Your project ID
+
+let account = Account(client)
+
+// Call this with the link that opened your app, for example from SwiftUI's onOpenURL
+func onMagicURL(_ url: URL) async throws {
+    let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    let tokenId = queryItems.first(where: { $0.name == "tokenId" })?.value ?? ""
+    let secret = queryItems.first(where: { $0.name == "secret" })?.value ?? ""
+
+    let user = try await account.createSession(
+        tokenId: tokenId,
+        secret: secret
+    )
+}
+```
+
+```client-android-kotlin
+import io.appwrite.Client
+import io.appwrite.services.Account
+
+val client = Client(context)
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1") // Your API Endpoint
+    .setProject("<PROJECT_ID>")                 // Your project ID
+
+val account = Account(client)
+
+// The link that opened this activity
+val uri = intent.data!!
+
+val user = account.createSession(
+    tokenId = uri.getQueryParameter("tokenId")!!,
+    secret = uri.getQueryParameter("secret")!!
+)
+```
+
 ```graphql
 mutation {
     accountCreateSession(

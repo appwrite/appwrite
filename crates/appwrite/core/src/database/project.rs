@@ -241,15 +241,6 @@ impl Project {
         }
     }
 
-    /// `oAuthProviders[key]` as a string (`''` when unset).
-    pub fn oauth_string(&self, key: &str) -> String {
-        match self.oauth_providers.get(key) {
-            Some(Value::String(s)) => s.clone(),
-            Some(v) => php::to_string(v).unwrap_or_default(),
-            None => String::new(),
-        }
-    }
-
     /// `oAuthProviders[key] ?? false`, truthy.
     pub fn oauth_flag(&self, key: &str) -> bool {
         self.oauth_providers.get(key).is_some_and(php::truthy)

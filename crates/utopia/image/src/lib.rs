@@ -54,6 +54,7 @@
 //! | `Exception\ImageException` and its `UnsupportedFormatException`, `CorruptImageException` and `LimitExceededException`; `InvalidArgumentException`, `DivisionByZeroError` | [`Error`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod canvas;
 mod color;

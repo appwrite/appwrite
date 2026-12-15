@@ -67,6 +67,7 @@ import {
   linkSignUpSources,
   saveReferrerAndUtmSource,
 } from '@/lib/marketing/utm'
+import { recordVisitorAbTests } from '@/lib/ab-test-visitor'
 import { PreLaunchRedirect } from '@/components/global/auth/PreLaunchRedirect'
 import { MarketingDisabledRedirect } from '@/components/global/auth/MarketingDisabledRedirect'
 import { SelfHostedRouteRedirect } from '@/components/global/auth/SelfHostedRouteRedirect'
@@ -445,9 +446,7 @@ function ClientOnly({ children }: { children: React.ReactNode }) {
 function ContextualDocumentTitle() {
   const location = useLocation()
   const queryClient = useQueryClient()
-  const [previousContextPart, setPreviousContextPart] = useState<
-    string | undefined
-  >()
+  const previousContextPart = useRef<string | undefined>(undefined)
   useMatches()
 
   useEffect(() => {
@@ -479,14 +478,12 @@ function ContextualDocumentTitle() {
     const nextTitle = withPageTitleNameContext(document.title, {
       projectName: project?.name,
       organizationName,
-      previousContextPart,
+      previousContextPart: previousContextPart.current,
     })
     if (document.title !== nextTitle) {
       document.title = nextTitle
     }
-    if (previousContextPart !== contextPart) {
-      setPreviousContextPart(contextPart)
-    }
+    previousContextPart.current = contextPart
   })
 
   return null
@@ -751,6 +748,14 @@ function RootAcquisitionSource() {
     impersonating,
     landingUrl,
   ])
+
+  // A new account records the homepage tests it saw as a guest; retried when
+  // the email is verified, in case Cloud rejects the write before.
+  const prefs = account?.prefs
+  useEffect(() => {
+    if (!accountId || impersonating || !createdAt) return
+    void recordVisitorAbTests({ $createdAt: createdAt, prefs })
+  }, [accountId, createdAt, emailVerified, impersonating, prefs])
 
   return null
 }

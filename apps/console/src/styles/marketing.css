@@ -10,7 +10,6 @@
 @source not "../../docs";
 @source not "../../AGENTS.md";
 @source not "../../README.md";
-@source not "../../types-baseline.json";
 @source not "../../postgresql-mysql-service-methods.md";
 @source not "../content";
 @source not "../lib/i18n/dictionaries";
@@ -23,8 +22,6 @@
 @source not "../components/pages/admin";
 @source not "../components/pages/onboarding";
 @source not "../components/pages/debug";
-@source not "../components/pages/generator";
-@source not "../components/pages/blocks";
 @source not "../components/pages/agent";
 @source not "../components/global/cli-shell";
 @source not "../components/global/csv-migrations";
@@ -34,7 +31,6 @@
 @source not "../routes/_public";
 @source not "../routes/_auth";
 @source not "../routes/_protected";
-@source not "../routes/generator";
 @source not "../components/global/providers/AgentChat.tsx";
 @source not "../components/global/providers/AgentChatRuntime.tsx";
 @source not "../components/global/providers/DebugMenu.tsx";

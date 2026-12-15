@@ -1327,7 +1327,10 @@ impl Builder<ClickHouseDialect> {
         Ok(self)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn asof_clause<L: AsRef<str>, R: AsRef<str>>(
         &mut self,
         keyword: &str,

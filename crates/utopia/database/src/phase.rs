@@ -18,6 +18,10 @@ pub(crate) const RELATIONSHIP_FILTERS: &str = "relationship_filters";
 pub(crate) const POPULATE: &str = "populate";
 /// Casting, decoding and decorating a read's documents.
 pub(crate) const DOCUMENTS: &str = "documents";
+/// Beginning a transaction (`with_transaction`'s `BEGIN`), which no call times.
+pub const SQL_BEGIN: &str = "sql_begin";
+/// Committing a transaction (`with_transaction`'s `COMMIT`), which no call times.
+pub const SQL_COMMIT: &str = "sql_commit";
 
 /// Counts a stretch of `phase` that took `took`.
 pub(crate) fn record(phase: &'static str, took: Duration) {

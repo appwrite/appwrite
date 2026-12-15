@@ -65,6 +65,7 @@
 //! from any [`Source`] instead, as the PHP extension does from PHP's engine.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod algorithm;
 mod balancer;

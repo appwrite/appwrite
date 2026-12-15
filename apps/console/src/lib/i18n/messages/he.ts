@@ -71,28 +71,19 @@ export const heCatalog: EnCatalog = {
       accountMenu: {
         ...enCatalog.app.header.accountMenu,
         user: 'משתמש',
-        account: 'חשבון',
-        projects: 'פרויקטים',
-        domains: 'דומיינים',
+        goToConsole: 'מעבר לקונסול',
         memberSince: 'חבר מאז',
-        accountStatus: 'סטטוס חשבון',
         accountId: 'מזהה חשבון',
         copyAccountId: 'העתק מזהה חשבון',
         copied: 'הועתק',
-        active: 'פעיל',
-        inactive: 'לא פעיל',
         twoFactorEnabled: 'אימות דו-שלבי מופעל',
         twoFactorDisabled: 'אימות דו-שלבי כבוי',
         passwordBreached: 'הסיסמה דלפה',
-        console: 'קונסול',
         home: 'בית',
         docs: 'דוקומנטציה',
         changelog: 'יומן שינויים',
         admin: 'ניהול',
-        explorer: 'Explorer',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'לוח בקרה',
         impersonate: 'התחזות',
         hideHolidayDecorations: 'הסתרת קישוטי החג',
       },
@@ -305,10 +296,15 @@ export const heCatalog: EnCatalog = {
       ...enCatalog.website.home,
       seoDescription:
         'Appwrite היא פלטפורמת פיתוח בקוד פתוח עם אימות, מסדי נתונים, אחסון, פונקציות, הודעות ואתרים. הענן בקוד פתוח לסוכנים ולמפתחים.', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'צירופים וצבירות ב-TablesDB',
       heroTitleLineOne: 'הענן בקוד פתוח',
       heroTitleLineTwo: 'לסוכנים ולמפתחים',
+      heroTitleVariants: {
+        team: { lineOne: 'לבנות כמו צוות', lineTwo: 'של מאות' },
+        backend: { lineOne: 'בקאנד ואירוח', lineTwo: 'לכל מה שאתם בונים' },
+        agent: { lineOne: 'השיקו את מה', lineTwo: 'שסוכן ה-AI שלכם בונה' },
+        factory: { lineOne: 'מפעל התוכנה שלכם', lineTwo: 'מתחיל כאן' },
+        'open-factory': { lineOne: 'מפעל התוכנה', lineTwo: 'בקוד פתוח' },
+      },
       heroDescriptionLineOne:
         'Appwrite היא פלטפורמת ענן מוכוונת MCP וסוכנים לבנייה ולהרחבה של אפליקציות במהירות המחשבה.', // pragma: allowlist secret
       heroDescriptionLineTwo:

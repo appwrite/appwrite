@@ -581,7 +581,9 @@ export function ConnectProject({
                             {t('Tools')}
                           </span>{' '}
                           -{' '}
-                          {t('which AI tools use them (Cursor, Claude, etc.).')}
+                          {t(
+                            'which AI tools use them (Claude, Grok Build, etc.).',
+                          )}
                         </li>
                         <li>
                           <span className="text-foreground font-medium">

@@ -65,8 +65,6 @@ export type ConsoleProfileFeatures = {
   nativeDbsMongo: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
-  /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
-  alertCtas: boolean
   /**
    * Internal only, switched on from the debug menu. Sandboxes product (live
    * workspaces you run commands, files, processes and terminals in) via the
@@ -162,7 +160,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   databaseSpecifications: 'Database specifications',
   nativeDbsMongo: 'Native DBs: MongoDB',
   gitInstallationReuse: 'Git installation reuse',
-  alertCtas: 'Alert CTAs',
   sandboxes: 'Sandboxes',
   functionFrameworks: 'Function frameworks',
   uptime: 'Uptime',
@@ -220,7 +217,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databaseSpecifications: true,
       nativeDbsMongo: false,
       gitInstallationReuse: false,
-      alertCtas: false,
       sandboxes: false,
       functionFrameworks: false,
       uptime: false,
@@ -252,7 +248,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       multiTenancy: false,
       orgRoles: false,
       systemStatus: false,
-      accountMfa: false,
+      accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
       accountPasskeys: false,
@@ -267,7 +263,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databaseSpecifications: false,
       nativeDbsMongo: false,
       gitInstallationReuse: false,
-      alertCtas: false,
       sandboxes: false,
       functionFrameworks: false,
       uptime: false,
@@ -396,6 +391,7 @@ const REMOVED_PROFILE_FEATURE_KEYS = [
   'alerts',
   'appwritePush',
   'notifications',
+  'alertCtas',
 ] as const
 
 function migrateStoredProfileFeatures(

@@ -30,6 +30,7 @@ const MYSQL_BUFFER_POOL: [(&str, &str); 2] =
 unsafe fn cap_mysql_buffers() {
     for (name, value) in MYSQL_BUFFER_POOL {
         if std::env::var_os(name).is_none() {
+            // SAFETY: the caller guarantees no other thread is running (see `# Safety`).
             unsafe { std::env::set_var(name, value) };
         }
     }
