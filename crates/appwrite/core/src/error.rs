@@ -135,6 +135,8 @@ error_types! {
     RowUpdateConflict => ("row_update_conflict", 409, "Remote row is newer than local."),
     DocumentDeleteRestricted => ("document_delete_restricted", 403, "Document cannot be deleted because it is referenced by another document."),
     RowDeleteRestricted => ("row_delete_restricted", 403, "Row cannot be deleted because it is referenced by another row."),
+    IndexNotFound => ("index_not_found", 404, "Index with the requested key '%s' could not be found."),
+    ColumnIndexNotFound => ("column_index_not_found", 404, "Index with the requested key '%s' could not be found."),
     AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
     ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
     AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),

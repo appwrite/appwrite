@@ -1,4 +1,4 @@
-//! The Databases module (`src/Appwrite/Platform/Modules/Databases`): the document reads and the
+//! The Databases module (`src/Appwrite/Platform/Modules/Databases`): schema and document reads and the
 //! single document writes (create, update, delete) of the legacy Databases API
 //! (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
 //!
@@ -37,6 +37,7 @@ macro_rules! route {
         sdk: $sdk:literal,
         scopes: $scopes:expr,
         usage: $usage:literal,
+        $(before_auth: $check:path,)?
         action: $action:path
     ) => {
         appwrite_core::route! {
@@ -46,7 +47,7 @@ macro_rules! route {
             sdk: $sdk,
             scopes: $scopes,
             groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
+            labels: $crate::Labels { usage_resource: $usage, $(before_auth: Some($check),)? ..$crate::LABELS },
             action: $action,
         }
     };
@@ -153,6 +154,52 @@ mod tests {
             ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "createRow", "tablesDB", "createRow"),
             ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "updateRow", "tablesDB", "updateRow"),
             ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "deleteRow", "tablesDB", "deleteRow"),
+            ("GET", "/v1/databases", "listDatabases", "databases", "list"),
+            ("GET", "/v1/databases/:databaseId", "getDatabase", "databases", "get"),
+            ("GET", "/v1/databases/:databaseId/collections", "listCollections", "databases", "listCollections"),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId",
+                "getCollection",
+                "databases",
+                "getCollection",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes",
+                "listAttributes",
+                "databases",
+                "listAttributes",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/:key",
+                "getAttribute",
+                "databases",
+                "getAttribute",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/indexes",
+                "listIndexes",
+                "databases",
+                "listIndexes",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/indexes/:key",
+                "getIndex",
+                "databases",
+                "getIndex",
+            ),
+            ("GET", "/v1/tablesdb", "listTablesDatabases", "tablesDB", "list"),
+            ("GET", "/v1/tablesdb/:databaseId", "getTablesDatabase", "tablesDB", "get"),
+            ("GET", "/v1/tablesdb/:databaseId/tables", "listTables", "tablesDB", "listTables"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId", "getTable", "tablesDB", "getTable"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/columns", "listColumns", "tablesDB", "listColumns"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/columns/:key", "getColumn", "tablesDB", "getColumn"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/indexes", "listColumnIndexes", "tablesDB", "listIndexes"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key", "getColumnIndex", "tablesDB", "getIndex"),
         ];
         assert_eq!(routes, expected);
     }

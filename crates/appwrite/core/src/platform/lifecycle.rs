@@ -219,6 +219,9 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Every init hook is bound to a group (`api`, `web`, ...): a route
             // outside them (the OAuth2 callbacks) runs its action alone.
             if context.route.has_group(Group::Api) {
+                if let Some(check) = context.route.labels.before_auth {
+                    check(&mut context)?;
+                }
                 authenticate(&mut context).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
