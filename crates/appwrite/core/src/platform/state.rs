@@ -938,6 +938,28 @@ mod tests {
         }
     }
 
+    /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
+    /// connection is timed at every interval.
+    #[utopia_async::test]
+    async fn a_spare_that_cannot_connect_leaves_the_cache_s_connection_timed() {
+        let port = tagging_redis(Received::default());
+        let serving = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
+        let serving = ConnectionManager::new(serving).await.unwrap();
+        // Bound, then closed: nothing listens there.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", closed).url()).unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving, client);
+        utopia_async::sleep(every * 30).await;
+        drop(timed);
+        use utopia_telemetry::Kind::{Counter, Histogram};
+        let timed = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
+        let failed = telemetry.values(Counter, "cache.connection.ping.failures").unwrap_or_default().len();
+        assert!((1..=5).contains(&failed), "{failed} failures");
+        assert!(timed > failed * 2, "{timed} timed, {failed} failures");
+    }
+
     /// With the default of one cache connection, the cache, locks and abuse
     /// limits share it and pub/sub still has its own, as when the count
     /// defaulted to the CPUs (of which only the first and last were used).
