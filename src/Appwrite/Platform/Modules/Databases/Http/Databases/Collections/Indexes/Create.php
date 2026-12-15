@@ -102,7 +102,6 @@ class Create extends Action
         $collection = $dbForProject->getDocument('database_' . $db->getSequence(), $collectionId);
 
         if ($collection->isEmpty()) {
-            // table or collection.
             throw new Exception($this->getGrandParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -120,7 +119,7 @@ class Create extends Action
         }
 
         $oldAttributes = \array_map(
-            fn ($a) => $a->getArrayCopy(),
+            static fn (Document $attribute): array => $attribute->getArrayCopy(),
             $collection->getAttribute('attributes')
         );
 
@@ -154,10 +153,8 @@ class Create extends Action
             'size' => 0
         ];
 
-        $contextType = $this->getParentContext();
         if ($this->supportsDefinedAttributes($dbForDatabases->getAdapter())) {
             foreach ($attributes as $i => $attribute) {
-                // find attribute metadata in collection document
                 $attributeIndex = \array_search($attribute, array_column($oldAttributes, 'key'));
 
                 if ($attributeIndex === false) {
@@ -165,12 +162,7 @@ class Create extends Action
                 }
 
                 $attributeStatus = $oldAttributes[$attributeIndex]['status'];
-                $attributeType = $oldAttributes[$attributeIndex]['type'];
                 $attributeArray = $oldAttributes[$attributeIndex]['array'] ?? false;
-
-                if ($attributeType === ColumnType::Relationship->value) {
-                    throw new Exception($this->getParentInvalidTypeException(), "Cannot create an index for a relationship $contextType: " . $oldAttributes[$attributeIndex]['key']);
-                }
 
                 if ($attributeStatus !== 'available' && !$this->isAvailable($dbForProject, $db, $collection, $attribute)) {
                     throw new Exception($this->getParentNotAvailableException(), params: [$oldAttributes[$attributeIndex]['key']]);
@@ -191,7 +183,7 @@ class Create extends Action
             '$id' => Id::custom($db->getSequence() . '_' . $collection->getSequence() . '_' . $key),
             'key' => $key,
             'description' => $description,
-            'status' => 'processing', // processing, available, failed, deleting, stuck
+            'status' => 'processing',
             'databaseInternalId' => $db->getSequence(),
             'databaseId' => $databaseId,
             'collectionInternalId' => $collection->getSequence(),
