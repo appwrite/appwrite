@@ -695,7 +695,8 @@ impl DryRun {
     }
 
     /// What the request would have done: `database` (the document writes, in order, each
-    /// document as the adapter would store it), `cache` (the keys `purged` and `saved`, in
+    /// document as the adapter would store it; `base64`, when there are any, holds the path, a
+    /// list of keys, of each string in it that JSON cannot carry and is base64 there), `cache` (the keys `purged` and `saved`, in
     /// order, without the values), `queues` (the jobs), `pubsub` (the realtime and MQTT
     /// publishes) and `skipped`.
     pub fn effects(&self) -> serde_json::Value {
@@ -704,15 +705,21 @@ impl DryRun {
             .writes()
             .into_iter()
             .map(|write| {
+                let mut binary = Vec::new();
                 let document = write.document.map(|document| {
-                    utopia_database::value::to_plain(&utopia_database::Value::from(document)).to_json()
+                    let plain = utopia_database::value::to_plain(&utopia_database::Value::from(document));
+                    carried(&plain, &mut Vec::new(), &mut binary).to_json()
                 });
-                serde_json::json!({
+                let mut entry = serde_json::json!({
                     "op": write.op.as_str(),
                     "collection": write.collection,
                     "id": write.id,
                     "document": document,
-                })
+                });
+                if !binary.is_empty() {
+                    entry["base64"] = serde_json::Value::Array(binary);
+                }
+                entry
             })
             .collect();
         let pairs = |entries: &Mutex<Vec<(String, serde_json::Value)>>, name: &str, value: &str| {
@@ -725,6 +732,36 @@ impl DryRun {
             "pubsub": pairs(&self.published, "channel", "message"),
             "skipped": *locked(&self.skipped),
         })
+    }
+}
+
+/// `value` with each string that is not UTF-8 as its base64, whose path from `path` is added to
+/// `binary`.
+fn carried(value: &CacheValue, path: &mut Vec<serde_json::Value>, binary: &mut Vec<serde_json::Value>) -> CacheValue {
+    use base64::Engine;
+
+    let mut each = |items: &php_std::Array| {
+        items
+            .iter()
+            .map(|(key, item)| {
+                path.push(match key {
+                    php_std::types::KeyRef::Int(index) => index.into(),
+                    php_std::types::KeyRef::Str(name) => String::from_utf8_lossy(name).into(),
+                });
+                let item = carried(item, path, binary);
+                path.pop();
+                (key.to_owned(), item)
+            })
+            .collect()
+    };
+    match value {
+        CacheValue::Array(items) => CacheValue::Array(each(items)),
+        CacheValue::Object(fields) => CacheValue::Object(each(fields)),
+        CacheValue::Str(text) if text.as_str().is_none() => {
+            binary.push(serde_json::Value::Array(path.clone()));
+            CacheValue::from(base64::engine::general_purpose::STANDARD.encode(text.as_bytes()).as_str())
+        }
+        other => other.clone(),
     }
 }
 
@@ -1512,6 +1549,20 @@ mod tests {
         let mut request = wrapped(&serde_json::json!({ "state": {} }));
         DryRun::of(&mut request).unwrap();
         assert!(request.body().is_empty());
+    }
+
+    /// Over the value itself, as a row stored through SQL keeps its lists as JSON text.
+    #[test]
+    fn a_string_json_cannot_carry_is_base64_at_its_path() {
+        let raw = || CacheValue::Str(b"x\xff".as_slice().into());
+        let list = CacheValue::Array([CacheValue::from("eP8="), raw()].into_iter().collect());
+        let map = CacheValue::Object([("a.b".into(), raw()), ("n".into(), CacheValue::from(1))].into_iter().collect());
+        let row = CacheValue::Array([("tags".into(), list), ("map".into(), map)].into_iter().collect());
+        let mut binary = Vec::new();
+
+        let document = carried(&row, &mut Vec::new(), &mut binary).to_json();
+        assert_eq!(document, serde_json::json!({"tags": ["eP8=", "eP8="], "map": {"a.b": "eP8=", "n": 1}}));
+        assert_eq!(binary, [serde_json::json!(["tags", 1]), serde_json::json!(["map", "a.b"])]);
     }
 
     #[test]
