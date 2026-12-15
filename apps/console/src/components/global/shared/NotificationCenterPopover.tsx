@@ -299,12 +299,7 @@ function NotificationMenuItems({
   const projectId = notification.projectId?.trim() ?? ''
   const target = getNotificationNavigateTarget(notification)
   const href = target
-    ? buildConsoleUrl(
-        router.buildLocation({
-          to: target.to as never,
-          params: target.params as never,
-        }).href,
-      )
+    ? buildConsoleUrl(router.buildLocation(target).href)
     : null
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
@@ -697,12 +692,7 @@ export function NotificationCenterPopover() {
     const target = link ?? getNotificationNavigateTarget(notification)
     if (target) {
       setOpen(false)
-      void navigate({
-        to: target.to as never,
-        params: target.params as never,
-        ...(target.search ? { search: target.search as never } : {}),
-        ...(target.hash ? { hash: target.hash } : {}),
-      })
+      void navigate(target)
     }
   }
 
@@ -833,6 +823,7 @@ export function NotificationCenterPopover() {
       </Tooltip>
       <PopoverContent
         align="end"
+        collisionPadding={16}
         tabIndex={-1}
         // Focus the panel, not its first button, so no tooltip opens with it.
         onOpenAutoFocus={(event) => {

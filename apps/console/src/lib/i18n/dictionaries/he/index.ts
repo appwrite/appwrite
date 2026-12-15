@@ -1,4 +1,5 @@
 import { heDatabasesDictionary } from './databases'
+import { heMongoDictionary } from './mongodb'
 import { heSitesDictionary } from './sites'
 import { heFunctionsDictionary } from './functions'
 import { heAuthStorageDictionary } from './auth-storage'
@@ -40,6 +41,7 @@ export const heDictionary: Record<string, string> = {
   ...heFunctionsDictionary,
   ...heSitesDictionary,
   ...heDatabasesDictionary,
+  ...heMongoDictionary,
   ...heVideosDictionary,
   ...heReviewsDictionary,
   ...heOnboardingDictionary,

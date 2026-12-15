@@ -297,8 +297,6 @@ export const heCatalog: EnCatalog = {
       ...enCatalog.website.home,
       seoDescription:
         'Appwrite היא פלטפורמת פיתוח בקוד פתוח עם אימות, מסדי נתונים, אחסון, פונקציות, הודעות ואתרים. הענן בקוד פתוח לסוכנים ולמפתחים.', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'צירופים וצבירות ב-TablesDB',
       heroTitleLineOne: 'הענן בקוד פתוח',
       heroTitleLineTwo: 'לסוכנים ולמפתחים',
       heroTitleVariants: {

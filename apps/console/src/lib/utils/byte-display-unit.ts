@@ -37,7 +37,8 @@ const BINARY_BYTE_SCALES: UnitScale<BinaryByteUnit>[] = [
 ]
 
 const FORM_DECIMAL_BYTE_SCALES = DECIMAL_BYTE_SCALES.filter(
-  (scale) => scale.unit !== 'TB',
+  (scale): scale is UnitScale<Exclude<DecimalByteUnit, 'TB'>> =>
+    scale.unit !== 'TB',
 )
 
 export function pickDecimalByteDisplayUnit(bytes: number): {

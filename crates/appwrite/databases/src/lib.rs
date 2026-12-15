@@ -1,5 +1,5 @@
-//! The Databases module (`src/Appwrite/Platform/Modules/Databases`): the document reads and the
-//! single document writes (create, update, delete) of the legacy Databases API
+//! The Databases module (`src/Appwrite/Platform/Modules/Databases`): schema and document reads,
+//! single document writes and transactions (create, get, delete and stage) for the legacy Databases API
 //! (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
 //!
 //! PHP serves both APIs with the same actions: each TablesDB action extends the legacy one and
@@ -37,6 +37,7 @@ macro_rules! route {
         sdk: $sdk:literal,
         scopes: $scopes:expr,
         usage: $usage:literal,
+        $(before_auth: $check:path,)?
         action: $action:path
     ) => {
         appwrite_core::route! {
@@ -46,7 +47,7 @@ macro_rules! route {
             sdk: $sdk,
             scopes: $scopes,
             groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
+            labels: $crate::Labels { usage_resource: $usage, $(before_auth: Some($check),)? ..$crate::LABELS },
             action: $action,
         }
     };
@@ -85,6 +86,7 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod staging;
 mod transaction;
 pub mod unported;
 mod write;
@@ -148,11 +150,131 @@ mod tests {
                 "databases",
                 "deleteDocument",
             ),
+            (
+                "PUT",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+                "upsertDocument",
+                "databases",
+                "upsertDocument",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+                "incrementDocumentAttribute",
+                "databases",
+                "incrementDocumentAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+                "decrementDocumentAttribute",
+                "databases",
+                "decrementDocumentAttribute",
+            ),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "listRows", "tablesDB", "listRows"),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "getRow", "tablesDB", "getRow"),
             ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "createRow", "tablesDB", "createRow"),
             ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "updateRow", "tablesDB", "updateRow"),
             ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "deleteRow", "tablesDB", "deleteRow"),
+            ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "upsertRow", "tablesDB", "upsertRow"),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment",
+                "incrementRowColumn",
+                "tablesDB",
+                "incrementRowColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
+                "decrementRowColumn",
+                "tablesDB",
+                "decrementRowColumn",
+            ),
+            ("POST", "/v1/databases/transactions", "createDatabasesTransaction", "databases", "createTransaction"),
+            (
+                "GET",
+                "/v1/databases/transactions/:transactionId",
+                "getDatabasesTransaction",
+                "databases",
+                "getTransaction",
+            ),
+            (
+                "DELETE",
+                "/v1/databases/transactions/:transactionId",
+                "deleteDatabasesTransaction",
+                "databases",
+                "deleteTransaction",
+            ),
+            (
+                "POST",
+                "/v1/databases/transactions/:transactionId/operations",
+                "createDatabasesTransactionOperations",
+                "databases",
+                "createOperations",
+            ),
+            ("POST", "/v1/tablesdb/transactions", "createTransaction", "tablesDB", "createTransaction"),
+            ("GET", "/v1/tablesdb/transactions/:transactionId", "getTransaction", "tablesDB", "getTransaction"),
+            (
+                "DELETE",
+                "/v1/tablesdb/transactions/:transactionId",
+                "deleteTransaction",
+                "tablesDB",
+                "deleteTransaction",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/transactions/:transactionId/operations",
+                "createOperations",
+                "tablesDB",
+                "createOperations",
+            ),
+            ("GET", "/v1/databases", "listDatabases", "databases", "list"),
+            ("GET", "/v1/databases/:databaseId", "getDatabase", "databases", "get"),
+            ("GET", "/v1/databases/:databaseId/collections", "listCollections", "databases", "listCollections"),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId",
+                "getCollection",
+                "databases",
+                "getCollection",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes",
+                "listAttributes",
+                "databases",
+                "listAttributes",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/:key",
+                "getAttribute",
+                "databases",
+                "getAttribute",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/indexes",
+                "listIndexes",
+                "databases",
+                "listIndexes",
+            ),
+            (
+                "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/indexes/:key",
+                "getIndex",
+                "databases",
+                "getIndex",
+            ),
+            ("GET", "/v1/tablesdb", "listTablesDatabases", "tablesDB", "list"),
+            ("GET", "/v1/tablesdb/:databaseId", "getTablesDatabase", "tablesDB", "get"),
+            ("GET", "/v1/tablesdb/:databaseId/tables", "listTables", "tablesDB", "listTables"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId", "getTable", "tablesDB", "getTable"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/columns", "listColumns", "tablesDB", "listColumns"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/columns/:key", "getColumn", "tablesDB", "getColumn"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/indexes", "listColumnIndexes", "tablesDB", "listIndexes"),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key", "getColumnIndex", "tablesDB", "getIndex"),
         ];
         assert_eq!(routes, expected);
     }
@@ -161,10 +283,12 @@ mod tests {
     fn every_route_is_of_the_database_group_and_only_writes_run_dry() {
         for route in Databases.routes() {
             let write = route.method.as_str() != "GET";
-            assert_eq!(route.groups, [Group::Api, Group::Database], "{}", route.path);
+            let transaction = route.groups.contains(&Group::Transactions);
+            assert_eq!(route.groups[..2], [Group::Api, Group::Database], "{}", route.path);
             assert_eq!(route.labels.resource_type, Some("databases"), "{}", route.path);
             assert_eq!(route.labels.dry_run, write, "{}", route.path);
-            assert_eq!(route.audit.is_some(), write, "{}", route.path);
+            // PHP audits no write of a transaction.
+            assert_eq!(route.audit.is_some(), write && !transaction, "{}", route.path);
             assert_eq!(!route.labels.abuse.is_empty(), write, "{}", route.path);
         }
     }

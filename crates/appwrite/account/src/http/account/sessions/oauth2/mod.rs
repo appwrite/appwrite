@@ -91,7 +91,9 @@ pub(crate) fn decrypt_secret(secret: &Json) -> Json {
     match secret {
         Json::Object(envelope) if envelope.get("version").is_some_and(|v| !v.is_null()) => {
             let stored = serde_json::to_string(secret).unwrap_or_default();
-            appwrite_core::crypto::decrypt_env(&stored).map(Json::String).unwrap_or(Json::Bool(false))
+            appwrite_core::crypto::decrypt_env(&stored)
+                .and_then(|secret| String::from_utf8(secret).ok())
+                .map_or(Json::Bool(false), Json::String)
         }
         other => other.clone(),
     }

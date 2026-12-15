@@ -27,6 +27,7 @@ class Get extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/prefs')
+            ->label('graphql.rust', true)
             ->desc('Get user preferences')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

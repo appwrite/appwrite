@@ -287,7 +287,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let database_sequence = parents.database_sequence();
     context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
 
-    let response = model::list(context, api, total, documents, kind);
+    let response = model::list(context, api, total, documents, kind)?;
     let listed =
         ListedQuery { duration_ms, database: &parents.database, collection: &parents.collection, queries: &queries };
     context.state.hooks.after_query(context, &listed);
@@ -326,16 +326,20 @@ async fn staged_list(
     include_total: bool,
 ) -> utopia_database::Result<Option<(Vec<Document>, i64)>> {
     // `resolveStaged()`: the staged rows stored and readable by the caller, then those of them
-    // the filters match.
+    // the filters match, in batches of as many IDs as a query takes.
     let ids: Vec<String> = staged.iter().map(|(id, _)| id.clone()).collect();
-    let read = vec![Query::equal("$id", ids.clone()), Query::limit(ids.len() as i64)];
-    let stored = db.find(&parents.table, read, PermissionType::Read).await?;
+    let chunk = db.max_query_values().max(1) as usize;
+    let mut stored = Vec::new();
+    for batch in ids.chunks(chunk) {
+        let read = vec![Query::equal("$id", batch.to_vec()), Query::limit(batch.len() as i64)];
+        stored.extend(db.find(&parents.table, read, PermissionType::Read).await?);
+    }
     let mut stored_matches = HashSet::new();
-    if !stored.is_empty() {
-        let stored_ids: Vec<String> = stored.iter().map(|row| row.id().to_owned()).collect();
+    let stored_ids: Vec<String> = stored.iter().map(|row| row.id().to_owned()).collect();
+    for batch in stored_ids.chunks(chunk) {
         let mut filtered = parsed.filters.clone();
-        filtered.push(Query::equal("$id", stored_ids.clone()));
-        filtered.push(Query::limit(stored_ids.len() as i64));
+        filtered.push(Query::equal("$id", batch.to_vec()));
+        filtered.push(Query::limit(batch.len() as i64));
         for row in db.find(&parents.table, filtered, PermissionType::Read).await? {
             stored_matches.insert(row.id().to_owned());
         }

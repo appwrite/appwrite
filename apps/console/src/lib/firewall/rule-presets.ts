@@ -178,6 +178,7 @@ type RateLimitPresetDef = {
 } & (RateLimitOtpPresetDef | RateLimitPathPresetDef)
 
 type CountryPresetDef = {
+  id: Extract<FirewallRulePresetId, `country-${string}`>
   kind: 'country'
   useCase: FirewallRulePresetUseCaseId
   label: string
