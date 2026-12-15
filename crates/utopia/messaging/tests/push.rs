@@ -93,7 +93,7 @@ async fn apple_alert_sets_sound_and_image_flags() {
 #[tokio::test]
 async fn google_exchanges_once_and_keeps_failures_private() {
     let mock = MockClient::new(vec![
-        MockClient::json(200, r#"{"access_token":"fake"}"#),
+        MockClient::json(200, r#"{"access_token":"fake","expires_in":3600}"#),
         MockClient::json(200, "{}"),
         MockClient::json(404, r#"{"error":{"status":"NOT_FOUND"}}"#),
         MockClient::json(429, r#"{"error":{"message":"private quota"}}"#),
@@ -110,6 +110,8 @@ async fn google_exchanges_once_and_keeps_failures_private() {
     assert!(!format!("{failure:?}").contains("private"));
     let requests = mock.requests();
     assert_eq!(requests.len(), 4);
+    send(&adapter, &message, &["d".into()]).await.unwrap();
+    assert!(mock.requests()[4].uri.ends_with("messages:send"));
     assert_eq!(requests[0].uri, "https://www.googleapis.com/oauth2/v4/token");
     assert!(
         requests[0].body.starts_with("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=")
