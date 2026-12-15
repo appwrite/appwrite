@@ -4,11 +4,11 @@ import {
   isCoverTemplateId,
   type CoverImageFormat,
   type CoverTemplateId,
-  type CoverThemeId,
 } from '@/lib/cover-generator/constants'
 import {
   DEFAULT_COVER_THEME_ID,
   resolveCoverThemeId,
+  type CoverThemeId,
 } from '@/lib/cover-generator/themes'
 import {
   formatCoverEyebrow,
@@ -223,7 +223,7 @@ function parseCoverScreenshotFields(
 
 function parseCoverScreenshotAngled3DFields(
   searchParams: URLSearchParams,
-  defaults = COVER_SCREENSHOT_ANGLED_3D_DEFAULTS,
+  defaults: CoverScreenshotAngled3DFields = COVER_SCREENSHOT_ANGLED_3D_DEFAULTS,
 ): CoverScreenshotAngled3DFields {
   const limits = COVER_SCREENSHOT_ANGLED_3D_LIMITS
 

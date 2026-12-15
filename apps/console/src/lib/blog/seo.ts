@@ -149,7 +149,7 @@ export function getBlogPostMetaTags(
     { name: 'twitter:title', content: resolvedTitle },
     { name: 'twitter:description', content: post.description },
     { name: 'twitter:image', content: ogImage },
-  ]
+  ] as const
 }
 
 /** Discord link preview for a blog post: cover, title, summary, byline, and links back. */

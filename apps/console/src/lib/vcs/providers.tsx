@@ -5,6 +5,7 @@
  * reads from this module instead of hardcoding "github".
  */
 
+import { GitBranch } from 'lucide-react'
 import type { ReactElement } from 'react'
 import type { Models } from '@appwrite.io/console'
 
@@ -241,12 +242,6 @@ export function entireOwnerPath(owner: string): string {
   return owner.startsWith('gh/') ? owner : `et/${owner}`
 }
 
-/**
- * Whether a repository URL is hosted on Entire: on entire.com, or on
- * entire.io, which older deployments recorded and which only redirects to
- * entire.com. Compares the parsed host, so a URL that only mentions Entire in
- * its path or another host is not one.
- */
 /** Whether the URL's host is one of `hosts` or a subdomain of one. */
 export function isRepositoryHost(url: string, ...hosts: string[]): boolean {
   try {
@@ -259,6 +254,12 @@ export function isRepositoryHost(url: string, ...hosts: string[]): boolean {
   }
 }
 
+/**
+ * Whether a repository URL is hosted on Entire: on entire.com, or on
+ * entire.io, which older deployments recorded and which only redirects to
+ * entire.com. Compares the parsed host, so a URL that only mentions Entire in
+ * its path or another host is not one.
+ */
 export function isEntireRepositoryUrl(url: string): boolean {
   try {
     return ['entire.com', 'entire.io'].includes(new URL(url).hostname)
@@ -267,9 +268,31 @@ export function isEntireRepositoryUrl(url: string): boolean {
   }
 }
 
-/** Older servers and the SDK types don't have `organizationUrl` yet. */
-type InstallationWithOrganizationUrl = Models.Installation & {
-  organizationUrl?: string
+/** Deployments carry the repository URL, even when the installation is gone. */
+export function getDeploymentProvider(
+  deployment: Pick<
+    Models.Deployment,
+    'type' | 'providerRepositoryUrl' | 'providerRepositoryName'
+  >,
+) {
+  const url = deployment.providerRepositoryUrl
+  if (url) {
+    if (isRepositoryHost(url, 'github.com')) return VCS_PROVIDERS.github
+    if (isRepositoryHost(url, 'gitlab.com')) return VCS_PROVIDERS.gitlab
+    if (isRepositoryHost(url, 'bitbucket.org', 'bitbucket.com')) {
+      return VCS_PROVIDERS.bitbucket
+    }
+    if (isRepositoryHost(url, 'cursor.com')) return VCS_PROVIDERS.origin
+    if (isEntireRepositoryUrl(url)) return VCS_PROVIDERS.entire
+  }
+
+  if (
+    (deployment.type === 'git' || deployment.type === 'vcs') &&
+    (url || deployment.providerRepositoryName)
+  ) {
+    return { id: null, label: 'Git', Icon: GitBranch }
+  }
+  return null
 }
 
 /**
@@ -286,7 +309,7 @@ type InstallationWithOrganizationUrl = Models.Installation & {
 export function getProviderOwnerUrl(
   installation: Models.Installation,
 ): string | null {
-  const { organizationUrl } = installation as InstallationWithOrganizationUrl
+  const { organizationUrl } = installation
   if (organizationUrl !== undefined) return organizationUrl || null
 
   const meta = getKnownVcsProvider(installation.provider)
@@ -375,6 +398,22 @@ export function getProviderRepositoryUrl(params: {
     default:
       return `${meta.baseUrl(encodeVcsPath(organization))}/${encodeVcsPath(repositoryName)}`
   }
+}
+
+export function getRepositoryUrl(
+  repository:
+    | Pick<Models.ProviderRepository, 'name' | 'organization' | 'provider'>
+    | undefined,
+  installation?: Pick<Models.Installation, 'organizationUrl' | 'organization'>,
+): string | null {
+  if (!repository) return null
+  return getProviderRepositoryUrl({
+    provider: repository.provider,
+    organization: repository.organization,
+    repositoryName: repository.name,
+    installationOrganization: installation?.organization,
+    organizationUrl: installation?.organizationUrl,
+  })
 }
 
 /** Public hosts of the providers that can also be self-hosted. */
@@ -720,7 +759,7 @@ export function buildVcsOrgOptions(
       key: `${installation.$id}:${namespace.path}`,
       installationId: installation.$id,
       providerNamespace: namespace.path,
-      providerNamespaceId: namespace.id,
+      providerNamespaceId: namespace.$id,
       label: namespace.name,
       provider,
     }))

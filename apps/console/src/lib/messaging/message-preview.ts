@@ -1,23 +1,48 @@
-import type { Models } from '@appwrite.io/console'
+import { MessagePriority, type Models } from '@appwrite.io/console'
+
+function isMessageObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// The SDK exposes message.data as an object because its shape depends on the channel.
+export function getMessageData(message: Pick<Models.Message, 'data'>) {
+  const data = isMessageObject(message.data) ? message.data : {}
+  return {
+    subject: typeof data.subject === 'string' ? data.subject : '',
+    content: typeof data.content === 'string' ? data.content : '',
+    html: data.html === true,
+    cc: data.cc,
+    bcc: data.bcc,
+    attachments: data.attachments,
+    title: typeof data.title === 'string' ? data.title : '',
+    body: typeof data.body === 'string' ? data.body : '',
+    image: data.image,
+    action: typeof data.action === 'string' ? data.action : '',
+    icon: typeof data.icon === 'string' ? data.icon : '',
+    sound: typeof data.sound === 'string' ? data.sound : '',
+    color: typeof data.color === 'string' ? data.color : '',
+    tag: typeof data.tag === 'string' ? data.tag : '',
+    badge:
+      typeof data.badge === 'number' || typeof data.badge === 'string'
+        ? String(data.badge)
+        : '',
+    priority:
+      data.priority === MessagePriority.High
+        ? MessagePriority.High
+        : MessagePriority.Normal,
+    contentAvailable: Boolean(data.contentAvailable),
+    critical: Boolean(data.critical),
+    data: isMessageObject(data.data) ? data.data : {},
+  }
+}
 
 /** The line a message is known by: an email's subject, a push title, an SMS's text. */
 export function getMessagePreview(message: Models.Message): string | null {
-  const data = message.data as {
-    subject?: string
-    title?: string
-    content?: string
-  }
-  if (message.providerType === 'email' && data?.subject) return data.subject
-  if (message.providerType === 'push' && data?.title) return data.title
-  if (message.providerType === 'sms' && data?.content) return data.content
+  const data = getMessageData(message)
+  if (message.providerType === 'email' && data.subject) return data.subject
+  if (message.providerType === 'push' && data.title) return data.title
+  if (message.providerType === 'sms' && data.content) return data.content
   return null
-}
-
-function getPushData(message: Models.Message): Record<string, unknown> {
-  const data = (message.data as { data?: unknown } | undefined)?.data
-  return data && typeof data === 'object'
-    ? (data as Record<string, unknown>)
-    : {}
 }
 
 /**
@@ -25,12 +50,12 @@ function getPushData(message: Models.Message): Record<string, unknown> {
  * receives the data and decides what to show, so it is sent this way on purpose.
  */
 export function isDataOnlyPush(message: Models.Message): boolean {
-  const data = message.data as { title?: string; body?: string } | undefined
+  const data = getMessageData(message)
   return (
     message.providerType === 'push' &&
-    !data?.title &&
-    !data?.body &&
-    Object.keys(getPushData(message)).length > 0
+    !data.title &&
+    !data.body &&
+    Object.keys(data.data).length > 0
   )
 }
 
@@ -49,7 +74,7 @@ const SHOWN_KEYS = 3
  * first few, then how many more, as in `type, orderId, version, +1`.
  */
 export function formatPushDataKeys(message: Models.Message): string {
-  const keys = Object.keys(getPushData(message))
+  const keys = Object.keys(getMessageData(message).data)
   const hidden = keys.length - SHOWN_KEYS
   return [
     ...keys.slice(0, SHOWN_KEYS),
@@ -65,7 +90,7 @@ export function getPushDataContent(message: Models.Message): {
   title: string
   body: string
 } {
-  const data = getPushData(message)
+  const data = getMessageData(message).data
   return {
     title: readText(data, ['title']),
     body: readText(data, ['body', 'message']),
