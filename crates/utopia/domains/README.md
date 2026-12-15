@@ -89,3 +89,7 @@ assert_eq!(quote.price, 12.99);
 ```
 
 Treat `Error::Unconfirmed` as a change that may already have happened. Check provider records before trying again. An empty order ID in that error means the response lacked an order number. Use a separate cache per registrar. Like PHP, the mock caches by domain alone, so purge it before changing the term or registration type.
+
+### Name.com
+
+With `registrar`, construct `NameCom::new(username, token)`. Use `with_client` for a single-attempt transport and `with_timeout` for the total deadline (default ten seconds). Availability primes the price cache for the minimum term. Purchases and transfers request WHOIS privacy. Changes require explicit confirmation, including the returned nameservers or changed domain fields. Provider diagnostics are filtered to avoid exposing contact details.

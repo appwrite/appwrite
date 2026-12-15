@@ -5631,6 +5631,7 @@ dependencies = [
  "time",
  "tokio",
  "utopia-cache",
+ "utopia-client",
  "utopia-php-std",
  "utopia-validators",
 ]
