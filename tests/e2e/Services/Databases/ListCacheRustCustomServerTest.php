@@ -241,12 +241,15 @@ final class ListCacheRustCustomServerTest extends Scope
         unset($fields[self::REDIS_VERSION_FIELD]);
         \ksort($fields);
 
-        // igbinary of ['time' => <int>, 'data' => <value>]: the value follows the `data` key.
-        $data = "\x11\x04data";
-        return \array_map(function (string $stored) use ($data): string {
+        // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.
+        [$data, $decode] = match (System::getEnv('_APP_CACHE_CODEC', 'igbinary')) {
+            'msgpack' => ["\xa4data", \msgpack_unpack(...)],
+            default => ["\x11\x04data", \igbinary_unserialize(...)],
+        };
+        return \array_map(function (string $stored) use ($data, $decode): string {
             $at = \strpos($stored, $data);
             $this->assertNotFalse($at, 'not an envelope: ' . \bin2hex($stored));
-            $this->assertIsArray(\igbinary_unserialize($stored));
+            $this->assertIsArray($decode($stored));
 
             return \bin2hex(\substr($stored, $at + \strlen($data)));
         }, $fields);
