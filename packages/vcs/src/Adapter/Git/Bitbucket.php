@@ -787,8 +787,11 @@ class Bitbucket extends Git
 
         $responseHeaders = $response['headers'] ?? [];
         $statusCode = $responseHeaders['status-code'] ?? 0;
+        if ($statusCode === 404) {
+            throw new RepositoryNotFound('Commit not found.');
+        }
         if ($statusCode >= 400) {
-            throw new Exception('Commit not found or inaccessible');
+            throw new Exception('Commit not found or inaccessible.', $statusCode);
         }
 
         $commit = $response['body'] ?? [];
