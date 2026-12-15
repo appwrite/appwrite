@@ -75,4 +75,12 @@ class PlatformWeb extends PlatformBase
     {
         return Response::MODEL_PLATFORM_WEB;
     }
+
+    public function filter(Document $document): Document
+    {
+        // Only the provider is shown; its secret stays on the server
+        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? '');
+
+        return $document;
+    }
 }
