@@ -394,6 +394,7 @@ const MAX_OUTPUT_CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
 const APP_LIMIT_UPLOAD_CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const APP_STORAGE_UPLOAD_RETENTION = 60 * 60 * 24 * 7; // Chunked uploads idle for longer are aborted by maintenance
 const DATABASE_COLLECTION_DELETE_GRACE_PERIOD = 300; // Soft-deleted collections/tables wait before hard purge
+const APP_QUEUE_FAILED_RETENTION = 60 * 60 * 24 * 7; // Failed queue jobs published longer ago are dropped by the workers' broker maintenance
 const APP_LOG_LENGTH_LIMIT = 1000000; // Single source of truth for log/error length limits (matches the related attribute sizes)
 const APP_FUNCTION_LOG_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;
 const APP_FUNCTION_ERROR_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;

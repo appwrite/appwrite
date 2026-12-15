@@ -11,6 +11,7 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::platform::Context;
+use appwrite_core::{Error, Result};
 
 use crate::Api;
 
@@ -112,7 +113,7 @@ fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
 /// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:
 /// filtered, copied as an array, through the client's format filters, then `{}` when nothing is
 /// left.
-pub(crate) fn document(context: &Context, api: Api, document: Document) -> Response {
+pub(crate) fn document(context: &Context, api: Api, document: Document) -> Result<Response> {
     let mut content = content(api, document, Kind::Document);
     if context.render().before(1, 9, 0) {
         cast_sequence(&mut content);
@@ -133,16 +134,22 @@ pub(crate) fn payload(api: Api, document: Document) -> Bytes {
 /// The list as `$response->dynamic(new Document(['total' => $total, <group> => $documents]),
 /// MODEL_DOCUMENT_LIST | MODEL_ROW_LIST)` answers with it: `total`, then each document as
 /// [`document`] renders it, through the client's format filters (`V21::handleList()`).
-pub(crate) fn list(context: &Context, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Response {
+pub(crate) fn list(context: &Context, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Result<Response> {
     let cast = context.render().before(1, 9, 0);
-    let body = list_body(api, total, documents, kind, cast).unwrap_or_else(|| b"{}".to_vec());
-    Response::json_bytes(StatusCode::OK, Bytes::from(body))
+    let body = list_body(api, total, documents, kind, cast).map_err(unencodable)?;
+    Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
 }
 
 /// The JSON of [`list`], written one document at a time: each is converted and encoded on its
 /// own and dropped before the next, and the body is allocated once at its final size. The
-/// bytes are those of encoding the whole list as one array; `None` where that fails.
-fn list_body(api: Api, total: i64, documents: Vec<Document>, kind: Kind, cast: bool) -> Option<Vec<u8>> {
+/// bytes are those of encoding the whole list as one array.
+fn list_body(
+    api: Api,
+    total: i64,
+    documents: Vec<Document>,
+    kind: Kind,
+    cast: bool,
+) -> std::result::Result<Vec<u8>, php_std::json::Error> {
     let mut items = Vec::with_capacity(documents.len());
     let mut scratch = Vec::new();
     for document in documents {
@@ -158,8 +165,7 @@ fn list_body(api: Api, total: i64, documents: Vec<Document>, kind: Kind, cast: b
             Flags::UNESCAPED_UNICODE,
             php_std::json::DEFAULT_DEPTH,
             2,
-        )
-        .ok()?;
+        )?;
         items.push(scratch.as_slice().to_vec());
     }
     let mut head = b"{".to_vec();
@@ -179,22 +185,28 @@ fn list_body(api: Api, total: i64, documents: Vec<Document>, kind: Kind, cast: b
         body.extend_from_slice(&item);
     }
     body.extend_from_slice(b"]}");
-    Some(body)
+    Ok(body)
 }
 
-/// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
-pub(crate) fn json(content: &php_std::Array) -> Response {
+/// The `JsonException` of a content `json_encode()` refuses.
+fn unencodable(error: php_std::json::Error) -> Error {
+    Error::internal(format!("Failed to encode the response: {}", error.message()))
+}
+
+/// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)`, `{}` for an
+/// empty array.
+pub(crate) fn json(content: &php_std::Array) -> Result<Response> {
     let body = if content.is_empty() {
         "{}".to_owned()
     } else {
         let value: php_std::Value = php_std::Value::Array(content.clone());
         let mut body = php_std::json::encode(&value, Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
-            .unwrap_or_else(|_| "{}".to_owned());
+            .map_err(unencodable)?;
         // The body is held until the client has read it: not the encoder's spare capacity too.
         body.shrink_to_fit();
         body
     };
-    Response::json_bytes(StatusCode::OK, Bytes::from(body))
+    Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
 }
 
 #[cfg(test)]
@@ -346,7 +358,7 @@ mod tests {
             for api in [Api::Collections, Api::Tables] {
                 for cast in [false, true] {
                     let expected = whole(api, 42, documents.clone(), kind, cast);
-                    let written = list_body(api, 42, documents.clone(), kind, cast).unwrap_or_else(|| b"{}".to_vec());
+                    let written = list_body(api, 42, documents.clone(), kind, cast).unwrap_or_else(|_| b"{}".to_vec());
                     assert_eq!(String::from_utf8_lossy(&written), String::from_utf8_lossy(&expected));
                 }
             }

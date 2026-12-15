@@ -5,10 +5,9 @@ import { FullscreenLoader } from '@/components/ui/loader'
 import { getInitPageRouteHead } from '@/lib/init/init-seo'
 import { prefetchOptionalAuthHeaderData } from '@/lib/marketing/route-loader'
 import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
-import { importNamedDefault } from '@/lib/stale-chunk-error'
 
 const InitView = lazy(() =>
-  importNamedDefault(() => import('@/components/pages/init/View'), 'View'),
+  import('@/components/pages/init/View').then((m) => ({ default: m.View })),
 )
 
 const initSearchSchema = z.object({

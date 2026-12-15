@@ -705,6 +705,23 @@ mod tests {
         );
     }
 
+    /// A site's own `/v1/users` page is not the retired route: its domain is what Rust declines.
+    #[utopia_async::test]
+    async fn a_retired_route_still_sends_php_a_request_declined_for_its_host() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+            .retiring([("get".to_owned(), "/v1/users")]);
+        let fallback = Some(Arc::new(fallback));
+
+        for reason in ["domainDeployment", "domainRedirect", "domainRuleType", "previewHostname"] {
+            let mut service = FallbackLayer::new(fallback.clone()).layer(Declining { reason });
+            assert_eq!(answer(&mut service, "GET", &[]).await, (200, false), "{reason}");
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 4);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 4]);
+    }
+
     #[utopia_async::test]
     async fn without_a_fallback_a_declined_request_is_refused() {
         let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });

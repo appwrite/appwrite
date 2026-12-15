@@ -79,6 +79,7 @@
 //! ```json
 //! {
 //!   "state": {"<collection>": {"<id>": <the document as the adapter stores it> | null}},
+//!   "base64": {"<collection>": {"<id>": ["<the attributes of it that are base64 in state>"]}},
 //!   "ids": ["<the ids PHP's ID::unique() generated, in order>"],
 //!   "contentType": "<the content type of the write>",
 //!   "body": "<the body of the write, as text>"
@@ -86,7 +87,8 @@
 //! ```
 //!
 //! `state` holds the documents PHP's write changed as they were before it, `null` for those it
-//! created; the overlay reads them instead of the rows. `ids` (optional) are handed out by
+//! created; the overlay reads them instead of the rows. `base64` (optional) names the attributes
+//! whose bytes JSON cannot carry, as a geometry's. `ids` (optional) are handed out by
 //! `ID::unique()` first. `contentType` and `body` (both optional; `bodyBase64` for a body that
 //! is not text) are put back as the request's own before the route sees it, so a route's body
 //! never shares a namespace with the dry run's. A body under that content type that does not
@@ -122,6 +124,10 @@
 //! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
 //! * `shadow.reads.shed` {`method`: `find`, `count` or `sum`, `pool`}: the long reads shed
 //!   ([`lane`]);
+//! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
+//!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
+//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
+//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -307,6 +313,46 @@ impl Outcome {
             Outcome::Skewed => "skewed",
             Outcome::Invalid => "invalid",
             Outcome::Live => "live",
+        }
+    }
+}
+
+/// How a write ended: a dry run's (`shadow.dry_run.results`), from its answer before the effects
+/// envelope wraps it, or a live one's (`rust.writes.results`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteResult {
+    /// A 2xx or 3xx.
+    Success,
+    /// Refused as not ported ([`crate::unported::HEADER`]): live, the fallback has PHP serve it.
+    Refused,
+    /// A 409.
+    Conflict,
+    /// Any other 4xx.
+    Validation,
+    /// A 5xx.
+    Error,
+}
+
+impl WriteResult {
+    /// The class of an answer with `status`, refused as not ported when `unported`.
+    pub fn of(status: u16, unported: bool) -> Self {
+        match status {
+            _ if unported => WriteResult::Refused,
+            200..=399 => WriteResult::Success,
+            409 => WriteResult::Conflict,
+            400..=499 => WriteResult::Validation,
+            _ => WriteResult::Error,
+        }
+    }
+
+    /// The `result` attribute.
+    pub fn name(self) -> &'static str {
+        match self {
+            WriteResult::Success => "success",
+            WriteResult::Refused => "refused",
+            WriteResult::Conflict => "conflict",
+            WriteResult::Validation => "validation",
+            WriteResult::Error => "error",
         }
     }
 }
@@ -520,6 +566,11 @@ impl DryRun {
             Some(serde_json::Value::Object(state)) => state,
             _ => return Err("The replay's state is not an object".to_owned()),
         };
+        let mut binary: HashMap<String, HashMap<String, Vec<String>>> = match wrapped.remove("base64") {
+            None | Some(serde_json::Value::Null) => HashMap::new(),
+            Some(named) => serde_json::from_value(named)
+                .map_err(|e| format!("The replay's base64 does not name attributes by document: {e}"))?,
+        };
         let buffer = Buffer::new();
         let mut started: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
         for (collection, documents) in &state {
@@ -530,7 +581,21 @@ impl DryRun {
                     serde_json::Value::Null => None,
                     serde_json::Value::Object(fields) if !fields.is_empty() => {
                         match utopia_database::Value::from_json(document) {
-                            utopia_database::Value::Array(attributes) => {
+                            utopia_database::Value::Array(mut attributes) => {
+                                let named = binary.get_mut(collection).and_then(|documents| documents.remove(id));
+                                for key in named.unwrap_or_default() {
+                                    let bytes = fields
+                                        .get(&key)
+                                        .and_then(serde_json::Value::as_str)
+                                        .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
+                                        .ok_or_else(|| {
+                                            format!("The replay's state: {collection}/{id} has an attribute that is not base64")
+                                        })?;
+                                    attributes.set(
+                                        utopia_database::value::ArrayKey::normalize(key.as_str().into()),
+                                        utopia_database::Value::Str(bytes.into()),
+                                    );
+                                }
                                 Some(Document::from_array_unchecked(attributes))
                             }
                             _ => return Err(format!("The replay's state: {collection}/{id} is not a document")),
@@ -544,6 +609,9 @@ impl DryRun {
                 buffer.seed(collection, id, document);
                 started.entry(collection.to_ascii_lowercase()).or_default().insert(id.to_ascii_lowercase());
             }
+        }
+        if binary.values().any(|documents| !documents.is_empty()) {
+            return Err("The replay's base64 names a document its state does not hold".to_owned());
         }
         let ids = match wrapped.remove("ids") {
             None | Some(serde_json::Value::Null) => Vec::new(),
@@ -1164,6 +1232,28 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dry_runs_answer_is_classed_by_its_status() {
+        use super::WriteResult::{Conflict, Error, Refused, Success, Validation};
+        let classed = [
+            (200, false),
+            (204, false),
+            (301, false),
+            (409, false),
+            (400, false),
+            (404, false),
+            (500, false),
+            (503, false),
+            (501, true),
+            (200, true),
+        ]
+        .map(|(status, unported)| super::WriteResult::of(status, unported));
+        assert_eq!(
+            classed,
+            [Success, Success, Success, Conflict, Validation, Validation, Error, Error, Refused, Refused]
+        );
+    }
+
     use super::*;
 
     /// A shadow pool's long reads hold half of it, one slot at least.
@@ -1434,6 +1524,14 @@ mod tests {
             serde_json::json!({ "state": { "users": { "u1": "Ada" } } }),
             serde_json::json!({ "state": { "users": { "u1": {} } } }),
             serde_json::json!({ "state": { "users": { "u1": { "$id": "u2" } } } }),
+            serde_json::json!({ "state": {}, "base64": [] }),
+            serde_json::json!({ "state": {}, "base64": { "users": { "u1": ["spot"] } } }),
+            serde_json::json!({ "state": { "users": { "u1": null } }, "base64": { "users": { "u1": ["spot"] } } }),
+            serde_json::json!({ "state": { "users": { "u1": { "$id": "u1" } } }, "base64": { "users": { "u1": ["spot"] } } }),
+            serde_json::json!({
+                "state": { "users": { "u1": { "$id": "u1", "spot": "not base64!" } } },
+                "base64": { "users": { "u1": ["spot"] } },
+            }),
             serde_json::json!({ "state": {}, "ids": {} }),
             serde_json::json!({ "state": {}, "contentType": 1 }),
             serde_json::json!({ "state": {}, "body": {} }),

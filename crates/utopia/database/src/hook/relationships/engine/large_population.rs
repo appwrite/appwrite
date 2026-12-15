@@ -138,7 +138,7 @@ async fn list(db: &Database, spy: &Arc<Spy>, limit: usize) -> (Duration, Duratio
 // Not in PHP: scale. With the sizes from the environment it measures a
 // large list (`--ignored --nocapture`).
 #[utopia_async::test]
-#[ignore = "measures a large population; run with --ignored --nocapture"]
+#[ignore = "manual benchmark of the wall-clock time at full size; run with --ignored --nocapture"]
 async fn a_large_population_sets_its_documents_in_linear_time() {
     {
         let sizes = Sizes {
@@ -192,7 +192,7 @@ async fn filtered_fixture(spy: &Arc<Spy>, rates: usize) -> Database {
 
 // Not in PHP: scale (`--ignored --nocapture`, `POPULATION_RATES`).
 #[utopia_async::test]
-#[ignore = "measures a large relationship filter; run with --ignored --nocapture"]
+#[ignore = "manual benchmark of the wall-clock time at full size; run with --ignored --nocapture"]
 async fn a_relationship_filter_matching_many_documents_does_not_hold_the_thread() {
     let spy = adapter().await;
     let db = filtered_fixture(&spy, sized("POPULATION_RATES", 100_000)).await;
@@ -302,7 +302,7 @@ async fn parent_fixture(spy: &Arc<Spy>, children: usize) -> Database {
 
 // Not in PHP: scale (`--ignored --nocapture`, `POPULATION_CHILDREN`).
 #[utopia_async::test]
-#[ignore = "measures a large parent-side relationship filter; run with --ignored --nocapture"]
+#[ignore = "manual benchmark of the wall-clock time at full size; run with --ignored --nocapture"]
 async fn a_parent_side_relationship_filter_matching_many_children() {
     let spy = adapter().await;
     let db = parent_fixture(&spy, sized("POPULATION_CHILDREN", 100_000)).await;
@@ -386,4 +386,72 @@ async fn only_the_hook_s_own_reads_select_a_relationship_column() {
         .unwrap();
     let ids: Vec<&str> = found.iter().map(|w| w.id()).collect();
     assert_eq!(ids, ["w00009", "w00019", "w00029"]);
+}
+
+/// The steps (`crate::macros::step!`) and the Spy's reads `find` takes.
+async fn work(
+    spy: &Arc<Spy>,
+    find: impl std::future::Future<Output = crate::error::Result<Vec<Document>>>,
+) -> (u64, usize) {
+    let reads = || spy.finds.load(Ordering::SeqCst) + spy.document_reads.load(Ordering::SeqCst);
+    crate::macros::steps();
+    let before = reads();
+    find.await.unwrap();
+    (crate::macros::steps(), reads() - before)
+}
+
+/// At twice the size, at most about twice the steps and the reads.
+fn grows_linearly(small: (u64, usize), large: (u64, usize)) {
+    eprintln!("steps {} -> {}, reads {} -> {}", small.0, large.0, small.1, large.1);
+    assert!(small.0 > 0, "no steps counted");
+    assert!(large.0 * 10 <= small.0 * 22, "steps grew from {} to {} at twice the size", small.0, large.0);
+    assert!(large.1 * 10 <= small.1 * 22, "reads grew from {} to {} at twice the size", small.1, large.1);
+}
+
+#[utopia_async::test]
+async fn a_populated_list_grows_linearly() {
+    let mut measured = Vec::new();
+    for authors in [100, 200] {
+        let spy = Spy::memory();
+        let db = fixture(&spy, &Sizes { authors, books: 3, reviews: 2, tags: authors / 4 }).await;
+        spy.read_concurrency.store(2, Ordering::SeqCst);
+        let queries = vec![Query::order_asc("$id", None), Query::limit(authors as i64)];
+        measured.push(work(&spy, db.find("authors", queries, PermissionType::Read)).await);
+    }
+    grows_linearly(measured[0], measured[1]);
+}
+
+#[utopia_async::test]
+async fn a_relationship_filter_grows_linearly() {
+    let mut measured = Vec::new();
+    for rates in [150, 300] {
+        let spy = Spy::memory();
+        let db = filtered_fixture(&spy, rates).await;
+        let queries = vec![
+            Query::select(["kind", "rate.*"]),
+            Query::equal("kind", ["card"]),
+            Query::equal("rate.currency", ["EUR"]),
+            Query::order_desc("$createdAt", None),
+            Query::limit(200),
+        ];
+        measured.push(work(&spy, db.find("payments", queries, PermissionType::Read)).await);
+    }
+    grows_linearly(measured[0], measured[1]);
+}
+
+#[utopia_async::test]
+async fn a_parent_side_relationship_filter_grows_linearly() {
+    let mut measured = Vec::new();
+    for children in [150, 300] {
+        let spy = Spy::memory();
+        let db = parent_fixture(&spy, children).await;
+        let queries = vec![
+            Query::select(["name"]),
+            Query::equal("transactions.currency", ["EUR"]),
+            Query::order_desc("$createdAt", None),
+            Query::limit(25),
+        ];
+        measured.push(work(&spy, db.find("wallets", queries, PermissionType::Read)).await);
+    }
+    grows_linearly(measured[0], measured[1]);
 }

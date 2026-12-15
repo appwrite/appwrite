@@ -51,7 +51,7 @@ use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
 pub(crate) mod documents;
-mod operators;
+pub(crate) mod operators;
 pub(crate) mod query;
 mod schema;
 pub(crate) mod store;

@@ -62,6 +62,7 @@ export {
   databasesFilterColumns,
   getDatabasesFilterColumns,
   getDatabaseTypeFilterOptions,
+  getDatabasesFilterQueries,
   getSelectedDatabaseTypesFromFilterMap,
   omitDatabaseTypeFilters,
   setSelectedDatabaseTypesInFilterMap,

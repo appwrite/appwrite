@@ -9,7 +9,7 @@ use super::create::php_empty;
 use super::joins::batch_size;
 use super::numeric::document_security;
 use super::read::empty;
-use super::update::keep_stored;
+use super::update::{keep_stored, undecoded};
 use crate::cache::Target;
 use crate::change::Change;
 use crate::document::{self, Document};
@@ -343,7 +343,9 @@ impl Database {
                 }
             }
 
+            let undecoded = undecoded(&collection, &old, &document)?;
             let mut document = self.encode(&collection, document, true).await?;
+            self.keep_undecoded(&collection, &old, &mut document, &undecoded).await?;
 
             if self.is_validating() {
                 let validator = Structure::new(collection.document().clone(), self.profile())

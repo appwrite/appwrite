@@ -2339,6 +2339,15 @@ return [
                 'question' => '',
                 'filter' => ''
             ],
+            [
+                'name' => '_APP_RUST_GRAPHQL_ENDPOINT',
+                'description' => 'Internal URL of the live Rust API for supported GraphQL Users reads. Leave empty to execute fields in PHP.',
+                'introduction' => '',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
         ],
     ],
     [
