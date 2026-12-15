@@ -11,7 +11,7 @@ use ring::{
     signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair},
 };
 use rsa::{
-    RsaPrivateKey,
+    PrivateKey,
     pkcs8::{EncodePrivateKey, LineEnding},
 };
 use serde_json::{Value, json};
@@ -98,7 +98,7 @@ async fn google_exchanges_once_and_keeps_failures_private() {
         MockClient::json(404, r#"{"error":{"status":"NOT_FOUND"}}"#),
         MockClient::json(429, r#"{"error":{"message":"private quota"}}"#),
     ]);
-    let key = RsaPrivateKey::new(&mut rand::rng(), 2048).unwrap().to_pkcs8_pem(LineEnding::LF).unwrap();
+    let key = PrivateKey::new(&mut rand::rng(), 2048).unwrap().to_pkcs8_pem(LineEnding::LF).unwrap();
     let credentials = json!({"project_id":"test","client_email":"test@example.org","private_key":key.as_str()});
     let adapter = Fcm::new(&credentials.to_string()).unwrap().with_client(Client::with_adapter(mock.clone()));
     let message = Push { data: Some(json!({"k":"v"})), priority: Some(Priority::High), ..Default::default() };
