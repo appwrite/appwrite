@@ -30,6 +30,7 @@ use Utopia\Database\Attribute as UtopiaAttribute;
 use Utopia\Database\Attribute\Update as AttributeUpdate;
 use Utopia\Database\Capability;
 use Utopia\Database\Collection as UtopiaCollection;
+use Utopia\Database\Collection\Update as CollectionUpdate;
 use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document as UtopiaDocument;
@@ -986,18 +987,23 @@ class Appwrite extends Destination
 
         $resource->setSequence($table->getSequence());
 
-        $create = fn () => $dbForDatabases->createCollection(UtopiaCollection::create(
+        // Without the grants that name a column. The table is created bare and its columns
+        // arrive one at a time through createField(), so a scoped grant here names a column the
+        // collection does not have, and createCollection() refuses the whole set -- after the
+        // metadata row above has been written. Each grant is applied in createField() instead,
+        // with the column it names.
+        //
+        // Dropped rather than stripped of their column: Permission::withoutColumns() keeps the
+        // grant and widens it, so read("any", "salary") would become read("any") and open the
+        // whole table for the length of the migration, and for good if it stops partway.
+        $dbForDatabases->createCollection(UtopiaCollection::create(
             id: $this->tableCollectionId($database, $table),
-            permissions: $permissions,
+            permissions: \array_values(\array_filter(
+                $permissions,
+                static fn (string $permission): bool => Permission::parse($permission)->isForAllColumns(),
+            )),
             documentSecurity: $resource->getRowSecurity(),
         ));
-
-        // Scoped only when one of them names a column. The collection is where a column that
-        // does not exist is refused, so a source that never used the feature keeps the library's
-        // refusal as its backstop.
-        $columnPermissions === []
-            ? $create()
-            : $dbForDatabases->withColumnPermissions($create);
 
         return true;
     }
@@ -1329,7 +1335,17 @@ class Appwrite extends Destination
 
         if ($type === ColumnType::Relationship->value && $options['twoWay'] && $relatedTable !== null) {
             $this->dbForProject->purgeCachedDocument($this->databaseCollectionId($database), $relatedTable->getId());
+
+            // The far side's key is created by this one relationship, not by a createField()
+            // pass of its own, so its grants have no other moment to arrive.
+            if (\is_string($twoWayKey) && $twoWayKey !== '') {
+                $this->applyColumnPermissions($database, $relatedTable, $dbForDatabases, $twoWayKey);
+            }
         }
+
+        // The column exists now, so a grant naming it can finally be judged. Held back by
+        // createTable(), which had nothing for the library to judge one against.
+        $this->applyColumnPermissions($database, $table, $dbForDatabases, $resource->getKey());
 
         $this->purgeTableCaches($database, $table, $dbForDatabases);
 
@@ -1340,6 +1356,59 @@ class Appwrite extends Destination
         $this->syncVectorDimension($resource, $type, $database, $table);
 
         return true;
+    }
+
+    /**
+     * Put the table's column-scoped grants onto the collection, once their columns exist.
+     *
+     * A grant naming a column cannot be set when the table is created: the collection is bare
+     * at that point and {@see UtopiaDatabase::createCollection()} judges every grant against
+     * the columns the collection has. So the verbatim list is parked on the metadata row and
+     * replayed from here, each time a column it names comes into being.
+     *
+     * The whole applicable set is written rather than the one grant, because a permission set
+     * is replaced, not appended to. Grants whose columns have not arrived yet stay out of it
+     * and land with their own column later.
+     */
+    private function applyColumnPermissions(
+        UtopiaDocument $database,
+        UtopiaDocument $table,
+        UtopiaDatabase $dbForDatabases,
+        string $column,
+    ): void {
+        /** @var array<string> $declared */
+        $declared = $table->getAttribute('columnPermissions', []);
+
+        $namesThisColumn = static function (string $permission) use ($column): bool {
+            $parsed = Permission::parse($permission);
+
+            return ! $parsed->isForAllColumns() && $parsed->getColumn() === $column;
+        };
+
+        if (\array_filter($declared, $namesThisColumn) === []) {
+            return;
+        }
+
+        $collectionId = $this->tableCollectionId($database, $table);
+
+        $columns = \array_map(
+            static fn (UtopiaAttribute $attribute): string => $attribute->key,
+            $dbForDatabases->getCollection($collectionId)->attributes(),
+        );
+
+        $applicable = \array_values(\array_filter(
+            $declared,
+            static function (string $permission) use ($columns): bool {
+                $parsed = Permission::parse($permission);
+
+                return $parsed->isForAllColumns() || \in_array($parsed->getColumn(), $columns, true);
+            },
+        ));
+
+        $dbForDatabases->withColumnPermissions(fn () => $dbForDatabases->updateCollection(
+            $collectionId,
+            new CollectionUpdate(permissions: $applicable),
+        ));
     }
 
     /**
