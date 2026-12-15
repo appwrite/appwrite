@@ -34,6 +34,7 @@ pub const ROUTE: Route = route!(
     event: None,
     audit: ("document.create", "database/{request.databaseId}/collection/{request.collectionId}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}",
     action: action
 );
@@ -84,8 +85,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         ));
     }
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
     if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }

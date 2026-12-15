@@ -32,6 +32,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].update"),
     audit: ("document.update", "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}",
     action: action
 );
@@ -82,8 +83,7 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         }));
     }
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
     if !transaction_id.is_null() && (operation == Operation::Upsert || parents.has_relationships()) {
         return Err(refuse(context, Unported::Transaction));
     }

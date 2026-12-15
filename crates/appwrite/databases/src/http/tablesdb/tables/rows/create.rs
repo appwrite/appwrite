@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
     event: None,
     audit: ("row.create", "database/{request.databaseId}/table/{request.tableId}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Tables,
     usage: "database/{request.databaseId}/table/{request.tableId}",
     action: action
 );

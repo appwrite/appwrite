@@ -22,6 +22,8 @@ pub enum Unported {
     Bulk,
     /// An update containing an operator.
     Operator,
+    /// A create or update supplying a relationship attribute, including a clear.
+    RelationshipWrite,
     /// A payload outside the single writes served live.
     WriteShape,
     /// An adapter without upserts, including the shadow overlay.
@@ -40,12 +42,13 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 12] = [
+pub const ALL: [Unported; 13] = [
     Unported::Transaction,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
     Unported::Operator,
+    Unported::RelationshipWrite,
     Unported::WriteShape,
     Unported::UpsertAdapter,
     Unported::ProjectLists,
@@ -63,6 +66,7 @@ impl Reason for Unported {
             Unported::Join => "join",
             Unported::Bulk => "bulk",
             Unported::Operator => "operator",
+            Unported::RelationshipWrite => "relationshipWrite",
             Unported::WriteShape => "writeShape",
             Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
@@ -81,6 +85,7 @@ impl Reason for Unported {
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::Operator => "Updates with operators are served by PHP.",
+            Unported::RelationshipWrite => "Writes setting relationship attributes are served by PHP.",
             Unported::WriteShape => "This write is served by PHP.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
@@ -124,6 +129,7 @@ mod tests {
                 "join",
                 "bulk",
                 "operator",
+                "relationshipWrite",
                 "writeShape",
                 "upsertAdapter",
                 "projectLists",

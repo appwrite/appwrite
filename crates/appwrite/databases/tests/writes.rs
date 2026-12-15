@@ -233,6 +233,24 @@ async fn excluded_writes_reach_php_before_effects() {
         if base == BOOKS {
             cases.push(("PATCH", format!("{NOTES}/n2?transactionId=tx"), grant.clone(), "transaction"));
         }
+        let (posts, authors) = if base == BOOKS {
+            ("/v1/databases/legacy/collections/posts/documents", "/v1/databases/legacy/collections/authors/documents")
+        } else {
+            ("/v1/tablesdb/legacy/tables/posts/rows", "/v1/tablesdb/legacy/tables/authors/rows")
+        };
+        cases.extend([
+            (
+                "POST",
+                posts.to_owned(),
+                json!({singular:"p3","data":{"title":"New","author":"a1"}}),
+                "relationshipWrite",
+            ),
+            ("POST", posts.to_owned(), json!({singular:"p3","data":{"author":{"name":"New"}}}), "relationshipWrite"),
+            ("PATCH", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            ("PATCH", format!("{posts}/p1"), json!({"data":{"author":null}}), "relationshipWrite"),
+            ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":[]}}), "relationshipWrite"),
+            ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":["p2"]}}), "relationshipWrite"),
+        ]);
         for (method, target, body, reason) in cases {
             let headers = [("x-appwrite-key", key.as_str())];
             let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
@@ -246,6 +264,12 @@ async fn excluded_writes_reach_php_before_effects() {
             assert!(sent.lock().unwrap().is_empty());
         }
     }
+    // A session must not stamp the project or user, or reserve an abuse hit before handoff.
+    let target = "/v1/databases/legacy/collections/posts/documents/p1";
+    let link = json!({"data":{"author":"a2"}});
+    let answer = send_json(&platform, "PATCH", target, &[ADA], Some(&link)).await;
+    assert_eq!(answer.body, json!({"php":true}), "{}", answer.raw);
+    assert!(sent.lock().unwrap().pop().unwrap().ends_with(&format!("\r\n\r\n{link}")));
     // A plain-text empty object must reach PHP before the default increment can run.
     let headers = [("x-appwrite-key", key.as_str())];
     let increment = format!("{BOOKS}/b1/pages/increment");
@@ -273,6 +297,92 @@ async fn excluded_writes_reach_php_before_effects() {
     assert!(effects.iter().any(|c| c.ends_with("v1-stats-usage")));
     assert!(cache.take_purged().iter().any(|k| k.ends_with(":collection:notes")));
     remove_databases(test);
+}
+
+/// DocumentRead is emitted even on cache hits, so a second lookup in the action cannot hide
+/// behind the collection loaded by the check.
+#[utopia_async::test]
+async fn checking_relationships_reuses_the_actions_schema_reads() {
+    use appwrite_core::platform::{Context, Hooks};
+    use std::sync::{Arc, Mutex};
+    use utopia_database::database::Hook;
+    use utopia_database::event::Domain;
+
+    #[derive(Clone, Default)]
+    struct Reads(Arc<Mutex<Vec<(String, String)>>>);
+
+    #[async_trait::async_trait]
+    impl utopia_database::hook::Lifecycle for Reads {
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentRead { collection, document } = event
+                && (collection == "databases" || collection.starts_with("database_"))
+            {
+                self.0.lock().unwrap().push((collection.clone(), document.id().to_owned()));
+            }
+            Ok(())
+        }
+    }
+
+    impl Hooks for Reads {
+        fn database(&self, _: &Context, db: &utopia_database::Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+    }
+
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str())];
+    for edition in ["self-hosted", "cloud"] {
+        let test = format!("write-schema-{edition}");
+        let pools = support::pools(&test).await;
+        let seeded = support::seed(&pools).await;
+        let reads = Reads::default();
+        let platform = support::platform_with(
+            &pools,
+            Arc::new(utopia_cache::Memory::new()),
+            support::fake_redis(support::Commands::default()),
+            None,
+            edition,
+            Arc::new(reads.clone()),
+        )
+        .await
+        .module(&appwrite_databases::Databases);
+        let posts = "/v1/databases/legacy/collections/posts/documents";
+        let rows = "/v1/tablesdb/legacy/tables/posts/rows";
+        // A caller without the write scope must not reach the schema check.
+        let reader = support::key(&["documents.read"]);
+        let denied = send_json(
+            &platform,
+            "PATCH",
+            &format!("{posts}/p1"),
+            &[("x-appwrite-key", &reader)],
+            Some(&json!({"data":{"author":"a2"}})),
+        )
+        .await;
+        assert_eq!((denied.status, denied.kind()), (401, "general_unauthorized_scope"));
+        assert!(reads.0.lock().unwrap().is_empty());
+
+        // Both editions should read each parent exactly once. The existing author of p1 is untouched.
+        for (method, target, body, status) in [
+            ("POST", posts.to_owned(), json!({"documentId":"p3","data":{"title":"New"}}), 201),
+            ("PATCH", format!("{posts}/p1"), json!({"data":{"title":"Edited"}}), 200),
+            ("POST", rows.to_owned(), json!({"rowId":"p4","data":{"title":"New"}}), 201),
+            ("PATCH", format!("{rows}/p1"), json!({"data":{"title":"Revised"}}), 200),
+        ] {
+            let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
+            assert_eq!(answer.status, status, "{edition} {method} {target}: {}", answer.raw);
+            let actual = std::mem::take(&mut *reads.0.lock().unwrap());
+            assert_eq!(
+                actual,
+                [
+                    ("databases".to_owned(), "legacy".to_owned()),
+                    (format!("database_{}", seeded.legacy), "posts".to_owned()),
+                ],
+                "{edition} {method} {target}"
+            );
+        }
+        remove_databases(&test);
+    }
 }
 
 /// `testUpdateDocument`: the attributes given change, the rest stay; the event, its mirrored

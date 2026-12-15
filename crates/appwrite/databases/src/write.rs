@@ -23,7 +23,7 @@ use appwrite_core::platform::{Context, Limit, Part};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
-use crate::api::Parents;
+use crate::api::{self, Parents};
 use crate::unported::Unported;
 
 /// `METRIC_DATABASES_OPERATIONS_WRITES`.
@@ -139,6 +139,59 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
         return Ok(());
     };
     Err(appwrite_core::unported::refuse(context, reason))
+}
+
+/// Save even a failed lookup so validation, limits and edition hooks still take precedence
+/// over a missing parent, and the action never retries against a different schema.
+#[derive(Clone)]
+struct CheckedParents(Result<Parents>);
+
+pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {
+    if context.state.config.edition != "cloud" || context.state.is_shadow() {
+        return Ok(());
+    }
+    let Some(fields) = context.param("data").and_then(Json::as_object) else { return Ok(()) };
+    if fields.is_empty() {
+        return Ok(());
+    }
+
+    let result = async {
+        let db = context.db()?;
+        let uid = api::uid(&db);
+        let database_id = context.required_str("databaseId", &uid)?;
+        let collection_id = context.required_str(api.group_param(), &uid)?;
+        let database = api::database(context, &db, &database_id).await?;
+        api::load_collection(context, api, &db, database, &collection_id, false).await
+    }
+    .await;
+    if let Ok(parents) = &result {
+        // Key presence includes null, empty lists and plain IDs, even when there is no
+        // nested document. An update that leaves the relationship alone can run here.
+        if let Some(fields) = context.param("data").and_then(Json::as_object)
+            && relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
+        {
+            return Err(appwrite_core::unported::refuse(context, Unported::RelationshipWrite));
+        }
+        if appwrite_core::database::filters::lacks_format_options(&parents.collection) {
+            return Err(appwrite_core::unported::refuse(context, Unported::WriteShape));
+        }
+    }
+    context.extensions.insert(CheckedParents(result));
+    Ok(())
+}
+
+pub(crate) async fn parents(
+    context: &mut Context,
+    api: Api,
+    db: &Database,
+    database_id: &str,
+    collection_id: &str,
+) -> Result<Parents> {
+    if let Some(CheckedParents(result)) = context.extensions.remove() {
+        return result;
+    }
+    let database = api::database(context, db, database_id).await?;
+    api::collection(context, api, db, database, collection_id).await
 }
 
 /// Check the envelope only. The action still validates field values and permissions.
