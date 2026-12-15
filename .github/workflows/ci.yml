@@ -2075,6 +2075,7 @@ jobs:
         timeout-minutes: ${{ matrix.config.wait == 'clamav' && 15 || 5 }}
         env:
           _APP_OPTIONS_ABUSE: ${{ matrix.config.options_abuse }}
+          _APP_RUST_FALLBACK_RETIRED: account
           _APP_STORAGE_ANTIVIRUS: ${{ matrix.config.storage_antivirus }}
           # The s3 config points every storage device and the executor at the MinIO profile service.
           _APP_STORAGE_DEVICE: ${{ matrix.config.storage_device || 'local' }}
