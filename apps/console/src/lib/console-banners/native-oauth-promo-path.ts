@@ -14,8 +14,7 @@ function isAuthPage(pathname: string): boolean {
 }
 
 /** Native sign-in launch blog post (secondary promo CTA). */
-export const NATIVE_OAUTH_PROMO_LEARN_MORE_PATH =
-  '/blog/post/announcing-native-sign-in'
+export const NATIVE_OAUTH_PROMO_SLUG = 'announcing-native-sign-in'
 
 /** Native OAuth floating card: fixed 1:1 square. */
 export const NATIVE_OAUTH_PROMO_CARD_SIZE_PX = 450

@@ -24,7 +24,6 @@ type Directory = {
   requested: Set<string>
   queued: Set<string>
   scheduled: boolean
-  version: number
   listeners: Set<() => void>
 }
 
@@ -38,7 +37,6 @@ function directoryFor(projectId: string): Directory {
       requested: new Set(),
       queued: new Set(),
       scheduled: false,
-      version: 0,
       listeners: new Set(),
     }
     directories.set(projectId, directory)
@@ -47,8 +45,10 @@ function directoryFor(projectId: string): Directory {
 }
 
 function publish(directory: Directory, entries: [string, AnalyticsUser][]) {
-  for (const [id, user] of entries) directory.users.set(id, user)
-  directory.version++
+  // Publish one immutable snapshot per batch for useSyncExternalStore.
+  const users = new Map(directory.users)
+  for (const [id, user] of entries) users.set(id, user)
+  directory.users = users
   for (const listener of directory.listeners) listener()
 }
 
@@ -119,22 +119,20 @@ export function useAnalyticsUserDirectory(
     },
     [projectId],
   )
-  const version = useSyncExternalStore(
+  const users = useSyncExternalStore(
     subscribe,
-    () => (projectId ? directoryFor(projectId).version : 0),
-    () => 0,
+    () => (projectId ? directoryFor(projectId).users : undefined),
+    () => undefined,
   )
 
   return useCallback(
     (userId: string | null | undefined): AnalyticsUser | undefined => {
       if (!projectId || !userId) return undefined
-      const user = directoryFor(projectId).users.get(userId)
+      const user = users?.get(userId)
       if (user === undefined) request(projectId, userId)
       return user
     },
-    // `version` is the cache generation: a new lookup per batch received.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, version],
+    [projectId, users],
   )
 }
 
