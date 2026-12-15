@@ -18,13 +18,11 @@ final class StagingRustCustomServerTest extends Scope
     use ProjectCustom;
     use SideServer;
 
-    public static function pairs(): array
+    public static function pairs(): \Iterator
     {
-        return [
-            'PHP with PHP' => ['php', 'php'],
-            'Rust with Rust' => ['rust', 'rust'],
-            'PHP with Rust' => ['php', 'rust'],
-        ];
+        yield 'PHP with PHP' => ['php', 'php'];
+        yield 'Rust with Rust' => ['rust', 'rust'];
+        yield 'PHP with Rust' => ['php', 'rust'];
     }
 
     #[DataProvider('pairs')]
