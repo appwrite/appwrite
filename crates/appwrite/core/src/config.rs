@@ -176,46 +176,38 @@ impl RedisServers {
 /// (`env_raw`): the key new tokens are signed with, and the keys a token is verified against,
 /// current first, without duplicates or empty ones.
 ///
-/// With `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>` set, that key signs; the signing keys
-/// from `_APP_SIGNING_KEY_OLDEST` up to the first missing one verify, then the
+/// `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>` signs, and it is an error when it is not set:
+/// the encryption key never signs. The signing keys from `_APP_SIGNING_KEY_OLDEST` up to the
+/// first missing one verify, then, for tokens signed before the signing key, the
 /// `_APP_OPENSSL_KEY_V<n>` from `_APP_OPENSSL_KEY_OLDEST` up to `_APP_OPENSSL_KEY_CURRENT`, never
-/// above. Without it, `_APP_OPENSSL_KEY_V<_APP_OPENSSL_KEY_CURRENT>` signs and the keys from
-/// `_APP_OPENSSL_KEY_OLDEST` up to the first missing one verify (`EncryptionKey::accepted()`).
-fn signing_keys(raw: &dyn Fn(&str) -> Option<String>) -> (String, Vec<String>) {
+/// above.
+pub fn signing_keys(raw: &dyn Fn(&str) -> Option<String>) -> Result<(String, Vec<String>), String> {
     let or = |name: &str, default: &str| utopia_system::env_value(raw(name)).unwrap_or_else(|| default.to_owned());
     let key = |family: &str, version: &str| raw(&format!("_APP_{family}_KEY_V{version}")).unwrap_or_default();
     // `(int)` of the variable: a non-numeric value is 0.
     let int = |name: &str| php_std::format::str_to_int(or(name, "1").as_bytes());
-    // Every key of `family` from its oldest version up to the first missing one.
-    let walk = |family: &str, keys: &mut Vec<String>| {
-        let mut version = int(&format!("_APP_{family}_KEY_OLDEST"));
-        loop {
-            let found = key(family, &version.to_string());
-            if found.is_empty() {
-                break;
-            }
-            keys.push(found);
-            version += 1;
-        }
-    };
 
-    let encryption = key("OPENSSL", &or("_APP_OPENSSL_KEY_CURRENT", "1"));
-    let signing = key("SIGNING", &or("_APP_SIGNING_KEY_CURRENT", "1"));
-    let mut keys = Vec::new();
-    let current = if signing.is_empty() {
-        keys.push(encryption.clone());
-        walk("OPENSSL", &mut keys);
-        encryption
-    } else {
-        keys.push(signing.clone());
-        walk("SIGNING", &mut keys);
-        // Tokens signed before the signing key, never with a version above current
-        keys.push(encryption);
-        for version in int("_APP_OPENSSL_KEY_OLDEST")..=int("_APP_OPENSSL_KEY_CURRENT") {
-            keys.push(key("OPENSSL", &version.to_string()));
+    let version = or("_APP_SIGNING_KEY_CURRENT", "1");
+    let current = key("SIGNING", &version);
+    if current.is_empty() {
+        return Err(format!("_APP_SIGNING_KEY_V{version} is not set. Set it to sign tokens."));
+    }
+
+    let mut keys = vec![current.clone()];
+    let mut version = int("_APP_SIGNING_KEY_OLDEST");
+    loop {
+        let found = key("SIGNING", &version.to_string());
+        if found.is_empty() {
+            break;
         }
-        signing
-    };
+        keys.push(found);
+        version += 1;
+    }
+    // Tokens signed before the signing key, never with a version above current
+    keys.push(key("OPENSSL", &or("_APP_OPENSSL_KEY_CURRENT", "1")));
+    for version in int("_APP_OPENSSL_KEY_OLDEST")..=int("_APP_OPENSSL_KEY_CURRENT") {
+        keys.push(key("OPENSSL", &version.to_string()));
+    }
 
     let mut accepted: Vec<String> = Vec::new();
     for key in keys {
@@ -223,7 +215,7 @@ fn signing_keys(raw: &dyn Fn(&str) -> Option<String>) -> (String, Vec<String>) {
             accepted.push(key);
         }
     }
-    (current, accepted)
+    Ok((current, accepted))
 }
 
 /// All configuration used by the Rust API.
@@ -460,7 +452,8 @@ impl Config {
         let main = console_database(main, env("_APP_CONNECTIONS_DB_CONSOLE").as_deref());
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
         let databases = databases(main, projects.as_deref());
-        let (signing_key, signing_keys) = signing_keys(&env_raw);
+        // Empty without a signing key: `State::new` refuses to start then.
+        let (signing_key, signing_keys) = signing_keys(&env_raw).unwrap_or_default();
 
         Self {
             development: env_or("_APP_ENV", "production") == "development",
@@ -669,12 +662,11 @@ mod tests {
     const TEN_YEARS: i64 = 315_360_000;
 
     #[test]
-    fn without_signing_key_the_encryption_key_signs() {
-        let (current, accepted) =
-            signing_keys(&vars(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_OPENSSL_KEY_V2", "second")]));
-        assert_eq!(current, "first");
-        // The next encryption key is still accepted before it is current, as before
-        assert_eq!(accepted, ["first", "second"]);
+    fn without_signing_key_nothing_signs() {
+        let missing = signing_keys(&vars(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_OPENSSL_KEY_V2", "second")]));
+        assert_eq!(missing.unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+        let rotated = signing_keys(&vars(&[("_APP_SIGNING_KEY_V1", "signing-one"), ("_APP_SIGNING_KEY_CURRENT", "2")]));
+        assert_eq!(rotated.unwrap_err(), "_APP_SIGNING_KEY_V2 is not set. Set it to sign tokens.");
     }
 
     #[test]
@@ -686,7 +678,7 @@ mod tests {
             ("_APP_SIGNING_KEY_V1", "signing-one"),
             ("_APP_SIGNING_KEY_V2", "signing-two"),
         ]);
-        let (current, accepted) = signing_keys(&env);
+        let (current, accepted) = signing_keys(&env).unwrap();
         assert_eq!(current, "signing-one");
         // The next signing key verifies before it is current, then the encryption keys
         assert_eq!(accepted, ["signing-one", "signing-two", "second", "first"]);
@@ -701,7 +693,7 @@ mod tests {
             ("_APP_SIGNING_KEY_CURRENT", "2"),
             ("_APP_SIGNING_KEY_OLDEST", "2"),
         ]);
-        let (current, accepted) = signing_keys(&env);
+        let (current, accepted) = signing_keys(&env).unwrap();
         let token = jwt::encode("signing-one", serde_json::Map::new(), 900);
         assert_eq!(jwt::decode_accepted(&accepted, &token, 3600, 0).unwrap_err(), "Invalid token: Signature failed");
         assert_eq!(current, "signing-two");
@@ -716,7 +708,7 @@ mod tests {
             ("_APP_OPENSSL_KEY_CURRENT", "2"),
             ("_APP_SIGNING_KEY_V1", "signing-one"),
         ]);
-        let (_, accepted) = signing_keys(&env);
+        let (_, accepted) = signing_keys(&env).unwrap();
         let signed = |key: &str| jwt::encode(key, serde_json::Map::new(), 900);
         assert_eq!(
             jwt::decode_accepted(&accepted, &signed("third"), 3600, 0).unwrap_err(),
@@ -731,7 +723,8 @@ mod tests {
     #[test]
     fn php_and_rust_tokens_verify_each_other() {
         let (current, accepted) =
-            signing_keys(&vars(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "parity-signing-key")]));
+            signing_keys(&vars(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "parity-signing-key")]))
+                .unwrap();
         let php = jwt::decode_accepted(&accepted, PHP_TOKEN, TEN_YEARS, 0).unwrap();
         assert_eq!(php.get("userId").and_then(serde_json::Value::as_str), Some("php"));
 

@@ -24,7 +24,7 @@ use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
 use crate::browser::{
     BrowserClient, BrowserError, HttpBrowserClient, build_capture_headers, framework_screenshot_sleep,
 };
-use crate::config::{Config, OpenSslKeys};
+use crate::config::{Config, SigningKeys};
 use crate::db::{BucketRow, Databases, NewFileRow, ProjectContext, ScreenshotStore};
 use crate::realtime::{RealtimePublisher, RedisRealtimePublisher};
 use crate::storage::{ScreenshotStorage, UtopiaScreenshotStorage};
@@ -94,7 +94,7 @@ pub struct ScreenshotRunner {
     storage: Arc<dyn ScreenshotStorage>,
     browser: Arc<dyn BrowserClient>,
     realtime: Arc<dyn RealtimePublisher>,
-    openssl_keys: OpenSslKeys,
+    signing_keys: SigningKeys,
     router_override: String,
     force_https: bool,
     is_cloud: bool,
@@ -109,7 +109,7 @@ impl ScreenshotRunner {
         storage: Arc<dyn ScreenshotStorage>,
         browser: Arc<dyn BrowserClient>,
         realtime: Arc<dyn RealtimePublisher>,
-        openssl_keys: OpenSslKeys,
+        signing_keys: SigningKeys,
         router_override: String,
         force_https: bool,
         is_cloud: bool,
@@ -122,7 +122,7 @@ impl ScreenshotRunner {
             storage,
             browser,
             realtime,
-            openssl_keys,
+            signing_keys,
             router_override,
             force_https,
             is_cloud,
@@ -373,7 +373,7 @@ impl ScreenshotRunner {
         rule_domain: &str,
         rule_deployment_id: &str,
     ) -> Result<BTreeMap<String, String>, CaptureError> {
-        let signing_key = self.openssl_keys.current_key().map_err(CaptureError::Transient)?;
+        let signing_key = self.signing_keys.signing_key().map_err(CaptureError::Transient)?;
         let zero_secret = if self.is_cloud {
             self.resolve_zero_secret(project).await.map_err(CaptureError::Transient)?
         } else {
@@ -616,7 +616,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         config.screenshots.browser_host.clone(),
         Duration::from_secs(config.screenshots.timeout),
     ));
-    let openssl_keys = OpenSslKeys::from_env(&config.screenshots.openssl_key_current);
+    let signing_keys = SigningKeys::from_env(&config.screenshots.signing_key_current);
+    signing_keys.signing_key().map_err(|e| start_err(e.to_owned()))?;
 
     let queue_name = config.queue_name().to_owned();
     let queue_dsn = config.screenshots_queue_dsn();
@@ -627,7 +628,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         storage,
         browser,
         realtime,
-        openssl_keys,
+        signing_keys,
         config.screenshots.router.clone(),
         config.screenshots.force_https != "disabled",
         config.is_cloud(),
@@ -895,11 +896,10 @@ mod tests {
         })
     }
 
-    fn test_keys() -> OpenSslKeys {
-        OpenSslKeys {
+    fn test_keys() -> SigningKeys {
+        SigningKeys {
             versions: HashMap::from([("1".to_owned(), "test-secret-key".to_owned())]),
             current: "1".to_owned(),
-            signing: String::new(),
         }
     }
 

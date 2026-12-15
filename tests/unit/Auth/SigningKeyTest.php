@@ -52,22 +52,34 @@ final class SigningKeyTest extends TestCase
         }
     }
 
-    public function testWithoutSigningKeyTheEncryptionKeySigns(): void
+    public function testSigningWithoutSigningKeyFails(): void
     {
-        \putenv('_APP_OPENSSL_KEY_V2=second-key');
+        \putenv('_APP_SIGNING_KEY_CURRENT=2');
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
 
-        $this->assertFalse(SigningKey::isConfigured());
-        $this->assertSame('first-key', SigningKey::current());
-        // The next encryption key is still accepted before it is current, as before
-        $this->assertSame(['first-key', 'second-key'], SigningKey::accepted());
-        $this->assertSame('user', SigningKey::decode(self::token('second-key'))['userId']);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('_APP_SIGNING_KEY_V2 is not set. Set it to sign tokens.');
+        SigningKey::current();
+    }
+
+    public function testEncryptionKeyNeverSigns(): void
+    {
+        $error = null;
+        try {
+            SigningKey::current();
+        } catch (\RuntimeException $error) {
+        }
+        $this->assertSame('_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.', $error?->getMessage());
+
+        // Tokens made with the encryption key before keep verifying
+        $this->assertSame(['first-key'], SigningKey::accepted());
+        $this->assertSame('user', SigningKey::decode(self::token('first-key'))['userId']);
     }
 
     public function testSignsWithCurrentSigningKey(): void
     {
         \putenv('_APP_SIGNING_KEY_V1=signing-one');
 
-        $this->assertTrue(SigningKey::isConfigured());
         $this->assertSame('signing-one', SigningKey::current());
         $this->assertSame('first-key', EncryptionKey::current(), 'Data keeps encrypting with the encryption key');
         $this->assertSame('user', SigningKey::decode(self::token(SigningKey::current()))['userId']);
@@ -155,6 +167,28 @@ final class SigningKeyTest extends TestCase
         $this->expectException(JWTException::class);
         $this->expectExceptionCode(JWT::ERROR_TOKEN_EXPIRED);
         SigningKey::decode(self::token('first-key', issued: \time() - 7200));
+    }
+
+    public function testClaimsOfExpiredTokenWithoutSigningKey(): void
+    {
+        $this->assertSame('user', SigningKey::claims(self::token('first-key', issued: \time() - 7200))['userId']);
+    }
+
+    public function testClaimsOfExpiredTokenSignedWithEitherKey(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->assertSame('user', SigningKey::claims(self::token('signing-one', issued: \time() - 7200))['userId']);
+        $this->assertSame('user', SigningKey::claims(self::token('first-key', issued: \time() - 7200))['userId']);
+    }
+
+    public function testClaimsRefuseExpiredTokenFromAnotherKey(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWT::ERROR_SIGNATURE_FAILED);
+        SigningKey::claims(self::token('other-key', issued: \time() - 7200));
     }
 
     public function testPhpAndRustTokensVerifyEachOther(): void

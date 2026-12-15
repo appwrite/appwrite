@@ -163,8 +163,8 @@ pub struct Screenshots {
     pub timeout: u64,
     #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "platform.force_https", default = "disabled")]
     pub force_https: String,
-    #[key(env = "_APP_OPENSSL_KEY_CURRENT", path = "openssl.current", default = "1")]
-    pub openssl_key_current: String,
+    #[key(env = "_APP_SIGNING_KEY_CURRENT", path = "signing.current", default = "1")]
+    pub signing_key_current: String,
 }
 
 /// One configured project SQL shard (`pool_name` e.g. `database_selfhosted_fra1_1` → `dsn`).
@@ -174,20 +174,18 @@ pub struct ShardDsn {
     pub dsn: String,
 }
 
-/// Versioned `_APP_OPENSSL_KEY_V*` map for signing ephemeral capture JWTs.
+/// Versioned `_APP_SIGNING_KEY_V*` map; the current version signs ephemeral capture JWTs.
 #[derive(Debug, Clone, Default)]
-pub struct OpenSslKeys {
+pub struct SigningKeys {
     pub versions: HashMap<String, String>,
     pub current: String,
-    /// `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, empty when it is not set.
-    pub signing: String,
 }
 
-impl OpenSslKeys {
+impl SigningKeys {
     pub fn from_env(current_version: &str) -> Self {
         let mut versions = HashMap::new();
         for (k, v) in std::env::vars() {
-            if let Some(ver) = k.strip_prefix("_APP_OPENSSL_KEY_V")
+            if let Some(ver) = k.strip_prefix("_APP_SIGNING_KEY_V")
                 && !ver.is_empty()
                 && !v.is_empty()
             {
@@ -196,26 +194,17 @@ impl OpenSslKeys {
         }
         let current = current_version.trim();
         let current = if current.is_empty() { "1".to_owned() } else { current.to_owned() };
-        let signing_version = std::env::var("_APP_SIGNING_KEY_CURRENT")
-            .ok()
-            .filter(|v| !v.is_empty() && v != "0")
-            .unwrap_or_else(|| "1".to_owned());
-        let signing = std::env::var(format!("_APP_SIGNING_KEY_V{signing_version}")).unwrap_or_default();
-        Self { versions, current, signing }
+        Self { versions, current }
     }
 
-    /// Returns the active signing key, matching `Appwrite\Auth\SigningKey::current()`: the
-    /// current signing key when one is set, otherwise
-    /// `_APP_OPENSSL_KEY_V{_APP_OPENSSL_KEY_CURRENT}`.
-    pub fn current_key(&self) -> Result<&str, String> {
-        if !self.signing.is_empty() {
-            return Ok(&self.signing);
-        }
+    /// Returns `_APP_SIGNING_KEY_V{_APP_SIGNING_KEY_CURRENT}`, matching
+    /// `Appwrite\Auth\SigningKey::current()`, or the error to stop with when it is not set.
+    pub fn signing_key(&self) -> Result<&str, String> {
         self.versions
             .get(&self.current)
             .map(String::as_str)
             .filter(|k| !k.is_empty())
-            .ok_or_else(|| format!("OpenSSL key version '{}' is not configured", self.current))
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{} is not set. Set it to sign tokens.", self.current))
     }
 }
 
@@ -531,14 +520,17 @@ mod tests {
     }
 
     #[test]
-    fn openssl_keys_picks_current_version() {
-        let mut keys = OpenSslKeys { versions: HashMap::new(), current: "2".to_owned(), signing: String::new() };
+    fn signing_keys_picks_current_version() {
+        let mut keys = SigningKeys { versions: HashMap::new(), current: "2".to_owned() };
         keys.versions.insert("1".to_owned(), "old-secret".to_owned());
         keys.versions.insert("2".to_owned(), "new-secret".to_owned());
-        assert_eq!(keys.current_key().unwrap(), "new-secret");
+        assert_eq!(keys.signing_key().unwrap(), "new-secret");
+    }
 
-        keys.signing = "signing-secret".to_owned();
-        assert_eq!(keys.current_key().unwrap(), "signing-secret", "The signing key signs once it is set");
+    #[test]
+    fn signing_key_is_required() {
+        let keys = SigningKeys { versions: HashMap::new(), current: "1".to_owned() };
+        assert_eq!(keys.signing_key().unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
     }
 
     #[test]

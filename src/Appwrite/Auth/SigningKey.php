@@ -8,11 +8,11 @@ use Utopia\System\System;
 
 /**
  * The secret tokens and signatures are made with, `_APP_SIGNING_KEY_V{version}`.
- * The current version (`_APP_SIGNING_KEY_CURRENT`) signs; every configured
- * version from `_APP_SIGNING_KEY_OLDEST` up still verifies, so the next key can
- * be deployed before it becomes current. Tokens made before a signing key was
- * configured keep verifying with `_APP_OPENSSL_KEY_V{version}` up to its current
- * version. Until a signing key is configured, `EncryptionKey` signs and verifies.
+ * The current version (`_APP_SIGNING_KEY_CURRENT`) signs, and signing fails when
+ * it is not set: the encryption key never signs. Every configured version from
+ * `_APP_SIGNING_KEY_OLDEST` up still verifies, so the next key can be deployed
+ * before it becomes current. Tokens made before a signing key was configured
+ * keep verifying with `_APP_OPENSSL_KEY_V{version}` up to its current version.
  */
 final class SigningKey
 {
@@ -29,31 +29,31 @@ final class SigningKey
         return System::getEnv('_APP_SIGNING_KEY_V' . $version, '');
     }
 
-    public static function isConfigured(): bool
-    {
-        return self::get(self::version()) !== '';
-    }
-
     /**
      * The key new tokens are signed with.
+     *
+     * @throws \RuntimeException when `_APP_SIGNING_KEY_V{version}` is not set
      */
     public static function current(): string
     {
-        return self::isConfigured() ? self::get(self::version()) : EncryptionKey::current();
+        $key = self::get(self::version());
+
+        if ($key === '') {
+            throw new \RuntimeException('_APP_SIGNING_KEY_V' . self::version() . ' is not set. Set it to sign tokens.');
+        }
+
+        return $key;
     }
 
     /**
-     * Keys a token or signature is verified against, current first.
+     * Keys a token or signature is verified against, current first. Without a
+     * signing key, only tokens made with the encryption key verify.
      *
      * @return list<string>
      */
     public static function accepted(): array
     {
-        if (!self::isConfigured()) {
-            return EncryptionKey::accepted();
-        }
-
-        $keys = [self::current()];
+        $keys = [self::get(self::version())];
 
         for ($version = (int) System::getEnv('_APP_SIGNING_KEY_OLDEST', '1'); ($key = self::get((string) $version)) !== ''; $version++) {
             $keys[] = $key;
@@ -67,6 +67,26 @@ final class SigningKey
         }
 
         return \array_values(\array_unique(\array_filter($keys, fn (string $key) => $key !== '')));
+    }
+
+    /**
+     * The claims of a JWT signed with any accepted key, even when it has expired.
+     *
+     * @return array<string, mixed>
+     * @throws JWTException when no accepted key signed it, or it is malformed
+     */
+    public static function claims(string $token, string $algo = 'HS256'): array
+    {
+        try {
+            return self::decode($token, $algo);
+        } catch (JWTException $error) {
+            // The signature is checked before the expiry, so an expired token was signed by an accepted key
+            if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
+                throw $error;
+            }
+
+            return (new JWT('claims', $algo))->decode($token, false);
+        }
     }
 
     /**

@@ -196,10 +196,13 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`].
-    pub fn from_env() -> Option<Arc<Shadow>> {
-        (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
-            .then(|| Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)))))
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`]; an error when
+    /// it is enabled without a signing key.
+    pub fn from_env() -> Result<Option<Arc<Shadow>>, String> {
+        if utopia_system::env_or("_APP_RUST_SHADOW", "disabled") != "enabled" {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)?)))))
     }
 
     /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
@@ -391,14 +394,13 @@ pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
 const KEY_LABEL: &[u8] = b"rust-shadow";
 
 /// What [`key`] is derived from, read through `raw` (`env_raw`): the current signing key
-/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`) when one is configured, otherwise
-/// `_APP_OPENSSL_KEY_V1`. The key is never stored: senders derive it from the same variables.
-pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> String {
+/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`), an error when it is not set. The key is
+/// never stored: senders derive it from the same variables.
+pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
     let version = utopia_system::env_value(raw("_APP_SIGNING_KEY_CURRENT")).unwrap_or_else(|| "1".to_owned());
     raw(&format!("_APP_SIGNING_KEY_V{version}"))
         .filter(|signing| !signing.is_empty())
-        .or_else(|| raw("_APP_OPENSSL_KEY_V1"))
-        .unwrap_or_default()
+        .ok_or_else(|| format!("_APP_SIGNING_KEY_V{version} is not set. Set it to sign tokens."))
 }
 
 /// The key a dry run carries: the hex HMAC-SHA256 of `rust-shadow` under `secret`
@@ -1235,29 +1237,24 @@ mod tests {
         assert!(!Shadow::new(key("")).admits(&request("")));
     }
 
-    /// The secret is the current signing key once one is configured, and `_APP_OPENSSL_KEY_V1`
-    /// until then, whatever `_APP_OPENSSL_KEY_CURRENT` is.
+    /// The secret is the current signing key; without one there is no secret, whatever
+    /// `_APP_OPENSSL_KEY_V<n>` holds.
     #[test]
-    fn the_secret_is_the_signing_key_once_configured() {
+    fn the_secret_is_the_signing_key() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
         };
-        let legacy = env(&[
-            ("_APP_OPENSSL_KEY_V1", "first"),
-            ("_APP_OPENSSL_KEY_V2", "second"),
-            ("_APP_OPENSSL_KEY_CURRENT", "2"),
-        ]);
-        assert_eq!(secret(&legacy), "first");
+        let missing = env(&[("_APP_OPENSSL_KEY_V1", "first")]);
+        assert_eq!(secret(&missing).unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
         let signing = env(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "signing-one")]);
-        assert_eq!(secret(&signing), "signing-one");
+        assert_eq!(secret(&signing).unwrap(), "signing-one");
         let rotated = env(&[
             ("_APP_OPENSSL_KEY_V1", "first"),
             ("_APP_SIGNING_KEY_V1", "signing-one"),
             ("_APP_SIGNING_KEY_V2", "signing-two"),
             ("_APP_SIGNING_KEY_CURRENT", "2"),
         ]);
-        assert_eq!(secret(&rotated), "signing-two");
-        assert_eq!(secret(&env(&[])), "");
+        assert_eq!(secret(&rotated).unwrap(), "signing-two");
     }
 
     use utopia_cache::{Cache, Memory};

@@ -127,7 +127,7 @@ return [
             ],
             [
                 'name' => '_APP_OPENSSL_KEY_CURRENT',
-                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It also signs new tokens until `_APP_SIGNING_KEY_V1` is set. Defaults to 1.',
+                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It never signs tokens; `_APP_SIGNING_KEY_V{version}` does. Defaults to 1.',
                 'introduction' => '2.7.0',
                 'default' => '1',
                 'required' => false,
@@ -136,7 +136,7 @@ return [
             ],
             [
                 'name' => '_APP_OPENSSL_KEY_OLDEST',
-                'description' => 'Oldest key version still accepted when verifying tokens and signatures, such as JWTs and ephemeral API keys. Every configured version from this one up is accepted; once a signing key is set, only versions up to `_APP_OPENSSL_KEY_CURRENT` are. Raise it to retire a key. Stored data keeps decrypting with the version it records. Defaults to 1.',
+                'description' => 'Oldest key version still accepted when verifying tokens and signatures, such as JWTs and ephemeral API keys. These are tokens signed before `_APP_SIGNING_KEY_V1` was set. Every version from this one up to `_APP_OPENSSL_KEY_CURRENT` is accepted. Raise it to retire a key. Stored data keeps decrypting with the version it records. Defaults to 1.',
                 'introduction' => '2.7.0',
                 'default' => '1',
                 'required' => false,
@@ -145,7 +145,7 @@ return [
             ],
             [
                 'name' => '_APP_SIGNING_KEY_V1',
-                'description' => 'Secret that signs tokens and signatures, such as JWTs, ephemeral API keys, resource tokens and OAuth2 state. The installer generates a unique value. Tokens signed with `_APP_OPENSSL_KEY_V{version}` before it was set keep working. When it is empty, `_APP_OPENSSL_KEY_V{version}` signs tokens as before. **Keep it a secret**.',
+                'description' => 'Secret that signs tokens and signatures, such as JWTs, ephemeral API keys, resource tokens and OAuth2 state. Required: anything that signs fails with an error naming this variable when it is not set, and the Rust API and the functions and screenshots workers do not start. `_APP_OPENSSL_KEY_V{version}` never signs in its place. The installer generates a unique value, also on upgrade. Tokens signed with `_APP_OPENSSL_KEY_V{version}` before it was set keep verifying. **Keep it a secret**.',
                 'introduction' => '2.9.0',
                 'default' => '',
                 'required' => false,

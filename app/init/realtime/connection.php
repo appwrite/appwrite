@@ -1,6 +1,5 @@
 <?php
 
-use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
@@ -344,16 +343,12 @@ return function (Container $container): void {
 
         $authJWT = $request->getHeaderLine('x-appwrite-jwt', (string)($request->getParam('jwt', '')));
         if (!$sessionId && !empty($authJWT)) {
+            // The user resource verified this token, but it can expire before this
+            // second read; the connection is closed for the expiry at its first send.
             try {
-                $payload = SigningKey::decode($authJWT);
-            } catch (JWTException $error) {
-                // The user resource verified this token, but it can expire before this
-                // second decode. The signature is checked before expiry, so its claims
-                // still hold; the connection is closed for the expiry at its first send.
-                if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
-                    return null;
-                }
-                $payload = (new JWT(SigningKey::current()))->decode($authJWT, false);
+                $payload = SigningKey::claims($authJWT);
+            } catch (JWTException) {
+                return null;
             }
 
             $jwtSessionId = $payload['sessionId'] ?? '';
@@ -384,15 +379,12 @@ return function (Container $container): void {
             return null;
         }
 
+        // Expired since the user resource verified it: keep that expiry, which
+        // closes the connection at its first send, rather than dropping it.
         try {
-            $payload = SigningKey::decode($authJWT);
-        } catch (JWTException $error) {
-            // Expired since the user resource verified it: keep that expiry, which
-            // closes the connection at its first send, rather than dropping it.
-            if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
-                return null;
-            }
-            $payload = (new JWT(SigningKey::current()))->decode($authJWT, false);
+            $payload = SigningKey::claims($authJWT);
+        } catch (JWTException) {
+            return null;
         }
 
         $expire = $payload['exp'] ?? null;
