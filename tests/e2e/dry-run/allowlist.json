@@ -72,7 +72,7 @@
     {
         "route": "PUT /v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
         "condition": "never-requested",
-        "reason": "The Users and Account suites do not exercise this upsert. The overlay cannot upsert, so e2e-rust tests it against the live Rust API."
+        "reason": "The Users and Account suites do not exercise this upsert. crates/appwrite/databases/tests/shadow.rs dry-runs it, and the Databases and TablesDB step in e2e-rust covers it live."
     },
     {
         "route": "PATCH /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
@@ -87,7 +87,7 @@
     {
         "route": "PUT /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
         "condition": "never-requested",
-        "reason": "The Users and Account suites do not exercise this upsert. The overlay cannot upsert, so e2e-rust tests it against the live Rust API."
+        "reason": "The Users and Account suites do not exercise this upsert. crates/appwrite/databases/tests/shadow.rs dry-runs it, and the Databases and TablesDB step in e2e-rust covers it live."
     },
     {
         "route": "PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment",

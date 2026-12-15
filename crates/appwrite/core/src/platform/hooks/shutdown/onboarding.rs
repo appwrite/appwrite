@@ -23,6 +23,7 @@ const ONBOARDING: &[&str] = &[
     "organization.createProjectKey",
     "cli.install",
     "mcp.install",
+    "app.request",
     "users.create",
     "account.create",
     "account.createAnonymousSession",
@@ -102,7 +103,11 @@ impl Job {
         let mut methods: Vec<String> = Vec::new();
         let sdk = self.request.sdk_name.as_str();
         let cli = matches!(sdk, "cli" | "Command Line") || self.request.sdk_language == "cli";
-        if self.route.namespace.is_empty() && sdk != "mcp" && !cli {
+        // A request from the project's own app or server code: the same callers that count
+        // towards the project's requests (`network.requests` in the usage hook), so not the
+        // Console team.
+        let app_request = !self.privileged;
+        if !app_request && self.route.namespace.is_empty() && sdk != "mcp" && !cli {
             return;
         }
         let method = format!("{}.{}", self.route.namespace, self.route.sdk_method);
@@ -116,6 +121,9 @@ impl Job {
         };
         if let Some(install) = install.filter(|i| ONBOARDING.contains(i)) {
             methods.push(install.to_owned());
+        }
+        if app_request && ONBOARDING.contains(&"app.request") {
+            methods.push("app.request".to_owned());
         }
         if methods.is_empty() {
             return;
