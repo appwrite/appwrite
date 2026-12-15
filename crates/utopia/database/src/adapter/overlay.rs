@@ -23,6 +23,11 @@
 //!   documents themselves. `$sequence` of a created document is the one
 //!   the adapter under it stores for that id when it has one (a write
 //!   replayed after it was applied), else a number no row has.
+//! * Operators: applied to the document as the overlay reads it, by the
+//!   Memory adapter's rules, with a modulo that keeps fractions and a
+//!   fraction rounded for an integer attribute as the engines' columns
+//!   round it. A date set to now is the dry run's now, not the engine's.
+//!   Array items compare exactly, where MySQL's collation ignores case.
 //! * `find` and `count` over a collection the buffer holds documents of:
 //!   the rows of the adapter under it, without those the buffer holds,
 //!   then the buffer's that match, filtered, ordered and paged by the
@@ -56,8 +61,9 @@ use utopia_query::schema::{ColumnType, IndexType};
 use utopia_query::{CursorDirection, Method};
 
 use super::memory::documents::selections;
+use super::memory::operators::apply_operator;
 use super::memory::query::{apply_cursor, apply_ordering, matches_all, slice};
-use super::memory::store::k;
+use super::memory::store::{k, key_text};
 use super::{
     Adapter, Casting, Connection, Find, Limits, QueryBuilder, RawQuery, Relationships, Schemaless, Spatial, State,
     Timeouts, Upserts,
@@ -67,11 +73,12 @@ use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
 use crate::index::Index;
+use crate::operator::{Operator, OperatorType};
 use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::schema;
 use crate::storage;
-use crate::value::{Array, Value};
+use crate::value::{Array, Value, as_operator};
 
 /// The first `$sequence` given to a created document the adapter under the
 /// overlay has no row for: far above any row's.
@@ -288,6 +295,28 @@ fn project(document: Document, selections: &[Vec<u8>]) -> Document {
         }
     }
     projected
+}
+
+/// The value `operator` makes of the attribute `key` of `stored`, as its
+/// column would hold it.
+fn operated(collection: &Collection, stored: &Document, key: &str, operator: &Operator) -> Result<Value> {
+    let current = stored.get(key).unwrap_or(&Value::Null);
+    let divisor = operator.value().map_or(1.0, |value| value.to_double());
+    // Memory takes the modulo of whole numbers only, as PHP's does.
+    let base = current.to_double();
+    let fraction = base.fract() != 0.0 || divisor.fract() != 0.0;
+    let value = if operator.method() == OperatorType::Modulo && fraction && divisor != 0.0 {
+        Value::Float(base % divisor)
+    } else {
+        apply_operator(current, operator)?
+    };
+    let whole = collection.attributes()?.iter().any(|attribute| {
+        attribute.key == key && matches!(attribute.kind, ColumnType::Integer | ColumnType::BigInteger)
+    });
+    Ok(match value {
+        Value::Float(number) if whole && number.is_finite() => Value::Int(number.round() as i64),
+        value => value,
+    })
 }
 
 fn same_sequence(a: &Value, b: &Value) -> bool {
@@ -626,12 +655,24 @@ impl Adapter for Overlay {
     ) -> Result<Document> {
         self.scope()?;
         let old = self.stored(collection, id).await?;
+        let changes: Vec<(String, Value)> =
+            document.as_array().iter().map(|(key, value)| (key_text(key), value.clone())).collect();
+        for (key, value) in changes {
+            if let Some(operator) = as_operator(&value) {
+                document.put(key.as_str(), operated(collection, &old, &key, operator)?);
+            }
+        }
         if document.sequence().is_none()
             && let Some(sequence) = old.sequence()
         {
             document.put(document::SEQUENCE, sequence.clone());
         }
         self.check_unique(collection, &document).await?;
+        // A field the update leaves out keeps its value, as in an `UPDATE`.
+        let mut row = old.clone();
+        for (key, value) in document.as_array().iter() {
+            row.put(key_text(key), value.clone());
+        }
         let new_id = document.id().to_owned();
         if new_id != id {
             let target = self.stored(collection, &new_id).await?;
@@ -639,7 +680,7 @@ impl Adapter for Overlay {
                 && matches!((target.sequence(), old.sequence()), (Some(a), Some(b)) if same_sequence(a, b));
             if same {
                 // The adapter under the overlay resolves both spellings to the one row.
-                self.buffer.write(Op::Update, collection.id(), id, Some(document.clone()));
+                self.buffer.write(Op::Update, collection.id(), id, Some(row));
                 self.buffer.alias(collection.id(), &new_id, id);
                 return Ok(document);
             }
@@ -648,7 +689,7 @@ impl Adapter for Overlay {
             }
             self.buffer.seed(collection.id(), id, None);
         }
-        self.buffer.write(Op::Update, collection.id(), &new_id, Some(document.clone()));
+        self.buffer.write(Op::Update, collection.id(), &new_id, Some(row));
         Ok(document)
     }
 
@@ -667,7 +708,12 @@ impl Adapter for Overlay {
                 continue;
             }
             for (key, value) in updates.as_array().iter() {
-                stored.put(super::memory::store::key_text(key), value.clone());
+                let key = key_text(key);
+                let value = match as_operator(value) {
+                    Some(operator) => operated(collection, &stored, &key, operator)?,
+                    None => value.clone(),
+                };
+                stored.put(key, value);
             }
             self.check_unique(collection, &stored).await?;
             self.buffer.write(Op::Update, collection.id(), document.id(), Some(stored));
@@ -990,6 +1036,19 @@ mod tests {
         assert!(skip.skip(leave(1)).await.unwrap_err().is_a(crate::error::Kind::Limit));
 
         assert_eq!(buffer.writes().len(), 3);
+
+        // An operator of a bulk update is applied to each row's own value.
+        assert_eq!(skip.skip(visits(5, 9)).await.unwrap().get("visits"), Some(&Value::Int(5)));
+        let mut updates = Document::default();
+        updates.put("visits", Value::from(Operator::increment(2, None)));
+        let queries = vec![Query::equal("$id", ["ada", "bob"])];
+        assert_eq!(skip.skip(dry.update_documents("people", updates, queries, 10, None)).await.unwrap(), 2);
+        for (id, visits) in [("ada", 7), ("bob", 2)] {
+            let person = skip.skip(dry.get_document("people", id, vec![], false)).await.unwrap();
+            assert_eq!(person.get("visits"), Some(&Value::Int(visits)), "{id}");
+            let written = buffer.writes().into_iter().rfind(|write| write.id == id).unwrap();
+            assert_eq!(written.document.unwrap().get("visits"), Some(&Value::Int(visits)), "{id}");
+        }
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
     }

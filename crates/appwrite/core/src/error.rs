@@ -136,6 +136,7 @@ error_types! {
     DocumentDeleteRestricted => ("document_delete_restricted", 403, "Document cannot be deleted because it is referenced by another document."),
     RowDeleteRestricted => ("row_delete_restricted", 403, "Row cannot be deleted because it is referenced by another row."),
     AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
+    AttributeTypeInvalid => ("attribute_type_invalid", 400, "The attribute '%s' type is invalid."),
     ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
     AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),
     ColumnLimitExceeded => ("column_limit_exceeded", 400, "The maximum number or size of columns for table '%s' has been reached."),
