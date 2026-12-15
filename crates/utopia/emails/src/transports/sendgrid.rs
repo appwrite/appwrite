@@ -94,6 +94,9 @@ impl Transport for SendGridTransport {
     }
 
     async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        if mail.to.is_empty() || mail.to.len() > 1000 {
+            return Err(TransportError::Rejected("Expected 1 to 1000 To recipients".into()));
+        }
         let encoded_bytes = mail.attachment_base64_bytes();
         if encoded_bytes > MAX_ATTACHMENT_ENCODED_BYTES {
             return Err(TransportError::Rejected(format!(
@@ -112,22 +115,30 @@ impl Transport for SendGridTransport {
             return Err(TransportError::Rejected("Email must include a non-empty HTML or plain-text body".into()));
         }
 
-        let mut personalization = Map::new();
-        personalization.insert("to".into(), Value::Array(mail.to.iter().map(recipient_json).collect()));
-        if !mail.cc.is_empty() {
-            personalization.insert("cc".into(), Value::Array(mail.cc.iter().map(recipient_json).collect()));
-        }
-        if !mail.bcc.is_empty() {
-            personalization.insert("bcc".into(), Value::Array(mail.bcc.iter().map(recipient_json).collect()));
-        }
-        if !mail.headers.is_empty() {
-            let headers: Map<String, Value> =
-                mail.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
-            personalization.insert("headers".into(), Value::Object(headers));
-        }
+        let personalizations = mail
+            .to
+            .iter()
+            .map(|recipient| {
+                let mut personalization = Map::new();
+                personalization.insert("to".into(), Value::Array(vec![recipient_json(recipient)]));
+                if !mail.cc.is_empty() {
+                    personalization.insert("cc".into(), Value::Array(mail.cc.iter().map(recipient_json).collect()));
+                }
+                if !mail.bcc.is_empty() {
+                    personalization.insert("bcc".into(), Value::Array(mail.bcc.iter().map(recipient_json).collect()));
+                }
+                if !mail.headers.is_empty() {
+                    let headers: Map<String, Value> =
+                        mail.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
+                    personalization.insert("headers".into(), Value::Object(headers));
+                }
+
+                Value::Object(personalization)
+            })
+            .collect();
 
         let mut payload = Map::new();
-        payload.insert("personalizations".into(), Value::Array(vec![Value::Object(personalization)]));
+        payload.insert("personalizations".into(), Value::Array(personalizations));
         payload.insert("from".into(), recipient_json(&mail.from));
         if let Some(reply_to) = mail.effective_reply_to() {
             payload.insert("reply_to".into(), recipient_json(reply_to));
@@ -166,9 +177,13 @@ impl Transport for SendGridTransport {
             .body(body_bytes)
             .send()
             .await
-            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+            .map_err(|_| TransportError::Unconfirmed("SendGrid delivery unconfirmed".into()))?;
 
         let status = response.status().as_u16();
+        if mail.to.len() > 1 {
+            let error = (!(200..300).contains(&status)).then_some("SendGrid rejected message");
+            return Ok(super::report(mail.to.iter().map(|to| super::outcome(to, error)).collect()));
+        }
         if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(mail));
         }

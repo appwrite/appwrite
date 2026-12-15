@@ -1090,6 +1090,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-xml"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1849,6 +1858,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-balancer"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-cdn"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hmac",
+ "http",
+ "quick-xml",
+ "sha2",
+ "thiserror",
+ "utopia-async",
+ "utopia-balancer",
+ "utopia-client",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-circuit-breaker"
 version = "0.1.0"
 dependencies = [
@@ -1946,6 +1979,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "tokio",
+ "utopia-cdn",
  "utopia-client",
  "utopia-php-std",
  "utopia-smtp",
