@@ -8,6 +8,7 @@
  * replaced in place - the installation never has to be deleted and recreated.
  */
 
+import type { Models } from '@appwrite.io/console'
 import { useMemo } from 'react'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
 import {
@@ -18,6 +19,7 @@ import {
 import { buildVcsAuthUrl, getKnownVcsProvider } from '@/lib/vcs/providers'
 
 export interface VcsInstallationReconnect {
+  installation?: Models.Installation
   /** Raw provider id from the installation, for display. */
   provider?: string
   /** Installation owner, so the user knows which account to re-authorize. */
@@ -61,14 +63,13 @@ export function useVcsInstallationReconnect(
   const provider = installation?.provider
   const organization = installation?.organization
   const providerInstallationId = installation?.providerInstallationId
-  const personal = (installation as { personal?: boolean } | undefined)
-    ?.personal
+  const personal = installation?.personal
   const region = project?.region
 
   return useMemo(() => {
     const knownProvider = getKnownVcsProvider(provider)
     if (!knownProvider || !projectId || typeof window === 'undefined') {
-      return { provider, organization }
+      return { installation, provider, organization }
     }
 
     const redirectUrl = returnUrl ?? window.location.href
@@ -83,6 +84,7 @@ export function useVcsInstallationReconnect(
         : undefined
 
     return {
+      installation,
       provider,
       organization,
       accessUrl,
@@ -95,6 +97,7 @@ export function useVcsInstallationReconnect(
       }),
     }
   }, [
+    installation,
     provider,
     organization,
     providerInstallationId,

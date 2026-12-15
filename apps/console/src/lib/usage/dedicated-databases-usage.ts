@@ -80,6 +80,17 @@ export type DedicatedDatabaseMetric =
 
 export type DedicatedDatabaseUsageChartOverview = DatabaseUsageChartOverview
 
+const EMPTY_POINTS: UsageChartPoint[] = []
+
+export function getDatabaseChartPoints(query: {
+  isError: boolean
+  data?: DatabaseUsageChartOverview
+}): UsageChartPoint[] {
+  return query.isError
+    ? EMPTY_POINTS
+    : (query.data?.chartPoints ?? EMPTY_POINTS)
+}
+
 export const DEDICATED_DATABASE_STORAGE_DESCRIPTION =
   'Storage used by this database instance over the selected period.'
 

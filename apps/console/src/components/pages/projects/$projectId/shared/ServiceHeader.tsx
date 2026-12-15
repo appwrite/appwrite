@@ -201,7 +201,7 @@ function ServiceHeaderCreateButton({
     return (
       <Button variant="brandCta" asChild className={createButtonClassName}>
         <Link
-          to={createTo as unknown}
+          to={createTo}
           params={createParams}
           aria-label={createLabel}
           {...analytics}
@@ -350,9 +350,9 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
             return (
               <Link
                 key={tab.id}
-                to={tab.to as unknown}
+                to={tab.to}
                 params={tab.params}
-                search={tab.search as never}
+                search={tab.search}
                 replace
                 onMouseDown={(e) => e.preventDefault()}
                 role="tab"
@@ -492,9 +492,9 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                     return (
                       <Link
                         key={tab.id}
-                        to={tab.to as unknown}
+                        to={tab.to}
                         params={tab.params}
-                        search={tab.search as never}
+                        search={tab.search}
                         replace
                         onMouseDown={(e) => e.preventDefault()}
                         role="tab"
