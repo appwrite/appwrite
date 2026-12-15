@@ -189,3 +189,9 @@ impl HttpAdapter for MockClient {
         Arc::new(self.clone())
     }
 }
+
+impl std::fmt::Debug for MockClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MockClient")
+    }
+}
