@@ -128,6 +128,41 @@ impl std::io::Write for ReceiptLog {
     }
 }
 
+#[utopia_async::test]
+async fn numeric_and_delete_receipts_identify_the_committed_row() {
+    let (log, _guard) = ReceiptLog::capture();
+    let stack = support::cloud_stack("numeric-delete-receipts").await;
+    let document = format!("{BOOKS}/b1");
+    let row = "/v1/tablesdb/legacy/tables/books/rows/b1";
+    let before = stack.get(&document, &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(before.status, 200, "{}", before.raw);
+    let sequence = before.body["$sequence"].as_str().unwrap();
+    let table = stack.seeded.books.split_once("_collection_").unwrap().1;
+    let increment = format!("{document}/pages/increment");
+    let decrement = format!("{row}/pages/decrement");
+    assert_eq!(keyed(&stack, "PATCH", &increment, json!({})).await.status, 200);
+    assert_eq!(keyed(&stack, "PATCH", &increment, json!({"max":413})).await.status, 400);
+    assert_eq!(keyed(&stack, "PATCH", &decrement, json!({})).await.status, 200);
+    assert_eq!(keyed(&stack, "DELETE", row, json!({})).await.status, 204);
+    assert_eq!(keyed(&stack, "DELETE", row, json!({})).await.status, 404);
+
+    let lines = log.lines();
+    let operations = ["incrementDocumentAttribute", "decrementRowColumn", "deleteRow"];
+    assert_eq!(lines.len(), operations.len(), "{lines:?}");
+    for (line, operation) in lines.iter().zip(operations) {
+        assert!(line.contains(operation) && line.contains("committed"), "{line}");
+        for field in [
+            format!("project_sequence={}", stack.seeded.project),
+            format!("database_sequence={}", stack.seeded.legacy),
+            format!("table_sequence={table}"),
+            format!("row_sequence={sequence}"),
+        ] {
+            assert!(line.split_whitespace().any(|part| part == field), "{line}");
+        }
+    }
+    remove_databases("numeric-delete-receipts");
+}
+
 /// `ID::unique()`: the document gets a generated ID; a second create of a taken ID is a 409 that
 /// names it.
 #[utopia_async::test]
