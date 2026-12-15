@@ -42,7 +42,6 @@ import {
   Embeddings,
   Postgresql,
   Mysql,
-  Mongo,
   Domains,
   Organization,
   Organizations,
@@ -58,6 +57,7 @@ import {
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
+import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
 import { subscribeToDebugEndpointChange } from '@/lib/debug-endpoint'
 import {
@@ -522,6 +522,8 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   backups: new Backups(clientProject),
   postgresql: new Postgresql(clientProject),
   mysql: new Mysql(clientProject),
+  // Generated service plus a hand-written createExecution, until a Console
+  // SDK release carries it.
   mongo: new Mongo(clientProject),
   functions: new Functions(clientProject),
   locale: new Locale(clientProject),
