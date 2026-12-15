@@ -7,14 +7,35 @@ use crate::{Adapter, Channel, Error, Failure, Push, Status, api};
 use async_trait::async_trait;
 use futures_util::{StreamExt, stream};
 use php_std::{datetime::time, encoding::rawurlencode};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
+use utopia_async::sync::Mutex;
+
+struct Token {
+    bearer: Arc<str>,
+    refresh_at: i64,
+}
+
+impl Token {
+    fn new(value: &str, now: i64, lifetime: i64) -> Self {
+        Self { bearer: format!("Bearer {value}").into(), refresh_at: now + lifetime.clamp(0, 3600) - 60 }
+    }
+}
+
+#[derive(Deserialize)]
+struct AccessToken {
+    access_token: String,
+    expires_in: Option<i64>,
+}
+
 use utopia_client::{Bytes, Client, HyperAdapter, PublicInternet, Request};
 
 const TOKEN_URL: &str = "https://www.googleapis.com/oauth2/v4/token";
 
 pub struct Apns {
+    token: Mutex<Option<Token>>,
     key: String,
     key_id: String,
     team: String,
@@ -31,7 +52,7 @@ impl Apns {
             .with_connect_timeout(Duration::from_secs(10))
             .with_follow_redirects(false)
             .with_connection_reuse(true);
-        Self { key, key_id, team, bundle, sandbox, client }
+        Self { key, key_id, team, bundle, sandbox, client, token: Mutex::default() }
     }
 
     pub fn with_client(mut self, client: Client) -> Self {
@@ -39,13 +60,18 @@ impl Apns {
         self
     }
 
-    fn request(&self, message: &Push, body: &Value, token: &str, jwt: &str) -> Result<Request<Bytes>, Error> {
+    fn request(&self, message: &Push, body: Bytes, token: &str, authorization: &str) -> Result<Request<Bytes>, Error> {
         let host = if self.sandbox { "api.development.push.apple.com" } else { "api.push.apple.com" };
         let url = format!("https://{host}/3/device/{}", rawurlencode(token.as_bytes()));
         let background = payload::background(message);
-        let mut request = api::json(self.client.post(url), body)?
+        let mut request = self
+            .client
+            .post(url)
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .body(body)
             .header("user-agent", "Appwrite APNS Message Sender")
-            .header("authorization", format!("Bearer {jwt}"))
+            .header("authorization", authorization)
             .header("apns-topic", self.bundle.as_str())
             .header("apns-push-type", if background { "background" } else { "alert" });
         if let Some(priority) = if background { Some("5") } else { message.priority.map(payload::priority) } {
@@ -80,18 +106,23 @@ fn google_error(body: &Value, code: u16) -> Status {
 }
 
 async fn multi(client: &Client, requests: Vec<Request<Bytes>>, parse: fn(&Value, u16) -> Status) -> Vec<Status> {
-    // Ordered buffering keeps each reply aligned with its token even when
-    // faster requests complete first.
-    stream::iter(requests.into_iter().map(|request| async move {
-        match client.send(request).await {
-            Err(_) => Status::Unconfirmed("Push delivery unconfirmed"),
-            Ok(reply) if reply.status().as_u16() == 200 => Status::Success,
-            Ok(reply) => parse(&serde_json::from_slice(reply.body()).unwrap_or_default(), reply.status().as_u16()),
-        }
-    }))
-    .buffered(25)
-    .collect()
-    .await
+    // Fill each freed slot immediately, preserving input order in the report.
+    let mut statuses = vec![Status::Unconfirmed("Push delivery unconfirmed"); requests.len()];
+    let mut replies = stream::iter(
+        requests.into_iter().enumerate().map(|(index, request)| async move { (index, client.send(request).await) }),
+    )
+    .buffer_unordered(25);
+    while let Some((index, result)) = replies.next().await {
+        let Ok(reply) = result else {
+            continue;
+        };
+        statuses[index] = if reply.status().as_u16() == 200 {
+            Status::Success
+        } else {
+            parse(&serde_json::from_slice(reply.body()).unwrap_or_default(), reply.status().as_u16())
+        };
+    }
+    statuses
 }
 
 #[async_trait]
@@ -107,16 +138,31 @@ impl Adapter<Push> for Apns {
     }
     async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
         message.validate()?;
-        let body = payload::apple(message);
-        let jwt = sign::apple(&self.key, &self.key_id, &self.team, time())?;
-        let requests = to.iter().map(|token| self.request(message, &body, token, &jwt)).collect::<Result<_, _>>()?;
+        let body = Bytes::from(
+            php_std::json::to_vec(&payload::apple(message), php_std::json::Flags::NONE).map_err(|_| Error::Request)?,
+        );
+        let authorization = {
+            let mut slot = self.token.lock().await;
+            let now = time();
+            if let Some(token) = slot.as_ref().filter(|t| t.refresh_at > now) {
+                token.bearer.clone()
+            } else {
+                let jwt = sign::apple(&self.key, &self.key_id, &self.team, now)?;
+                slot.insert(Token::new(&jwt, now, 3600)).bearer.clone()
+            }
+        };
+        let requests = to
+            .iter()
+            .map(|token| self.request(message, body.clone(), token, &authorization))
+            .collect::<Result<_, _>>()?;
         Ok(multi(&self.client, requests, apple_error).await)
     }
 }
 
 pub struct Fcm {
     client: Client,
-    project: String,
+    endpoint: String,
+    token: Mutex<Option<Token>>,
     key: String,
     email: String,
 }
@@ -129,7 +175,8 @@ impl Fcm {
         };
         Ok(Self {
             client: api::client().with_connection_reuse(true),
-            project: field("project_id")?,
+            endpoint: format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", field("project_id")?),
+            token: Mutex::default(),
             key: field("private_key")?,
             email: field("client_email")?,
         })
@@ -140,7 +187,7 @@ impl Fcm {
         self
     }
 
-    async fn exchange(&self, jwt: &str) -> Result<String, Failure> {
+    async fn exchange(&self, jwt: &str) -> Result<AccessToken, Failure> {
         let body = format!("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={jwt}");
         let failure = |reason: &str| Failure::rejected("Failed to obtain FCM access token", reason);
         let response = self
@@ -155,23 +202,36 @@ impl Fcm {
         if response.status().as_u16() != 200 {
             return Err(failure(response.status().as_str()));
         }
-        let data: Value = serde_json::from_slice(response.body()).map_err(|_| failure(""))?;
-        data["access_token"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).ok_or_else(|| failure(""))
+        let token: AccessToken = serde_json::from_slice(response.body()).map_err(|_| failure(""))?;
+        if token.access_token.is_empty() {
+            return Err(failure(""));
+        }
+        Ok(token)
     }
 
-    async fn submit(&self, message: &Push, to: &[String], jwt: &str) -> Result<Vec<Status>, Error> {
-        let access = match self.exchange(jwt).await {
-            Ok(access) => access,
-            Err(error) => return Ok(vec![Status::Failure(error); to.len()]),
+    async fn submit(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        // Serialize refresh, never hold the token lock during device sends.
+        let authorization = {
+            let mut slot = self.token.lock().await;
+            let now = time();
+            if let Some(token) = slot.as_ref().filter(|t| t.refresh_at > now) {
+                token.bearer.clone()
+            } else {
+                let jwt = sign::google(&self.key, &self.email, now)?;
+                let access = match self.exchange(&jwt).await {
+                    Ok(access) => access,
+                    Err(error) => return Ok(vec![Status::Failure(error); to.len()]),
+                };
+                slot.insert(Token::new(&access.access_token, now, access.expires_in.unwrap_or(3600))).bearer.clone()
+            }
         };
-        let url = format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", self.project);
         let mut body = json!({"message":payload::google(message)});
         let mut requests = Vec::with_capacity(to.len());
         for token in to {
             body["message"]["token"] = json!(token);
             requests.push(
-                api::json(self.client.post(&url), &body)?
-                    .header("authorization", format!("Bearer {access}"))
+                api::json(self.client.post(&self.endpoint), &body)?
+                    .header("authorization", authorization.as_ref())
                     .header("user-agent", "Appwrite FCM Message Sender")
                     .build()
                     .map_err(|_| Error::Request)?,
@@ -194,8 +254,7 @@ impl Adapter<Push> for Fcm {
     }
     async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
         message.validate()?;
-        let jwt = sign::google(&self.key, &self.email, time())?;
-        self.submit(message, to, &jwt).await
+        self.submit(message, to).await
     }
 }
 

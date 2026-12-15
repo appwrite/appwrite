@@ -9,12 +9,13 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-push = ["dep:base64", "dep:futures-util", "dep:ring", "utopia-client/http2"]
+push = ["dep:base64", "dep:futures-util", "dep:ring", "dep:serde", "utopia-client/http2"]
 
 [dependencies]
 base64 = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"], optional = true }
 async-trait.workspace = true
 php-std.workspace = true
 rand.workspace = true

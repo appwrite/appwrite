@@ -5789,6 +5789,7 @@ dependencies = [
  "rand 0.10.4",
  "ring",
  "rsa",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
