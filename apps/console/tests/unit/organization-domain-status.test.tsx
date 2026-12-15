@@ -14,7 +14,6 @@ import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
 import type { Models } from '@appwrite.io/console'
 import * as actualConsoleProfile from '../../src/hooks/use-console-profile.ts'
-import { sdk } from '../../src/lib/appwrite/sdk.ts'
 import * as actualHooks from '../../src/lib/react-query/hooks/index.ts'
 
 GlobalRegistrator.register({ url: 'http://localhost/' })
@@ -98,7 +97,7 @@ const { DomainPrivacyCard } = await import(
 function renderView(
   nameservers: string,
   deadline?: string | null,
-  attributes: Partial<Models.Domain> = {},
+  attributes: { registrar?: string; transferStatus?: string } = {},
 ) {
   const domain = {
     $id: 'domain1',
