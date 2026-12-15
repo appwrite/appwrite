@@ -27,6 +27,8 @@ const COLLECTION: &str = "collection";
 
 const REFUSAL: &str = "Cannot lock documents for update when join, aggregate or distinct queries are present";
 
+const HINT: &str = "IGNORE INDEX FOR ORDER BY (PRIMARY)";
+
 const LOCKING: [Engine; 3] = [Engine::MariaDb, Engine::MySql, Engine::Postgres];
 
 const ENGINES: [Engine; 4] = [Engine::MariaDb, Engine::MySql, Engine::Postgres, Engine::Sqlite];
@@ -78,8 +80,19 @@ async fn adapter(engine: Engine, shared: bool) -> (Sql, Arc<Mutex<Vec<String>>>)
 
 /// The statements `find()` prepares for `queries` and `options` on `engine`.
 async fn statements(engine: Engine, shared: bool, queries: Vec<Query>, options: Find) -> Vec<String> {
+    statements_of(&collection(), engine, shared, queries, options).await
+}
+
+/// The statements `find()` of `collection` prepares for `queries` and `options` on `engine`.
+async fn statements_of(
+    collection: &Collection,
+    engine: Engine,
+    shared: bool,
+    queries: Vec<Query>,
+    options: Find,
+) -> Vec<String> {
     let (adapter, statements) = adapter(engine, shared).await;
-    let error = adapter.find(&collection(), queries, options).await.unwrap_err();
+    let error = adapter.find(collection, queries, options).await.unwrap_err();
     assert_eq!(error.message(), "stopped", "{engine:?}: the transform stops the read");
     statements.lock().unwrap().clone()
 }
@@ -137,6 +150,25 @@ async fn a_deep_page_of_a_shared_table_locks_the_rows_it_returns() {
     }
 }
 
+/// A bounded page of a project's users keeps the index hint that stops it reading in primary
+/// key order, and still ends with the lock: the hint is spliced into `FROM`, never after it.
+#[utopia_async::test]
+async fn a_locking_page_of_users_keeps_the_index_hint_and_locks_last() {
+    let users =
+        Collection::create("users", "", vec![Attribute::string("title", 64)], vec![], None, false, Array::new())
+            .unwrap();
+    for engine in [Engine::MariaDb, Engine::MySql] {
+        let page = |for_update| Find { limit: Some(25), ..by_sequence(for_update) };
+        let plain = statements_of(&users, engine, true, vec![], page(false)).await;
+        let locked = statements_of(&users, engine, true, vec![], page(true)).await;
+
+        assert!(plain[0].contains(HINT), "{engine:?}: a page of users carries the hint: {plain:?}");
+        assert_eq!(locked.len(), 1, "{engine:?}");
+        assert!(locked[0].contains(HINT), "{engine:?}: a locking page of users keeps the hint: {locked:?}");
+        assert!(locks(&locked[0]), "{engine:?}: FOR UPDATE ends the hinted statement: {locked:?}");
+    }
+}
+
 async fn assert_refused(queries: Vec<Query>) {
     for engine in ENGINES {
         let (adapter, statements) = adapter(engine, false).await;
@@ -164,6 +196,8 @@ async fn a_locking_find_with_distinct_is_refused() {
     assert_refused(vec![Query::distinct()]).await;
 }
 
+/// An adapter without `Capability::UpdateLock` leaves `FOR UPDATE` out of a locking find, which
+/// SQLite would refuse as a syntax error, and reads the row.
 #[utopia_async::test]
 async fn a_locking_find_on_an_adapter_without_row_locks_reads_the_row() {
     let adapter = Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap();
