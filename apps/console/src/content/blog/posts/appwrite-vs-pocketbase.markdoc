@@ -84,7 +84,7 @@ Appwrite runs on Appwrite Cloud or on your own servers, with the same APIs and S
 
 The [PocketBase FAQ](https://pocketbase.io/faq/) is clear about its scope. It calls PocketBase "a personal open source project with intentionally limited scope," built by volunteers with no company or paid team behind it. PocketBase's [documentation](https://pocketbase.io/docs/) notes that full backward compatibility is not guaranteed before v1.0.0.
 
-# Database: PostgreSQL and more vs embedded SQLite
+# Database
 
 The database is the biggest difference between Appwrite and PocketBase.
 
@@ -102,7 +102,7 @@ Appwrite gives you the right database for each job, in one project:
 
 [PostgreSQL is the default database engine](/blog/post/appwrite-2-0-postgres-by-default) for new self-hosted Appwrite installations, with MariaDB and MongoDB also supported. For any app that needs PostgreSQL, vector search, replicas, or more than one data model, Appwrite is the clear choice.
 
-# Authentication: passkeys, phone OTP, and Teams
+# Authentication
 
 Both platforms include built-in auth, and Appwrite covers far more of what real apps need.
 
@@ -120,7 +120,7 @@ Both platforms include built-in auth, and Appwrite covers far more of what real 
 
 In PocketBase, roles are custom fields and API rules you design yourself. Appwrite has [Teams](/docs/products/auth/teams) built in, so sharing data with groups of users is a matter of setting [permissions](/docs/products/storage/permissions).
 
-# Storage and file handling
+# Storage
 
 PocketBase stores files on local disk or in S3-compatible storage and can generate image thumbnails. Its [docs](https://pocketbase.io/docs/files-handling/) note that uploading and serving large files can affect application performance.
 
@@ -131,7 +131,7 @@ Appwrite Storage is built for production file workloads:
 - Encryption for newly uploaded files of every size when bucket encryption is enabled
 - Adaptive video streaming with [Appwrite Videos](/products/videos), supporting HLS, DASH, and CMAF
 
-# Serverless functions vs PocketBase hooks
+# Functions
 
 The PocketBase FAQ states that it does not support cloud functions. You extend it with JavaScript hooks or Go code that run inside the same process as your database and API, so heavy custom logic competes with your app for resources.
 
@@ -143,13 +143,13 @@ Appwrite Functions run in isolated [runtimes](/docs/products/functions/runtimes)
 
 Appwrite lets your team write backend logic in the language it already knows, without redeploying the whole backend.
 
-# Realtime: WebSockets vs Server-Sent Events
+# Realtime
 
 PocketBase uses [Server-Sent Events (SSE)](https://pocketbase.io/docs/api-realtime/) for subscriptions to collections or records, and its FAQ reports 10,000+ connections on a small VPS.
 
 Appwrite uses [WebSockets](/docs/apis/realtime), with channels for database rows, files, auth events, and function executions. On Appwrite Cloud, the realtime infrastructure is managed for you, so you never size or tune a server for it.
 
-# Scaling PocketBase vs Appwrite in production
+# Scaling
 
 This is where Appwrite pulls furthest ahead.
 
@@ -164,7 +164,7 @@ This is where Appwrite pulls furthest ahead.
 
 When a PocketBase app outgrows its server, there is no horizontal scaling path. With Appwrite, you keep the same APIs as your app grows.
 
-# Pricing: Appwrite Cloud vs self-hosted PocketBase
+# Pricing
 
 | | Appwrite | PocketBase |
 | --- | --- | --- |
