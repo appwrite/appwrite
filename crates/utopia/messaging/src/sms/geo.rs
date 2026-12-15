@@ -25,22 +25,24 @@ pub fn calling_code(number: &str) -> Option<&'static str> {
     CODES.iter().copied().filter(|code| digits.starts_with(code)).max_by_key(|code| code.len())
 }
 
+type Route = Arc<dyn Adapter<Sms>>;
+
 /// Route by adapter identity. Different accounts can use the same provider.
 pub struct GeoSms {
-    default: Arc<dyn Adapter<Sms>>,
-    local: HashMap<String, Arc<dyn Adapter<Sms>>>,
+    default: Route,
+    local: HashMap<String, Route>,
 }
 
 impl GeoSms {
-    pub fn new(default: Arc<dyn Adapter<Sms>>) -> Self {
+    pub fn new(default: Route) -> Self {
         Self { default, local: HashMap::new() }
     }
-    pub fn set_local(&mut self, code: &str, adapter: Arc<dyn Adapter<Sms>>) {
+    pub fn set_local(&mut self, code: &str, adapter: Route) {
         self.local.insert(code.into(), adapter);
     }
 
     fn batches(&self, to: &[String]) -> Vec<(&dyn Adapter<Sms>, Vec<usize>)> {
-        let mut groups: Vec<(&Arc<dyn Adapter<Sms>>, Vec<usize>)> = Vec::new();
+        let mut groups: Vec<(&Route, Vec<usize>)> = Vec::new();
         for (i, number) in to.iter().enumerate() {
             let adapter = calling_code(number).and_then(|code| self.local.get(code)).unwrap_or(&self.default);
             if let Some((_, indices)) = groups.iter_mut().find(|(other, _)| Arc::ptr_eq(other, adapter)) {
