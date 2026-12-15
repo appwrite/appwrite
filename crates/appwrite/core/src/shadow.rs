@@ -695,7 +695,8 @@ impl DryRun {
     }
 
     /// What the request would have done: `database` (the document writes, in order, each
-    /// document as the adapter would store it), `cache` (the keys `purged` and `saved`, in
+    /// document as the adapter would store it; `base64`, when there are any, holds the path, a
+    /// list of keys, of each string in it that JSON cannot carry and is base64 there), `cache` (the keys `purged` and `saved`, in
     /// order, without the values), `queues` (the jobs), `pubsub` (the realtime and MQTT
     /// publishes) and `skipped`.
     pub fn effects(&self) -> serde_json::Value {
@@ -704,15 +705,21 @@ impl DryRun {
             .writes()
             .into_iter()
             .map(|write| {
+                let mut binary = Vec::new();
                 let document = write.document.map(|document| {
-                    utopia_database::value::to_plain(&utopia_database::Value::from(document)).to_json()
+                    let plain = utopia_database::value::to_plain(&utopia_database::Value::from(document));
+                    carried(&plain, &mut Vec::new(), &mut binary).to_json()
                 });
-                serde_json::json!({
+                let mut entry = serde_json::json!({
                     "op": write.op.as_str(),
                     "collection": write.collection,
                     "id": write.id,
                     "document": document,
-                })
+                });
+                if !binary.is_empty() {
+                    entry["base64"] = serde_json::Value::Array(binary);
+                }
+                entry
             })
             .collect();
         let pairs = |entries: &Mutex<Vec<(String, serde_json::Value)>>, name: &str, value: &str| {
@@ -725,6 +732,36 @@ impl DryRun {
             "pubsub": pairs(&self.published, "channel", "message"),
             "skipped": *locked(&self.skipped),
         })
+    }
+}
+
+/// `value` with each string that is not UTF-8 as its base64, whose path from `path` is added to
+/// `binary`.
+fn carried(value: &CacheValue, path: &mut Vec<serde_json::Value>, binary: &mut Vec<serde_json::Value>) -> CacheValue {
+    use base64::Engine;
+
+    let mut each = |items: &php_std::Array| {
+        items
+            .iter()
+            .map(|(key, item)| {
+                path.push(match key {
+                    php_std::types::KeyRef::Int(index) => index.into(),
+                    php_std::types::KeyRef::Str(name) => String::from_utf8_lossy(name).into(),
+                });
+                let item = carried(item, path, binary);
+                path.pop();
+                (key.to_owned(), item)
+            })
+            .collect()
+    };
+    match value {
+        CacheValue::Array(items) => CacheValue::Array(each(items)),
+        CacheValue::Object(fields) => CacheValue::Object(each(fields)),
+        CacheValue::Str(text) if text.as_str().is_none() => {
+            binary.push(serde_json::Value::Array(path.clone()));
+            CacheValue::from(base64::engine::general_purpose::STANDARD.encode(text.as_bytes()).as_str())
+        }
+        other => other.clone(),
     }
 }
 
