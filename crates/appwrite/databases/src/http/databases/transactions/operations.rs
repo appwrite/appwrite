@@ -133,7 +133,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
             _ => Array::new(),
         };
         if let Some(id) = &generated
-            && data.get_str("$id").is_some_and(|value| !matches!(value, Value::Null))
+            && data.get_str("$id").is_some()
         {
             data.set(key("$id"), Value::from(id.as_str()));
         }
@@ -253,6 +253,10 @@ impl Operation {
         match fields.get(document) {
             None => return Some(format!("Key '{document}' is required for action '{action}'")),
             Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
+            // `unique()` is only for creating. A document may be stored under that text.
+            Some(Json::String(id)) if matches!(action, "update" | "delete") && id == "unique()" => {
+                return Some(format!("Key '{document}' must not be 'unique()' for action '{action}'"));
+            }
             Some(_) => {}
         }
         let array = |data: &Json| match data {

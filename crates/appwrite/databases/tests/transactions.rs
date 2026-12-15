@@ -887,8 +887,7 @@ async fn a_create_of_unique_is_staged_under_its_generated_id() {
     assert_eq!((read.status, &read.body["title"]), (200, &json!("Route")), "{}", read.raw);
 
     let of = |data: serde_json::Value| json!({"action": "create", "databaseId": "legacy", "collectionId": "books", "documentId": "unique()", "data": data});
-    let operations =
-        json!({"operations": [of(json!({"title": "One"})), of(json!({"$id": "unique()", "title": "Two"}))]});
+    let operations = json!({"operations": [of(json!({"title": "One"})), of(json!({"$id": null, "title": "Two"}))]});
     let answer = write(&stack, "POST", &format!("{}/t1/operations", TRANSACTIONS[0]), &keyed, operations).await;
     assert_eq!((answer.status, &answer.body["operations"]), (201, &json!(3)), "{}", answer.raw);
 
@@ -901,6 +900,22 @@ async fn a_create_of_unique_is_staged_under_its_generated_id() {
     let listed = stack.get(&format!("{BOOKS}?transactionId=t1"), &keyed).await;
     let (listed, _) = ids(&listed);
     assert!(named.iter().all(|id| listed.contains(id)), "{listed:?} {named:?}");
+
+    // Another operation on `unique()` would reach a document already stored under that text.
+    let fields = [("title", Value::from("Stored"))];
+    stack.seeded.db.create_document(&stack.seeded.books, document("unique()", &[], &fields)).await.unwrap();
+    for later in [json!({"action": "update", "data": {"title": "Changed"}}), json!({"action": "delete"})] {
+        let mut operation = of(json!({"title": "Three"}));
+        let create = operation.clone();
+        operation.as_object_mut().unwrap().remove("data");
+        operation.as_object_mut().unwrap().extend(later.as_object().unwrap().clone());
+        for operations in [vec![create, operation.clone()], vec![operation.clone()]] {
+            let target = format!("{}/t1/operations", TRANSACTIONS[0]);
+            let answer = write(&stack, "POST", &target, &keyed, json!({"operations": operations})).await;
+            assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+        }
+    }
+    assert_eq!(staged(&stack, "t1").await, (3, 3), "nothing of a refused request is staged");
     remove_databases("tx-unique");
 }
 

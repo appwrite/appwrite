@@ -129,7 +129,7 @@ class Create extends Action
             // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
             if ($operation['action'] === 'create' && ($operation[$this->getResourceId()] ?? null) === CustomId::UNIQUE) {
                 $operation[$this->getResourceId()] = Id::unique();
-                if (isset($operation['data']['$id'])) {
+                if (\array_key_exists('$id', $operation['data'])) {
                     $operation['data']['$id'] = $operation[$this->getResourceId()];
                 }
             } elseif ($operation['action'] === 'bulkCreate' && \is_array($operation['data'] ?? null)) {
