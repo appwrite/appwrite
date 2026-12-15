@@ -155,8 +155,9 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
     document.put("$databaseId", Value::from(parents.database.id()));
     document.put(api.context_attribute(), Value::from(collection_id.as_str()));
     context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &parents.database_sequence());
-    context.events.payload = Some(model::payload(api, document.clone()));
+    let response = model::document(context, api, document.clone())?;
+    context.events.payload = Some(model::payload(api, document));
     context.events.sensitive = write::sensitive(&parents.collection);
     write::event(context, &parents, &database_id, &document_id);
-    Ok(model::document(context, api, document))
+    Ok(response)
 }
