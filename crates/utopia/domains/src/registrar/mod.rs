@@ -287,28 +287,42 @@ pub struct Verification {
 }
 /// Optional cache scoped to one registrar.
 #[derive(Default)]
-pub struct Cache(Option<utopia_cache::Cache>);
+pub struct Cache(Option<Arc<dyn utopia_cache::DynAdapter>>);
 impl Cache {
     /// Use a dedicated namespace for this provider.
     pub fn new(adapter: impl utopia_cache::DynAdapter + 'static) -> Self {
-        Self(Some(utopia_cache::Cache::from_dyn(Arc::new(adapter))))
+        Self(Some(Arc::new(adapter)))
+    }
+    // Allocate the prefixed key once and preserve Utopia Cache's ASCII case folding.
+    fn key(key: &str) -> String {
+        let mut key = ["domain:", key].concat();
+        key.make_ascii_lowercase();
+        key
+    }
+    fn now() -> i64 {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
     }
     async fn load<T: serde::de::DeserializeOwned>(&self, key: &str, ttl: i64) -> Result<Option<T>> {
         match &self.0 {
-            Some(c) => Ok(c.load_native(&format!("domain:{key}"), ttl, "").await?),
+            Some(c) => {
+                let bytes = c.dyn_load_bytes(&Self::key(key), "").await?;
+                Ok(bytes.and_then(|b| utopia_cache::Native.decode(&b, ttl, Self::now())))
+            }
             None => Ok(None),
         }
     }
     async fn save<T: Serialize + Sync>(&self, key: &str, value: &T) -> Result<()> {
         if let Some(c) = &self.0 {
-            c.save_native(&format!("domain:{key}"), value, "", 0).await?;
+            let bytes = utopia_cache::Native.encode(value, Self::now())?;
+            c.dyn_save_bytes(&Self::key(key), &bytes, "", 0).await?;
         }
         Ok(())
     }
     /// Invalidate a price or availability entry.
     pub async fn purge(&self, key: &str) -> Result<bool> {
         match &self.0 {
-            Some(c) => Ok(c.purge(&format!("domain:{key}"), "").await?),
+            Some(c) => Ok(c.dyn_purge(&Self::key(key), "").await?),
             None => Ok(false),
         }
     }

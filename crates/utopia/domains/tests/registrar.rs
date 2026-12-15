@@ -62,7 +62,7 @@ async fn pricing_and_suggestions() {
     assert_eq!(quote.price, 12.99 * 2. * 1.1);
     mock.default_price = 1.;
     assert_eq!(mock.get_price("example.com", 2, Registration::Renewal, 3600).await.unwrap(), quote);
-    assert!(mock.cache.purge("example.com").await.unwrap());
+    assert!(mock.cache.purge("EXAMPLE.COM").await.unwrap());
     assert_eq!(mock.get_price("example.com", 1, Registration::New, 3600).await.unwrap().price, 1.);
     let search = Search { premium: Some(true), max: Some(3000), ..Default::default() };
     let hits = mock.suggest(&["shop".into()], search).await.unwrap();
