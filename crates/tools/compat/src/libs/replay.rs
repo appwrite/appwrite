@@ -135,7 +135,7 @@ fn key(apple: bool) -> String {
             EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &ring::rand::SystemRandom::new()).unwrap();
         STANDARD.encode(der.as_ref())
     } else {
-        rsa::RsaPrivateKey::new(&mut rand::rng(), 2048).unwrap().to_pkcs8_pem(LineEnding::LF).unwrap().to_string()
+        rsa::PrivateKey::new(&mut rand::rng(), 2048).unwrap().to_pkcs8_pem(LineEnding::LF).unwrap().to_string()
     }
 }
 
