@@ -216,6 +216,7 @@ const TOKEN_EXPIRATION_RECOVERY = 3600;            /* 1 hour */
 const TOKEN_EXPIRATION_CONFIRM = 3600 * 1;         /* 1 hour */
 const TOKEN_EXPIRATION_OTP = 60 * 15;            /* 15 minutes */
 const TOKEN_EXPIRATION_GENERIC = 60 * 15;        /* 15 minutes */
+const TOKEN_EXPIRATION_QR = 60 * 5;              /* 5 minutes */
 
 /**
  * Token Lengths.
@@ -224,6 +225,7 @@ const TOKEN_LENGTH_MAGIC_URL = 64;
 const TOKEN_LENGTH_VERIFICATION = 256;
 const TOKEN_LENGTH_RECOVERY = 256;
 const TOKEN_LENGTH_OAUTH2 = 64;
+const TOKEN_LENGTH_QR = 64;
 const TOKEN_LENGTH_SESSION = 256;
 
 /**
@@ -241,6 +243,20 @@ const TOKEN_TYPE_EMAIL = 9; // OTP
 const TOKEN_TYPE_VERIFICATION_OTP = 10;
 const TOKEN_TYPE_RECOVERY_OTP = 11;
 const TOKEN_TYPE_PASSKEY = 12;
+const TOKEN_TYPE_QR = 13;
+
+/**
+ * Type of the challenge a QR token is stored as until it is decided.
+ */
+const CHALLENGE_TYPE_QR = 'qr';
+
+/**
+ * QR Token Statuses.
+ */
+const QR_TOKEN_STATUS_PENDING = 'pending';
+const QR_TOKEN_STATUS_APPROVED = 'approved';
+const QR_TOKEN_STATUS_REJECTED = 'rejected';
+const QR_TOKEN_STATUS_EXPIRED = 'expired'; // Never stored: a pending token past its expiry reads as expired
 
 /**
  * Session Providers.
@@ -253,6 +269,7 @@ const SESSION_PROVIDER_OAUTH2 = 'oauth2';
 const SESSION_PROVIDER_TOKEN = 'token';
 const SESSION_PROVIDER_SERVER = 'server';
 const SESSION_PROVIDER_PASSKEY = 'passkey';
+const SESSION_PROVIDER_QR = 'qr';
 
 /**
  * Actor that performed the request (user, admin, guest, or API key).
@@ -376,6 +393,7 @@ const APP_AUTH_TYPE_ORGANIZATION = 'Organization';
 const MAX_OUTPUT_CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
 const APP_LIMIT_UPLOAD_CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const APP_STORAGE_UPLOAD_RETENTION = 60 * 60 * 24 * 7; // Chunked uploads idle for longer are aborted by maintenance
+const APP_QUEUE_FAILED_RETENTION = 60 * 60 * 24 * 7; // Failed queue jobs published longer ago are dropped by the workers' broker maintenance
 const APP_LOG_LENGTH_LIMIT = 1000000; // Single source of truth for log/error length limits (matches the related attribute sizes)
 const APP_FUNCTION_LOG_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;
 const APP_FUNCTION_ERROR_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;

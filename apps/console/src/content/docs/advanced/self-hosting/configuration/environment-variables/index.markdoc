@@ -131,7 +131,6 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_CONNECTIONS_STORAGE_CACHE` | **version >= 2.8.0** DSN of the storage device for cached API responses, such as `s3://key:secret@host/bucket?region=us-east-1`. Empty by default, which keeps them on the local filesystem. |
 | `_APP_STORAGE_CACHE_PERCENT` | **version >= 2.8.0** Percentage of cached API responses, from `0` to `100`, stored on the `_APP_CONNECTIONS_STORAGE_CACHE` device. The rest stay on the local filesystem. To move an existing filesystem cache over gradually, start lower and raise it step by step. The default value is `100`. |
 | `_APP_AUTOGRAVITY_HOST`                     | **version >= 2.1.0** The host of the AutoGravity service (for example `http://appwrite-autogravity:8080`) used to detect the focal point when a file preview requests `gravity=auto`. Leave empty to disable automatic gravity; the other gravity values keep working. |
-| `_APP_EXIFTOOL_HOST` | **version >= 2.6.0** ExifTool service URL used to remove metadata from new image uploads when the bucket setting is enabled. The installer supplies `http://appwrite-exiftool:8080`; an empty value disables stripping and stores the uploaded image unchanged. |
 | `_APP_STORAGE_ANTIVIRUS`                    | This variable allows you to disable the internal anti-virus scans. This value is set to 'disabled' by default, to enable the scans set the value to 'enabled'. Before enabling, you must add the ClamAV service and depend on it on main Appwrite service. |
 | `_APP_STORAGE_ANTIVIRUS_HOST`               | **version >= 0.7.0** ClamAV server host name address. Default value is: 'clamav'.                                                                                                                                                   |
 | `_APP_STORAGE_ANTIVIRUS_PORT`               | **version >= 0.7.0** ClamAV server TCP port. Default value is: '3310'.                                                                                                                                                            |
@@ -159,6 +158,7 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 |------|-------------|
 | `_APP_VIDEOS_ENCODE_TIMEOUT` | **version >= 2.8.0** The maximum number of seconds one ffmpeg run in the videos worker may take. Each encode gets a limit scaled to the source duration, codec and resolution, capped at this value; a source with unknown duration gets this value. Set it to `0` to disable the limit. When the limit is disabled, or set high enough that an hour of slack would pass 7 days, an S3 source is copied locally instead of read through a presigned URL, which cannot be signed for longer than 7 days. The default value is `21600` seconds (6 hours). |
 | `_APP_VIDEOS_THREADS` | **version >= 2.8.0** The number of ffmpeg threads used for each encode and package job in the videos worker. The default value is `4`. |
+| `_APP_VIDEOS_PRESET` | **version >= 2.8.0** The encoder speed preset for rendition encodes in the videos worker, one of `ultrafast`, `superfast`, `veryfast`, `faster`, `fast`, `medium`, `slow`, `slower`, `veryslow` or `placebo`. H.264 and HEVC use it as their x264/x265 preset, and VP9 maps it to a `-cpu-used` speed (`medium` is speed 2). A faster preset uses less CPU for slightly lower quality at the same bitrate. An unknown value falls back to `faster`. The default value is `faster`. |
 | `_APP_VIDEOS_SPECIFICATION` | **version >= 2.8.0** The compute specification each rendition encode is measured against, as a specification slug such as `s-4vcpu-4gb`. Set it to the slug that matches the CPU and memory limits of the videos worker. An unknown slug falls back to `s-4vcpu-4gb`. The default value is `s-4vcpu-4gb`. |
 
 # Compute (Functions and Sites) {% #compute %}
@@ -211,11 +211,24 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_VCS_GITHUB_CLIENT_ID`     | **version >= 1.4.0** - GitHub client ID. You can find it in your GitHub application details.                    |
 | `_APP_VCS_GITHUB_CLIENT_SECRET` | **version >= 1.4.0** - GitHub client secret. You can generate secrets in your GitHub application settings.    |
 | `_APP_VCS_GITHUB_WEBHOOK_SECRET`| **version >= 1.4.0** - GitHub webhook secret. You can configure it in your GitHub application settings under webhook section. |
-
+| `_APP_VCS_GITLAB_ENDPOINT` | **version >= 2.0.0** URL of your self-hosted GitLab instance, reachable from the Appwrite server and the browser. Defaults to `https://gitlab.com` when unset. |
+| `_APP_VCS_GITLAB_CLIENT_ID` | **version >= 2.0.0** GitLab OAuth2 application client ID. You can generate one in your GitLab instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITLAB_CLIENT_SECRET` | **version >= 2.0.0** GitLab OAuth2 application client secret. You can generate one in your GitLab instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITLAB_WEBHOOK_SECRET` | **version >= 2.0.0** Secret used to validate incoming GitLab webhook payloads. |
+| `_APP_VCS_GITEA_ENDPOINT` | **version >= 2.0.0** URL of your self-hosted Gitea instance, reachable from the Appwrite server, for API calls and webhook token exchange. |
+| `_APP_VCS_GITEA_BROWSER_ENDPOINT` | **version >= 2.0.0** URL of your Gitea instance as the browser reaches it, if different from `_APP_VCS_GITEA_ENDPOINT`. For example, when Appwrite and Gitea share a Docker network but the browser reaches Gitea on another host. Falls back to `_APP_VCS_GITEA_ENDPOINT` when unset. |
+| `_APP_VCS_GITEA_CLIENT_ID` | **version >= 2.0.0** Gitea OAuth2 application client ID. You can generate one in your Gitea instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITEA_CLIENT_SECRET` | **version >= 2.0.0** Gitea OAuth2 application client secret. You can generate one in your Gitea instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITEA_WEBHOOK_SECRET` | **version >= 2.0.0** Secret used to validate incoming Gitea webhook payloads. |
+| `_APP_VCS_BITBUCKET_CLIENT_ID` | **version >= 2.0.0** Bitbucket OAuth2 consumer key. You can generate one in your Bitbucket workspace under **Settings** > **OAuth consumers**. |
+| `_APP_VCS_BITBUCKET_CLIENT_SECRET` | **version >= 2.0.0** Bitbucket OAuth2 consumer secret. You can generate one in your Bitbucket workspace under **Settings** > **OAuth consumers**. |
+| `_APP_VCS_BITBUCKET_WEBHOOK_SECRET` | **version >= 2.0.0** Secret used to validate incoming Bitbucket webhook payloads. |
 | `_APP_VCS_ENTIRE_PLUGIN` | **version >= 2.6.0** Entire plugin slug registered with the provider. The pinned self-hosted Console does not expose new Entire connections. Defaults to empty. |
 | `_APP_VCS_ENTIRE_PRIVATE_KEY` | **version >= 2.6.0** Entire plugin Ed25519 private key in PKCS#8 PEM format. Defaults to empty. |
 | `_APP_VCS_ENTIRE_ISSUER` | **version >= 2.6.0** Issuer registered on the Entire plugin, usually the server URL. Defaults to empty. |
 | `_APP_VCS_ENTIRE_ENDPOINT` | **version >= 2.6.0** Entire control-plane URL. When unset, the server uses `https://us.auth.entire.io`. |
+| `_APP_VCS_ORIGIN_CLIENT_ID` | **version >= 2.0.0** Client ID of your Origin app on Grok Build, which is also its app ID. You can find it in your Origin app details. The Console that ships with self-hosted 2.7.4 and earlier doesn't offer new Origin connections. Defaults to empty. |
+| `_APP_VCS_ORIGIN_PRIVATE_KEY` | **version >= 2.0.0** Origin app Ed25519 private key in PKCS#8 PEM format. You can generate private keys from your Origin app settings on Grok Build. Defaults to empty. |
 
 # Reviews {% #reviews %}
 
@@ -229,6 +242,15 @@ AI code review for pull requests, run by the optional `appwrite-reviews` service
 | `_APP_REVIEWS_AI_KEY` | **version >= 2.8.0** API key of the models' provider. Required when reviews are on, except with `openai-compatible`. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
 | `_APP_REVIEWS_AI_BASE_URL` | **version >= 2.8.0** URL of the models' provider API, such as `http://host.docker.internal:11434/v1` for Ollama. Required with `openai-compatible`; optional otherwise, for a proxy or gateway. |
 
+# Monitors {% #monitors %}
+
+Settings for [usage monitors](/docs/products/monitors/usage) and the alerts they raise. Self-hosted Appwrite supports usage monitors; endpoint checks are available on Appwrite Cloud.
+
+| **Name** | **Description** |
+|---|---|
+| `_APP_ALERTS_INTERVAL` | **version >= 2.7.0** Interval in seconds between two evaluations of each monitor. Each monitor is evaluated once per interval, at a slot spread across it. The default value is `60` seconds. |
+| `_APP_ALERTS_USAGE_LAG` | **version >= 2.7.0** Seconds behind the evaluation time that usage monitors read usage, so events still being written are counted by a later evaluation instead of missed. The default value is `120` seconds. |
+
 # Maintenance {% #maintenance %}
 | **Name**                                        | **Description**                                                                                                                                                                    |
 |-------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -241,6 +263,7 @@ AI code review for pull requests, run by the optional `appwrite-reviews` service
 | `_APP_MAINTENANCE_RETENTION_ABUSE`              | **version >= 0.7.0** - The maximum duration (in seconds) upto which to retain abuse logs. The default value is `86400` seconds (1 day).                                               |
 | `_APP_MAINTENANCE_RETENTION_SCHEDULES`          | Schedules deletion interval (in seconds).                                                                                                                     |
 | `_APP_MAINTENANCE_RETENTION_USAGE_TTL`          | **version >= 2.2.0** Retention in days for raw and daily usage events stored in ClickHouse. Gauges have no TTL. The default value is `180`. Set to `0` to disable event TTLs. |
+| `_APP_MAINTENANCE_RETENTION_ALERTS` | **version >= 2.7.0** How long a resolved alert is kept, in seconds. A firing alert is always kept. The default value is `7776000` seconds (90 days). |
 | `_APP_MAINTENANCE_RETENTION_RENDITION` | **version >= 2.8.0** - The maximum age (in seconds) of an in-flight video rendition (`pending`, `started`, or `ended`) or caption (`pending` or `started`) before maintenance marks it as `aborted`. The default value is `43200` seconds (12 hours). |
 
 # GraphQL {% #graphql %}

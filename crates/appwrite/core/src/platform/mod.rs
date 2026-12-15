@@ -13,8 +13,10 @@
 
 mod context;
 mod hooks;
+pub(crate) use hooks::init::router::Declined as HostDeclined;
 mod layers;
 mod lifecycle;
+mod read_ahead;
 mod state;
 
 pub mod pwned;
@@ -33,6 +35,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
 
 use crate::Result;
@@ -47,6 +50,33 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// An HTTP action.
 pub type Action = for<'a> fn(&'a mut Context) -> BoxFuture<'a, Result<Response>>;
+
+/// A route's [`Labels::read_ahead`]: starts the cache loads its action will make, as far as
+/// they can be told before the request is authenticated, with
+/// [`Database::read_ahead_document`]. A guess that turns out wrong costs a load run alongside,
+/// and the action reads as it would without it.
+pub type ReadAheadFn = for<'a> fn(&'a ReadAhead<'a>) -> BoxFuture<'a, ()>;
+
+/// What a [`ReadAheadFn`] reads ahead from: the project the request most likely acts in (the
+/// copy kept in process, before its lookup confirms it), its database, and the route's
+/// parameters.
+pub struct ReadAhead<'a> {
+    pub state: &'a State,
+    pub project: &'a Project,
+    pub db: &'a Database,
+    pub authorization: &'a Arc<Authorization>,
+    /// The route's path parameters.
+    pub params: &'a [(String, Value)],
+    /// The request's `scope` ([`crate::database::Databases::scope`]), for a database the route opens.
+    pub scope: &'a str,
+}
+
+impl ReadAhead<'_> {
+    /// Path parameter `key`, when it is a string.
+    pub fn param(&self, key: &str) -> Option<&str> {
+        self.params.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.as_str())
+    }
+}
 
 /// Audit labels (`audits.event`, `audits.resource`).
 #[derive(Debug, Clone, Copy)]
@@ -131,6 +161,7 @@ pub enum Authentication {
     /// `email-otp`
     EmailOtp,
     Passkey,
+    Qr,
 }
 
 /// `impersonation`: what an impersonator may do through the route.
@@ -185,6 +216,11 @@ pub struct Labels {
     /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
     /// edition's [`Hooks::usage_resource_path`] says so.
     pub usage_resource: &'static str,
+    /// Rust only: the cache loads the route's action makes that can be started while the
+    /// request is authenticated ([`ReadAhead`]); `None` for none.
+    pub read_ahead: Option<ReadAheadFn>,
+    /// Decline a path PHP owns before applying this route's authentication and scopes.
+    pub before_auth: Option<fn(&mut Context) -> Result<()>>,
 }
 
 impl Labels {
@@ -204,6 +240,8 @@ impl Labels {
         dry_run: false,
         resource_type: None,
         usage_resource: "",
+        read_ahead: None,
+        before_auth: None,
     };
 }
 
@@ -318,6 +356,43 @@ macro_rules! action {
     }};
 }
 
+/// A [`Route`] of a service's route table. `aliases`, `event` and `audit` are optional: a
+/// route without them has no alias, no event and no audit, as PHP's `Action` defaults. Each
+/// service wraps this in its own `route!`, which fixes its namespace, groups and labels.
+#[macro_export]
+macro_rules! route {
+    (
+        $method:expr, $path:expr,
+        namespace: $namespace:expr,
+        $(aliases: $aliases:expr,)?
+        name: $name:expr,
+        sdk: $sdk:expr,
+        scopes: $scopes:expr,
+        $(event: $event:expr,)?
+        $(audit: $audit:expr,)?
+        groups: $groups:expr,
+        labels: $labels:expr,
+        action: $action:path $(,)?
+    ) => {
+        $crate::platform::Route {
+            method: $method,
+            path: $path,
+            aliases: $crate::route!(@or [&[]] $($aliases)?),
+            name: $name,
+            namespace: $namespace,
+            sdk_method: $sdk,
+            scopes: $scopes,
+            event: $crate::route!(@or [None] $($event)?),
+            audit: $crate::route!(@or [None] $($audit)?),
+            groups: $groups,
+            labels: $labels,
+            action: $crate::action!($action),
+        }
+    };
+    (@or [$default:expr]) => { $default };
+    (@or [$default:expr] $value:expr) => { $value };
+}
+
 /// Response type returned by actions.
 pub type Reply = Response;
 
@@ -365,6 +440,13 @@ impl ProjectPhase<'_> {
     pub fn serve_project(&mut self, project: Arc<Project>) {
         *self.project = project;
         *self.found = true;
+    }
+
+    /// Serve no project for the rest of the request, as for an ID no project has (PHP's empty
+    /// `project`): the named project's users and keys open nothing.
+    pub fn serve_unknown(&mut self) {
+        *self.project = Arc::new(Project::empty());
+        *self.found = false;
     }
 }
 
@@ -609,6 +691,17 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The type a request is answered with when a database pool lent it no connection in time
+    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
+    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
+    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
+    /// write). `may_have_applied` is whether a write or transaction of the request got a
+    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
+    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
+        None
+    }
+
     /// The hooks added to every project database (`dbForProject`, and each database the
     /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
     /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
@@ -701,6 +794,11 @@ struct Routes {
     disabled: HashSet<(Method, &'static str)>,
     /// The `_APP_RUST_ROUTES_DISABLED` entries no module or route registered so far matches.
     unmatched: Vec<String>,
+    /// The routes `_APP_RUST_FALLBACK_RETIRED` names, by method and path: what they decline is
+    /// never sent to the fallback.
+    retired: HashSet<(Method, &'static str)>,
+    /// The `_APP_RUST_FALLBACK_RETIRED` entries no module or route registered so far matches.
+    retired_unmatched: Vec<String>,
 }
 
 impl Routes {
@@ -709,8 +807,9 @@ impl Routes {
     }
 }
 
-/// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED`) switches off `route` of `module`: by the
-/// module's name, or by `METHOD path` with the route's path or one of its aliases.
+/// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED` or `_APP_RUST_FALLBACK_RETIRED`) names
+/// `route` of `module`: by the module's name, or by `METHOD path` with the route's path or one
+/// of its aliases.
 fn switches_off(entry: &str, module: &str, route: &Route) -> bool {
     entry.eq_ignore_ascii_case(module)
         || entry.split_once(' ').is_some_and(|(method, path)| {
@@ -727,6 +826,8 @@ impl Platform {
             paths: Vec::new(),
             disabled: HashSet::new(),
             unmatched: state.config.routes_disabled.clone(),
+            retired: HashSet::new(),
+            retired_unmatched: state.config.fallback_retired.clone(),
         };
         Self { state, routes: Arc::new(routes) }
     }
@@ -744,6 +845,12 @@ impl Platform {
                 tracing::info!(method = %route.method, path = route.path, "route switched off");
                 routes.disabled.insert((route.method.clone(), route.path));
                 routes.unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
+            }
+            let retired = &self.state.config.fallback_retired;
+            if retired.iter().any(|entry| switches_off(entry, module.name(), &route)) {
+                tracing::info!(method = %route.method, path = route.path, "route's fallback retired");
+                routes.retired.insert((route.method.clone(), route.path));
+                routes.retired_unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
             }
             let route = Arc::new(route);
             for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
@@ -777,6 +884,9 @@ impl Platform {
         for entry in &self.routes.unmatched {
             tracing::warn!(entry, "_APP_RUST_ROUTES_DISABLED names no module or route");
         }
+        for entry in &self.routes.retired_unmatched {
+            tracing::warn!(entry, "_APP_RUST_FALLBACK_RETIRED names no module or route");
+        }
         let state = self.state.clone();
         let compression = Compression {
             enabled: state.config.compression && !state.is_shadow(),
@@ -784,7 +894,10 @@ impl Platform {
             supported: Vec::new(),
         };
         let fallback = match &state.config.fallback {
-            Some(endpoint) if !state.is_shadow() => Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()))),
+            Some(endpoint) if !state.is_shadow() => {
+                let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
+                Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
+            }
             _ => None,
         };
         ServiceBuilder::new()

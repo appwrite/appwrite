@@ -40,20 +40,18 @@ pub trait ScreenshotStorage: Send + Sync {
     async fn delete_if_exists(&self, project_id: &str, path: &str) -> Result<bool, String>;
 }
 
-/// Production storage adapter backed by `utopia-storage`.
-#[derive(Debug, Clone)]
+/// Production storage adapter backed by a single shared `utopia-storage` [`Device`] rooted at
+/// [`APP_STORAGE_UPLOADS`]. Reusing one device across projects avoids rebuilding `S3`'s
+/// `HttpClient` (`rustls::RootCertStore` + `hyper` connection pool) on every upload.
+#[derive(Clone)]
 pub struct UtopiaScreenshotStorage {
-    config: StorageConfig,
+    device: Arc<dyn Device>,
 }
 
 impl UtopiaScreenshotStorage {
-    pub fn new(config: StorageConfig) -> Self {
-        Self { config }
-    }
-
-    fn device_for_project(&self, project_id: &str) -> Result<Arc<dyn Device>, String> {
-        let root = uploads_root(project_id);
-        build_device(&self.config, &root)
+    pub fn new(config: &StorageConfig) -> Result<Self, String> {
+        let device = build_device(config, APP_STORAGE_UPLOADS)?;
+        Ok(Self { device })
     }
 }
 
@@ -66,17 +64,15 @@ impl ScreenshotStorage for UtopiaScreenshotStorage {
         file_id: &str,
         png: Vec<u8>,
     ) -> Result<StoredFile, String> {
-        let device = self.device_for_project(project_id)?;
-        write_png_to_device(device.as_ref(), bucket_id, file_id, png).await
+        write_png_to_device(self.device.as_ref(), project_id, bucket_id, file_id, png).await
     }
 
-    async fn delete_if_exists(&self, project_id: &str, path: &str) -> Result<bool, String> {
-        let device = self.device_for_project(project_id)?;
-        let deleted = device.delete(path, false).await.map_err(|e| e.to_string())?;
+    async fn delete_if_exists(&self, _project_id: &str, path: &str) -> Result<bool, String> {
+        let deleted = self.device.delete(path, false).await.map_err(|e| e.to_string())?;
         if deleted {
             return Ok(true);
         }
-        let still_exists = device.exists(path).await.map_err(|e| e.to_string())?;
+        let still_exists = self.device.exists(path).await.map_err(|e| e.to_string())?;
         Ok(!still_exists)
     }
 }
@@ -88,12 +84,13 @@ impl ScreenshotStorage for UtopiaScreenshotStorage {
 /// are needed and no post-write metadata failure can leave an untracked object behind.
 async fn write_png_to_device(
     device: &dyn Device,
+    project_id: &str,
     bucket_id: &str,
     file_id: &str,
     png: Vec<u8>,
 ) -> Result<StoredFile, String> {
     let file_name = format!("{file_id}.png");
-    let path = bucket_file_path(device, bucket_id, &file_name);
+    let path = project_bucket_file_path(device, project_id, bucket_id, &file_name);
     let size = png.len() as u64;
 
     let signature = device
@@ -104,20 +101,16 @@ async fn write_png_to_device(
     Ok(StoredFile { path, signature, size_original: size, size_actual: size })
 }
 
-/// `APP_STORAGE_UPLOADS . '/app-' . $projectId`.
-pub fn uploads_root(project_id: &str) -> String {
-    format!("{APP_STORAGE_UPLOADS}/app-{project_id}")
-}
-
-/// Inserts `bucket_id` right after `device.root()` in `device.path(file_name)`, matching PHP's
+/// Inserts `app-{project_id}/{bucket_id}` right after `device.root()` in `device.path(file_name)`,
+/// matching PHP's `getDevice(APP_STORAGE_UPLOADS . '/app-' . $projectId)` combined with
 /// `str_ireplace($device->getRoot(), $device->getRoot() . '/' . $bucket->getId(), $device->getPath($fileName))`.
-pub fn bucket_file_path(device: &dyn Device, bucket_id: &str, file_name: &str) -> String {
+pub fn project_bucket_file_path(device: &dyn Device, project_id: &str, bucket_id: &str, file_name: &str) -> String {
     let raw_path = device.path(file_name);
     let root = device.root();
     if root.is_empty() {
         return raw_path;
     }
-    let replacement = format!("{root}/{bucket_id}");
+    let replacement = format!("{root}/app-{project_id}/{bucket_id}");
     replace_ascii_case_insensitive(&raw_path, root, &replacement)
 }
 
@@ -320,12 +313,11 @@ mod tests {
             ("_APP_CONNECTIONS_STORAGE", "local://localhost"),
         ])])
         .unwrap();
-        let dev = build_device(&cfg.storage, "/storage/uploads/app-proj1").unwrap();
+        let dev = build_device(&cfg.storage, APP_STORAGE_UPLOADS).unwrap();
         assert_eq!(dev.kind(), DeviceType::S3);
-        assert_eq!(dev.root(), "storage/storage/uploads/app-proj1");
-        let path = bucket_file_path(dev.as_ref(), "screenshots", "abc123.png");
-        assert!(path.starts_with("storage/storage/uploads/app-proj1/screenshots/"), "path={path}");
-        assert!(path.ends_with("abc123.png"), "path={path}");
+        assert_eq!(dev.root(), "storage/storage/uploads");
+        let path = project_bucket_file_path(dev.as_ref(), "proj1", "screenshots", "abc123.png");
+        assert_eq!(path, "storage/storage/uploads/app-proj1/screenshots/abc123.png");
 
         // Cloud production style: _APP_CONNECTIONS_STORAGE DSN with dospaces://.
         let prod_cfg = Config::load(&[&Environment::from_iter([(
@@ -333,11 +325,11 @@ mod tests {
             "dospaces://key:secret@digitalocean/cloud-fra1-prod-storage?region=fra1",
         )])])
         .unwrap();
-        let prod_dev = build_device(&prod_cfg.storage, "/storage/uploads/app-proj1").unwrap();
+        let prod_dev = build_device(&prod_cfg.storage, APP_STORAGE_UPLOADS).unwrap();
         assert_eq!(prod_dev.kind(), DeviceType::DoSpaces);
-        assert_eq!(prod_dev.root(), "/storage/uploads/app-proj1");
-        let prod_path = bucket_file_path(prod_dev.as_ref(), "screenshots", "def456.png");
-        assert!(prod_path.starts_with("/storage/uploads/app-proj1/screenshots/"), "prod_path={prod_path}");
+        assert_eq!(prod_dev.root(), "/storage/uploads");
+        let prod_path = project_bucket_file_path(prod_dev.as_ref(), "proj1", "screenshots", "def456.png");
+        assert_eq!(prod_path, "/storage/uploads/app-proj1/screenshots/def456.png");
     }
 
     #[tokio::test]
@@ -347,7 +339,8 @@ mod tests {
         let dev = Local::new(root);
         let png = b"\x89PNG\r\n\x1a\nhello".to_vec();
 
-        let stored = write_png_to_device(&dev, "screenshots", "file1", png.clone()).await.unwrap();
+        let stored = write_png_to_device(&dev, "proj1", "screenshots", "file1", png.clone()).await.unwrap();
+        assert!(stored.path.ends_with("/app-proj1/screenshots/file1.png"), "path={}", stored.path);
         assert!(dev.exists(&stored.path).await.unwrap());
         assert_eq!(stored.size_original, png.len() as u64);
         assert_eq!(stored.size_actual, dev.file_size(&stored.path).await.unwrap());

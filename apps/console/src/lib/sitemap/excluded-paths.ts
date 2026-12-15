@@ -15,8 +15,6 @@ export const SITEMAP_EXCLUDED_EXACT_PATHS = [
   '/verify-email',
   '/init',
   '/comps',
-  '/blocks',
-  '/cache',
   '/domains/continue',
   '/llms/txt',
   '/llms-full/txt',

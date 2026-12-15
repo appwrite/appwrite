@@ -1339,8 +1339,7 @@ fn validate_ipv6(s: &[u8], mut ip: Option<&mut [i32; 8]>) -> bool {
 
 /// `ipv4_get_status_flags()`: `(global, reserved, private)`, or `None`
 /// for an address in no special block.
-// One branch per block of PHP's table, in its order.
-#[allow(clippy::if_same_then_else)]
+#[expect(clippy::if_same_then_else, reason = "one branch per block of PHP's table, in its order")]
 fn ipv4_flags(ip: &[i32; 4]) -> Option<(bool, bool, bool)> {
     let r = |g, r, p| Some((g, r, p));
     if ip[0] == 0 {
@@ -1379,8 +1378,7 @@ fn ipv4_flags(ip: &[i32; 4]) -> Option<(bool, bool, bool)> {
 }
 
 /// `ipv6_get_status_flags()`.
-// One branch per block of PHP's table, in its order.
-#[allow(clippy::if_same_then_else)]
+#[expect(clippy::if_same_then_else, reason = "one branch per block of PHP's table, in its order")]
 fn ipv6_flags(ip: &[i32; 8]) -> Option<(bool, bool, bool)> {
     let r = |g, r, p| Some((g, r, p));
     let zeros = |n: usize| ip[..n].iter().all(|&x| x == 0);

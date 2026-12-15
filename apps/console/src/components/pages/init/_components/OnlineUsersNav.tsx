@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type {
-  LaunchEvent,
+  InitDisplayEvent,
   LaunchEventOnlineUser,
   LaunchEventUserPresence,
 } from '@/lib/init/types'
@@ -44,7 +44,7 @@ import { OnlineUserReactionBadgeSlot } from './OnlineUserReactionBadge'
 import { Init5Storm } from './init5/Init5Storm'
 
 interface OnlineUsersNavProps {
-  event: LaunchEvent
+  event: InitDisplayEvent
   mobileOpen: boolean
   onMobileClose: () => void
   /** When true, render the panel even if the user list is still loading or empty. */
@@ -668,8 +668,8 @@ function OnlineUserRowSkeleton({
 }: {
   collapsed: boolean
   isMobile?: boolean
-  nameWidth: string
-  activityWidth: string
+  nameWidth?: string
+  activityWidth?: string
   index?: number
 }) {
   const reduceMotion = useReducedMotion()
@@ -826,7 +826,7 @@ function OnlineUsersNavContent({
   reactionPulse,
   raffleWinnerId = null,
 }: {
-  event: LaunchEvent
+  event: InitDisplayEvent
   collapsed: boolean
   isMobile?: boolean
   showPanel?: boolean
@@ -996,7 +996,7 @@ function OnlineUsersStorm() {
 }
 
 export function hasOnlineUsersNav(
-  event: LaunchEvent,
+  event: InitDisplayEvent,
   options?: { presenceEnabled?: boolean },
 ) {
   if (options?.presenceEnabled) {

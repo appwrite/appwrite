@@ -84,6 +84,22 @@ pub trait BrowserClient: Send + Sync {
         headers: &BTreeMap<String, String>,
         sleep_ms: u64,
     ) -> Result<Vec<u8>, BrowserError>;
+
+    /// Captures both light and dark themes. Implementations talking to `appwrite-browser` >= 0.4
+    /// load the page once via `themes: ["light", "dark"]`; the default falls back to two captures.
+    async fn capture_pair(
+        &self,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        sleep_ms: u64,
+    ) -> Result<(Vec<u8>, Vec<u8>), BrowserError> {
+        let (light_res, dark_res) =
+            tokio::join!(self.capture(url, "light", headers, sleep_ms), self.capture(url, "dark", headers, sleep_ms));
+        match (light_res, dark_res) {
+            (Ok(light), Ok(dark)) => Ok((light, dark)),
+            (Err(e), _) | (_, Err(e)) => Err(e),
+        }
+    }
 }
 
 /// Production HTTP client talking to `_APP_BROWSER_HOST/screenshots`.
@@ -98,6 +114,40 @@ impl HttpBrowserClient {
         let client = Client::new().with_timeout(timeout);
         Self { base_url: base_url.into().trim_end_matches('/').to_owned(), client }
     }
+
+    async fn post_screenshot(&self, payload: &Value) -> Result<(u16, String, bytes::Bytes), BrowserError> {
+        let endpoint = format!("{}/screenshots", self.base_url);
+        let body = serde_json::to_vec(payload).map_err(|e| BrowserError::new(e.to_string(), 0))?;
+
+        let request = Request::post(&endpoint)
+            .header("content-type", "application/json")
+            .body(bytes::Bytes::from(body))
+            .map_err(|e| BrowserError::new(e.to_string(), 0))?;
+
+        let response = self.client.send(request).await.map_err(|e| BrowserError::new(e.to_string(), 0))?;
+        let status = response.status().as_u16();
+        let content_type =
+            response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+        Ok((status, content_type, response.into_body()))
+    }
+}
+
+fn parse_error_message(status: u16, bytes: &[u8]) -> String {
+    serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("Screenshot failed with status {status}"))
+}
+
+fn decode_theme_screenshot(body: &Value, theme: &str, status: u16) -> Result<Vec<u8>, BrowserError> {
+    let encoded = body
+        .get("screenshots")
+        .and_then(|s| s.get(theme))
+        .and_then(Value::as_str)
+        .ok_or_else(|| BrowserError::new(format!("Screenshot failed: missing '{theme}' image"), status))?;
+    php_std::encoding::base64_decode(encoded.as_bytes(), true)
+        .ok_or_else(|| BrowserError::new(format!("Screenshot failed: invalid '{theme}' base64"), status))
 }
 
 #[async_trait]
@@ -109,7 +159,6 @@ impl BrowserClient for HttpBrowserClient {
         headers: &BTreeMap<String, String>,
         sleep_ms: u64,
     ) -> Result<Vec<u8>, BrowserError> {
-        let endpoint = format!("{}/screenshots", self.base_url);
         let payload = json!({
             "url": url,
             "theme": theme,
@@ -122,26 +171,11 @@ impl BrowserClient for HttpBrowserClient {
             },
             "deviceScaleFactor": DEVICE_SCALE_FACTOR,
         });
-        let body = serde_json::to_vec(&payload).map_err(|e| BrowserError::new(e.to_string(), 0))?;
 
-        let request = Request::post(&endpoint)
-            .header("content-type", "application/json")
-            .body(bytes::Bytes::from(body))
-            .map_err(|e| BrowserError::new(e.to_string(), 0))?;
-
-        let response = self.client.send(request).await.map_err(|e| BrowserError::new(e.to_string(), 0))?;
-        let status = response.status().as_u16();
-        let content_type =
-            response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
-        let bytes = response.into_body();
+        let (status, content_type, bytes) = self.post_screenshot(&payload).await?;
 
         if status >= 400 {
-            let error_msg = serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("Screenshot failed with status {status}"));
-            return Err(BrowserError::new(error_msg, status));
+            return Err(BrowserError::new(parse_error_message(status, &bytes), status));
         }
 
         if !content_type.to_ascii_lowercase().starts_with("image/") {
@@ -149,6 +183,62 @@ impl BrowserClient for HttpBrowserClient {
         }
 
         Ok(bytes.to_vec())
+    }
+
+    async fn capture_pair(
+        &self,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        sleep_ms: u64,
+    ) -> Result<(Vec<u8>, Vec<u8>), BrowserError> {
+        let payload = json!({
+            "url": url,
+            "themes": ["light", "dark"],
+            "headers": headers,
+            "sleep": sleep_ms,
+            "timeout": BROWSER_CAPTURE_TIMEOUT_MS,
+            "viewport": {
+                "width": VIEWPORT_WIDTH,
+                "height": VIEWPORT_HEIGHT,
+            },
+            "deviceScaleFactor": DEVICE_SCALE_FACTOR,
+        });
+
+        let (status, content_type, bytes) = self.post_screenshot(&payload).await?;
+
+        if status >= 400 {
+            let err = BrowserError::new(parse_error_message(status, &bytes), status);
+            // Fall back to two separate requests if a strict older server rejects `themes`,
+            // while propagating unroutable-host errors (even if the hostname contains "themes").
+            if status == 400 && !err.is_unroutable() && err.message.contains("themes") {
+                let (light_res, dark_res) = tokio::join!(
+                    self.capture(url, "light", headers, sleep_ms),
+                    self.capture(url, "dark", headers, sleep_ms),
+                );
+                return match (light_res, dark_res) {
+                    (Ok(light), Ok(dark)) => Ok((light, dark)),
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                };
+            }
+            return Err(err);
+        }
+
+        let ct = content_type.to_ascii_lowercase();
+        if ct.starts_with("application/json") {
+            let parsed: Value = serde_json::from_slice(&bytes)
+                .map_err(|_| BrowserError::new("Screenshot failed: invalid JSON response", status))?;
+            let light = decode_theme_screenshot(&parsed, "light", status)?;
+            let dark = decode_theme_screenshot(&parsed, "dark", status)?;
+            return Ok((light, dark));
+        }
+
+        // Older appwrite-browser releases strip unknown `themes` and return the default `light` image.
+        if ct.starts_with("image/") {
+            let dark = self.capture(url, "dark", headers, sleep_ms).await?;
+            return Ok((bytes.to_vec(), dark));
+        }
+
+        Err(BrowserError::new("Screenshot failed: invalid content type", status))
     }
 }
 
@@ -305,6 +395,120 @@ mod tests {
 
         let bad = client.capture("https://example.com/", "light", &headers, 3000).await.unwrap_err();
         assert_eq!(bad.message, "Screenshot failed: invalid content type");
+
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn capture_pair_decodes_dual_theme_json_in_single_request_and_falls_back_on_legacy_image() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let light_b64 = php_std::encoding::base64_encode(b"\x89PNG-light");
+        let dark_b64 = php_std::encoding::base64_encode(b"\x89PNG-dark");
+
+        let server = tokio::spawn(async move {
+            // 1. Dual-theme JSON response (appwrite-browser >= 0.4)
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                assert!(req.contains(r#""themes":["light","dark"]"#), "req={req}");
+
+                let body = json!({
+                    "format": "png",
+                    "screenshots": { "light": light_b64, "dark": dark_b64 }
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).await.unwrap();
+            }
+
+            // 2. Legacy appwrite-browser: strips `themes` and returns `image/png` (light), then worker fetches `dark`.
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await.unwrap();
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: 10\r\n\r\nlegacy-lgt",
+                    )
+                    .await
+                    .unwrap();
+
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                assert!(req.contains(r#""theme":"dark""#), "req={req}");
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: 10\r\n\r\nlegacy-drk",
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            // 3. Unroutable 400 propagates directly without fallback (even if hostname contains "themes")
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await.unwrap();
+                let body = r#"{"error":"Host 'themes.internal' is not publicly routable."}"#;
+                let resp = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).await.unwrap();
+            }
+
+            // 4. Strict 400 rejecting unknown `themes` falls back to two single-theme requests
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await.unwrap();
+                let body = r#"{"error":"Unknown field: themes"}"#;
+                let resp = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).await.unwrap();
+
+                for _ in 0..2 {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut buf = vec![0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap();
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let payload = if req.contains(r#""theme":"dark""#) { b"strict-drk" } else { b"strict-lgt" };
+                    let mut resp = b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: 10\r\n\r\n".to_vec();
+                    resp.extend_from_slice(payload);
+                    stream.write_all(&resp).await.unwrap();
+                }
+            }
+        });
+
+        let client = HttpBrowserClient::new(format!("http://{addr}/v1"), Duration::from_secs(5));
+        let headers = BTreeMap::from([("x-appwrite-project".to_owned(), "p1".to_owned())]);
+
+        let (light, dark) = client.capture_pair("https://example.com/", &headers, 3000).await.unwrap();
+        assert_eq!(light, b"\x89PNG-light");
+        assert_eq!(dark, b"\x89PNG-dark");
+
+        let (legacy_light, legacy_dark) = client.capture_pair("https://example.com/", &headers, 3000).await.unwrap();
+        assert_eq!(legacy_light, b"legacy-lgt");
+        assert_eq!(legacy_dark, b"legacy-drk");
+
+        let err = client.capture_pair("http://themes.internal/", &headers, 3000).await.unwrap_err();
+        assert_eq!(err.code, 400);
+        assert!(err.is_unroutable());
+
+        let (strict_light, strict_dark) = client.capture_pair("https://example.com/", &headers, 3000).await.unwrap();
+        assert_eq!(strict_light, b"strict-lgt");
+        assert_eq!(strict_dark, b"strict-drk");
 
         server.await.unwrap();
     }

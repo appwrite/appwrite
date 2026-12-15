@@ -503,6 +503,23 @@ pub async fn send_json(
     headers: &[(&str, &str)],
     body: Option<&Json>,
 ) -> Answer {
+    match body {
+        Some(body) => {
+            send_raw(platform, method, target, headers, "application/json", &serde_json::to_vec(body).unwrap()).await
+        }
+        None => send_raw(platform, method, target, headers, "", &[]).await,
+    }
+}
+
+/// [`send`] with `body` of `content_type`; no body nor content type when `content_type` is empty.
+pub async fn send_raw(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    content_type: &str,
+    body: &[u8],
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -513,13 +530,10 @@ pub async fn send_json(
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let body = match body {
-        Some(body) => {
-            all.push(("content-type", "application/json"));
-            Bytes::from(serde_json::to_vec(body).unwrap())
-        }
-        None => Bytes::new(),
-    };
+    if !content_type.is_empty() {
+        all.push(("content-type", content_type));
+    }
+    let body = Bytes::copy_from_slice(body);
     let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
@@ -584,6 +598,7 @@ async fn database_collections(db: &Database) {
         Attribute::boolean("signed"),
         Attribute::boolean("array"),
         Attribute::string("format", 64),
+        filtered("formatOptions", "json"),
         Attribute::string("filters", 64).array(true),
         filtered("options", "json"),
     ];
@@ -657,7 +672,10 @@ pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, sid
 
 /// `Collections\Create` and the attribute actions: collection `id` of database `database_id`
 /// (sequence `database`), readable as `permissions` say, with `columns`. Returns its table.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 pub async fn collection_of(
     db: &Database,
     database: &str,
@@ -697,6 +715,10 @@ pub async fn collection_of(
             ("array", Value::Bool(column.attribute.array)),
         ];
         let mut attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        if let Some(format) = &column.attribute.format {
+            attribute.put("format", Value::from(format.name.as_str()));
+            attribute.put("formatOptions", Value::Array(format.options.clone()));
+        }
         if let Some(options) = &column.options {
             attribute.put("options", options.clone());
         }
@@ -730,6 +752,8 @@ pub struct Seeded {
     pub legacy: String,
     /// The table of `legacy`'s `books`.
     pub books: String,
+    /// The table of `tables`' `people`.
+    pub people: String,
 }
 
 /// Seeds the databases, outside shadow mode.
@@ -759,6 +783,8 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("services", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
@@ -922,7 +948,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         db.create_document(&table, document("b1", &[], &[("title", Value::from("Elsewhere"))])).await.unwrap();
     }
 
-    Seeded { platform, db, project: project_sequence, legacy, books }
+    Seeded { platform, db, project: project_sequence, legacy, books, people }
 }
 
 /// A platform serving the Databases module over the databases of `test`, with what it sends
@@ -939,7 +965,16 @@ pub async fn stack(test: &str) -> Stack {
 
 /// [`stack`] over `cache`.
 pub async fn stack_with_cache(test: &str, cache: Arc<dyn DynAdapter>) -> Stack {
-    let pools = pools(test).await;
+    stack_over(pools(test).await, cache).await
+}
+
+/// [`stack`] over pools of `size` connections each.
+#[allow(dead_code)]
+pub async fn stack_of(test: &str, size: usize) -> Stack {
+    stack_over(pools_of(test, size).await, Arc::new(Memory::new())).await
+}
+
+async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
@@ -1111,4 +1146,19 @@ impl Stack {
             })
             .collect()
     }
+}
+
+/// Sets the permissions of collection `id` of database `legacy`.
+pub async fn grant(seeded: &Seeded, id: &str, permissions: &[&str]) {
+    let catalog = format!("database_{}", seeded.legacy);
+    let mut collection = seeded.db.get_document(&catalog, id, Vec::new(), false).await.unwrap();
+    collection.put("$permissions", strings(permissions));
+    let sequence = collection.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let security = collection.get("documentSecurity").is_some_and(Value::truthy);
+    seeded.db.update_document(&catalog, id, collection).await.unwrap();
+    let update = utopia_database::collection::Update {
+        permissions: Some(permissions.iter().map(|p| (*p).to_owned()).collect()),
+        document_security: Some(security),
+    };
+    seeded.db.update_collection(&format!("{catalog}_collection_{sequence}"), update).await.unwrap();
 }

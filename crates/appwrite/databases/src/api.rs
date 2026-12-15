@@ -21,7 +21,7 @@ pub enum Api {
 
 /// `DATABASE_TYPE_LEGACY` and `DATABASE_TYPE_TABLESDB`: the database types both APIs serve
 /// (`getAllowedDatabaseTypes()`).
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+pub(crate) const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
 
 /// `METRIC_DATABASES_OPERATIONS_READS`, which both APIs record (`getDatabasesOperationReadMetric()`).
 pub(crate) const METRIC_READS: &str = "databases.operations.reads";
@@ -132,6 +132,7 @@ pub(crate) async fn database(context: &Context, db: &Database, database_id: &str
     if database.is_empty() || mismatch || (!enabled(&database) && !trusted(context)) {
         return Err(Error::with_params(ErrorType::DatabaseNotFound, &[database_id]));
     }
+    appwrite_core::platform::remember(&context.project.id, "databases", &database);
     Ok(database)
 }
 
@@ -158,6 +159,7 @@ pub(crate) async fn collection(
     if collection.is_empty() || (!enabled(&collection) && !trusted(context)) {
         return Err(api.parent_not_found(collection_id));
     }
+    appwrite_core::platform::remember(&context.project.id, &catalog, &collection);
     let table = format!("{catalog}_collection_{}", sequence_text(&collection));
     Ok(Parents { database, collection, table })
 }

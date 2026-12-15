@@ -1,6 +1,7 @@
 //! HTTP actions, one file per route (`Modules/Databases/Http`).
 
 pub mod databases;
+mod schema;
 pub mod tablesdb;
 
 use appwrite_core::platform::Route;
@@ -9,7 +10,35 @@ pub const ROUTES: &[Route] = &[
     // Databases: documents
     databases::collections::documents::list::ROUTE,
     databases::collections::documents::get::ROUTE,
+    databases::collections::documents::create::ROUTE,
+    databases::collections::documents::update::ROUTE,
+    databases::collections::documents::delete::ROUTE,
+    databases::collections::documents::upsert::ROUTE,
+    databases::collections::documents::increment::ROUTE,
+    databases::collections::documents::decrement::ROUTE,
     // TablesDB: rows
     tablesdb::tables::rows::list::ROUTE,
     tablesdb::tables::rows::get::ROUTE,
+    tablesdb::tables::rows::create::ROUTE,
+    tablesdb::tables::rows::update::ROUTE,
+    tablesdb::tables::rows::delete::ROUTE,
+    tablesdb::tables::rows::upsert::ROUTE,
+    tablesdb::tables::rows::increment::ROUTE,
+    tablesdb::tables::rows::decrement::ROUTE,
+    databases::list::ROUTE,
+    databases::get::ROUTE,
+    databases::collections::list::ROUTE,
+    databases::collections::get::ROUTE,
+    databases::collections::attributes::list::ROUTE,
+    databases::collections::attributes::get::ROUTE,
+    databases::collections::indexes::list::ROUTE,
+    databases::collections::indexes::get::ROUTE,
+    tablesdb::list::ROUTE,
+    tablesdb::get::ROUTE,
+    tablesdb::tables::list::ROUTE,
+    tablesdb::tables::get::ROUTE,
+    tablesdb::tables::columns::list::ROUTE,
+    tablesdb::tables::columns::get::ROUTE,
+    tablesdb::tables::indexes::list::ROUTE,
+    tablesdb::tables::indexes::get::ROUTE,
 ];

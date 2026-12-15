@@ -31,7 +31,7 @@ use ext_php_rs::{
 use crate::ffi::cfg_get_entry;
 use crate::{
     auth, balancer, canvas, compression, database, database_validators, detector, domains, dsn, emails,
-    emails_validators, http_router, locale, query, system, user_agent, validators,
+    emails_validators, geo, http_router, locale, query, system, user_agent, validators,
 };
 
 /// A library the extension serves: the PHP classes of one package (`packages/<name>`).
@@ -71,7 +71,7 @@ impl Library {
 }
 
 /// Every library, each after the libraries it needs.
-pub static LIBRARIES: [&Library; 17] = [
+pub static LIBRARIES: [&Library; 18] = [
     &canvas::LIBRARY,
     &dsn::LIBRARY,
     &domains::LIBRARY,
@@ -89,6 +89,7 @@ pub static LIBRARIES: [&Library; 17] = [
     &emails_validators::LIBRARY,
     &system::LIBRARY,
     &http_router::LIBRARY,
+    &geo::LIBRARY,
 ];
 
 /// The setting's name.

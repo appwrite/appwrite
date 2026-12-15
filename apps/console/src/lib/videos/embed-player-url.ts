@@ -34,13 +34,7 @@ function embedPlayerRegion(projectId: string): string | undefined {
   return region
 }
 
-/** Public embed player (`/player` and `/player/:videoId`). */
-export function isEmbedPlayerPath(
-  pathname: string | null | undefined,
-): boolean {
-  if (!pathname) return false
-  return pathname === '/player' || pathname.startsWith('/player/')
-}
+export { isEmbedPlayerPath } from './embed-player-path'
 
 /**
  * Query string of the public embed player: the project, its region, then the

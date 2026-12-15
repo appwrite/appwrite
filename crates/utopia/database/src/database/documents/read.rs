@@ -1,7 +1,5 @@
 //! `getDocument()` and the reads writes make.
 
-use md5::{Digest, Md5};
-
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
@@ -51,7 +49,7 @@ impl Cached {
 /// serves it only in place of loading that same slot and field itself.
 pub(crate) struct Prefetched {
     document_key: String,
-    field: String,
+    field: CacheField,
     entry: Entry,
     /// When the slot's load started.
     at: std::time::Instant,
@@ -157,7 +155,7 @@ impl Database {
         id: &str,
         queries: &[Query],
         for_update: bool,
-    ) -> Option<(String, String)> {
+    ) -> Option<(String, CacheField)> {
         if collection == METADATA
             || !queries.is_empty()
             || for_update
@@ -171,7 +169,7 @@ impl Database {
             super::super::transactions::ContextState::get(&c.state().document_cache_mutations, &collection_key)
                 .is_some()
         });
-        (!blocked).then(|| (document_key, md5_hex(hash_key)))
+        (!blocked).then(|| (document_key, CacheField::new(hash_key)))
     }
 
     /// The slot of collection `id`'s definition, loaded as a read of the
@@ -190,13 +188,50 @@ impl Database {
         if blocked {
             return Ok(None);
         }
-        let field = md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        let field = CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
         let at = std::time::Instant::now();
         let entry = match self.cache().load(&document_key, TTL, &field).await {
             Ok(entry) => Ok(self.served_definition(&document_key, &field, entry)),
             Err(e) => Err(Error::from(e)),
         };
         Ok(Some(Prefetched { document_key, field, entry: Entry::Definition(entry), at }))
+    }
+
+    /// Starts loading the cache slots a read of document `id` of `collection` without queries
+    /// loads, the collection's definition and the document, for that read to serve when it
+    /// runs later in the request's [`utopia_cache::ReadAhead`] scope. Run it under the same
+    /// settings as the read (relationships, filters), so the slots are the same. Nothing outside
+    /// a scope, in a transaction, or over a cache without versions.
+    pub async fn read_ahead_document(&self, collection: &str, id: &str) {
+        if empty(id) || !self.reads_ahead() {
+            return;
+        }
+        if collection != METADATA {
+            self.read_ahead_collection(collection).await;
+        }
+        let Ok((_, document_key, hash_key)) = self.cache_keys(collection, Some(id), &[]).await else { return };
+        let field = if collection == METADATA {
+            CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
+        } else {
+            CacheField::new(hash_key)
+        };
+        self.cache().read_ahead(&document_key, TTL, &field);
+    }
+
+    /// [`Database::read_ahead_document`] of collection `id`'s definition alone, as a read of
+    /// the collection (a find, a count) loads it.
+    pub async fn read_ahead_collection(&self, id: &str) {
+        if empty(id) || id == METADATA || !self.reads_ahead() {
+            return;
+        }
+        let Ok((_, document_key, hash_key)) = self.cache_keys(METADATA, Some(id), &[]).await else { return };
+        let field = CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        self.cache().read_ahead(&document_key, TTL, &field);
+    }
+
+    /// Whether loads started ahead can serve this database's reads.
+    fn reads_ahead(&self) -> bool {
+        utopia_cache::ReadAhead::active() && self.cache().supports_versioning() && !self.inner.adapter.in_transaction()
     }
 
     /// [`Database::get_document_with_epoch`] of collection `id`'s
@@ -298,8 +333,11 @@ impl Database {
         // The cache lower-cases keys; the hash key keeps the id's case. A global
         // collection's definition has one key for every tenant, and each tenant
         // its own collection epoch.
-        let field =
-            md5_hex(if definition { format!("{hash_key}:{}", json(&self.inner.adapter.tenant())) } else { hash_key });
+        let field = CacheField::new(if definition {
+            format!("{hash_key}:{}", json(&self.inner.adapter.tenant()))
+        } else {
+            hash_key
+        });
 
         let in_transaction = self.inner.adapter.in_transaction();
         let blocked = self.context().is_some_and(|c| {
@@ -451,7 +489,7 @@ impl Database {
         let transaction_key = if transaction_definition { document_key.to_lowercase() } else { String::new() };
         if transaction_definition {
             let read_in_transaction = self.context().and_then(|c| {
-                c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get(&field)).cloned()
+                c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get::<str>(&field)).cloned()
             });
             if let Some(read) = read_in_transaction {
                 let described = self.cache_base_keys(id, None).await?.0;
@@ -614,7 +652,7 @@ impl Database {
                 .transaction_definitions
                 .entry(transaction_key.clone())
                 .or_default()
-                .insert(field.clone(), document.clone());
+                .insert(field.to_string(), document.clone());
             if !cache_failed {
                 self.queue_definition_refill(&transaction_key, &field, id);
             }
@@ -705,9 +743,22 @@ impl Database {
     }
 }
 
-/// `md5()` of text, in hex.
-fn md5_hex(text: String) -> String {
-    hex::encode(Md5::digest(text.as_bytes()))
+/// A document cache hash field, as PHP's `md5()` spells it.
+#[derive(PartialEq, Eq)]
+struct CacheField([u8; 32]);
+
+impl CacheField {
+    fn new(text: String) -> Self {
+        Self(php_std::string::md5_hex(text.as_bytes()))
+    }
+}
+
+impl std::ops::Deref for CacheField {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        std::str::from_utf8(&self.0).expect("MD5 hex is ASCII")
+    }
 }
 
 #[cfg(test)]

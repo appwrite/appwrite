@@ -13,16 +13,16 @@ use Cose\Algorithm\Signature\RSA\RS256;
 use Cose\Algorithm\Signature\Signature;
 
 /**
- * Passkey signature algorithms, by COSE identifier. Adding one is a case and its verifier here.
+ * Passkey signature algorithms in default registration preference order. Adding one is a case and its verifier here.
  */
 enum Algorithm: int
 {
+    case MLDSA87 = -50;
+    case MLDSA65 = -49;
+    case MLDSA44 = -48;
+
     case ES256 = -7;
     case RS256 = -257;
-
-    case MLDSA44 = -48;
-    case MLDSA65 = -49;
-    case MLDSA87 = -50;
 
     public function isSupported(): bool
     {

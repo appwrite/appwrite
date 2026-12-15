@@ -14,6 +14,7 @@ use tower::{Layer, Service};
 use utopia_http::{Request, Response};
 use utopia_pools::Timings;
 
+use super::hooks::init::router;
 use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
 use crate::fallback::Fallback;
@@ -224,8 +225,9 @@ pub(super) fn shadow_refusal(state: &State) -> Response {
     response
 }
 
-/// Answers `OPTIONS` with the CORS preflight alone; any other request goes
-/// to the inner service.
+/// Answers `OPTIONS` with the CORS preflight alone; any other request, and
+/// a preflight the router must see first (another host than the platform's),
+/// goes to the inner service.
 ///
 /// PHP: `Http::options()` (`app/controllers/general.php`), which runs
 /// instead of the route and its hooks.
@@ -267,11 +269,20 @@ where
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        if request.method() == Method::OPTIONS {
+        // Another host than the platform's goes through the router first
+        // ([`super::lifecycle::run`]), as PHP's `Http::options()` runs it.
+        if request.method() == Method::OPTIONS && !routed(&self.state, &request) {
             return Either::Left(ready(Ok(preflight::preflight(&self.state, &request))));
         }
         Either::Right(self.inner.call(request))
     }
+}
+
+/// Whether `general.php`'s router runs for `request`: its host is not one of the platform's, or it
+/// overrides its host.
+fn routed(state: &State, request: &Request) -> bool {
+    let hostname = super::context::trusted_hostname(request, &state.config.trusted_proxies);
+    !router::is_platform(state, &hostname) || router::overrides_host(request, state.config.development)
 }
 
 /// Schedules the shutdown hooks a successful `api` request prepared
@@ -371,6 +382,7 @@ where
         let method = request.method().to_owned();
         let scheme = request.protocol();
         let request_size = request.size();
+        let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
         let mut unfinished = Unfinished {
             slow,
             start,
@@ -381,11 +393,18 @@ where
         };
         let active = http.started(&method, &scheme);
         let pools = unfinished.pools.clone();
-        let response = pools.clone().scope(self.inner.call(request));
+        // A request is awaited, so the database's long loops may yield in it.
+        let response = telemetry::HeldPolls::new(
+            pools.clone().scope(utopia_database::cooperative::cooperative(self.inner.call(request))),
+            &method,
+            &unfinished.path,
+            &unfinished.project,
+        );
         Box::pin(async move {
             let mut response = response.await?;
             unfinished.finished();
             let matched = response.extensions_mut().remove::<Matched>();
+            let forwarded = response.extensions_mut().remove::<crate::fallback::Forwarded>();
             let served = Served {
                 method: &method,
                 scheme: &scheme,
@@ -394,11 +413,20 @@ where
                 request_size,
                 response_size: response.size(),
                 duration: start.elapsed(),
+                pool_wait: pools.wait(),
+                forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
+                auth: &auth,
             };
             http.ended(&served);
+            http.write_ended(&served, &pools);
+            if served.status == 408 && http.list_timeouts_enabled() {
+                http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
+            }
             drop(active);
             let matched = matched.unwrap_or_default();
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
+            let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
+            telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
             Ok(response)
         })
     }
@@ -637,6 +665,7 @@ mod tests {
         assert_eq!(outcomes(&telemetry), ["forwarded"; 6]);
         let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
         assert!(points[0].attributes.iter().any(|(name, value)| name == "http.route" && *value == "/v1/users".into()));
+        assert!(points[0].attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into()));
     }
 
     #[utopia_async::test]
@@ -657,10 +686,129 @@ mod tests {
     }
 
     #[utopia_async::test]
+    async fn a_retired_route_answers_its_own_refusal_and_counts_it() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+            .retiring([("get".to_owned(), "/v1/users")]);
+        let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+        assert_eq!(answer(&mut service, "HEAD", &[]).await, (405, true), "a HEAD is its GET route's");
+        assert_eq!(answer(&mut service, "POST", &[]).await, (200, false));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(outcomes(&telemetry), ["retired", "retired", "forwarded"]);
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+        let retired = points.iter().find(|point| point.attributes.iter().any(|(_, value)| *value == "retired".into()));
+        assert!(
+            retired.unwrap().attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into())
+        );
+    }
+
+    /// A site's own `/v1/users` page is not the retired route: its domain is what Rust declines.
+    #[utopia_async::test]
+    async fn a_retired_route_still_sends_php_a_request_declined_for_its_host() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+            .retiring([("get".to_owned(), "/v1/users")]);
+        let fallback = Some(Arc::new(fallback));
+
+        for reason in ["domainDeployment", "domainRedirect", "domainRuleType", "previewHostname"] {
+            let mut service = FallbackLayer::new(fallback.clone()).layer(Declining { reason });
+            assert_eq!(answer(&mut service, "GET", &[]).await, (200, false), "{reason}");
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 4);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 4]);
+    }
+
+    #[utopia_async::test]
     async fn without_a_fallback_a_declined_request_is_refused() {
         let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });
 
         assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+    }
+
+    /// A PHP API on a local port that keeps the request it is sent, whole, and answers with a
+    /// redirect that sets a cookie, as a redirect or function domain may.
+    fn php_recording() -> (String, Arc<std::sync::Mutex<Vec<u8>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let kept = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = kept.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut received = Vec::new();
+                let mut buffer = [0u8; 65536];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 {
+                        break;
+                    }
+                    received.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&received).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().to_owned())
+                            })
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if received.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                *recorded.lock().unwrap() = received;
+                let answer = "HTTP/1.1 301 Moved Permanently\r\nlocation: https://example.com/\r\nset-cookie: a=b; path=/\r\ncontent-type: text/html\r\ncontent-length: 3\r\nconnection: close\r\n\r\nphp";
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (endpoint, kept)
+    }
+
+    /// A request the router declines (a function, site or redirect domain) reaches PHP as it
+    /// arrived, whatever its method and even on a path no route has: its host, target, headers
+    /// and body; PHP's status, headers and body are the answer.
+    #[utopia_async::test]
+    async fn php_serves_a_declined_custom_domain_request_whole() {
+        let (endpoint, kept) = php_recording();
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "domainDeployment" });
+        let body = bytes::Bytes::from(vec![b'x'; 1024 * 1024]);
+        let headers = [
+            ("host", "fn.example.com"),
+            ("content-type", "application/octet-stream"),
+            ("cookie", "session=1"),
+            ("x-custom", "kept"),
+            ("x-forwarded-proto", "https"),
+        ];
+        let request = Request::new("POST", "/hook/run?a=1&b=2", headers, body.clone());
+        let response = service.call(request).await.unwrap();
+
+        assert_eq!(response.status_code(), 301);
+        assert_eq!(response.header_line("location").as_deref(), Some("https://example.com/"));
+        assert!(!Fallback::declined(&response));
+        let received = kept.lock().unwrap().clone();
+        let end = received.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+        assert!(head.starts_with("post /hook/run?a=1&b=2 http/1.1"), "{head}");
+        for line in [
+            "host: fn.example.com",
+            "cookie: session=1",
+            "x-custom: kept",
+            "x-forwarded-proto: https",
+            "x-appwrite-fallback: 1",
+        ] {
+            assert!(head.contains(line), "{line} in {head}");
+        }
+        assert_eq!(&received[end + 4..], &body[..]);
+        assert_eq!(outcomes(&telemetry), ["forwarded"]);
+        let forwarded = response.extensions().get::<crate::fallback::Forwarded>();
+        assert_eq!(forwarded.map(|forwarded| forwarded.0.as_str()), Some("domainDeployment"));
     }
 
     fn active(telemetry: &MemoryTelemetry) -> f64 {

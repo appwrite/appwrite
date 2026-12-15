@@ -871,6 +871,7 @@ pub async fn invoke(this: &mut Obj, method: &str, a: &Args) -> R<Option<Obj>> {
         return Ok(Some(match method {
             "toDocument" => index.to_document().into_obj(),
             "withKey" => Obj::object(index.with_key(a.string("key")?)),
+            "withAttributes" => Obj::object(index.with_attributes(index_attributes(a, "attributes")?)),
             "withLengths" => Obj::object(index.with_lengths(lengths(a, "lengths")?).map_err(err)?),
             "withOrders" => Obj::object(index.with_orders(orders(a, "orders")?).map_err(err)?),
             _ => return Ok(None),

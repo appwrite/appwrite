@@ -2,10 +2,8 @@ import { type DatabaseRouteKind } from '@/lib/database-routes'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { DatabaseType } from '@/lib/databases/database-type'
 import { Workspace } from '@/components/pages/projects/$projectId/databases/View'
-import {
-  listSearchSchema,
-  parseListSearch,
-} from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import {
   COLUMNS_INDEXES_DEFAULT_PAGE_SIZE,
   projectQueryOptions,
@@ -23,29 +21,9 @@ const TABLES_PER_PAGE = 100
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/columns',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          (
-            loaderData as
-              | {
-                  database?: { name?: string }
-                  table?: { name?: string }
-                }
-              | undefined
-          )?.table?.name ??
-            (loaderData as { database?: { name?: string } } | undefined)
-              ?.database?.name ??
-            'Database',
-          'Databases',
-        ),
-      },
-    ],
-  }),
   validateSearch: listSearchSchema,
-  // @ts-expect-error - route tree may infer loader as never; loader returns { database } on client
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
       return
@@ -146,6 +124,16 @@ export const Route = createFileRoute(
     )
     return { database, table }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.table?.name ?? loaderData?.database?.name ?? 'Database',
+          'Databases',
+        ),
+      },
+    ],
+  }),
   component: ColumnsPage,
 })
 

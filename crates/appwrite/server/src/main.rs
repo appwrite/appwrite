@@ -45,11 +45,17 @@ fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'s
 }
 
 /// The Traefik matcher of the [`Routing::Live`] routes: a `Method` group per method, each route
-/// a `Path`, or a `PathRegexp` with `[^/]+` for each param. Compose files escape its `$` as `$$`.
+/// a `Path`, or a `PathRegexp` with `[^/]+` for each param, one per line. Compose files escape its `$` as `$$`.
 fn traefik() -> String {
-    let live = MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module);
-    let routes = routes(live);
-    let mut groups = Vec::new();
+    matcher(&live_routes())
+}
+
+fn live_routes() -> Vec<(String, &'static str)> {
+    routes(MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module))
+}
+
+fn matcher(routes: &[(String, &str)]) -> String {
+    let mut lines: Vec<String> = Vec::new();
     for method in ["GET", "PATCH", "POST", "PUT", "DELETE"] {
         let mut matchers: Vec<String> = Vec::new();
         for (_, path) in routes.iter().filter(|(m, _)| m == method) {
@@ -64,11 +70,17 @@ fn traefik() -> String {
                 matchers.push(matcher);
             }
         }
-        if !matchers.is_empty() {
-            groups.push(format!("(Method(`{method}`) && ({}))", matchers.join(" || ")));
+        if matchers.is_empty() {
+            continue;
         }
+        let or = if lines.is_empty() { "" } else { "|| " };
+        lines.push(format!("{or}(Method(`{method}`) && ("));
+        for (i, matcher) in matchers.iter().enumerate() {
+            lines.push(if i == 0 { matcher.clone() } else { format!("|| {matcher}") });
+        }
+        lines.push("))".to_owned());
     }
-    groups.join(" || ")
+    lines.join("\n")
 }
 
 fn serve() {
@@ -154,17 +166,57 @@ mod tests {
             })
     }
 
+    /// `rule` as Traefik reads it: whitespace collapsed, none inside parentheses.
+    fn normalised(rule: &str) -> String {
+        let mut rule = rule.split_whitespace().collect::<Vec<_>>().join(" ");
+        loop {
+            let tightened = rule.replace("( ", "(").replace(" )", ")");
+            if tightened == rule {
+                return rule;
+            }
+            rule = tightened;
+        }
+    }
+
+    /// The `rule` label of `router` as Compose reads it, through a `*alias` and a `>-` block.
+    fn compose_rule(compose: &str, router: &str) -> String {
+        let lines: Vec<&str> = compose.lines().collect();
+        let key = format!("traefik.http.routers.{router}.rule:");
+        let at = lines
+            .iter()
+            .position(|line| line.trim_start().starts_with(&key))
+            .unwrap_or_else(|| panic!("the {router} router (labels as a map, `{key} ...`)"));
+        let value = lines[at].trim_start()[key.len()..].trim();
+        let at = match value.strip_prefix('*') {
+            Some(anchor) => {
+                let anchored = format!("&{anchor} ");
+                lines
+                    .iter()
+                    .position(|line| line.contains(&anchored))
+                    .unwrap_or_else(|| panic!("the anchor &{anchor} the {router} router names"))
+            }
+            None => at,
+        };
+        let indent = |line: &str| line.len() - line.trim_start().len();
+        let head = lines[at];
+        let value = head.split_once(':').map_or("", |(_, value)| value).trim();
+        let value =
+            value.strip_prefix('&').map_or(value, |anchored| anchored.split_once(' ').map_or("", |(_, rest)| rest));
+        if value != ">-" {
+            return value.to_owned();
+        }
+        lines[at + 1..]
+            .iter()
+            .take_while(|line| !line.trim().is_empty() && indent(line) > indent(head))
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn traefik_rule() -> Rule {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let rule_of = |router: &str| -> String {
-            let label = format!("traefik.http.routers.{router}.rule=");
-            compose
-                .lines()
-                .find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule))
-                .unwrap_or_else(|| panic!("the {router} router"))
-                // Compose's escape of a literal `$`.
-                .replace("$$", "$")
-        };
+        // Compose's escape of a literal `$`.
+        let rule_of = |router: &str| normalised(&compose_rule(&compose, router)).replace("$$", "$");
         let rule = rule_of("appwrite_rust_http");
         assert_eq!(rule, rule_of("appwrite_rust_https"), "the HTTP and HTTPS routers match different requests");
         let values = |rule: &str, matcher: &str| -> Vec<String> {
@@ -214,7 +266,10 @@ mod tests {
                         .collect()
                 };
                 // A module action: one method, its path and its aliases.
-                if let Some((_, rest)) = source.split_once("setHttpMethod(Action::HTTP_REQUEST_METHOD_") {
+                if let Some((_, rest)) = source
+                    .split_once("setHttpMethod(Action::HTTP_REQUEST_METHOD_")
+                    .or_else(|| source.split_once("setHttpMethod(self::HTTP_REQUEST_METHOD_"))
+                {
                     let method = rest.split_once(')').map(|(method, _)| method.to_owned()).unwrap_or_default();
                     for path in [quoted("setHttpPath('"), quoted("httpAlias('")].concat() {
                         routes.insert((method.clone(), path));
@@ -234,44 +289,92 @@ mod tests {
         routes
     }
 
-    /// The compose file's rule is the one `appwrite-rust traefik` prints, so adding a route to a
-    /// live module routes it.
+    /// Compose exercises these routes before the database module goes live.
+    fn compose_only() -> BTreeSet<(String, &'static str)> {
+        use appwrite_core::platform::Module;
+        appwrite_databases::Databases
+            .routes()
+            .into_iter()
+            .filter(|route| {
+                matches!(
+                    route.name,
+                    "upsertDocument"
+                        | "incrementDocumentAttribute"
+                        | "decrementDocumentAttribute"
+                        | "upsertRow"
+                        | "incrementRowColumn"
+                        | "decrementRowColumn"
+                        | "listDatabases"
+                        | "getDatabase"
+                        | "listTablesDatabases"
+                        | "getTablesDatabase"
+                        | "listCollections"
+                        | "getCollection"
+                        | "listTables"
+                        | "getTable"
+                        | "listAttributes"
+                        | "getAttribute"
+                        | "listColumns"
+                        | "getColumn"
+                        | "listIndexes"
+                        | "getIndex"
+                        | "listColumnIndexes"
+                        | "getColumnIndex"
+                )
+            })
+            .map(|route| (route.method.to_string(), route.path))
+            .collect()
+    }
+
     #[test]
-    fn the_traefik_rule_is_generated_from_the_live_modules() {
+    fn the_compose_rule_matches_live_and_test_routes() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let generated = super::traefik().replace('$', "$$");
+        let live = super::traefik();
+        for path in ["/v1/databases", "/v1/tablesdb"] {
+            assert!(!live.contains(path), "{path} must stay out of the live matcher");
+        }
+        let mut routes = super::live_routes();
+        routes.extend(compose_only());
+        let printed = super::matcher(&routes).replace('$', "$$");
+        let lines: Vec<&str> = compose.lines().map(str::trim).collect();
+        let printed_lines: Vec<&str> = printed.lines().collect();
+        assert!(
+            lines.windows(printed_lines.len()).any(|window| window == printed_lines.as_slice()),
+            "Compose must match the generated live and test routes: {printed}"
+        );
+        let generated = normalised(&printed);
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
-            let label = format!("traefik.http.routers.{router}.rule=");
-            let rule = compose.lines().find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule));
-            let rule = rule.unwrap_or_else(|| panic!("the {router} router"));
+            let rule = normalised(&compose_rule(&compose, router));
             assert!(
                 rule.contains(&format!(" && ({generated}) && ")),
-                "{router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"
+                "{router}: expected live and test routes: {printed}"
             );
         }
     }
 
-    /// Traefik sends this binary every request its rule matches, so each live module must serve
-    /// exactly the PHP routes under it: one PHP adds there is otherwise a 404, and one Rust
-    /// serves outside it is never reached. A shadow module has none of its routes under it.
     #[test]
-    fn traefik_sends_rust_exactly_the_routes_its_live_modules_serve() {
+    fn traefik_sends_rust_exactly_the_live_and_test_routes() {
+        let test_routes = compose_only();
         let rule = traefik_rule();
         assert!(!rule.methods.is_empty(), "the rule matches no path");
-        let php: BTreeSet<(String, String)> =
+        let mut php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
         let mut rust = BTreeSet::new();
         for &(module, routing) in MODULES {
             for (method, path) in super::routes(std::iter::once(module)) {
-                match routing {
-                    Routing::Live => {
-                        rust.insert((method, path.to_owned()));
-                    }
-                    Routing::Shadow | Routing::Development => {
-                        assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
-                    }
+                if routing == Routing::Live
+                    || (routing == Routing::Shadow && test_routes.contains(&(method.clone(), path)))
+                {
+                    rust.insert((method, path.to_owned()));
+                } else {
+                    assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
                 }
             }
+        }
+        // PHP gives these literal paths precedence over :databaseId. The schema handler
+        // declines them before authentication (covered by the schema HTTP tests).
+        for path in ["/v1/databases/transactions", "/v1/tablesdb/transactions"] {
+            assert!(php.remove(&("GET".to_owned(), path.to_owned())), "missing PHP fallback for {path}");
         }
         assert!(!php.is_empty(), "no PHP route under the rule");
         assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
@@ -356,8 +459,7 @@ mod tests {
         }
     }
 
-    /// The Storage writes and the file contents (download, view, preview, push) stay on PHP,
-    /// and so does the S3 API.
+    /// The Storage writes and push stay on PHP, and so does the S3 API.
     #[test]
     fn traefik_keeps_the_storage_writes_and_contents_on_php() {
         let rule = traefik_rule();
@@ -368,9 +470,6 @@ mod tests {
             ("POST", "/v1/storage/buckets/:bucketId/files"),
             ("PUT", "/v1/storage/buckets/:bucketId/files/:fileId"),
             ("DELETE", "/v1/storage/buckets/:bucketId/files/:fileId"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/download"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/view"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/push"),
             ("GET", "/v1/s3"),
             ("GET", "/v1/s3/*"),
@@ -382,8 +481,11 @@ mod tests {
             "/v1/storage/buckets/:bucketId",
             "/v1/storage/buckets/:bucketId/files",
             "/v1/storage/buckets/:bucketId/files/:fileId",
+            "/v1/storage/buckets/:bucketId/files/:fileId/download",
+            "/v1/storage/buckets/:bucketId/files/:fileId/view",
+            "/v1/storage/buckets/:bucketId/files/:fileId/preview",
         ] {
-            assert!(rule.routes("GET", path), "GET {path} stays on PHP");
+            assert!(rule.routes("GET", path), "GET {path} reaches Rust");
         }
     }
 

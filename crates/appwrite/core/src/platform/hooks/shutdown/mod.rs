@@ -50,6 +50,8 @@ use crate::platform::{Finished, Group, Route, State};
 #[derive(Clone)]
 pub(in crate::platform) struct Job {
     state: Arc<State>,
+    /// The request's `scope` ([`Context::scope`]), for the databases the job opens.
+    scope: String,
     authorization: Arc<Authorization>,
     /// The request's `geo` ([`Context::geo`]): the state's when `None`.
     geo: Option<Arc<Geo>>,
@@ -81,7 +83,9 @@ pub(in crate::platform) struct Job {
     event: Option<String>,
     payload: Bytes,
     /// Payload keys left out of realtime messages.
-    sensitive: Vec<&'static str>,
+    sensitive: Vec<String>,
+    /// The database contexts of an event about a database's documents.
+    database: Option<Box<event::DatabaseContext>>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -200,6 +204,7 @@ pub(in crate::platform) fn prepare(
     let abuse_trusted = context.is_key() || privileged;
     Job {
         state: context.state.clone(),
+        scope: context.scope(),
         authorization: context.authorization.clone(),
         geo: context.geo.clone(),
         project: context.project.clone(),
@@ -221,6 +226,7 @@ pub(in crate::platform) fn prepare(
         event: context.events.event,
         payload,
         sensitive: context.events.sensitive,
+        database: context.events.database,
         created_users,
         functions_changed: listened.functions,
         cache,
@@ -364,7 +370,8 @@ impl Job {
 
         // An empty event is one the action reset (`$queueForEvents->reset()`).
         if let Some(pattern) = self.event.as_deref().or(self.route.event).filter(|p| !p.is_empty()) {
-            match event::generate_events(pattern, &self.params) {
+            let database_type = self.database.as_ref().map(|database| database.kind.as_str());
+            match event::generate_database_events(pattern, &self.params, database_type) {
                 Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
                 Err(e) => tracing::warn!(error = %e, pattern, "event generation failed"),
             }

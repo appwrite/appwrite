@@ -42,30 +42,33 @@ final class CeremonyTest extends TestCase
         self::assertSame($valid, $algorithm->getSignature()->verify(Authenticator::decode($message), $key, Authenticator::decode($signature)));
     }
 
-    /** @return array<string, array{string}> */
-    public static function assertions(): array
+    /** @return \Generator<string, array{string, bool}> */
+    public static function mlDsaCeremonies(): \Generator
     {
-        return [
-            'valid' => ['valid'],
-            'tampered signature' => ['signature'],
-            'AKP declaring ES256' => ['es256'],
-            'AKP declaring RS256' => ['rs256'],
-            'EC2 declaring ML-DSA' => ['ec2'],
-            'ML-DSA-44 key declaring ML-DSA-65' => ['set'],
-            'short ML-DSA key' => ['length'],
-        ];
+        yield 'valid' => ['valid', false];
+        yield 'tampered signature' => ['signature', false];
+
+        foreach ([
+            'AKP declaring ES256' => 'es256',
+            'AKP declaring RS256' => 'rs256',
+            'EC2 declaring ML-DSA' => 'ec2',
+            'ML-DSA-44 key declaring ML-DSA-65' => 'set',
+            'short ML-DSA key' => 'length',
+        ] as $description => $case) {
+            yield $description => [$case, false];
+            yield 'registration: ' . $description => [$case, true];
+        }
     }
 
-    #[DataProvider('assertions')]
-    public function testMlDsaAssertion(string $case): void
+    #[DataProvider('mlDsaCeremonies')]
+    public function testMlDsaCeremony(string $case, bool $registrationOnly): void
     {
         $algorithm = Algorithm::from(-48);
         if (!$algorithm->isSupported()) {
             self::markTestSkipped('ML-DSA provider unavailable');
         }
 
-        $ceremony = new Ceremony($this->ceremony->relyingParty, [$algorithm]);
-        $registration = $ceremony->register('user@example.com', 'User');
+        $registration = $this->ceremony->register('user@example.com', 'User');
         $authenticator = new Authenticator();
         $publicKey = Authenticator::decode(self::RFC_ML_DSA_44_PUBLIC_KEY);
         $key = MapObject::create()
@@ -73,7 +76,7 @@ final class CeremonyTest extends TestCase
             ->add(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-48))
             ->add(NegativeIntegerObject::create(-1), ByteStringObject::create($publicKey));
         $attestation = $authenticator->register($registration->options, self::ORIGIN, publicKey: $key);
-        $credential = $ceremony->verifyRegistration($registration->state, $attestation);
+        $credential = $this->ceremony->verifyRegistration($registration->state, $attestation);
         self::assertSame($algorithm, $credential->algorithm);
 
         // Replay an independent signature with the challenge it was made for.
@@ -117,6 +120,13 @@ final class CeremonyTest extends TestCase
                 ->add(NegativeIntegerObject::create(-1), ByteStringObject::create($case === 'length' ? \substr($publicKey, 1) : $publicKey));
         }
 
+        if ($registrationOnly) {
+            $attestation = $authenticator->register($registration->options, self::ORIGIN, publicKey: $key);
+            $this->expectException(Exception::class);
+            $this->ceremony->verifyRegistration($registration->state, $attestation);
+            return;
+        }
+
         if ($case === 'es256') {
             // ES256 accepts a raw 64-byte signature. Reach its key check through the wire decoder.
             $assertion['response']['signature'] = Authenticator::encode(\str_repeat("\0", 64));
@@ -137,7 +147,8 @@ final class CeremonyTest extends TestCase
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'residentKey'));
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'userVerification'));
         $this->assertSame('none', Authenticator::string($options, 'attestation'));
-        $this->assertSame([['type' => 'public-key', 'alg' => -7], ['type' => 'public-key', 'alg' => -257]], $options['pubKeyCredParams']);
+        $expected = Algorithm::MLDSA44->isSupported() ? [-50, -49, -48, -7, -257] : [-7, -257];
+        $this->assertSame(\array_map(fn (int $id): array => ['type' => 'public-key', 'alg' => $id], $expected), $options['pubKeyCredParams']);
 
         $ceremony = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);
         $this->assertSame([['type' => 'public-key', 'alg' => -257]], $ceremony->register('user@example.com', 'User')->options['pubKeyCredParams']);

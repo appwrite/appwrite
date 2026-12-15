@@ -14,14 +14,18 @@ use appwrite_core::profiling::{self, Settings};
 
 /// The address of the process's `SIGPROF` handler (`SIG_DFL` is 0, `SIG_IGN` 1).
 fn sigprof_handler() -> usize {
+    // SAFETY: `sigaction` is a plain C struct, for which all zeroes is a valid value.
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: with a null new action, `sigaction` only writes the current one to `action`, a valid pointer.
     assert_eq!(unsafe { libc::sigaction(libc::SIGPROF, std::ptr::null(), &mut action) }, 0);
     action.sa_sigaction
 }
 
 /// Whether the process's CPU-time timer (`ITIMER_PROF`) is armed.
 fn timer_armed() -> bool {
+    // SAFETY: `itimerval` is a plain C struct, for which all zeroes is a valid value.
     let mut timer: libc::itimerval = unsafe { std::mem::zeroed() };
+    // SAFETY: `timer` is a valid pointer for `getitimer` to write to.
     assert_eq!(unsafe { libc::getitimer(libc::ITIMER_PROF, &mut timer) }, 0);
     timer.it_value.tv_sec != 0 || timer.it_value.tv_usec != 0
 }
@@ -116,6 +120,7 @@ extern "C" fn delivered(_signal: libc::c_int) {
 fn set_timer(microseconds: i64) {
     let tick = libc::timeval { tv_sec: 0, tv_usec: microseconds };
     let timer = libc::itimerval { it_interval: tick, it_value: tick };
+    // SAFETY: `timer` is a valid `itimerval`, and `setitimer` accepts a null pointer for the old value.
     assert_eq!(unsafe { libc::setitimer(libc::ITIMER_PROF, &timer, std::ptr::null_mut()) }, 0);
 }
 
@@ -123,6 +128,7 @@ fn set_timer(microseconds: i64) {
 /// test's own for up to a second of CPU work. The default disposition and a disarmed timer are
 /// restored.
 fn sigprof_is_delivered() -> bool {
+    // SAFETY: installs `delivered`, which only stores to an atomic and so is async-signal-safe, in a zeroed `sigaction` (valid for a C struct).
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = delivered as extern "C" fn(libc::c_int) as usize;
@@ -136,6 +142,7 @@ fn sigprof_is_delivered() -> bool {
         sum = std::hint::black_box(sum.wrapping_add(1));
     }
     set_timer(0);
+    // SAFETY: restores the default disposition, in a zeroed `sigaction` (valid for a C struct).
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = libc::SIG_DFL;

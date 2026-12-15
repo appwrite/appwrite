@@ -16,10 +16,10 @@ use super::hooks::resources::database_listeners::{self, Listened, UsageMetric};
 use super::hooks::resources::hostnames;
 use super::{Route, State};
 use crate::auth::{ApiKey, roles};
-use crate::database::Project;
 use crate::database::collections::Schema;
 use crate::database::documents::{Device, Session, User};
 use crate::database::list_cache::ListCache;
+use crate::database::{Databases, Project};
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -68,7 +68,9 @@ pub struct EventState {
     /// Extra delete messages to publish.
     pub deletes: Vec<Value>,
     /// Payload keys realtime leaves out (`setPayload($payload, sensitive: [...])`).
-    pub sensitive: Vec<&'static str>,
+    pub sensitive: Vec<String>,
+    /// The `database` and `collection` contexts of an event about a database's documents.
+    pub database: Option<Box<crate::event::DatabaseContext>>,
     /// The event's user, when the action sets one (`$queueForEvents->setUser()`,
     /// or `$user->setAttributes($profile)`): its message payload. `None` keeps
     /// the request's.
@@ -127,6 +129,9 @@ pub struct Context {
     /// The domain of the custom domain rule the request comes from, when it
     /// serves the project (the `rule` resource).
     pub rule: Option<hostnames::Rule>,
+    /// The error page the error thrown renders whatever the route and client (`view:` of
+    /// `general.php`'s router refusals), with its calls to action.
+    pub(in crate::platform) error_view: Option<Vec<super::hooks::error::Cta>>,
     /// What the abuse limits are kept per (`Limit::values()`), for the
     /// release of the failure limits after the action.
     pub abuse_params: Vec<(String, String)>,
@@ -154,6 +159,10 @@ pub struct Context {
     pub geo: Option<Arc<Geo>>,
     db: Option<Database>,
     platform_db: OnceLock<Database>,
+    /// The `authDevice` resource once resolved: PHP resolves a resource once per request, so
+    /// the session guard and the action see the same device even when a concurrent sign-in
+    /// rotates its secret in between.
+    auth_device: Option<Box<Option<Device>>>,
 }
 
 impl Context {
@@ -196,6 +205,7 @@ impl Context {
             project_found: true,
             secured: false,
             rule: None,
+            error_view: None,
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
@@ -224,6 +234,7 @@ impl Context {
             response_headers: Vec::new(),
             db: None,
             platform_db: OnceLock::new(),
+            auth_device: None,
         }
     }
 
@@ -240,6 +251,7 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         // The console's database is the platform's, without listeners.
         if !self.project.is_console() && !self.project.id.is_empty() {
@@ -267,14 +279,20 @@ impl Context {
                 db
             }
         };
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         Ok(Some(db))
     }
 
     /// The `authDevice` resource: the account switching device the request
-    /// carries, when it verifies.
+    /// carries, when it verifies. Resolved on first use and kept for the request.
     pub async fn auth_device(&mut self) -> Result<Option<Device>> {
-        super::hooks::resources::auth_device::resolve(self).await
+        if let Some(device) = &self.auth_device {
+            return Ok(device.as_ref().clone());
+        }
+        let device = super::hooks::resources::auth_device::resolve(self).await?;
+        self.auth_device = Some(Box::new(device.clone()));
+        Ok(device)
     }
 
     /// The `geo` resource: where the request looks IPs up.
@@ -288,7 +306,14 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.platform(self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
+    /// `dbForProject` sets it ([`Databases::scope`]).
+    pub(crate) fn scope(&self) -> String {
+        format!("api.{}.{}", self.request.method(), self.request.uri())
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).
@@ -423,7 +448,10 @@ impl Context {
         let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
-        let message = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload);
+        let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
+        else {
+            return;
+        };
         if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
@@ -462,7 +490,10 @@ impl Context {
             ) else {
                 continue;
             };
-            let message = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload);
+            let Some(message) = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload)
+            else {
+                continue;
+            };
             if let Err(e) = self.state.publish("realtime", &message).await {
                 tracing::warn!(error = %e, "realtime publish failed");
             }
@@ -507,7 +538,7 @@ impl Context {
     /// with the keys realtime leaves out.
     pub fn event_payload_sensitive<T: Serialize>(&mut self, payload: &T, sensitive: &[&'static str]) {
         self.event_payload(payload);
-        self.events.sensitive = sensitive.to_vec();
+        self.events.sensitive = sensitive.iter().map(|key| (*key).to_owned()).collect();
     }
 
     /// `$queueForEvents->setPayload(...)`.
@@ -671,6 +702,16 @@ fn trusting(request: Request, trusted_proxies: &[String]) -> Request {
         request.with_trusted(PROXIED.clone())
     } else {
         request
+    }
+}
+
+/// The request's hostname as [`Context::new`] reads it: `X-Forwarded-Host` believed from a
+/// trusted proxy.
+pub(in crate::platform) fn trusted_hostname(request: &Request, trusted_proxies: &[String]) -> String {
+    if crate::network::from_proxy(request.remote_addr(), trusted_proxies) {
+        trusting(request.clone(), trusted_proxies).hostname()
+    } else {
+        request.hostname()
     }
 }
 

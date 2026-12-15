@@ -5,13 +5,15 @@
 //! The crate reads and writes the same tables, rows and metadata as
 //! `utopia-php/database`, so PHP and Rust services share one dataset.
 //!
-//! PHP: `utopia-php/database` 10.2.5, built on `utopia-php/query`
-//! ([`utopia_query`]): a database [`Query`] is a query of that library, and
-//! the SQL adapters compile statements with its builders.
+//! PHP: `utopia-php/database` 10.2.5, with the relationship indexes of 10.5.0
+//! and 10.5.1 and the 10.5.1 rollback of a failed relationship update, built
+//! on `utopia-php/query` ([`utopia_query`]): a database [`Query`] is a query
+//! of that library, and the SQL adapters compile statements with its
+//! builders.
 //!
 //! # Port status
 //!
-//! The 10.x library is ported in full: the foundation (the
+//! The 10.2.5 library is ported in full: the foundation (the
 //! model, the adapter contract, the validators), the adapters (Memory,
 //! Redis, Pool, ReadWritePool, MongoDB and the SQL ones), and the core: the [`Database`] type with its
 //! caches ([`cache`]) and the hooks it implements ([`hook::Permissions`],
@@ -65,6 +67,7 @@
 //! | PHP values (`mixed`) | [`Value`] (`php_std::Value` with [`value::Ext`]); query values are [`utopia_query::Value`] (see [`value`]) |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 #[cfg(feature = "engine")]
 mod macros;
@@ -88,6 +91,8 @@ pub mod collection;
 #[cfg(feature = "engine")]
 pub mod connection;
 #[cfg(feature = "engine")]
+pub mod cooperative;
+#[cfg(feature = "engine")]
 pub mod database;
 pub mod datetime;
 #[cfg(feature = "engine")]
@@ -109,6 +114,8 @@ pub mod mirror;
 #[cfg(feature = "engine")]
 pub mod operator;
 pub mod permission;
+#[cfg(feature = "engine")]
+pub mod phase;
 #[cfg(feature = "engine")]
 pub mod profiler;
 #[cfg(feature = "engine")]

@@ -1,3 +1,4 @@
+import { markConsoleShell } from '@/styles/console-shell'
 import { useEffect, useRef } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
@@ -27,6 +28,7 @@ export const Route = createFileRoute('/domains/continue')({
 })
 
 function DomainsContinuePage() {
+  markConsoleShell()
   const search = Route.useSearch()
 
   return (

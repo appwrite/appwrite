@@ -11,10 +11,10 @@
 export const BACKUPS_VIEW_CONTAINER = '@container/backups w-full min-w-0'
 
 export const backupsViewGridClass =
-  'grid gap-6 @[1024px]/backups:grid-cols-3 @[1024px]/backups:items-stretch'
+  'grid grid-cols-1 gap-6 @[1024px]/backups:grid-cols-3 @[1024px]/backups:items-stretch'
 
 export const backupsViewPoliciesColumnClass =
-  'flex flex-col @[1024px]/backups:col-span-1'
+  'flex min-w-0 flex-col @[1024px]/backups:col-span-1'
 
 export const backupsViewArchivesColumnClass =
-  'flex flex-col @[1024px]/backups:col-span-2'
+  'flex min-w-0 flex-col @[1024px]/backups:col-span-2'

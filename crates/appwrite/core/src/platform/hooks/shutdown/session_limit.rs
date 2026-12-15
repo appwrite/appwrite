@@ -16,6 +16,7 @@ impl Job {
             return;
         }
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
+        Databases::scope(&db, &self.scope);
         let Ok(Some(user)) = crate::database::documents::load_user(&db, user_id).await else { return };
         let excess = user.sessions.len() as i64 - limit;
         if excess <= 0 {
