@@ -547,8 +547,10 @@ pub trait Hooks: Send + Sync + 'static {
     /// database, with [`Database::read_ahead_document`], so that they share the round trip of the
     /// project's lookup. `project` is the copy the process kept from an earlier request, which
     /// that lookup confirms or replaces. It only starts loads: a guess that turns out wrong costs
-    /// a load run alongside, and the hooks read as they would without it. It isn't called for the
-    /// console, a project this process hasn't served yet, or a shadow's dry run. Nothing by default.
+    /// a load run alongside, and the hooks read as they would without it. It must not wait on
+    /// anything itself: the request, and the loads of the project's own database, wait for it to
+    /// return. It isn't called for the console, a project this process hasn't served yet, or a
+    /// shadow's dry run. Nothing by default.
     fn read_ahead<'a>(&'a self, _project: &'a Project, _platform_db: &'a Database) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
