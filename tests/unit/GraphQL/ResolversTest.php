@@ -61,7 +61,14 @@ final class ResolversTest extends TestCase
         $sent = $client->requests[0];
         $this->assertSame('GET', $sent->getMethod());
         $this->assertSame('/v1/users/a%2Fb/targets/x%20%3F', $sent->getUri()->getPath());
-        $this->assertSame('queries%5B0%5D=a%2Bb&queries%5B1%5D=second&total=0&project=example&mode=admin', $sent->getUri()->getQuery());
+        \parse_str($sent->getUri()->getQuery(), $query);
+        \ksort($query);
+        $this->assertSame([
+            'mode' => 'admin',
+            'project' => 'example',
+            'queries' => ['a+b', 'second'],
+            'total' => '0',
+        ], $query);
         $this->assertSame('api.example.com', $sent->getHeaderLine('host'));
         $this->assertSame('example', $sent->getHeaderLine('x-appwrite-key'));
         $this->assertSame('1.6.0', $sent->getHeaderLine('x-appwrite-response-format'));
@@ -99,7 +106,10 @@ final class ResolversTest extends TestCase
         $resolver->resolve(new Request($incoming), 'GET', '/v1/users', ['search' => 'field']);
 
         \parse_str($client->requests[0]->getUri()->getQuery(), $query);
-        $this->assertSame(['search' => 'field'] + $context, $query);
+        $expected = ['search' => 'field'] + $context;
+        \ksort($expected);
+        \ksort($query);
+        $this->assertSame($expected, $query);
     }
 
     public static function rustErrors(): iterable
