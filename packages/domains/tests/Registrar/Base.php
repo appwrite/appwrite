@@ -14,6 +14,7 @@ use Utopia\Domains\Registrar\Exception\InvalidContactException;
 use Utopia\Domains\Registrar\Exception\PriceNotFoundException;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 
 abstract class Base extends TestCase
 {
@@ -392,6 +393,19 @@ abstract class Base extends TestCase
             TransferStatusEnum::Cancelled,
             TransferStatusEnum::ServiceUnavailable,
         ]);
+    }
+
+    public function testGetUnverifiedContacts(): void
+    {
+        $verifications = $this->getRegistrar()->getUnverifiedContacts();
+
+        $this->assertContainsOnlyInstancesOf(Verification::class, $verifications);
+        foreach ($verifications as $verification) {
+            $this->assertNotEmpty($verification->id);
+            $this->assertNotEmpty($verification->email);
+            $this->assertNotEmpty($verification->domains);
+            $this->assertInstanceOf(\DateTime::class, $verification->verifyBy);
+        }
     }
 
     /**

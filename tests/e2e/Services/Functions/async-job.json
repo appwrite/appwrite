@@ -1,0 +1,176 @@
+{
+  "project": {
+    "$id": "p1",
+    "$sequence": "1",
+    "$createdAt": "2026-01-01 00:00:00.000",
+    "region": "default",
+    "database": "database_db_main",
+    "parentInternalId": "42",
+    "parentId": "parent",
+    "environmentId": "preview",
+    "readPermissions": [
+      "any"
+    ]
+  },
+  "user": [],
+  "userId": null,
+  "functionId": "fn1",
+  "deployment": {
+    "$id": "d1",
+    "$sequence": "1",
+    "resourceId": "fn1",
+    "status": "ready",
+    "buildPath": "",
+    "entrypoint": "index.js",
+    "startCommand": "",
+    "type": "manual",
+    "providerRepositoryId": "",
+    "providerRepositoryName": "",
+    "providerRepositoryOwner": "",
+    "providerRepositoryUrl": "",
+    "providerBranch": "",
+    "providerBranchUrl": "",
+    "providerCommitHash": "",
+    "providerCommitMessage": "",
+    "providerCommitUrl": "",
+    "providerCommitAuthor": "",
+    "providerCommitAuthorUrl": "",
+    "providerRootDirectory": ""
+  },
+  "type": "http",
+  "jwt": "",
+  "payload": [],
+  "events": [],
+  "path": "/test?q=x",
+  "method": "PATCH",
+  "platform": {
+    "apiHostname": "localhost"
+  },
+  "eventId": "",
+  "function": {
+    "name": "Hello",
+    "enabled": true,
+    "live": true,
+    "runtime": "node-22",
+    "deploymentId": "d1",
+    "deploymentInternalId": null,
+    "execute": [
+      "any"
+    ],
+    "events": [],
+    "scopes": [
+      "users.read"
+    ],
+    "schedule": "",
+    "timeout": 30,
+    "entrypoint": "index.js",
+    "commands": "npm install",
+    "installationId": null,
+    "search": "fn1 Hello",
+    "vars": [
+      {
+        "resourceType": "function",
+        "resourceId": "fn1",
+        "resourceInternalId": "1",
+        "key": "GREETING",
+        "value": "hi",
+        "secret": false,
+        "search": null,
+        "$id": "v1",
+        "$sequence": "1",
+        "$createdAt": "2026-01-01 00:00:00.000",
+        "$updatedAt": "2026-01-01 00:00:00.000",
+        "$permissions": [],
+        "$collection": "variables"
+      },
+      {
+        "resourceType": "function",
+        "resourceId": "fn1",
+        "resourceInternalId": "1",
+        "key": "TOKEN",
+        "value": "hidden",
+        "secret": true,
+        "search": null,
+        "$id": "v2",
+        "$sequence": "2",
+        "$createdAt": "2026-01-01 00:00:00.000",
+        "$updatedAt": "2026-01-01 00:00:00.000",
+        "$permissions": [],
+        "$collection": "variables"
+      }
+    ],
+    "varsProject": [
+      {
+        "resourceType": "project",
+        "resourceId": null,
+        "resourceInternalId": null,
+        "key": "GREETING",
+        "value": "project",
+        "secret": null,
+        "search": null,
+        "$id": "project",
+        "$sequence": "5",
+        "$createdAt": "2026-01-01 00:00:00.000",
+        "$updatedAt": "2026-01-01 00:00:00.000",
+        "$permissions": [],
+        "$collection": "variables"
+      }
+    ],
+    "$sequence": "1",
+    "$id": "fn1",
+    "$createdAt": "2026-01-01 00:00:00.000",
+    "$updatedAt": "2026-01-01 00:00:00.000",
+    "$permissions": [],
+    "$collection": "functions"
+  },
+  "execution": {
+    "$id": "execution",
+    "$permissions": [],
+    "$createdAt": "2026-01-01 00:00:00.000",
+    "$updatedAt": "2026-01-01 00:00:00.000",
+    "resourceInternalId": "1",
+    "resourceId": "fn1",
+    "resourceType": "functions",
+    "deploymentInternalId": "1",
+    "deploymentId": "d1",
+    "trigger": "http",
+    "status": "waiting",
+    "responseStatusCode": 0,
+    "responseHeaders": [],
+    "requestPath": "/test?q=x",
+    "requestMethod": "PATCH",
+    "requestHeaders": [
+      {
+        "name": "Content-Type",
+        "value": "text/plain"
+      },
+      {
+        "name": "agent",
+        "value": false
+      },
+      {
+        "name": "x-appwrite-client-ip",
+        "value": "0.0.0.0"
+      }
+    ],
+    "errors": "",
+    "logs": "",
+    "duration": 0
+  },
+  "headers": {
+    "Content-Type": "text/plain",
+    "X-Test": "private",
+    "agent": false,
+    "empty": null,
+    "x-appwrite-execution-id": "execution",
+    "x-appwrite-key": "ephemeral_test",
+    "x-appwrite-trigger": "http",
+    "x-appwrite-user-id": "",
+    "x-appwrite-user-jwt": "",
+    "x-appwrite-country-code": "",
+    "x-appwrite-continent-code": "",
+    "x-appwrite-continent-eu": "false",
+    "x-appwrite-client-ip": "0.0.0.0"
+  },
+  "body": "0"
+}

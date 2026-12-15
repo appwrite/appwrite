@@ -458,6 +458,63 @@ mod tests {
         (format!("http://127.0.0.1:{port}/v1"), captured)
     }
 
+    // The PHP action and the Rust dry run both assert this normalized job in full.
+    #[tokio::test]
+    async fn immediate_job_reaches_the_executor() {
+        use crate::events::FunctionMessage;
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+        let job = FunctionMessage::from_json(&fixture).unwrap();
+        let function = job.function.as_ref().unwrap();
+        let deployment = job.deployment.as_ref().unwrap();
+        let runtimes = crate::RuntimeRegistry::for_host(&[]);
+        let runtime = runtimes.get(&function.version, &function.runtime).unwrap();
+        let (execution, request) = crate::prepare_execution(
+            "test",
+            "localhost",
+            "https",
+            runtime,
+            deployment,
+            &job.project,
+            function,
+            &job.msg_type,
+            &job.path,
+            &job.method,
+            &job.headers,
+            &job.platform,
+            Some(&job.body),
+            &job.user,
+            None,
+            None,
+            None,
+            &job.execution_id(),
+            Some(&job.execution_created_at()),
+        )
+        .unwrap();
+        assert_eq!(execution["$id"], job.execution["$id"]);
+        assert_eq!(execution["$createdAt"], job.execution["$createdAt"]);
+        let (endpoint, captured) = mock_executor("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 18\r\nConnection: close\r\n\r\n{\"statusCode\":200}").await;
+        Executor::new(endpoint, "test").create_execution(request).await.unwrap();
+        let raw = captured.lock().unwrap();
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        let boundary = head.lines().find_map(extract_boundary).unwrap();
+        let fields = parse_multipart(&boundary, body.as_bytes());
+        assert_eq!(fields["runtimeId"], b"p1-d1");
+        assert_eq!(fields["body"], b"0");
+        assert_eq!(fields["method"], b"PATCH");
+        assert_eq!(fields["path"], b"/test?q=x");
+        assert_eq!(fields["entrypoint"], b"index.js");
+        assert_eq!(fields["timeout"], b"30");
+        let vars: Value = serde_json::from_slice(&fields["variables"]).unwrap();
+        assert_eq!(vars["GREETING"], "hi");
+        assert_eq!(vars["TOKEN"], "hidden");
+        assert_eq!(vars["APPWRITE_FUNCTION_PROJECT_ID"], "p1");
+        let headers: Value = serde_json::from_slice(&fields["headers"]).unwrap();
+        assert_eq!(headers["x-appwrite-execution-id"], "execution");
+        assert_eq!(headers["X-Test"], "private");
+        assert!(headers["x-appwrite-key"] != "ephemeral_test");
+    }
+
     #[tokio::test]
     async fn create_execution_sends_multipart_and_decodes_multipart_response() {
         let resp_body = concat!(

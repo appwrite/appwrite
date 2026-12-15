@@ -1663,6 +1663,9 @@ jobs:
             exit 1
           fi
 
+      - name: Replay immediate async executions on the shadow API
+        run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
+
       - name: Run the Users and Account suites, each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20

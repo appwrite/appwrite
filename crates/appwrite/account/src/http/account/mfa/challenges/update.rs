@@ -1,12 +1,12 @@
 //! `PUT /v1/account/mfa/challenges`: `Modules/Account/Http/Account/MFA/Challenges/Update.php`.
 
-use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
+use utopia_database::{Document, Value};
 use utopia_http::Response;
 use utopia_validators::object::Text;
 
 use appwrite_core::auth::totp;
-use appwrite_core::database::documents::{self, Attributes};
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::{Context, Impersonation, Labels, Limit, Part, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
@@ -90,13 +90,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             // Single-use: removed from the locked row, so concurrent confirmations can't both
             // redeem it.
             if kind == RECOVERY_CODE {
-                let codes = locked.strings("mfaRecoveryCodes");
-                if !codes.contains(&otp) {
-                    return Err(lost());
-                }
-                let left: Vec<String> = codes.into_iter().filter(|code| *code != otp).collect();
+                let left = remaining_codes(&locked, &otp).ok_or_else(lost)?;
                 let mut updates = Document::default();
-                updates.put("mfaRecoveryCodes", documents::strings(&left));
+                updates.put("mfaRecoveryCodes", left);
                 db.update_document("users", &user.id, updates).await?;
             }
             // Single-use: the code's step is spent, so no other challenge or session redeems it.
@@ -120,13 +116,14 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     db.purge_cached_document("users", &user.id).await?;
 
+    let factors = session.with_factors(&[&kind]);
     if !session.factors.contains(&kind) {
         session.factors.push(kind);
     }
     let now = Timestamp::now();
     session.mfa_updated_at = Some(now);
     let mut updates = Document::default();
-    updates.put("factors", documents::strings(&session.factors));
+    updates.put("factors", factors);
     updates.put("mfaUpdatedAt", now.into());
     db.update_document("sessions", &session.id, updates).await?;
 
@@ -143,4 +140,28 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     };
     context.event_payload_sensitive(&model, SESSION_SENSITIVE);
     Ok(context.ok(&model))
+}
+
+fn remaining_codes(locked: &Document, code: &str) -> Option<Value> {
+    let Value::Array(codes) = locked.get("mfaRecoveryCodes")? else { return None };
+    let used = Value::from(code);
+    if !codes.values().any(|v| v == &used) {
+        return None;
+    }
+    // The decrypt filter returns false for an unreadable entry. Omit it when saving the remaining codes.
+    let remaining = codes.values().filter(|v| *v != &used && !matches!(v, Value::Bool(false)));
+    Some(utopia_database::value::list(remaining.cloned()))
+}
+
+#[test]
+fn removing_a_code_keeps_the_other_bytes() {
+    use utopia_database::value::{Str, list};
+
+    let binary = Value::Str(Str::copy_from(b"x\xff"));
+    let mut row = Document::default();
+    row.put("mfaRecoveryCodes", list([Value::Bool(false), binary.clone(), "used".into(), "other".into()]));
+    assert_eq!(remaining_codes(&row, "used"), Some(list([binary, "other".into()])));
+    assert!(remaining_codes(&row, "absent").is_none());
+    row.put("mfaRecoveryCodes", list([Value::Bool(false), "used".into()]));
+    assert_eq!(remaining_codes(&row, "used"), Some(list([])));
 }

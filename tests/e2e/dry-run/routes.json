@@ -473,5 +473,10 @@
         "method": "PATCH",
         "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
         "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/functions/:functionId/executions",
+        "aliases": []
     }
 ]

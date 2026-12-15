@@ -98,5 +98,10 @@
         "route": "PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
         "condition": "never-requested",
         "reason": "The Users and Account suites do not exercise this counter. The Databases and TablesDB step in e2e-rust covers it."
+    },
+    {
+        "route": "POST /v1/functions/:functionId/executions",
+        "condition": "never-requested",
+        "reason": "The Users and Account pair suites do not create executions. ExecutionReplayTest.php checks the immediate async POST and both recorded jobs directly on the shadow API."
     }
 ]
