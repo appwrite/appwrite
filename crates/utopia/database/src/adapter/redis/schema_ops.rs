@@ -6,11 +6,12 @@ use redis::aio::ConnectionLike;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Redis, SCAN_BATCH_SIZE, SEP, assoc, field, index_identifier, json_decode_plain, json_encode, meta_flags,
-    payload_flags, record_identifier, reply_pairs, string, upsert_attribute_record, utf8,
+    Redis, SCAN_BATCH_SIZE, SEP, assoc, field, index_identifier, json_decode_plain, json_encode, lower, meta_flags,
+    payload_flags, payload_of, record_identifier, reply_pairs, string, upsert_attribute_record, utf8,
 };
-use crate::adapter::{Adapter, filter};
+use crate::adapter::{Adapter, filter, index_keys};
 use crate::attribute::Attribute;
+use crate::collection;
 use crate::database;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
@@ -293,6 +294,37 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         };
         let scope = format!("{}{SEP}", Self::scoped_key(prefix, "perm", Some(bucket), &[]));
         Ok(keys.into_iter().filter(|key| key.starts_with(&scope)).collect())
+    }
+
+    /// `getSharedIndexes()`: under shared tables, the index keys of the
+    /// collection's definitions other tenants hold, every definition but the
+    /// one in the owner's bucket (`_` for none).
+    pub(super) async fn shared_index_keys(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+        if !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let prefix = self.ns();
+        let metadata = filter(database::METADATA);
+        let id = lower(collection);
+        let owned = match owner {
+            None | Some(Value::Null) => "_".to_owned(),
+            Some(owner) => crate::value::to_text(&owner),
+        };
+        let definitions: Vec<String> = self
+            .tenant_buckets(&prefix, "doc", &Self::key(&[&metadata, &id]))
+            .await?
+            .into_iter()
+            .filter(|bucket| *bucket != owned)
+            .map(|bucket| Self::scoped_key(&prefix, "doc", Some(&bucket), &[&metadata, &id]))
+            .collect();
+        let mut keys = Vec::new();
+        for payload in self.mget(&definitions).await? {
+            if let Some(payload) = payload_of(Some(&payload)) {
+                let definition = Self::decode(&payload)?;
+                keys.extend(index_keys(definition.get(collection::INDEXES).unwrap_or(&Value::Null)));
+            }
+        }
+        Ok(keys)
     }
 
     /// `tenantBuckets()`: the buckets holding a `{family}:t:{bucket}:{collection}` key.

@@ -11,7 +11,9 @@
 //! typed `object` as the database types them), and from 10.5.1
 //! `testRenamingAnAttributeLeavesAnObjectPathIndexWhoseFilteredNameMatches`
 //! and `testARenamedRelationshipKeyKeepsItsCompositeUniqueIndex` (the
-//! adapter calls `renameAttribute()` and `updateRelationship()` make).
+//! adapter calls `renameAttribute()` and `updateRelationship()` make) and
+//! `testSharedIndexesAreTheKeysListedByDefinitionsTheOwnerDoesNotOwn` (the
+//! definitions written to `_metadata` as `createCollection()` writes them).
 //!
 //! Deferred until the `Database` type is ported: `testOneToManyKeyRenamedFromTheChildSide`,
 //! `testManyToOneTwoWayKeyRenamedFromTheChildSide` (they read related
@@ -292,6 +294,66 @@ async fn test_renaming_an_index_the_collection_already_renamed_reports_it_rename
 
     assert!(adapter.rename_index(NOTES, "by_title", "by_name").await.unwrap());
     assert!(probe.take_hash_writes().is_empty());
+}
+
+/// PHP: `RedisAdapterPathsTest::testSharedIndexesAreTheKeysListedByDefinitionsTheOwnerDoesNotOwn`
+/// (10.5.1), each `owners` case.
+#[utopia_async::test]
+async fn test_shared_indexes_are_the_keys_listed_by_definitions_the_owner_does_not_own() {
+    let probe = probe_or_skip!();
+    let cases: [(Value, [&str; 2]); 3] =
+        [(Value::Int(1), ["listed", "other"]), (Value::Int(2), ["listed", "own"]), (Value::Null, ["other", "own"])];
+    for (owner, expected) in cases {
+        let adapter = adapter(&probe, DATABASE, &namespace("paths_shared_indexes")).await;
+        adapter.set_shared_tables(true);
+        adapter.set_tenant(Value::Null);
+        adapter.create_collection("_metadata", &[], &[]).await.unwrap();
+        adapter.create_collection(NOTES, &[Attribute::string("title", 64)], &[]).await.unwrap();
+        for (key, tenant) in [("Other", json!(2)), ("Own", json!(1)), ("Listed", json!(null))] {
+            adapter.set_tenant(tenant.as_i64().map_or(Value::Null, Value::Int));
+            let indexes = json!([{"$id": key, "key": key, "type": "key", "attributes": ["title"]}]).to_string();
+            adapter
+                .create_document(
+                    &collection("_metadata"),
+                    doc(
+                        json!({"$id": NOTES, "$tenant": tenant, "$permissions": [], "name": NOTES, "indexes": indexes}),
+                    ),
+                )
+                .await
+                .unwrap();
+        }
+
+        let mut shared = adapter.shared_indexes(NOTES, Some(owner.clone())).await.unwrap();
+
+        shared.sort();
+        assert_eq!(
+            shared, expected,
+            "The definition the owner {owner:?} holds is left out, whichever tenant is current"
+        );
+    }
+}
+
+#[utopia_async::test]
+async fn test_shared_indexes_are_empty_without_shared_tables() {
+    let probe = probe_or_skip!();
+    let adapter = adapter(&probe, DATABASE, &namespace("paths_unshared_indexes")).await;
+    adapter.set_shared_tables(true);
+    adapter.set_tenant(Value::Int(2));
+    adapter.create_collection("_metadata", &[], &[]).await.unwrap();
+    let indexes = json!([{"$id": "by_title", "key": "by_title", "type": "key", "attributes": ["title"]}]).to_string();
+    adapter
+        .create_document(
+            &collection("_metadata"),
+            doc(json!({"$id": NOTES, "$tenant": 2, "$permissions": [], "name": NOTES, "indexes": indexes})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(adapter.shared_indexes(NOTES, None).await.unwrap(), ["by_title"]);
+
+    adapter.set_shared_tables(false);
+
+    assert!(adapter.shared_indexes(NOTES, None).await.unwrap().is_empty());
+    assert!(adapter.shared_indexes(NOTES, Some(Value::Int(TENANT))).await.unwrap().is_empty());
 }
 
 #[utopia_async::test]
