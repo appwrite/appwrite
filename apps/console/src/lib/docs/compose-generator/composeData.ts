@@ -1362,6 +1362,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_REGION
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
       - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_USAGE_STATS
       - _APP_USAGE_READINESS_CHECK
