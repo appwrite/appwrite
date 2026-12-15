@@ -70,6 +70,9 @@ final class WriteReadbackRustCustomServerTest extends Scope
             $legacy ? 'attributes' : 'columns' => [
                 ['key' => 'serialNumber', 'type' => 'integer'],
                 ['key' => 'label', 'type' => 'varchar', 'size' => 8],
+                ['key' => 'wideLabel', 'type' => 'varchar', 'size' => 14000],
+                ['key' => 'summary', 'type' => 'text'],
+                ['key' => 'article', 'type' => 'mediumtext'],
                 ['key' => 'count32', 'type' => 'integer', 'min' => -2147483648, 'max' => 2147483647],
                 ['key' => 'wide', 'type' => 'bigint'],
                 ['key' => 'amount', 'type' => 'double'],
@@ -124,7 +127,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
 
         $initial = ['read("any")', 'update("users")'];
         $changed = ['read("users")', 'delete("users")'];
-        $secrets = [];
+        $secrets = $this->checkLargeWrites($a, $b, $kind, $write, $initial, $changed);
         for ($i = 0; $i < 100; $i++) {
             $id = "r$i";
             $data = ['serialNumber' => $i] + $this->values($i);
@@ -171,6 +174,46 @@ final class WriteReadbackRustCustomServerTest extends Scope
             $write('PATCH', "/$id", ['data' => ['secret' => $secrets[$id]], 'permissions' => []], 200);
         }
         $this->compare($a, $b, $secrets, []);
+    }
+
+    private function checkLargeWrites(string $a, string $b, string $kind, callable $write, array $initial, array $changed): array
+    {
+        $sizes = ['r100' => 262143, 'r101' => 262145];
+        $secrets = [];
+        $expected = [];
+        foreach ($sizes as $id => $bytes) {
+            $secrets[$id] = "protected-$id";
+            $data = ['label' => 'before', 'secret' => $secrets[$id], 'article' => ''];
+            $body = [$kind . 'Id' => $id, 'data' => $data, 'permissions' => $initial];
+            // Client::call uses json_encode. ASCII padding fixes the entire POST size.
+            $padding = $bytes - strlen(json_encode($body, JSON_THROW_ON_ERROR));
+            $body['data']['article'] = str_repeat('a', $padding - 1) . 'Z';
+            $this->assertSame($bytes, strlen(json_encode($body, JSON_THROW_ON_ERROR)));
+            $write('POST', '', $body, 201);
+            $expected[$id] = ['before', $body['data']['article'], null, null];
+        }
+        $this->compare($a, $b, $secrets, $initial, $expected);
+
+        foreach (array_keys($sizes) as $id) {
+            $write('PATCH', "/$id", ['data' => ['label' => 'after'], 'permissions' => $changed], 200);
+            $expected[$id][0] = 'after';
+        }
+        $this->compare($a, $b, $secrets, $changed, $expected);
+
+        // Here the stored UTF-8 bytes straddle 256 KiB. Fill VARCHAR in characters
+        // and TEXT in bytes, leaving room in the SQL row for the other columns.
+        $wideLabel = str_repeat('🙂', 14000);
+        $summary = str_repeat('🙂', 16383) . '終';
+        $this->assertSame(65535, strlen($summary));
+        foreach ($sizes as $id => $bytes) {
+            $article = str_repeat('🙂', intdiv($bytes, 4)) . str_repeat('z', $bytes % 4);
+            $this->assertSame($bytes, strlen($article));
+            $data = ['article' => $article, 'wideLabel' => $wideLabel, 'summary' => $summary];
+            $write('PATCH', "/$id", ['data' => $data, 'permissions' => $initial], 200);
+            $expected[$id] = ['after', $article, $wideLabel, $summary];
+        }
+        $this->compare($a, $b, $secrets, $initial, $expected);
+        return $secrets;
     }
 
     private function checkUnpaddedSecret(string $a, string $b, callable $write, string $expected): void
@@ -254,7 +297,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         return $plain;
     }
 
-    private function compare(string $a, string $b, array $secrets, array $permissions): void
+    private function compare(string $a, string $b, array $secrets, array $permissions, array $large = []): void
     {
         $db = $this->writer();
         $expected = [];
@@ -275,13 +318,18 @@ final class WriteReadbackRustCustomServerTest extends Scope
             // generated sequence and wall clock values from cross-server equality.
             $query = $db->prepare("SELECT _uid, _permissions, serialNumber, HEX(label) AS label,
                 count32, wide, amount, rounded, fraction, instant, ST_SRID(location) AS srid,
-                HEX(ST_AsBinary(location)) AS pointBytes, secret FROM $table ORDER BY _uid");
+                HEX(ST_AsBinary(location)) AS pointBytes, secret, article, wideLabel, summary FROM $table ORDER BY _uid");
             $query->execute();
             $rows = $query->fetchAll();
             $this->assertCount(count($secrets), $rows);
             foreach ($rows as $index => $row) {
                 $id = $row['_uid'];
                 $this->assertArrayHasKey($id, $secrets);
+                if (isset($large[$id])) {
+                    $actual = [hex2bin($row['label']), $row['article'], $row['wideLabel'], $row['summary']];
+                    $matches = $large[$id] === $actual;
+                    $this->assertTrue($matches, "$table/$id large column bytes");
+                }
                 // Keep plaintext out of assertion diffs, including the negative control.
                 $matches = $secrets[$id] === $this->plaintext($row['secret']);
                 $this->assertTrue($matches, "$table/$id secret");
