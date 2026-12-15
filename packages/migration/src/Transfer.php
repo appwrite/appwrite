@@ -32,6 +32,8 @@ class Transfer
 
     public const GROUP_DOMAINS = 'domains';
 
+    public const GROUP_ANALYTICS = 'analytics';
+
     public const GROUP_AUTH_RESOURCES = [
         Resource::TYPE_USER,
         Resource::TYPE_TEAM,
@@ -117,6 +119,25 @@ class Transfer
 
     public const GROUP_DOMAINS_RESOURCES = [
         Resource::TYPE_RULE,
+    ];
+
+    // The one list of analytics types: merging or splitting types changes only this
+    public const GROUP_ANALYTICS_RESOURCES = [
+        Resource::TYPE_ANALYTICS_VISITORS,
+        Resource::TYPE_ANALYTICS_PAGES,
+        Resource::TYPE_ANALYTICS_ENTRY_PAGES,
+        Resource::TYPE_ANALYTICS_EXIT_PAGES,
+        Resource::TYPE_ANALYTICS_SOURCES,
+        Resource::TYPE_ANALYTICS_UTM_SOURCES,
+        Resource::TYPE_ANALYTICS_UTM_MEDIUMS,
+        Resource::TYPE_ANALYTICS_UTM_CAMPAIGNS,
+        Resource::TYPE_ANALYTICS_COUNTRIES,
+        Resource::TYPE_ANALYTICS_REGIONS,
+        Resource::TYPE_ANALYTICS_CITIES,
+        Resource::TYPE_ANALYTICS_DEVICES,
+        Resource::TYPE_ANALYTICS_BROWSERS,
+        Resource::TYPE_ANALYTICS_OPERATING_SYSTEMS,
+        Resource::TYPE_ANALYTICS_EVENT_NAMES,
     ];
 
     public const GROUP_MESSAGING_RESOURCES = [
@@ -517,6 +538,7 @@ class Transfer
                 self::GROUP_BACKUPS => array_merge($resources, self::GROUP_BACKUPS_RESOURCES),
                 self::GROUP_PROJECTS => array_merge($resources, self::GROUP_PROJECTS_RESOURCES),
                 self::GROUP_DOMAINS => array_merge($resources, self::GROUP_DOMAINS_RESOURCES),
+                self::GROUP_ANALYTICS => array_merge($resources, self::GROUP_ANALYTICS_RESOURCES),
                 default => throw new \Exception('No service group found'),
             };
         }
