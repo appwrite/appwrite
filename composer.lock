@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4f248cf2166e65ace06c6af9081df377",
+    "content-hash": "2ec8fcaf60dca49e03ddfe0f51f2055a",
     "packages": [
         {
             "name": "adhocore/jwt",
