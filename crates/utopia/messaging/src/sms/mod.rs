@@ -167,11 +167,13 @@ impl Sender {
             }
             Provider::Inforu { sender_id, token } => {
                 let recipients: Vec<_> = to.iter().map(|n| json!({"Phone":n.trim_start_matches('+')})).collect();
+                let mut body = json!({"Data":{"Message":text,"Recipients":null,"Settings":{"Sender":sender_id}}});
+                body["Data"]["Recipients"] = Value::Array(recipients);
                 api::json(
                     client
                         .post("https://capi.inforu.co.il/api/v2/SMS/SendSms")
                         .header("authorization", format!("Basic {token}")),
-                    &json!({"Data":{"Message":text,"Recipients":recipients,"Settings":{"Sender":sender_id}}}),
+                    &body,
                 )
             }
             Provider::Fast2Sms { key, dlt } => {
@@ -196,7 +198,8 @@ impl Sender {
             Provider::Msg91 { sender_id, auth_key, template_id } => {
                 let recipients: Vec<_> =
                     to.iter().map(|n| json!({"mobiles":n.trim_start_matches('+'),"content":text,"otp":text})).collect();
-                let mut body = json!({"sender":sender_id,"template_id":template_id,"recipients":recipients});
+                let mut body = json!({"sender":sender_id,"template_id":template_id});
+                body["recipients"] = Value::Array(recipients);
                 for (key, value) in &message.metadata {
                     match key.as_str() {
                         "clientId" => {
@@ -224,7 +227,9 @@ impl Sender {
                 let (path, body) = if to.len() == 1 {
                     ("messages", payload(first))
                 } else {
-                    ("batches", json!({"messages":to.iter().map(|n|payload(n)).collect::<Vec<_>>() }))
+                    let mut batch = json!({});
+                    batch["messages"] = Value::Array(to.iter().map(|n| payload(n)).collect());
+                    ("batches", batch)
                 };
                 api::json(
                     client
