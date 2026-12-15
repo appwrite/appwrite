@@ -480,7 +480,14 @@ impl Mongo {
             if !empty(sequence.as_ref()) {
                 attributes.set(key(storage::SEQUENCE), sequence.clone().unwrap_or(Value::Null));
             }
-            let mut filters = map([(storage::UID, text(document.id()))]);
+            let creating = change.old.is_empty();
+            let mut filters = if creating {
+                let seeded =
+                    sequence.clone().filter(|s| !empty(Some(s))).unwrap_or_else(|| text(&self.driver.create_uuid()));
+                map([(storage::SEQUENCE, seeded), (storage::UID, assoc([("$exists", Value::Bool(false))]))])
+            } else {
+                map([(storage::UID, text(document.id()))])
+            };
             if self.shared_tables() {
                 let tenant = document.tenant().unwrap_or_else(|| self.tenant());
                 attributes.set(key(storage::TENANT), tenant.clone());
@@ -508,7 +515,7 @@ impl Mongo {
                     },
                     _ => Array::new(),
                 };
-                if empty(sequence.as_ref()) {
+                if !creating && empty(sequence.as_ref()) {
                     set.set(
                         key(storage::SEQUENCE),
                         assoc([("$ifNull", list(vec![text("$_id"), text(&self.driver.create_uuid())]))]),
@@ -527,7 +534,7 @@ impl Mongo {
                 if !unset.is_empty() {
                     update.set(key("$unset"), Value::Array(unset));
                 }
-                if empty(sequence.as_ref()) {
+                if !creating && empty(sequence.as_ref()) {
                     update.set(key("$setOnInsert"), assoc([(storage::SEQUENCE, text(&self.driver.create_uuid()))]));
                 }
                 Value::Array(update)
