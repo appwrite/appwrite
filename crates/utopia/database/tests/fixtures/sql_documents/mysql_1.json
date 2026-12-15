@@ -1818,7 +1818,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1830,7 +1830,13 @@
                     "n",
                     2.5,
                     "[\"u\"]",
-                    "doc5",
+                    "doc5"
+                ]
+            },
+            {
+                "op": "documents_upsert",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
                     7,
@@ -1927,7 +1933,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = COALESCE(`count`, 0) + ?, `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = COALESCE(`count`, 0) + ?, `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1940,6 +1946,14 @@
                     2.5,
                     null,
                     "doc5",
+                    5,
+                    "[\"v\"]"
+                ]
+            },
+            {
+                "op": "documents_upsert",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
                     7,
@@ -1950,9 +1964,7 @@
                     "n",
                     2.5,
                     "[\"v\"]",
-                    "doc6",
-                    5,
-                    "[\"v\"]"
+                    "doc6"
                 ]
             },
             {
@@ -1975,7 +1987,7 @@
             },
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2060,7 +2072,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `note` = CONCAT(COALESCE(`note`, ''), ?), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2072,8 +2084,7 @@
                     "!",
                     2.5,
                     "[\"u\"]",
-                    "doc8",
-                    "!"
+                    "doc8"
                 ]
             }
         ],
@@ -2303,7 +2314,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = COALESCE(`count`, 0) + ?, `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2316,8 +2327,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_increment",
-                    2
+                    "new_increment"
                 ]
             }
         ],
@@ -2393,7 +2403,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) > ? - ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) + ?\n                    END, `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2406,10 +2416,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_incrementMax",
-                    100,
-                    2,
-                    2
+                    "new_incrementMax"
                 ]
             }
         ],
@@ -2483,7 +2490,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = COALESCE(`count`, 0) - ?, `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2496,8 +2503,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_decrement",
-                    1
+                    "new_decrement"
                 ]
             }
         ],
@@ -2573,7 +2579,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) < ? + ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) - ?\n                    END, `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2586,10 +2592,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_decrementMin",
-                    0,
-                    1,
-                    1
+                    "new_decrementMin"
                 ]
             }
         ],
@@ -2663,7 +2666,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = COALESCE(`price`, 0) * ?, `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2676,8 +2679,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_multiply",
-                    2
+                    "new_multiply"
                 ]
             }
         ],
@@ -2757,7 +2759,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = CASE\n                        WHEN ? > 0 AND COALESCE(`price`, 0) > ? / ? THEN COALESCE(`price`, 0)\n                        WHEN ? < 0 AND COALESCE(`price`, 0) < ? / ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) * ?\n                    END, `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2770,14 +2772,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_multiplyMax",
-                    2,
-                    1000.5,
-                    2,
-                    2,
-                    1000.5,
-                    2,
-                    2
+                    "new_multiplyMax"
                 ]
             }
         ],
@@ -2851,7 +2846,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = COALESCE(`price`, 0) / ?, `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2864,8 +2859,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_divide",
-                    2
+                    "new_divide"
                 ]
             }
         ],
@@ -2942,7 +2936,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = CASE\n                        WHEN ? != 0 AND COALESCE(`price`, 0) / ? < ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) / ?\n                    END, `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2955,11 +2949,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_divideMin",
-                    2,
-                    2,
-                    0.1,
-                    2
+                    "new_divideMin"
                 ]
             }
         ],
@@ -3033,7 +3023,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = MOD(COALESCE(`count`, 0), ?), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3046,8 +3036,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_modulo",
-                    3
+                    "new_modulo"
                 ]
             }
         ],
@@ -3121,7 +3110,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = POWER(COALESCE(`count`, 0), ?), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3134,8 +3123,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_power",
-                    2
+                    "new_power"
                 ]
             }
         ],
@@ -3211,7 +3199,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = CASE WHEN COALESCE(`count`, 0) <> 0 AND ? * LOG(ABS(COALESCE(`count`, 0))) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3224,10 +3212,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_powerMax",
-                    2,
-                    1000,
-                    2
+                    "new_powerMax"
                 ]
             }
         ],
@@ -3303,7 +3288,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = CASE WHEN COALESCE(`count`, 0) > 0 AND ? * LOG(COALESCE(`count`, 0)) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3316,10 +3301,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_powerOddMax",
-                    3,
-                    1000,
-                    3
+                    "new_powerOddMax"
                 ]
             }
         ],
@@ -3393,7 +3375,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = CONCAT(COALESCE(`title`, ''), ?)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3406,7 +3388,6 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "!",
                     "!"
                 ]
             }
@@ -3482,7 +3463,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = REPLACE(`title`, ?, ?)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3495,9 +3476,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "",
-                    "R",
-                    "r"
+                    ""
                 ]
             }
         ],
@@ -3570,7 +3549,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = NOT COALESCE(`active`, FALSE), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3655,7 +3634,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3668,8 +3647,7 @@
                     "n",
                     2.5,
                     "[\"x\",\"y\"]",
-                    "new_arrayAppend",
-                    "[\"x\",\"y\"]"
+                    "new_arrayAppend"
                 ]
             }
         ],
@@ -3737,7 +3715,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = JSON_MERGE_PRESERVE(?, IFNULL(`tags`, JSON_ARRAY())), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3750,8 +3728,7 @@
                     "n",
                     2.5,
                     "[\"w\"]",
-                    "new_arrayPrepend",
-                    "[\"w\"]"
+                    "new_arrayPrepend"
                 ]
             }
         ],
@@ -3820,7 +3797,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = JSON_ARRAY_INSERT(\n                    `tags`,\n                    CONCAT('$[', ?, ']'),\n                    JSON_EXTRACT(?, '$')\n                ), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3833,9 +3810,7 @@
                     "n",
                     2.5,
                     "[\"i\"]",
-                    "new_arrayInsert",
-                    1,
-                    "\"i\""
+                    "new_arrayInsert"
                 ]
             }
         ],
@@ -3903,7 +3878,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE value != ?\n                ), JSON_ARRAY()), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3916,8 +3891,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayRemove",
-                    "x"
+                    "new_arrayRemove"
                 ]
             }
         ],
@@ -3984,7 +3958,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM (\n                        SELECT DISTINCT value\n                        FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    ) AS distinct_values\n                ), JSON_ARRAY()), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4065,7 +4039,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4078,8 +4052,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayIntersect",
-                    "[\"w\",\"i\",\"y\"]"
+                    "new_arrayIntersect"
                 ]
             }
         ],
@@ -4147,7 +4120,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value NOT IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4160,8 +4133,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayDiff",
-                    "[\"w\"]"
+                    "new_arrayDiff"
                 ]
             }
         ],
@@ -4235,7 +4207,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4248,14 +4220,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayFilter",
-                    "notEqual",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\""
+                    "new_arrayFilter"
                 ]
             }
         ],
@@ -4329,7 +4294,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = IF(_tenant = VALUES(_tenant), VALUES(`date`), `date`), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4342,14 +4307,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayFilterNull",
-                    "isNotNull",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null
+                    "new_arrayFilterNull"
                 ]
             }
         ],
@@ -4421,7 +4379,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = DATE_ADD(`date`, INTERVAL ? DAY), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4434,8 +4392,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_dateAddDays",
-                    3
+                    "new_dateAddDays"
                 ]
             }
         ],
@@ -4511,7 +4468,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = IF(_tenant = VALUES(_tenant), VALUES(`_permissions`), `_permissions`), `_updatedAt` = IF(_tenant = VALUES(_tenant), VALUES(`_updatedAt`), `_updatedAt`), `active` = IF(_tenant = VALUES(_tenant), VALUES(`active`), `active`), `count` = IF(_tenant = VALUES(_tenant), VALUES(`count`), `count`), `date` = DATE_SUB(`date`, INTERVAL ? DAY), `note` = IF(_tenant = VALUES(_tenant), VALUES(`note`), `note`), `price` = IF(_tenant = VALUES(_tenant), VALUES(`price`), `price`), `tags` = IF(_tenant = VALUES(_tenant), VALUES(`tags`), `tags`), `title` = IF(_tenant = VALUES(_tenant), VALUES(`title`), `title`)",
+                "q": "INSERT INTO `bdocs_mysql_shared`.`ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4524,8 +4481,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_dateSubDays",
-                    1
+                    "new_dateSubDays"
                 ]
             }
         ],

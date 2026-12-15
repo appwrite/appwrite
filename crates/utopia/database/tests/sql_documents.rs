@@ -1399,10 +1399,11 @@ mod upsert_document {
     async fn an_increase_adds_the_value_to_the_stored_one() {
         let (fx, c) = counters().await;
         for views in [2, 3] {
+            let old = fx.adapter.get_document(&c, "one", vec![], false).await.unwrap();
             Upserts::upsert_documents(
                 &fx.adapter,
                 &c,
-                vec![Change::new(Document::empty(), counter("one", "first", views))],
+                vec![Change::new(old, counter("one", "first", views))],
                 Some("views"),
             )
             .await
@@ -1415,14 +1416,10 @@ mod upsert_document {
     async fn without_an_increase_the_value_is_replaced() {
         let (fx, c) = counters().await;
         for views in [2, 3] {
-            Upserts::upsert_documents(
-                &fx.adapter,
-                &c,
-                vec![Change::new(Document::empty(), counter("one", "first", views))],
-                None,
-            )
-            .await
-            .unwrap();
+            let old = fx.adapter.get_document(&c, "one", vec![], false).await.unwrap();
+            Upserts::upsert_documents(&fx.adapter, &c, vec![Change::new(old, counter("one", "first", views))], None)
+                .await
+                .unwrap();
         }
         assert_eq!(stored(&fx, &c, "one").await, (s("first"), s("3")));
     }

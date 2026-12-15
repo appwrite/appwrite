@@ -1,6 +1,7 @@
 //! Upserts.
 //!
-//! PHP: `upsertDocument()`, `upsertDocuments()`, `executeUpsertBatch()` of `SQL` and its subclasses,
+//! PHP: `upsertDocument()`, `upsertDocuments()`, `writeUpsertBatch()`, `executeUpsertBatch()` of `SQL` and
+//! its subclasses,
 //! `getConflictTenantExpression()`, `getConflictIncrementExpression()`,
 //! `getConflictTenantIncrementExpression()`, `insertRequiresAlias()`.
 
@@ -95,8 +96,9 @@ impl Sql {
         Ok(documents.remove(0))
     }
 
-    /// `upsertDocuments()`: one statement for the batch, or one per group of
-    /// documents carrying the same operators.
+    /// `upsertDocuments()`: one statement per run of consecutive creates or
+    /// updates, in the order given, or one per group of a run's documents
+    /// carrying the same operators.
     pub(crate) async fn upsert_documents(
         &self,
         collection: &Collection,
@@ -118,45 +120,9 @@ impl Sql {
 
             let has_operators = changes.iter().any(|change| !extract(change.new.attributes()).1.is_empty());
 
-            if !has_operators {
-                self.execute_upsert_batch(
-                    &name,
-                    &changes,
-                    &spatial,
-                    increase.unwrap_or(""),
-                    &Vec::new(),
-                    &defaults,
-                    false,
-                )
-                .await?;
-            } else {
-                let mut groups: Vec<(String, Vec<Change>, Operators)> = Vec::new();
-                for change in &changes {
-                    let (_, operators) = extract(change.new.attributes());
-                    let signature = if operators.is_empty() {
-                        "no_ops".to_owned()
-                    } else {
-                        let mut parts: Array = Array::new();
-                        for (attribute, operation) in &operators {
-                            let values = json_encode(&Value::Array(operation.values().into_owned()));
-                            let values = crate::value::to_text(&values);
-                            let _ = parts.push(Value::Str(Str::from(format!(
-                                "{attribute}:{}:{values}",
-                                operation.method().as_str()
-                            ))));
-                        }
-                        php_std::sort::sort(&mut parts, php_std::sort::SortFlags::Regular)
-                            .map_err(|e| Error::new(crate::Kind::Error, e.to_string()))?;
-                        parts.values().map(crate::value::to_text).collect::<Vec<_>>().join("|")
-                    };
-                    match groups.iter_mut().find(|(s, _, _)| *s == signature) {
-                        Some((_, documents, _)) => documents.push(change.clone()),
-                        None => groups.push((signature, vec![change.clone()], operators)),
-                    }
-                }
-                for (_, documents, operators) in &groups {
-                    self.execute_upsert_batch(&name, documents, &spatial, "", operators, &defaults, true).await?;
-                }
+            for run in changes.chunk_by(|previous, next| previous.old.is_empty() == next.old.is_empty()) {
+                let insert = run[0].old.is_empty();
+                self.write_upsert_batch(&name, run, &spatial, increase.unwrap_or(""), &defaults, insert).await?;
             }
 
             let context = self.write_context(&[]);
@@ -167,7 +133,7 @@ impl Sql {
         };
         let has_operators = run.await.map_err(|e| self.process_exception(e))?;
         // `extractOperators()` named the operators of every document it read
-        // (`Adapter/SQL.php` upsertDocuments(), `Operator.php` line 606).
+        // (`Adapter/SQL.php` writeUpsertBatch(), `Operator.php` line 606).
         Ok(changes
             .into_iter()
             .map(|change| {
@@ -178,6 +144,42 @@ impl Sql {
                 document
             })
             .collect())
+    }
+
+    /// `writeUpsertBatch()`: a run of creates (`insert`) or updates in one
+    /// statement when none carries operators, else one statement per group
+    /// of documents carrying the same operators.
+    async fn write_upsert_batch(
+        &self,
+        name: &str,
+        changes: &[Change],
+        spatial: &[String],
+        increase: &str,
+        defaults: &[(String, Value)],
+        insert: bool,
+    ) -> Result<()> {
+        let mut groups: Vec<(String, Vec<Change>, Operators)> = Vec::new();
+        for change in changes {
+            let (_, operators) = extract(change.new.attributes());
+            let signature = operator_signature(&operators)?;
+            match groups.iter_mut().find(|(existing, _, _)| *existing == signature) {
+                Some((_, documents, _)) => documents.push(change.clone()),
+                None => groups.push((signature, vec![change.clone()], operators)),
+            }
+        }
+
+        if let [(signature, _, _)] = groups.as_slice()
+            && signature.is_empty()
+        {
+            return self
+                .execute_upsert_batch(name, changes, spatial, increase, &Vec::new(), defaults, false, insert)
+                .await;
+        }
+
+        for (_, documents, operators) in &groups {
+            self.execute_upsert_batch(name, documents, spatial, "", operators, defaults, true, insert).await?;
+        }
+        Ok(())
     }
 
     /// The rows of an upsert batch: each document's columns, decorated by
@@ -268,9 +270,10 @@ impl Sql {
         Ok((rows, columns.values().cloned().collect()))
     }
 
-    /// `executeUpsertBatch()`: `INSERT ... ON DUPLICATE KEY UPDATE` /
-    /// `ON CONFLICT ... DO UPDATE` through the builder (SQLite writes its
-    /// own statement).
+    /// `executeUpsertBatch()`: a plain `INSERT` for creates, so an id another
+    /// writer stored first fails the statement, else `INSERT ... ON
+    /// DUPLICATE KEY UPDATE` / `ON CONFLICT ... DO UPDATE`, through the
+    /// builder (SQLite writes its own statement).
     #[expect(
         clippy::too_many_arguments,
         reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
@@ -284,10 +287,20 @@ impl Sql {
         operators: &Operators,
         defaults: &[(String, Value)],
         has_operators: bool,
+        insert: bool,
     ) -> Result<()> {
         if self.engine == Engine::Sqlite {
             return self
-                .sqlite_execute_upsert_batch(name, changes, spatial, attribute, operators, defaults, has_operators)
+                .sqlite_execute_upsert_batch(
+                    name,
+                    changes,
+                    spatial,
+                    attribute,
+                    operators,
+                    defaults,
+                    has_operators,
+                    insert,
+                )
                 .await;
         }
         let mut builder = self.dialect_builder();
@@ -336,6 +349,13 @@ impl Sql {
                 row.set(array_key, value);
             }
             builder.set(crate::value::to_builder_array(&row)?).map_err(crate::query::query_error)?;
+        }
+
+        if insert {
+            let result = builder.insert().map_err(crate::query::statement_error)?;
+            let mut statement = self.execute_result(&result, Some(Event::DocumentsUpsert), "").await?;
+            self.execute(&mut statement).await?;
+            return Ok(());
         }
 
         let conflict_keys: Vec<String> = if self.shared_tables() {
@@ -391,8 +411,8 @@ impl Sql {
         Ok(())
     }
 
-    /// `SQLite::executeUpsertBatch()`: `INSERT ... ON CONFLICT (...) DO
-    /// UPDATE SET ...` with named bindings.
+    /// `SQLite::executeUpsertBatch()`: a plain `INSERT` for creates, else
+    /// `INSERT ... ON CONFLICT (...) DO UPDATE SET ...`, with named bindings.
     #[expect(
         clippy::too_many_arguments,
         reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
@@ -406,6 +426,7 @@ impl Sql {
         operators: &Operators,
         defaults: &[(String, Value)],
         has_operators: bool,
+        insert: bool,
     ) -> Result<()> {
         let (rows, columns) = self.upsert_rows(changes, operators, defaults, has_operators, false)?;
         let quoted: Vec<String> = columns.iter().map(|c| self.quote(&self.filter(&key_text(c)))).collect();
@@ -435,6 +456,17 @@ impl Sql {
                 bind_index += 1;
             }
             batch_keys.push(format!("({})", keys.join(", ")));
+        }
+
+        if insert {
+            let sql = format!("INSERT INTO {} {column_list} VALUES {}", self.table(name), batch_keys.join(", "));
+            let mut statement = self.prepare_statement(&sql, Some(Event::DocumentsUpsert)).await?;
+            for (key, value) in bind_values {
+                let (value, ty) = self.bindable(value)?;
+                statement.bind_value(key, value, ty)?;
+            }
+            self.execute(&mut statement).await?;
+            return Ok(());
         }
 
         let update_clause = |column: &str, increment: bool| -> String {
@@ -495,6 +527,19 @@ impl Sql {
         self.execute(&mut statement).await?;
         Ok(())
     }
+}
+
+/// The operators of a document as `writeUpsertBatch()` groups them: each
+/// `attribute:method:values`, sorted and joined by `|`; empty without any.
+fn operator_signature(operators: &Operators) -> Result<String> {
+    let mut parts = Array::new();
+    for (attribute, operation) in operators {
+        let values = crate::value::to_text(&json_encode(&Value::Array(operation.values().into_owned())));
+        let _ = parts.push(Value::Str(Str::from(format!("{attribute}:{}:{values}", operation.method().as_str()))));
+    }
+    php_std::sort::sort(&mut parts, php_std::sort::SortFlags::Regular)
+        .map_err(|e| Error::new(crate::Kind::Error, e.to_string()))?;
+    Ok(parts.values().map(crate::value::to_text).collect::<Vec<_>>().join("|"))
 }
 
 /// `conflictSetRaw($column, $expression, $bindings)`.
