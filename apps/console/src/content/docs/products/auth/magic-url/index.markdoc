@@ -134,17 +134,18 @@ final client = Client()
 
 final account = Account(client);
 
-// The link that opened your app
-final uri = Uri.parse(link);
-
-final user = await account.createSession(
-    tokenId: uri.queryParameters['tokenId']!,
-    secret: uri.queryParameters['secret']!
-);
+// Call this with the link that opened your app, for example from the app_links package
+Future<void> onMagicURL(Uri uri) async {
+    final user = await account.createSession(
+        tokenId: uri.queryParameters['tokenId']!,
+        secret: uri.queryParameters['secret']!
+    );
+}
 ```
 
 ```client-apple
 import Appwrite
+import Foundation
 
 let client = Client()
     .setEndpoint("https://<REGION>.cloud.appwrite.io/v1") // Your API Endpoint
@@ -152,15 +153,17 @@ let client = Client()
 
 let account = Account(client)
 
-// The link that opened your app, for example from SwiftUI's onOpenURL
-let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-let tokenId = queryItems.first(where: { $0.name == "tokenId" })?.value ?? ""
-let secret = queryItems.first(where: { $0.name == "secret" })?.value ?? ""
+// Call this with the link that opened your app, for example from SwiftUI's onOpenURL
+func onMagicURL(_ url: URL) async throws {
+    let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    let tokenId = queryItems.first(where: { $0.name == "tokenId" })?.value ?? ""
+    let secret = queryItems.first(where: { $0.name == "secret" })?.value ?? ""
 
-let user = try await account.createSession(
-    tokenId: tokenId,
-    secret: secret
-)
+    let user = try await account.createSession(
+        tokenId: tokenId,
+        secret: secret
+    )
+}
 ```
 
 ```client-android-kotlin
