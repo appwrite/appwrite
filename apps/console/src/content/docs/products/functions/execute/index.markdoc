@@ -607,10 +607,10 @@ Open the function's **Executions** tab and click **Create execution**.
 In the drawer, set the method, path, headers, and body of the request. Turn on **Async execution** to run it in the background, then click **Execute**.
 
 {% only_dark %}
-![Create project screen](/images/docs/functions/execution/dark/execute-function.avif)
+![Create execution drawer](/images/docs/functions/execution/dark/create-execution.avif)
 {% /only_dark %}
 {% only_light %}
-![Create project screen](/images/docs/functions/execution/execute-function.avif)
+![Create execution drawer](/images/docs/functions/execution/create-execution.avif)
 {% /only_light %}
 
 
