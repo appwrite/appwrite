@@ -297,7 +297,7 @@ async fn separate_personalizations_and_indexed_resend_failures() {
     let requests = requests.await.unwrap();
     let grid: Value = serde_json::from_str(&requests[0].1).unwrap();
     isolated(&grid["personalizations"]);
-    assert_eq!(grid["personalizations"][1]["headers"]["X-Test"], "one");
+    assert_eq!(grid["headers"]["X-Test"], "one");
     assert!(requests[1].0.starts_with("POST /emails/batch HTTP/1.1"));
     isolated(&serde_json::from_str(&requests[1].1).unwrap());
 }
