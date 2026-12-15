@@ -252,10 +252,12 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-runtimes",
  "bytes",
  "http-body-util",
  "serde_json",
  "tower",
+ "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
@@ -302,6 +304,13 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
 ]
 
 [[package]]
