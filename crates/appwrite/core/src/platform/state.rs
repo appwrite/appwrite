@@ -62,6 +62,8 @@ pub struct State {
     pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
+    /// The database connections each project's lists hold ([`crate::share`]).
+    pub shares: crate::share::Shares,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
@@ -161,6 +163,7 @@ impl State {
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
+        self.shares = crate::share::Shares::new(&*telemetry);
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -273,6 +276,7 @@ impl State {
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
+            shares: crate::share::Shares::new(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
