@@ -1,0 +1,234 @@
+//! Amazon SES v2 bulk templates and raw MIME messages.
+use async_trait::async_trait;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use php_std::json::{self, Flags};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use tokio::sync::Mutex;
+use utopia_cdn::aws::Signature;
+use utopia_client::Client;
+use utopia_smtp::{Address, Attachment, Message};
+
+use super::{content, outcome, public_client, report, validate_batch};
+use crate::{Mail, Recipient, SendOutcome, Transport, TransportError};
+
+const MAX_BYTES: usize = 10 * 1024 * 1024;
+
+/// Amazon SES sender for up to 50 primary recipients.
+pub struct SesTransport {
+    client: Client,
+    signer: Signature,
+    region: String,
+    ensured: Mutex<HashSet<String>>,
+}
+
+struct Reply {
+    status: u16,
+    body: Value,
+    kind: String,
+}
+
+impl Reply {
+    fn success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+    fn missing_template(&self) -> bool {
+        if !matches!(self.kind.as_str(), "NotFoundException" | "BadRequestException") {
+            return false;
+        }
+        let text = self
+            .body
+            .get("message")
+            .or_else(|| self.body.get("Message"))
+            .unwrap_or(&self.body)
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        text.contains("template") && (text.contains("does not exist") || text.contains("not found"))
+    }
+}
+
+fn rejected() -> TransportError {
+    TransportError::Rejected("Invalid SES request".into())
+}
+fn unknown() -> TransportError {
+    TransportError::Unconfirmed("SES delivery unconfirmed".into())
+}
+
+impl SesTransport {
+    /// Configure a regional endpoint, optionally using temporary credentials.
+    pub fn new(access: &str, secret: &str, region: &str, token: Option<&str>) -> Result<Self, TransportError> {
+        if region.is_empty() || !region.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') {
+            return Err(rejected());
+        }
+        Ok(Self {
+            client: public_client(),
+            region: region.into(),
+            signer: Signature::new(access, secret, token.filter(|t| !matches!(*t, "" | "0"))),
+            ensured: Mutex::default(),
+        })
+    }
+
+    /// Supply a single-attempt client for testing.
+    pub fn with_client(mut self, client: Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    async fn dispatch(&self, path: &str, payload: &Value) -> Result<Reply, TransportError> {
+        let host = format!("email.{}.amazonaws.com", self.region);
+        let bytes = json::to_vec(payload, Flags::NONE).map_err(|_| rejected())?;
+        let request = self
+            .client
+            .post(format!("https://{host}/v2/email/{path}"))
+            .header("host", host)
+            .header("user-agent", "Appwrite SES Message Sender")
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .body(bytes)
+            .build()
+            .map_err(|_| rejected())?;
+        let signed = self.signer.sign(request, "ses", &self.region, None).map_err(|_| rejected())?;
+        let reply = self.client.send(signed).await.map_err(|_| unknown())?;
+        let body: Value = serde_json::from_slice(reply.body())
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(reply.body()).into_owned()));
+        let kind = reply
+            .headers()
+            .get("x-amzn-errortype")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(':').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| body.get("__type").or_else(|| body.get("code"))?.as_str()?.rsplit('#').next())
+            .unwrap_or_default()
+            .to_owned();
+        Ok(Reply { status: reply.status().as_u16(), body, kind })
+    }
+
+    async fn ensure(&self, mail: &Mail, name: &str) -> Result<(), TransportError> {
+        let mut ensured = self.ensured.lock().await;
+        if ensured.contains(name) {
+            return Ok(());
+        }
+        let template = json!({"TemplateName":name,"TemplateContent":{
+            "Subject":mail.subject,(if mail.html.is_empty(){"Text"}else{"Html"}):content(mail)
+        }});
+        let reply = self.dispatch("templates", &template).await?;
+        if !reply.success() && reply.kind != "AlreadyExistsException" {
+            return Err(TransportError::Rejected("SES failed to create email template".into()));
+        }
+        ensured.insert(name.into());
+        Ok(())
+    }
+
+    async fn bulk(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        let mut hash = Sha256::new();
+        hash.update(mail.subject.as_bytes());
+        hash.update([0]);
+        hash.update(content(mail).as_bytes());
+        hash.update([0, if mail.html.is_empty() { b'0' } else { b'1' }]);
+        let name = format!("utopia-{}", &format!("{:x}", hash.finalize())[..57]);
+        let mut pending: Vec<_> = (0..mail.to.len()).collect();
+        let mut results: Vec<_> = mail.to.iter().map(|r| outcome(r, Some("SES rejected message"))).collect();
+        for attempt in 0..2 {
+            let entries:Vec<_>=pending.iter().map(|&i|{
+                let mut destination=json!({"ToAddresses":[mail.to[i].email]});
+                for (field,items) in [("CcAddresses",&mail.cc),("BccAddresses",&mail.bcc)]{
+                    if !items.is_empty(){destination[field]=json!(items.iter().map(Recipient::formatted).collect::<Vec<_>>());}
+                }
+                json!({"Destination":destination,"ReplacementEmailContent":{"ReplacementTemplate":{"ReplacementTemplateData":"{}"}}})
+            }).collect();
+            let mut body = json!({"FromEmailAddress":mail.from.formatted(),
+                "DefaultContent":{"Template":{"TemplateName":name,"TemplateData":"{}"}},
+                "BulkEmailEntries":entries});
+            if !mail.headers.is_empty() {
+                body["DefaultContent"]["Template"]["Headers"] =
+                    Value::Array(mail.headers.iter().map(|(k, v)| json!({"Name":k,"Value":v})).collect());
+            }
+            reply_to(mail, &mut body);
+            let reply = self.dispatch("outbound-bulk-emails", &body).await?;
+            if let Some(items) = reply.body["BulkEmailEntryResults"].as_array() {
+                let mut missing = Vec::new();
+                for (position, &i) in pending.iter().enumerate() {
+                    let item = items.get(position).ok_or_else(unknown)?;
+                    match item["Status"].as_str() {
+                        Some("SUCCESS") => results[i] = outcome(&mail.to[i], None),
+                        Some("TEMPLATE_NOT_FOUND" | "TEMPLATE_DOES_NOT_EXIST") => missing.push(i),
+                        Some("") | None => return Err(unknown()),
+                        Some(_) => {}
+                    }
+                }
+                // A mixed response must never replay successful destinations.
+                pending = missing;
+            } else if reply.success() {
+                return Err(unknown());
+            } else if !reply.missing_template() {
+                break;
+            }
+            if pending.is_empty() || attempt == 1 {
+                break;
+            }
+            self.ensure(mail, &name).await?;
+        }
+        Ok(report(results))
+    }
+
+    async fn raw(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        if mail.attachment_bytes() > MAX_BYTES {
+            return Err(rejected());
+        }
+        let mut results = Vec::new();
+        for recipient in &mail.to {
+            let mime = mime(mail, recipient).map_err(|_| rejected())?;
+            if mime.len() > MAX_BYTES {
+                return Err(TransportError::Rejected("MIME message exceeds SES limit".into()));
+            }
+            let mut payload = json!({"FromEmailAddress":mail.from.formatted(),
+                "Destination":{"ToAddresses":[recipient.email]},"Content":{"Raw":{"Data":STANDARD.encode(mime)}}});
+            reply_to(mail, &mut payload);
+            let reply = self.dispatch("outbound-emails", &payload).await?;
+            results.push(outcome(recipient, (!reply.success()).then_some("SES rejected message")));
+        }
+        Ok(report(results))
+    }
+}
+
+fn reply_to(mail: &Mail, body: &mut Value) {
+    if let Some(reply) = mail.effective_reply_to() {
+        body["ReplyToAddresses"] = json!([reply.formatted()]);
+    }
+}
+
+fn mime(mail: &Mail, to: &Recipient) -> utopia_smtp::Result<Vec<u8>> {
+    let address = |r: &Recipient| Address::new(&r.email, &r.name);
+    let mut builder = Message::builder(address(&mail.from)?)
+        .to(address(to)?)
+        .subject(&mail.subject)
+        .text(mail.plain_text())
+        .headers(mail.headers.clone());
+    if !mail.html.is_empty() {
+        builder = builder.html(&mail.html);
+    }
+    for cc in &mail.cc {
+        builder = builder.cc(address(cc)?);
+    }
+    if let Some(reply) = mail.effective_reply_to() {
+        builder = builder.reply_to(address(reply)?);
+    }
+    for file in &mail.attachments {
+        builder = builder.attachment(Attachment::new(file.content.clone(), &file.name, &file.content_type)?);
+    }
+    builder.build()?.to_bytes()
+}
+
+#[async_trait]
+impl Transport for SesTransport {
+    fn name(&self) -> &'static str {
+        "ses"
+    }
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        validate_batch(mail, 50)?;
+        if mail.attachments.is_empty() { self.bulk(mail).await } else { self.raw(mail).await }
+    }
+}
