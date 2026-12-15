@@ -25,6 +25,7 @@ use super::hook::{join as join_hook, permission, tenant};
 use super::{Engine, Sql};
 use crate::adapter::{Adapter, Find};
 use crate::builder::SqlBuilder;
+use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::database;
 use crate::document::{self, Document};
@@ -314,7 +315,7 @@ impl Sql {
             mut cursor,
             cursor_direction,
             for_permission,
-            for_update: _,
+            for_update,
         } = options;
         let name = self.filter(collection.id());
         let authorization = self.authorization();
@@ -331,6 +332,7 @@ impl Sql {
             && order_attributes[0] == document::SEQUENCE
             && order_types.first().is_none_or(|t| *t == OrderDirection::Asc)
             && cursor_direction == CursorDirection::After
+            && !for_update
         {
             return self.find_page_fast(&name, alias, limit, offset).await;
         }
@@ -347,6 +349,12 @@ impl Sql {
             has_preserving_outer_join,
             emulates_full_outer_join,
         } = self.plan(collection, queries)?;
+
+        if for_update && (has_joins || has_aggregation || has_distinct) {
+            return Err(Error::query(
+                "Cannot lock documents for update when join, aggregate or distinct queries are present",
+            ));
+        }
 
         if !joins.is_empty() {
             (order_attributes, cursor) = self.qualify_joined_orders(order_attributes, cursor, collection, &joins)?;
@@ -545,7 +553,13 @@ impl Sql {
                 false,
                 &join_aliases,
             )?;
-            let deferred = vector_queries.is_empty()
+            if for_update && self.supports(Capability::UpdateLock) {
+                crate::each_builder!(&mut builder, b => {
+                    b.for_update();
+                });
+            }
+            let deferred = !for_update
+                && vector_queries.is_empty()
                 && adapter_filter_queries.is_empty()
                 && self.defers_page(&queries, &order_attributes, &order_types, limit, offset);
             if deferred {
