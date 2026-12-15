@@ -435,6 +435,11 @@ impl Adapter for Memory {
         Ok(true)
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+        let ctx = self.ctx();
+        Ok(self.store().shared_indexes(&ctx, collection, &owner.unwrap_or(Value::Null)))
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         let ctx = self.ctx();
         self.store().rename_index(&ctx, collection, old, new)

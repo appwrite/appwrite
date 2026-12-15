@@ -6,18 +6,22 @@
 //! `createRelationship`, `updateRelationship`, `deleteRelationship` (with
 //! `registerRelationshipField`, `renameDocumentField`, `dropDocumentField`,
 //! `resolveJunctionCollection`), `renameIndex`, `createIndex`,
-//! `deleteIndex`, `getSizeOfCollection`, `attributeEntry`, `indexEntry`.
+//! `deleteIndex`, `getSharedIndexes`, `getSizeOfCollection`,
+//! `attributeEntry`, `indexEntry`.
 
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::store::{self, k, key_of, key_value, s};
 use super::{Ctx, Store, filter};
+use crate::adapter::index_keys;
 use crate::attribute::Attribute;
+use crate::collection;
 use crate::database::METADATA;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::relationship::{Relationship, RelationshipSide, RelationshipType, Update};
+use crate::storage;
 use crate::value::{Array, ArrayKey, Str, Value};
 
 /// The five tables of the store a collection has an entry in, by position
@@ -833,6 +837,28 @@ impl Store {
                 store::set(&mut s.hashes, &hash_path, h);
             }
         });
+    }
+
+    /// `getSharedIndexes($collection, $owner)`: the keys the definitions of
+    /// the collection, its id matched case-insensitively, list when a
+    /// tenant not identical to `owner` holds them.
+    pub(crate) fn shared_indexes(&self, ctx: &Ctx, collection: &str, owner: &Value) -> Vec<String> {
+        if !ctx.shared {
+            return Vec::new();
+        }
+        let Some(rows) = store::get_array(&self.data, &[Self::key(ctx, METADATA), k("documents")]) else {
+            return Vec::new();
+        };
+        let mut keys = Vec::new();
+        for row in rows.values() {
+            let Value::Array(row) = row else { continue };
+            let Some(Value::Str(uid)) = row.get_str(storage::UID) else { continue };
+            let tenant = row.get_str(storage::TENANT).unwrap_or(&Value::Null);
+            if !tenant.strict_eq(owner) && uid.as_bytes().eq_ignore_ascii_case(collection.as_bytes()) {
+                keys.extend(index_keys(row.get_str(collection::INDEXES).unwrap_or(&Value::Null)));
+            }
+        }
+        keys
     }
 
     /// `getSizeOfCollection($collection)`: `strlen(serialize($this->data[$key]))`.

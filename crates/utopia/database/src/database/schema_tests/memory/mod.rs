@@ -8,6 +8,7 @@ mod collections;
 mod definitions;
 mod indexes;
 mod relationships;
+mod shared_indexes;
 mod types;
 
 use std::sync::Arc;
