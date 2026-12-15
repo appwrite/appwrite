@@ -153,6 +153,7 @@ impl Job {
         let encoded = php_std::json::to_string(&Value::Object(stages), Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "{}".to_owned());
         let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
+        Databases::scope(&db, &self.scope);
         let project = self.project.clone();
         let state = self.state.clone();
         let lock_key = format!("lock:platform:{}:onboarding", project.sequence);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react'
 import {
   useParams,
   useNavigate,
@@ -136,11 +136,11 @@ export function View() {
 
   const isFunctionsIndex =
     location.pathname.replace(/\/$/, '') === `/projects/${projectId}/functions`
-  const defaultFunctionsSort = {
-    sortBy: FUNCTIONS_DEFAULT_SORT_BY,
-    sortOrder: FUNCTIONS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
-  }
   const functionsListParams = useMemo(() => {
+    const defaultFunctionsSort = {
+      sortBy: FUNCTIONS_DEFAULT_SORT_BY,
+      sortOrder: FUNCTIONS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
+    }
     if (!isFunctionsIndex || typeof search !== 'object') return null
     const url = urlFromRouterLocation(location, window.location.origin)
     const parsed =
@@ -178,7 +178,7 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isFunctionsIndex, search, location.pathname, location.search, projectId])
+  }, [isFunctionsIndex, search, location])
 
   const urlPage = functionsListParams?.page ?? 1
   const urlLimit = functionsListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
@@ -248,6 +248,52 @@ export function View() {
     filterQueryString,
   ])
 
+  const navigateToFunctionsList = useCallback(
+    (params: FunctionsListSearch) => {
+      const hasQueryKey = 'query' in params
+      const hasSearchKey = 'search' in params
+      const hasSortKey = 'sort' in params
+      navigate({
+        to: '/projects/$projectId/functions',
+        params: { projectId: projectId! },
+        search: (prev: Record<string, unknown>) => {
+          const built = buildListSearchParams({
+            search: hasSearchKey ? params.search : (urlSearch ?? undefined),
+            query: hasQueryKey ? params.query : filterQueryString || undefined,
+            page: params.page ?? 1,
+            limit: params.limit ?? urlLimit,
+            sort: hasSortKey
+              ? params.sort
+              : urlSortBy !== FUNCTIONS_DEFAULT_SORT_BY ||
+                  urlSortOrder !== FUNCTIONS_DEFAULT_SORT_ORDER
+                ? encodeSort(urlSortBy, urlSortOrder)
+                : undefined,
+          })
+          const next = { ...prev, ...built }
+          if (params.page === 1) delete next.page
+          if (hasQueryKey && params.query === undefined) delete next.query
+          if (
+            hasSearchKey &&
+            (params.search === undefined || params.search === '')
+          )
+            delete next.search
+          if (hasSortKey && params.sort === undefined) delete next.sort
+          return next
+        },
+        replace: true,
+      })
+    },
+    [
+      navigate,
+      projectId,
+      urlSearch,
+      filterQueryString,
+      urlLimit,
+      urlSortBy,
+      urlSortOrder,
+    ],
+  )
+
   useEffect(() => {
     if (!isFunctionsIndex) return
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -255,32 +301,12 @@ export function View() {
       const trimmed = searchInput.trim()
       if (trimmed === (urlSearch ?? '')) return
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
-      navigateToFunctionsList({
-        search: trimmed || undefined,
-        query: filterQueryString || undefined,
-        page: 1,
-        limit: urlLimit,
-        sort:
-          urlSortBy !== FUNCTIONS_DEFAULT_SORT_BY ||
-          urlSortOrder !== FUNCTIONS_DEFAULT_SORT_ORDER
-            ? encodeSort(urlSortBy, urlSortOrder)
-            : undefined,
-      })
+      navigateToFunctionsList({ search: trimmed || undefined, page: 1 })
     }, 300)
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-  }, [
-    searchInput,
-    projectId,
-    navigate,
-    urlSearch,
-    urlLimit,
-    urlSortBy,
-    urlSortOrder,
-    filterQueryString,
-    isFunctionsIndex,
-  ])
+  }, [isFunctionsIndex, searchInput, urlSearch, navigateToFunctionsList])
 
   // Fetch data for the requested page (triggers load when user changes page)
   const {
@@ -432,41 +458,6 @@ export function View() {
           : undefined,
     })
     setFiltersOpen(false)
-  }
-
-  const navigateToFunctionsList = (params: FunctionsListSearch) => {
-    const hasQueryKey = 'query' in params
-    const hasSearchKey = 'search' in params
-    const hasSortKey = 'sort' in params
-    navigate({
-      to: '/projects/$projectId/functions',
-      params: { projectId: projectId! },
-      search: (prev: Record<string, unknown>) => {
-        const built = buildListSearchParams({
-          search: hasSearchKey ? params.search : (urlSearch ?? undefined),
-          query: hasQueryKey ? params.query : filterQueryString || undefined,
-          page: params.page ?? 1,
-          limit: params.limit ?? urlLimit,
-          sort: hasSortKey
-            ? params.sort
-            : urlSortBy !== FUNCTIONS_DEFAULT_SORT_BY ||
-                urlSortOrder !== FUNCTIONS_DEFAULT_SORT_ORDER
-              ? encodeSort(urlSortBy, urlSortOrder)
-              : undefined,
-        })
-        const next = { ...prev, ...built }
-        if (params.page === 1) delete next.page
-        if (hasQueryKey && params.query === undefined) delete next.query
-        if (
-          hasSearchKey &&
-          (params.search === undefined || params.search === '')
-        )
-          delete next.search
-        if (hasSortKey && params.sort === undefined) delete next.sort
-        return next
-      },
-      replace: true,
-    })
   }
 
   const showLoading = displayedLoading && functions.length === 0
