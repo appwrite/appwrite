@@ -283,8 +283,8 @@ class Notifications extends Action
         // Expand the body's placeholders once, so values are inserted literally
         if (!empty($body)) {
             $bodyContent = Template::fromString($body);
-            foreach ($variables as $key => $value) {
-                $bodyContent->setParam('{{' . $key . '}}', $value);
+            foreach (self::unlinked($body, $variables) as $key => $value) {
+                $bodyContent->setParam('{{' . $key . '}}', $value, escapeHtml: false);
             }
             foreach ($this->richTextParams as $key => $value) {
                 $bodyContent->setParam('{{' . $key . '}}', $value, escapeHtml: false);
@@ -301,10 +301,11 @@ class Notifications extends Action
             $bodyTemplate = __DIR__ . '/../../../../app/config/locale/templates/email-base.tpl';
         }
 
+        $params = self::unlinked((string) \file_get_contents($bodyTemplate), $variables);
         $bodyTemplate = Template::fromFile($bodyTemplate);
         $bodyTemplate->setParam('{{body}}', $body, escapeHtml: false);
-        foreach ($variables as $key => $value) {
-            $bodyTemplate->setParam('{{' . $key . '}}', $value);
+        foreach ($params as $key => $value) {
+            $bodyTemplate->setParam('{{' . $key . '}}', $value, escapeHtml: false);
         }
         foreach ($this->richTextParams as $key => $value) {
             $bodyTemplate->setParam('{{' . $key . '}}', $value, escapeHtml: false);
@@ -969,6 +970,34 @@ class Notifications extends Action
                 throw new Exception('Missing notification ' . $key);
             }
         }
+    }
+
+    /**
+     * Escapes the variables for an email's markup. A name is free text a stranger can set, and a mail
+     * client links any address it finds in text, so "." and ":" each go in an element of their own: the
+     * text reads and copies the same, and no stretch of it is an address. A value the markup places in
+     * a tag or a style sheet is left whole, as is the redirect that older custom templates print bare.
+     *
+     * @param array<string, mixed> $variables
+     * @return array<string, mixed>
+     */
+    private static function unlinked(string $markup, array $variables): array
+    {
+        \preg_match_all('/<style.*?<\/style>|<[^<>]+>/s', $markup, $tags);
+        $tags = \implode('', $tags[0]);
+
+        foreach ($variables as $key => $value) {
+            if (!\is_string($value)) {
+                continue;
+            }
+            $value = \htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+            if ($key !== 'redirect' && !\str_contains($tags, '{{' . $key . '}}')) {
+                $value = \strtr($value, ['.' => '<span>.</span>', ':' => '<span>:</span>']);
+            }
+            $variables[$key] = $value;
+        }
+
+        return $variables;
     }
 
     private static function renderText(string $value, array $params): string
