@@ -128,7 +128,6 @@ enum Undo {
     Index { collection: String, index: Index, types: Vec<(String, ColumnType)> },
 }
 
-/// `$renames[$from] = $to`.
 fn assign(renames: &mut Renames, from: &str, to: &str) {
     match renames.iter_mut().find(|(original, _)| original == from) {
         Some(entry) => entry.1 = to.to_owned(),
@@ -136,8 +135,7 @@ fn assign(renames: &mut Renames, from: &str, to: &str) {
     }
 }
 
-/// `$renames[$collection]`, added empty when missing.
-fn renamed_in<'a>(renames: &'a mut Vec<(String, Renames)>, collection: &str) -> &'a mut Renames {
+fn entry<'a>(renames: &'a mut Vec<(String, Renames)>, collection: &str) -> &'a mut Renames {
     let position = match renames.iter().position(|(id, _)| id == collection) {
         Some(position) => position,
         None => {
@@ -607,8 +605,6 @@ impl Mongo {
         })
     }
 
-    /// The metadata collection (`new Document([Document::ID =>
-    /// Database::METADATA])`).
     fn metadata_collection() -> Result<Collection> {
         Collection::from_document(&Document::from_pairs([(crate::document::ID, text(database::METADATA))])?)
     }
@@ -810,12 +806,12 @@ impl Mongo {
                 if (two_way || side == RelationshipSide::Parent)
                     && let Some(new) = new_key
                 {
-                    assign(renamed_in(&mut renames, collection), &key, new);
+                    assign(entry(&mut renames, collection), &key, new);
                 }
                 if (two_way || side == RelationshipSide::Child)
                     && let Some(new) = new_two_way_key
                 {
-                    assign(renamed_in(&mut renames, related), &two_way_key, new);
+                    assign(entry(&mut renames, related), &two_way_key, new);
                 }
             }
             RelationshipType::OneToMany | RelationshipType::ManyToOne => {
@@ -825,10 +821,10 @@ impl Mongo {
                 };
                 if side == related_side {
                     if let Some(new) = new_two_way_key {
-                        assign(renamed_in(&mut renames, related), &two_way_key, new);
+                        assign(entry(&mut renames, related), &two_way_key, new);
                     }
                 } else if let Some(new) = new_key {
-                    assign(renamed_in(&mut renames, collection), &key, new);
+                    assign(entry(&mut renames, collection), &key, new);
                 }
             }
             RelationshipType::ManyToMany => {
@@ -968,7 +964,6 @@ impl Mongo {
         .with_previous(error)
     }
 
-    /// Runs one compensating action of the undo log.
     async fn compensate(&self, action: &Undo) -> Result<()> {
         match action {
             Undo::Field { name, original, renamed, owner } => {
