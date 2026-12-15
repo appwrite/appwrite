@@ -30,7 +30,7 @@ static NO_PLAN: CustomType =
 static SERVED: CustomType =
     CustomType { name: "environment_served", code: 409, description: "The environment was served.", publish: true };
 
-/// What signs ephemeral keys (`_APP_OPENSSL_KEY_V1`) in these tests.
+/// What signs ephemeral keys (`_APP_SIGNING_KEY_V1`) in these tests.
 const OPENSSL_KEY: &str = "hooks-test-openssl-key";
 static REACHED: CustomType =
     CustomType { name: "reached", code: 409, description: "The request reached init.", publish: true };
