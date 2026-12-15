@@ -57,7 +57,8 @@ async fn shadow_database_reads_write_nothing() {
     assert_eq!(remote.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
     // A path with no route keeps its 404, named as one Rust has no port of.
     let unrouted = get(&shadowed, "/v1/databases/legacy/collections/books/documents/b1/logs", &[ADA]).await;
-    assert_eq!((unrouted.status, unrouted.kind()), (404, "general_route_not_found"), "{}", unrouted.raw);
+    assert_eq!(unrouted.status, 404, "{}", unrouted.raw);
+    assert!(unrouted.raw.contains("<span class='type'>general_route_not_found</span>"), "{}", unrouted.raw);
     assert_eq!(unrouted.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
     settle().await;
     assert_eq!(rows(&seeded).await, before, "a shadow read changed the databases");
@@ -85,14 +86,25 @@ async fn shadow_database_reads_write_nothing() {
 
 /// The writes a shadow process may run as dry runs (`Labels::dry_run`): from the current state,
 /// each answers as the live write then does and reports the document it would write, and
-/// nothing is written.
+/// nothing is written. An operator is applied in the answer and in the document reported, which
+/// also holds the fields the write leaves alone. An upsert answers as live, for a new document and
+/// for a stored one.
 #[utopia_async::test]
 async fn shadow_database_writes_run_dry() {
     let pools = pools("shadow-writes").await;
     let seeded = seed(&pools).await;
     let before = rows(&seeded).await;
     let key = key(&["documents.read", "documents.write", "rows.write"]);
-    let writes: [(&str, &str, serde_json::Value, u16, &str); 4] = [
+    let operator = |method: &str, values| serde_json::json!({"method": method, "values": values}).to_string();
+    let operators = serde_json::json!({"data": {
+        "pages": operator("increment", serde_json::json!([1.5])),
+        "price": operator("multiply", serde_json::json!([3, 20])),
+        "available": operator("toggle", serde_json::json!([])),
+        "tags": operator("arrayAppend", serde_json::json!(["new"])),
+    }});
+    let operated = serde_json::json!([414, 9.5, false, ["novel", "classic", "new"]]);
+    let fields = |row: &serde_json::Value| ["pages", "price", "available", "tags"].map(|key| row[key].clone());
+    let writes: [(&str, &str, serde_json::Value, u16, &str); 8] = [
         (
             "POST",
             "/v1/databases/legacy/collections/books/documents",
@@ -107,6 +119,22 @@ async fn shadow_database_writes_run_dry() {
             200,
             "update",
         ),
+        ("PATCH", "/v1/databases/legacy/collections/books/documents/b1", operators.clone(), 200, "update"),
+        (
+            "PATCH",
+            "/v1/databases/legacy/collections/authors/documents/a2",
+            serde_json::json!({"data": {"name": "Somebody"}}),
+            200,
+            "update",
+        ),
+        ("PUT", "/v1/databases/legacy/collections/books/documents/b2", operators.clone(), 200, "update"),
+        (
+            "PUT",
+            "/v1/databases/legacy/collections/books/documents/b8",
+            serde_json::json!({"data": {"title": "Ulysses", "pages": operator("increment", serde_json::json!([5]))}}),
+            200,
+            "create",
+        ),
         ("DELETE", "/v1/databases/legacy/collections/books/documents/b2", serde_json::json!({}), 204, "delete"),
         (
             "PATCH",
@@ -116,6 +144,15 @@ async fn shadow_database_writes_run_dry() {
             "update",
         ),
     ];
+
+    let settled = |row: &serde_json::Value| {
+        let mut row = row.clone();
+        for key in ["$sequence", "$createdAt", "$updatedAt"] {
+            assert!(row.as_object_mut().unwrap().remove(key).is_some(), "{key}: {row}");
+        }
+        row
+    };
+    let mut upserted = Vec::new();
 
     let commands = Commands::default();
     let cache = Arc::new(CountingCache::default());
@@ -134,6 +171,18 @@ async fn shadow_database_writes_run_dry() {
         assert_eq!(answer.body["status"], *status, "{method} {target}: {}", answer.raw);
         let database = answer.body["effects"]["database"].as_array().cloned().unwrap_or_default();
         assert!(database.iter().any(|write| write["op"] == *op), "{method} {target}: {}", answer.raw);
+        if *method == "PATCH" && *body == operators {
+            assert_eq!(serde_json::json!(fields(&answer.body["body"])), operated, "{}", answer.raw);
+            let stored = database.iter().find(|write| write["op"] == *op).unwrap();
+            assert_eq!(serde_json::json!(fields(&stored["document"])), operated, "{}", answer.raw);
+        }
+        if *method == "PUT" {
+            upserted.push(settled(&answer.body["body"]));
+        }
+        if target.ends_with("/a2") {
+            let stored = database.iter().find(|write| write["op"] == *op).unwrap();
+            assert_eq!(stored["document"].get("publisher"), Some(&serde_json::Value::Null), "{}", answer.raw);
+        }
     }
     settle().await;
     assert_eq!(rows(&seeded).await, before, "a dry run changed the databases");
@@ -142,9 +191,16 @@ async fn shadow_database_writes_run_dry() {
 
     // Live: the writes are made.
     let live = platform(&pools, Arc::new(CountingCache::default()), fake_redis(Commands::default()), None).await;
+    let mut upserted = upserted.into_iter();
     for (method, target, body, status, _) in &writes {
         let answer = support::send_json(&live, method, target, &[("x-appwrite-key", &key)], Some(body)).await;
         assert_eq!(answer.status, *status, "{method} {target}: {}", answer.raw);
+        if *method == "PATCH" && *body == operators {
+            assert_eq!(serde_json::json!(fields(&answer.body)), operated, "{}", answer.raw);
+        }
+        if *method == "PUT" {
+            assert_eq!(upserted.next(), Some(settled(&answer.body)), "{method} {target}");
+        }
     }
     assert_ne!(rows(&seeded).await, before, "the live writes changed nothing");
     remove_databases("shadow-writes");

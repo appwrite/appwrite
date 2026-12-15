@@ -25,7 +25,7 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
-use crate::shadow::{DryRun, Outcome};
+use crate::shadow::{DryRun, Outcome, WriteResult};
 use crate::telemetry::{Matched, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
@@ -87,7 +87,14 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    serve(platform, request, route, params).await
+    let write = !crate::shadow::serves(request.method());
+    let path = route.path;
+    let response = serve(platform, request, route, params).await;
+    if write {
+        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
+        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+    }
+    response
 }
 
 /// A preflight on another host than the platform's (PHP: `Http::options()`, which runs `router()`
@@ -154,6 +161,11 @@ fn refusal(state: &super::State, error: &crate::Error) -> Response {
 pub(super) struct Pending {
     run: Arc<DryRun>,
     body: bytes::Bytes,
+    results: utopia_telemetry::Counter,
+    route: &'static str,
+    /// The error type answered, if any: [`super::layers::TelemetryLayer`] takes it from the
+    /// response before [`finish_dry_run`] runs.
+    error: &'static str,
 }
 
 /// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
@@ -165,9 +177,11 @@ async fn dry_run(
     route: Arc<Route>,
     params: Vec<(String, String)>,
 ) -> Response {
+    let (results, path) = (platform.state.dry_run_results.clone(), route.path);
     let mut response = run.scope(serve(platform, request, route, params)).await;
     let body = response.staged().cloned().unwrap_or_default();
-    response.extensions_mut().insert(Pending { run, body });
+    let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
+    response.extensions_mut().insert(Pending { run, body, results, route: path, error });
     response
 }
 
@@ -176,9 +190,21 @@ async fn dry_run(
 /// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
 /// (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
-    let Some(Pending { run, body }) = response.extensions_mut().remove::<Pending>() else {
+    let Some(Pending { run, body, results, route, error }) = response.extensions_mut().remove::<Pending>() else {
         return response;
     };
+    let status = response.status().as_u16();
+    let result = WriteResult::of(status, response.has_header(unported::HEADER));
+    results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(route))]);
+    tracing::info!(
+        metric = "rust_shadow_dry_run_result",
+        result = result.name(),
+        route,
+        status,
+        error,
+        mode = run.mode().as_str(),
+        "shadow dry run ended"
+    );
     if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
         run.scope(job.capture(&run, response.size())).await;
     }
@@ -207,7 +233,11 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
+    let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
     let mut context = Context::new(state.clone(), request, route, params);
+    if unmatched {
+        context.error_view = Some(Vec::new());
+    }
     // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
     // scope polls it, and the hooks' and action's futures are large.
     let result = utopia_cache::ReadAhead::scope(Box::pin(
@@ -215,6 +245,9 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Every init hook is bound to a group (`api`, `web`, ...): a route
             // outside them (the OAuth2 callbacks) runs its action alone.
             if context.route.has_group(Group::Api) {
+                if let Some(check) = context.route.labels.before_auth {
+                    check(&mut context)?;
+                }
                 authenticate(&mut context).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
@@ -260,7 +293,15 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
     };
+    let stage = if result.is_err() && state.http.list_timeouts_enabled() {
+        context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
+    } else {
+        None
+    };
     let mut response = finalize(context, result);
+    if let Some(stage) = stage {
+        response.extensions_mut().insert(stage);
+    }
     response.extensions_mut().insert(matched);
     response
 }

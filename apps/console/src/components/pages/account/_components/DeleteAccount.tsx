@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useMutation,
   useQueries,
@@ -125,12 +125,13 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     organizationsQuery.isError ||
     ownerQueries.some((query) => query.isError || !query.data)
   const ownershipKnown = !checkingOwnership && !ownershipFailed
-  const checkOwnership = () => {
-    void organizationsQuery.refetch()
+  const { refetch: refetchOrganizations } = organizationsQuery
+  const checkOwnership = useCallback(() => {
+    void refetchOrganizations()
     void queryClient.invalidateQueries({
       queryKey: ['organization', 'owners'],
     })
-  }
+  }, [queryClient, refetchOrganizations])
   const onlyOwnerOf = ownership.filter((entry) => entry.onlyOwner)
   const blocking = onlyOwnerOf.filter((entry) => entry.paying)
 
@@ -155,8 +156,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     setConfirmation('')
     setError(null)
     checkOwnership()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [open, checkOwnership])
 
   const deleteMutation = useMutation({
     mutationFn: async () => {

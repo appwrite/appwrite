@@ -72,28 +72,19 @@ export const jaCatalog: EnCatalog = {
       accountMenu: {
         ...enCatalog.app.header.accountMenu,
         user: 'ユーザー',
-        account: 'アカウント',
-        projects: 'プロジェクト',
-        domains: 'ドメイン',
+        goToConsole: 'コンソールへ移動',
         memberSince: '登録日',
-        accountStatus: 'アカウントステータス',
         accountId: 'アカウント ID',
         copyAccountId: 'アカウント ID をコピー',
         copied: 'コピーしました',
-        active: '有効',
-        inactive: '無効',
         twoFactorEnabled: '2FA 有効',
         twoFactorDisabled: '2FA 無効',
         passwordBreached: 'パスワード漏洩あり',
-        console: 'コンソール',
         home: 'ホーム',
         docs: 'ドキュメント',
         changelog: '変更履歴',
         admin: '管理',
-        explorer: 'Explorer',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'ダッシュボード',
         impersonate: 'なりすまし',
         hideHolidayDecorations: 'ホリデー装飾を非表示',
       },
@@ -306,10 +297,27 @@ export const jaCatalog: EnCatalog = {
       ...enCatalog.website.home,
       seoDescription:
         'Appwrite は、認証、データベース、ストレージ、Functions、メッセージング、サイトを備えたオープンソースの開発者向けプラットフォームです。エージェントと開発者のためのオープンソースクラウド。', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'TablesDB で JOIN と集計',
       heroTitleLineOne: 'エージェント＆開発者のための',
       heroTitleLineTwo: 'オープンソースクラウド',
+      heroTitleVariants: {
+        team: { lineOne: '数百人のチームのように', lineTwo: '開発しよう' },
+        backend: {
+          lineOne: 'あらゆるアプリのための',
+          lineTwo: 'バックエンドとホスティング',
+        },
+        agent: {
+          lineOne: 'AI エージェントが作ったものを',
+          lineTwo: 'そのままリリース',
+        },
+        factory: {
+          lineOne: 'あなたのソフトウェア工場は',
+          lineTwo: 'ここから始まる',
+        },
+        'open-factory': {
+          lineOne: 'オープンソースの',
+          lineTwo: 'ソフトウェア工場',
+        },
+      },
       heroDescriptionLineOne:
         'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
       heroDescriptionLineTwo:

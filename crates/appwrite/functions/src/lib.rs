@@ -10,6 +10,7 @@
 //! The writes, the downloads, the builds and everything that calls an executor stay on PHP. What
 //! a ported route serves that this port does not is refused as not implemented, naming one of
 //! [`unported::Unported`]'s reasons.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -35,26 +36,21 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "functions",
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }
 
 mod http;
 /// The response models, which Sites shares.
-pub mod model;
 pub mod unported;
 
 impl Module for Functions {

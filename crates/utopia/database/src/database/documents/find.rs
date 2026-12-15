@@ -531,7 +531,10 @@ impl Database {
 
     /// The queries the adapter reads for `aggregate()` and `find()`, and for
     /// `count()` and `sum()` over the same rows (`readQueries()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn read_queries(
         &self,
         collection: &Collection,
@@ -1397,7 +1400,10 @@ fn tie_break_direction(
 /// none: the index answers only the distance.
 ///
 /// Fails as [`tie_break_direction`] does.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 pub(crate) fn add_tie_breaks(
     collection: &Collection,
     mut order_attributes: Vec<String>,

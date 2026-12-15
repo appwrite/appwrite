@@ -103,18 +103,13 @@ export async function fetchDatabaseSchema(
     if (batch.length < SCHEMA_TABLES_PAGE_SIZE) break
   }
 
-  const isCollection =
-    kind === DatabaseType.Documentsdb || kind === DatabaseType.Vectorsdb
-
   // Each listed table carries its columns and indexes: no per-table requests.
-  const tables: TableSchema[] = listedTables.map(
-    (table: Record<string, unknown>) => {
-      const tableId = String(table.$id ?? '')
-      const listedColumns = isCollection
-        ? mapCollectionAttributesToColumnLike(
-            table.attributes as unknown[] | undefined,
-          )
-        : ((table.columns as unknown[] | undefined) ?? [])
+  const tables: TableSchema[] = listedTables.map((table) => {
+    const tableId = String(table.$id ?? '')
+    const listedColumns =
+      'attributes' in table
+        ? mapCollectionAttributesToColumnLike(table.attributes)
+        : table.columns ?? []
       const listedIndexes =
         (table.indexes as Record<string, unknown>[] | undefined) ?? []
 
@@ -431,14 +426,13 @@ function escapeXml(text: string): string {
 }
 
 /**
- * Generates deep link URL for opening schema in Cursor IDE
- * Based on: https://cursor.com/docs/integrations/deeplinks
+ * Deep link that opens the schema in a new Grok Build chat. Grok Build
+ * (Cursor until Nov 30, 2026) still registers Cursor's `cursor://` scheme.
  */
-export function getCursorDeepLink(schema: DatabaseSchema): string {
+export function getGrokBuildDeepLink(schema: DatabaseSchema): string {
   const json = formatSchemaAsJSON(schema)
   const prompt = `Here is my database schema:\n\n${json}\n\nHelp me understand and work with this database structure.`
   const encoded = encodeURIComponent(prompt)
-  // Cursor uses app protocol: cursor://anysphere.cursor-deeplink/prompt?text=...
   return `cursor://anysphere.cursor-deeplink/prompt?text=${encoded}`
 }
 

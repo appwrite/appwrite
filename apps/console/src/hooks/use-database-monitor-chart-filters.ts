@@ -11,10 +11,8 @@ import {
   getStableMonitorChartDateRange,
   normalizeUsageDateRangeSelection,
 } from '@/lib/usage/usage-date-range'
-import {
-  findMatchingUsageDateRangePreset,
-  getUsageDateRangePresetByValue,
-} from '@/lib/usage/usage-date-range-presets'
+import { findMatchingUsageDateRangePreset } from '@/lib/usage/usage-date-range-presets'
+import { useRollingDateRange } from './use-rolling-date-range'
 
 const DEFAULT_MONITOR_PRESET_ID = '1h'
 
@@ -32,7 +30,6 @@ export type DatabaseMonitorChartFilters = {
 export function useDatabaseMonitorChartFilters(
   plan?: UsageChartIntervalPlan,
 ): DatabaseMonitorChartFilters {
-  const [rollingRangeNonce, setRollingRangeNonce] = useState(0)
   const [dateRangePresetId, setDateRangePresetId] = useState<string | null>(
     DEFAULT_MONITOR_PRESET_ID,
   )
@@ -46,11 +43,10 @@ export function useDatabaseMonitorChartFilters(
     [plan],
   )
 
+  const { rollingDateRange, refreshRollingDateRange } =
+    useRollingDateRange(dateRangePresetId)
   const dateRange = useMemo(() => {
-    if (dateRangePresetId) {
-      const preset = getUsageDateRangePresetByValue(dateRangePresetId)
-      if (preset) return preset.getRange()
-    }
+    if (rollingDateRange) return rollingDateRange
     if (customDateRange?.from) {
       return {
         from: customDateRange.from,
@@ -58,23 +54,19 @@ export function useDatabaseMonitorChartFilters(
       }
     }
     return getStableMonitorChartDateRange()
-  }, [customDateRange, dateRangePresetId, rollingRangeNonce])
+  }, [customDateRange, rollingDateRange])
 
   const resolvedChartInterval = useMemo(
     () => resolveUsageChartIntervalForRange(chartInterval, dateRange, plan),
     [chartInterval, dateRange, plan],
   )
 
-  const refreshRollingDateRange = useCallback(() => {
-    setRollingRangeNonce((nonce) => nonce + 1)
-  }, [])
-
   const reset = useCallback(() => {
     setDateRangePresetId(DEFAULT_MONITOR_PRESET_ID)
     setCustomDateRange(null)
     setChartIntervalState(DEFAULT_MONITOR_CHART_INTERVAL)
-    setRollingRangeNonce(0)
-  }, [])
+    refreshRollingDateRange()
+  }, [refreshRollingDateRange])
 
   const setDateRange = useCallback(
     (nextDateRange: DateRange | undefined) => {

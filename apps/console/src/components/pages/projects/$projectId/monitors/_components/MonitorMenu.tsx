@@ -55,7 +55,7 @@ export function MonitorMenu({
   const { features } = useConsoleProfile()
   const { project } = useProject(projectId)
   const { access } = useOrganizationScopes(project?.teamId)
-  const allowed = Boolean(features.alerts) && canWriteMonitors(access, features)
+  const allowed = canWriteMonitors(access, features)
   const [menuOpen, setMenuOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [initial, setInitial] = useState<Partial<RuleForm>>()
@@ -111,9 +111,10 @@ export function MonitorMenu({
             variant="outline"
             size="sm"
             className="h-8 gap-1.5 text-[13px]"
+            aria-label={t('Monitor')}
           >
             <Gauge className="h-3.5 w-3.5" />
-            {t('Monitor')}
+            <span className="hidden sm:inline">{t('Monitor')}</span>
             <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>

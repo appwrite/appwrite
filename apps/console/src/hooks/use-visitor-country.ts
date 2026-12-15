@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  loadDebugOverrides,
+  readMockLocaleCountryOverride,
   subscribeToDebugOverrides,
 } from '@/lib/debug-overrides'
 import {
@@ -34,24 +34,26 @@ export function readRequestVisitorCountry(): string | null {
 }
 
 function useMockVisitorCountry(): string | null {
-  const [allowDomStorage, setAllowDomStorage] = useState(false)
+  const [mockCountry, setMockCountry] = useState<string | null>(() =>
+    readMockLocaleCountryCookie(),
+  )
 
   useEffect(() => {
-    setAllowDomStorage(true)
-    const bumpAllow = () => setAllowDomStorage(true)
-    const unsubStore = subscribeStoredVisitorCountry(bumpAllow)
-    const unsubDebug = subscribeToDebugOverrides(() => {
-      setAllowDomStorage(true)
-    })
+    const sync = () => {
+      const next =
+        readMockLocaleCountryOverride() ?? readMockLocaleCountryCookie()
+      setMockCountry((prev) => (prev === next ? prev : next))
+    }
+    sync()
+    const unsubStore = subscribeStoredVisitorCountry(sync)
+    const unsubDebug = subscribeToDebugOverrides(sync)
     return () => {
       unsubStore()
       unsubDebug()
     }
   }, [])
 
-  return allowDomStorage
-    ? (loadDebugOverrides().mockLocaleCountry ?? readMockLocaleCountryCookie())
-    : readMockLocaleCountryCookie()
+  return mockCountry
 }
 
 /** False on SSR and the hydrating client paint so we never mismatch the empty grid. */
@@ -100,8 +102,9 @@ export function useVisitorCountryCode(
   const prefetchedLocale = usePrefetchedLocale()
 
   useEffect(() => {
+    if (!localeFailed) return
     setAllowDomStorage(true)
-  }, [])
+  }, [localeFailed])
 
   const visitorCountry =
     typeof visitorQuery.data === 'string' ? visitorQuery.data : null

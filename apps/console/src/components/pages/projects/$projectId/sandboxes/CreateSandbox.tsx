@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
+import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,6 +19,12 @@ import {
 } from '@/components/ui/collapsible'
 import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/lib/i18n/translate'
+import { useFunctionSpecifications } from '@/lib/react-query/hooks'
+import {
+  SpecificationType,
+  hasUnavailableSpecifications,
+  isSpecificationAllowedInPlan,
+} from '@/lib/specifications'
 
 /**
  * Names of the images Cloud runs (`app/config/sandboxes.php`), to label
@@ -32,10 +39,22 @@ export const SANDBOX_IMAGES: { id: string; name: string }[] = [
   { id: 'ubuntu-24.04', name: 'Ubuntu 24.04' },
 ]
 
-/** Sizes Cloud offers, as the API names them. */
+/**
+ * Sizes Cloud offers, as the API names them: every function specification
+ * (`app/config/sandboxes.php`). The plan narrows them as it does for function
+ * runtimes, so the picker reads which are enabled from the function
+ * specifications list.
+ */
 export const SANDBOX_SPECIFICATIONS = [
   { id: 's-0.5vcpu-512mb', label: '0.5 vCPU, 512 MB' },
+  { id: 's-1vcpu-512mb', label: '1 vCPU, 512 MB' },
   { id: 's-1vcpu-1gb', label: '1 vCPU, 1 GB' },
+  { id: 's-2vcpu-2gb', label: '2 vCPU, 2 GB' },
+  { id: 's-2vcpu-4gb', label: '2 vCPU, 4 GB' },
+  { id: 's-4vcpu-4gb', label: '4 vCPU, 4 GB' },
+  { id: 's-4vcpu-8gb', label: '4 vCPU, 8 GB' },
+  { id: 's-8vcpu-4gb', label: '8 vCPU, 4 GB' },
+  { id: 's-8vcpu-8gb', label: '8 vCPU, 8 GB' },
 ]
 
 /** Cloud refuses more, and names it reserves (`Create.php`). */
@@ -73,6 +92,9 @@ function parseVariables(
 }
 
 interface CreateSandboxProps {
+  projectId: string
+  /** The project's organization, for the upgrade note. */
+  orgId?: string
   open: boolean
   onOpenChange: (open: boolean) => void
   onCreate: (data: CreateSandboxData) => void
@@ -80,12 +102,34 @@ interface CreateSandboxProps {
 }
 
 export function CreateSandbox({
+  projectId,
+  orgId,
   open,
   onOpenChange,
   onCreate,
   isLoading = false,
 }: CreateSandboxProps) {
   const t = useT()
+  const { data: specificationsData } = useFunctionSpecifications(
+    open ? projectId : null,
+    SpecificationType.Runtimes,
+  )
+  const specifications = useMemo(() => {
+    const listed = specificationsData?.specifications ?? []
+    const sizes = SANDBOX_SPECIFICATIONS.map((option) => ({
+      ...option,
+      enabled: listed.find((spec) => spec.slug === option.id)?.enabled,
+    }))
+    // Until the list loads, or where it lists none of them, offer the smallest size,
+    // which every plan has. The API refuses any size the plan does not allow.
+    if (!sizes.some((size) => size.enabled !== undefined)) {
+      return sizes.slice(0, 1)
+    }
+    return sizes.filter((size) => size.enabled !== undefined)
+  }, [specificationsData])
+  const allowedSpecifications = specifications.filter(
+    isSpecificationAllowedInPlan,
+  )
   const [sandboxId, setSandboxId] = useState<string | undefined>(undefined)
   const [specification, setSpecification] = useState(
     SANDBOX_SPECIFICATIONS[0].id,
@@ -150,7 +194,7 @@ export function CreateSandbox({
                 id="sandbox-size"
                 value={specification}
                 onValueChange={setSpecification}
-                items={SANDBOX_SPECIFICATIONS.map((option) => ({
+                items={allowedSpecifications.map((option) => ({
                   value: option.id,
                   label: option.label,
                 }))}
@@ -160,11 +204,12 @@ export function CreateSandbox({
                 triggerClassName="w-full"
                 listClassName="min-h-0"
               />
-              <p className="text-[12px] text-muted-foreground">
-                {t(
-                  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.',
-                )}
-              </p>
+              {hasUnavailableSpecifications(specifications) && (
+                <SpecificationsUpgradeNote
+                  orgId={orgId}
+                  analytics="sandbox-spec-upgrade"
+                />
+              )}
             </div>
 
             <Collapsible

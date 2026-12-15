@@ -4,13 +4,15 @@
  * When indexes are provided, columns that are part of a fulltext index get fulltextSearchable.
  */
 
+import type { Models } from '@appwrite.io/console'
 import type { FilterColumn, FilterColumnType } from '../types'
 
 type TableAttribute = {
   key: string
   name?: string
   type?: string
-  elements?: Array<{ value: string | number; label?: string }>
+  elements?: Models.ColumnEnum['elements']
+  format?: string | null
   /** When false, attribute can be null (enum/optional); when true or unset, required. */
   required?: boolean
 }
@@ -81,7 +83,9 @@ export function rowsFilterColumnsFromAttributes(
   const fromAttrs: FilterColumn[] = attributes
     .filter((a) => a.key && !a.key.startsWith('$'))
     .map((attr) => {
-      const type = mapAttributeTypeToFilterType(attr.type)
+      const type = mapAttributeTypeToFilterType(
+        attr.format === 'enum' ? attr.format : attr.type,
+      )
       const col: FilterColumn = {
         id: attr.key,
         title: attr.name || attr.key,
@@ -89,10 +93,7 @@ export function rowsFilterColumnsFromAttributes(
         fulltextSearchable: fulltextColumnKeys.has(attr.key),
       }
       if (type === 'enum' && attr.elements?.length) {
-        col.elements = attr.elements.map((e) => ({
-          value: e.value,
-          label: e.label ?? String(e.value),
-        }))
+        col.elements = attr.elements.map((value) => ({ value, label: value }))
       }
       if (type === 'enum') {
         col.optional = attr.required === false

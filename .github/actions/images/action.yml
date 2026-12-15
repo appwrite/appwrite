@@ -51,6 +51,7 @@ runs:
 
         if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
           image="$IMAGE"
+          stats_resources_image="appwrite-task-stats-resources-dev"
           exec_image="appwrite-worker-executions-dev"
           functions_image="appwrite-worker-functions-dev"
           mails_image="appwrite-worker-mails-dev"
@@ -58,6 +59,7 @@ runs:
           webhooks_image="appwrite-worker-webhooks-dev"
           (
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/task-stats-resources.tar"
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-executions.tar"
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-functions.tar"
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-mails.tar"
@@ -66,6 +68,7 @@ runs:
           ) &
         else
           image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
+          stats_resources_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
           exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
           functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
           mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
@@ -74,17 +77,19 @@ runs:
           (
             pull "$image" &
             p1=$!
-            pull "$exec_image" &
+            pull "$stats_resources_image" &
             p2=$!
-            pull "$functions_image" &
+            pull "$exec_image" &
             p3=$!
-            pull "$mails_image" &
+            pull "$functions_image" &
             p4=$!
-            pull "$screenshots_image" &
+            pull "$mails_image" &
             p5=$!
-            pull "$webhooks_image" &
+            pull "$screenshots_image" &
             p6=$!
-            wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6"
+            pull "$webhooks_image" &
+            p7=$!
+            wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7"
           ) &
         fi
         pull=$!
@@ -115,6 +120,7 @@ runs:
 
         wait "$pull"
         docker tag "$image" "$IMAGE"
+        docker tag "$stats_resources_image" appwrite-task-stats-resources-dev
         docker tag "$exec_image" appwrite-worker-executions-dev
         docker tag "$functions_image" appwrite-worker-functions-dev
         docker tag "$mails_image" appwrite-worker-mails-dev

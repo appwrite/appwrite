@@ -598,6 +598,7 @@ async fn database_collections(db: &Database) {
         Attribute::boolean("signed"),
         Attribute::boolean("array"),
         Attribute::string("format", 64),
+        filtered("formatOptions", "json"),
         Attribute::string("filters", 64).array(true),
         filtered("options", "json"),
     ];
@@ -671,7 +672,10 @@ pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, sid
 
 /// `Collections\Create` and the attribute actions: collection `id` of database `database_id`
 /// (sequence `database`), readable as `permissions` say, with `columns`. Returns its table.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 pub async fn collection_of(
     db: &Database,
     database: &str,
@@ -711,6 +715,10 @@ pub async fn collection_of(
             ("array", Value::Bool(column.attribute.array)),
         ];
         let mut attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        if let Some(format) = &column.attribute.format {
+            attribute.put("format", Value::from(format.name.as_str()));
+            attribute.put("formatOptions", Value::Array(format.options.clone()));
+        }
         if let Some(options) = &column.options {
             attribute.put("options", options.clone());
         }
@@ -775,6 +783,8 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("services", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();

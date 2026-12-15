@@ -29,13 +29,14 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 
 | Content | Source |
 |---|---|
-| Libraries | the crates in `crates/utopia/*` (their `Cargo.toml`), `packages/*`, and the `utopia-php/*` packages in `composer.lock` |
+| Libraries | the crates in `crates/utopia/*` (their `Cargo.toml`), `packages/*`, and the `utopia-php/*` packages in `composer.lock`; a crate with `listed = false` in `[package.metadata.utopia]` is left off |
 | Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, else `content/categories.json`, which also holds the category titles |
 | Status | the library's `Library` in `crates/extension/src` (stable, or `switchable: true`), and whether its PHP package still declares classes |
 | PHP classes served from Rust | `crates/extension/tests/libraries.expected`, matched to packages by their PSR-4 namespaces |
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |
 | Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`) |
 | Getting started | `guide.md` next to the crate's `Cargo.toml` |
+| Benchmarks | `tests/compat/<lib>/bench.json` from `bin/compat bench`, else the snapshot in `content/benchmarks/<lib>.json` |
 | Dependencies and the map | the crates' manifests and `Cargo.lock`, the packages' `composer.json`, and the Appwrite server's imports in `app/` and `src/Appwrite` |
 | The home page's board | each part of Appwrite (API modules, workers, schedulers, realtime, MQTT) with the libraries its files import |
 

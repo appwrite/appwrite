@@ -229,10 +229,13 @@ export function AdminTable<T extends { $id: string }>({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* One scroll area for both axes: a second, sideways-only one inside
-          it would catch trackpad swipes that start slightly diagonal. */}
+          it would catch trackpad swipes that start slightly diagonal.
+          `overscroll-auto` undoes the Console-wide `overscroll-behavior:
+          none` on overflow classes: a table inside a scrolling pane (Usage)
+          has nothing to scroll itself and must pass the wheel on. */}
       <div
         className={cn(
-          'min-h-0 flex-1 overflow-auto transition-opacity',
+          'min-h-0 flex-1 overflow-auto overscroll-auto transition-opacity',
           query.isPlaceholderData && 'opacity-60',
         )}
       >

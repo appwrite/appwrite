@@ -36,6 +36,7 @@ import { DomainInput } from './DomainInput'
 import { BuildSettings } from './BuildSettings'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { AnalyticsToggle } from './AnalyticsToggle'
@@ -109,12 +110,11 @@ export function ManualUploadView() {
   useEffect(() => {
     if (framework) {
       const defaults = getFrameworkDefaults(framework)
-      if (!installCommand) setInstallCommand(defaults.installCommand)
-      if (!buildCommand) setBuildCommand(defaults.buildCommand)
-      if (!outputDirectory) setOutputDirectory(defaults.outputDirectory)
-      if (!fallbackFile) setFallbackFile(defaults.fallbackFile)
+      setInstallCommand((current) => current || defaults.installCommand)
+      setBuildCommand((current) => current || defaults.buildCommand)
+      setOutputDirectory((current) => current || defaults.outputDirectory)
+      setFallbackFile((current) => current || defaults.fallbackFile)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [framework, getFrameworkDefaults])
 
   // Generate domain when site name changes
@@ -240,17 +240,15 @@ export function ManualUploadView() {
         )
       }
 
-      // 4. Upload deployment using uploader
-      // Note: This is a placeholder - the actual uploader would need to be implemented
+      // 4. Upload the deployment
       const projectSdk = sdk.forProject(projectId)
-      const deployment = await (projectSdk.sites as unknown).createDeployment({
+      const deployment = await projectSdk.sites.createDeployment({
         siteId: site.$id,
         code: uploadFile,
         activate: true,
         installCommand,
         buildCommand,
         outputDirectory,
-        startCommand,
       })
 
       // Update form data
@@ -271,7 +269,7 @@ export function ManualUploadView() {
         search: { siteId: site.$id, deploymentId: deployment.$id },
       })
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to create site'))
+      toast.error(getErrorMessage(error, t('Failed to create site')))
       // The site exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the site instead.
       if (createdSiteId) {
