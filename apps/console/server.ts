@@ -670,7 +670,7 @@ async function initializeStaticRoutes(
           continue
         }
         if (isEmptyModuleAsset) {
-          log.warn(
+          log.warning(
             `Serving empty build asset ${route} (${file.size} bytes). Prefer fixing the empty chunk in the bundle.`,
           )
         }

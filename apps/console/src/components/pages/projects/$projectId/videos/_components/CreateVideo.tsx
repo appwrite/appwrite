@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -419,7 +420,7 @@ function CreateVideoWizard({
       params: { projectId, videoId },
     })
 
-  const handleFinished = (result: CreateVideoResult) => {
+  const handleFinished = useEventCallback((result: CreateVideoResult) => {
     const detached = detachedRef.current
     const action = detached
       ? { label: t('Open'), onClick: () => openVideo(result.video.$id) }
@@ -432,7 +433,7 @@ function CreateVideoWizard({
       return
     }
     toast.success(t('Video created'), { action })
-  }
+  })
 
   const handleCreate = async () => {
     const src = pipelineSource()
@@ -523,7 +524,10 @@ function CreateVideoWizard({
     enabled: watchRenditions,
     refetchInterval: watchRenditions ? 2000 : false,
   })
-  const liveRenditions = renditionsData?.renditions ?? []
+  const liveRenditions = useMemo(
+    () => renditionsData?.renditions ?? [],
+    [renditionsData?.renditions],
+  )
 
   useEffect(() => {
     if (run?.phase !== 'encoding' || !run.video || finishOnceRef.current) return
@@ -555,7 +559,13 @@ function CreateVideoWizard({
         : prev,
     )
     handleFinished(result)
-  }, [liveRenditions, run?.phase, run?.expectedRenditions, run?.video])
+  }, [
+    liveRenditions,
+    run?.phase,
+    run?.expectedRenditions,
+    run?.video,
+    handleFinished,
+  ])
 
   const handleSkip = () => {
     detachedRef.current = true

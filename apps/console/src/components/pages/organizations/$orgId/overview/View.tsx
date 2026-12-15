@@ -4891,20 +4891,15 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                 }
 
                 try {
-                  const nextPrefs = {
-                    ...((account as { prefs?: Record<string, unknown> } | null)
-                      ?.prefs ?? {}),
-                  }
+                  const nextPrefs = { ...account.prefs }
                   if (nextPrefs.organization === orgId) {
                     delete nextPrefs.organization
                   }
                   const updatedAccount = await updateAccountPrefs(nextPrefs)
-                  queryClient.setQueriesData<{
-                    prefs?: Record<string, unknown>
-                  }>({ queryKey: ['account', 'console'] }, (current) => {
-                    if (!current) return current
-                    return { ...current, prefs: nextPrefs }
-                  })
+                  queryClient.setQueriesData<Models.User>(
+                    { queryKey: ['account', 'console'] },
+                    (current) => current && { ...current, prefs: nextPrefs },
+                  )
                   syncConsoleAccountAfterMutation(queryClient, {
                     apiResult: updatedAccount,
                   })
@@ -4935,17 +4930,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                       nextOrgId,
                     )
                   } else {
-                    const nextAccount = {
-                      ...(updatedAccount &&
-                      typeof updatedAccount === 'object' &&
-                      '$id' in updatedAccount
-                        ? updatedAccount
-                        : account),
-                      prefs: nextPrefs,
-                    }
                     nextOrgId = await resolveAndPrefetchDefaultOrganization(
                       queryClient,
-                      nextAccount,
+                      { ...(updatedAccount ?? account), prefs: nextPrefs },
                     )
                   }
 

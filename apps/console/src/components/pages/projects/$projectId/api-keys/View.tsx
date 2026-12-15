@@ -38,7 +38,7 @@ export type ApiKeysInitialData = {
   >
   apiKeys: ApiKey[]
   /** Raw listKeys response from loader; passed to useApiKeys to avoid duplicate fetch */
-  apiKeysRaw?: { keys?: unknown[] } | null
+  apiKeysRaw?: Models.KeyList | null
 }
 
 type ViewProps = {

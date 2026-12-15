@@ -102,9 +102,7 @@ function parseCreationOptions(
   }
 }
 
-function credentialToJSON(
-  credential: PublicKeyCredential,
-): PublicKeyCredentialJSON {
+function credentialToJSON(credential: PublicKeyCredential) {
   if (typeof credential.toJSON === 'function') return credential.toJSON()
   const response = credential.response
   const base = {

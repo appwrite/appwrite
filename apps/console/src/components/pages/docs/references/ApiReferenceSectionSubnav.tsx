@@ -190,12 +190,7 @@ function ApiReferenceSectionSubnavShell({
             features,
           )
         : [],
-    [
-      serviceCounts,
-      version,
-      platform,
-      features.nativeDbsMongo,
-    ],
+    [serviceCounts, version, platform, features],
   )
 
   const handlePlatformModeChange = async (nextMode: ApiExplorerProjectPlatform) => {

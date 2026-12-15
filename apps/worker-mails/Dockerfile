@@ -6,12 +6,14 @@
 #
 # The build context is filtered by apps/worker-mails/Dockerfile.dockerignore.
 
-# Matches rust-toolchain.toml and the workspace rust-version.
 ARG RUST_VERSION=1.100.0
 
 FROM rust:${RUST_VERSION}-alpine AS builder
 
 WORKDIR /usr/src/appwrite
+
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
