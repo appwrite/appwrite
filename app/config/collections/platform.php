@@ -107,6 +107,8 @@ $platformCollections = [
             Attribute::string(key: 'hostname', size: 256),
             // For Android platforms
             Attribute::string(key: 'fingerprints', size: 128, array: true),
+            // Integrity provider and its credentials, by platform type
+            Attribute::string(key: 'integrity', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
         ],
         'indexes' => [
             Index::key(key: '_key_project', attributes: ['projectInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
