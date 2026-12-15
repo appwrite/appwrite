@@ -13,7 +13,7 @@ use utopia_database::Document;
 use super::context::{Context, Mode};
 use super::hooks::resources::{query_or_header, user};
 use super::{BoxFuture, ReadAhead};
-use crate::database::Project;
+use crate::database::{Databases, Project};
 
 /// Starts the loads, in the request's read-ahead scope: nothing outside one, in admin mode (its
 /// users are the console's), for the console or an unknown project, and in a dry run (whose
@@ -35,6 +35,8 @@ pub(super) fn start(context: &Context) -> Option<BoxFuture<'static, ()>> {
     let project = state.projects.peek(&project_id)?;
     let authorization = context.authorization.clone();
     let db = state.databases.project(&project, authorization.clone()).ok()?;
+    let scope = context.scope();
+    Databases::scope(&db, &scope);
     let cookie = state.hooks.project_names(&project).session;
     let ((session_user, _), _) = user::session_in(request, &cookie, state.hooks.session_cookie(context));
     let route = context.route.labels.read_ahead;
@@ -44,8 +46,14 @@ pub(super) fn start(context: &Context) -> Option<BoxFuture<'static, ()>> {
             db.read_ahead_document("users", &session_user).await;
         }
         if let Some(route) = route {
-            let ahead =
-                ReadAhead { state: &state, project: &project, db: &db, authorization: &authorization, params: &params };
+            let ahead = ReadAhead {
+                state: &state,
+                project: &project,
+                db: &db,
+                authorization: &authorization,
+                params: &params,
+                scope: &scope,
+            };
             route(&ahead).await;
         }
     }))

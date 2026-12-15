@@ -127,16 +127,16 @@ function isUndefinedExportRead(message: string, exportNames: string): boolean {
  * Load a named export as a React.lazy default. Missing exports throw a
  * classified stale-chunk error instead of `reading 'X' of undefined`.
  */
-export async function importNamedDefault<T>(
-  loader: () => Promise<{ [exportName: string]: unknown }>,
-  exportName: string,
-): Promise<{ default: T }> {
+export async function importNamedDefault<T, K extends keyof T & string>(
+  loader: () => Promise<T>,
+  exportName: K,
+): Promise<{ default: T[K] }> {
   const mod = await loader()
   const value = mod?.[exportName]
   if (value == null) {
     throw new Error(`${MISSING_HASHED_MODULE_EXPORT_PREFIX} ${exportName}`)
   }
-  return { default: value as T }
+  return { default: value }
 }
 
 /**

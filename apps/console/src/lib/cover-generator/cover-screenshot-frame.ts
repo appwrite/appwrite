@@ -159,7 +159,7 @@ export function buildCoverScreenshotFrameShellLayout(
 }
 
 export function getCoverScreenshotFrameLayout(
-  data: Pick<CoverRenderData, 'frameWidthPercent' | 'width' | 'height'>,
+  data: CoverCanvasSize & { frameWidthPercent: number },
   frameX: number,
   frameY: number,
   frameHeightPx: number,

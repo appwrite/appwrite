@@ -197,8 +197,9 @@ export function UserAnalytics({
         filters,
       ),
     ),
+    combine: (results) =>
+      results.map(({ data, isLoading }) => ({ data, isLoading })),
   })
-  const seriesKey = series.map((result) => result.dataUpdatedAt).join()
   const seriesLoading = series.some((result) => result.isLoading)
 
   const activity = useMemo(() => {
@@ -239,9 +240,7 @@ export function UserAnalytics({
         color: PROPERTY_COLORS[index % PROPERTY_COLORS.length],
       }),
     )
-    // `series` is a new array every render; `seriesKey` says when its data changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [properties, seriesKey, range, previousRange])
+  }, [properties, series, range, previousRange])
 
   // Null until the viewer opens or closes a row: by default the most
   // recently active property is open.

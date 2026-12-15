@@ -54,22 +54,6 @@ export function PostgresDatabaseHeaderSlotProvider({
   )
 }
 
-function headerSlotEffectDeps(slot: PostgresDatabaseHeaderSlotProps) {
-  return [
-    slot.searchPlaceholder,
-    slot.searchValue,
-    slot.onSearchChange,
-    slot.createLabel,
-    slot.onCreate,
-    slot.createDisabled,
-    slot.createDisabledTooltip,
-    slot.showRefresh,
-    slot.onRefresh,
-    slot.isRefreshing,
-    slot.filterTrigger,
-  ] as const
-}
-
 export function usePostgresDatabaseHeaderSlot(
   slot: PostgresDatabaseHeaderSlotProps,
 ) {
@@ -83,5 +67,18 @@ export function usePostgresDatabaseHeaderSlot(
     return () => {
       context.setSlot({})
     }
-  }, [context, ...headerSlotEffectDeps(slot)])
+  }, [
+    context,
+    slot.searchPlaceholder,
+    slot.searchValue,
+    slot.onSearchChange,
+    slot.createLabel,
+    slot.onCreate,
+    slot.createDisabled,
+    slot.createDisabledTooltip,
+    slot.showRefresh,
+    slot.onRefresh,
+    slot.isRefreshing,
+    slot.filterTrigger,
+  ])
 }
