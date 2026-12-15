@@ -328,6 +328,8 @@ class NameCom extends Adapter
                     'nameservers' => $nameservers,
                     'contacts' => $contactData,
                     'autorenewEnabled' => $autorenewEnabled,
+                    // Free, and left out by Name.com for a TLD that does not support it.
+                    'privacyEnabled' => true,
                 ],
                 'years' => $periodYears,
             ];
@@ -379,6 +381,7 @@ class NameCom extends Adapter
             $data = [
                 'domainName' => $domain,
                 'authCode' => $authCode,
+                'privacyEnabled' => true,
             ];
 
             if ($purchasePrice !== null) {
@@ -680,6 +683,7 @@ class NameCom extends Adapter
                 expiresAt: $expiresAt,
                 autoRenew: $autoRenew,
                 nameservers: $nameservers,
+                privacy: isset($result['privacyEnabled']) ? (bool) $result['privacyEnabled'] : null,
             );
         } catch (RateLimitException $e) {
             throw $e;
@@ -694,7 +698,8 @@ class NameCom extends Adapter
      * Example request:
      * <code>
      * $details = new UpdateDetails(
-     *     autoRenew: true
+     *     autoRenew: true,
+     *     privacy: true,
      * );
      * $reg->updateDomain('example.com', $details);
      * </code>
@@ -707,14 +712,17 @@ class NameCom extends Adapter
      */
     public function updateDomain(string $domain, UpdateDetails $details): bool
     {
-        if ($details->autoRenew === null) {
-            throw new DomainsException('Details must include autoRenew', 400);
+        $data = array_filter([
+            'autorenewEnabled' => $details->autoRenew,
+            'privacyEnabled' => $details->privacy,
+        ], fn (?bool $value): bool => $value !== null);
+
+        if ($data === []) {
+            throw new DomainsException('Details must include autoRenew or privacy', 400);
         }
 
         try {
-            $this->send('PATCH', "/core/v1/domains/{$domain}", [
-                'autorenewEnabled' => $details->autoRenew,
-            ]);
+            $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
             return true;
         } catch (RateLimitException|DomainsException $e) {
             throw $e;
