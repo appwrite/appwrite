@@ -17,6 +17,10 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use async_nats::jetstream::{self, Context};
+use futures_util::StreamExt;
+use opentelemetry::KeyValue;
+use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
+use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use utopia_queue::{Provision, Publisher, Worker, encode};
@@ -155,7 +159,38 @@ async fn many_go_in_one_batch_and_a_republished_id_is_stored_once() {
 
 #[tokio::test]
 #[ignore = "needs a JetStream server: NATS_URL"]
-async fn refuses_a_stream_another_queue_owns() {
+async fn waits_for_an_owner_read_that_gets_no_answer_and_publishes_once() {
+    let js = js().await;
+    let queue = fresh(&js, "unread").await;
+    let stream = format!("Q_{}", queue.to_uppercase());
+    Worker::join(js.clone(), &queue, &Provision::default()).await.unwrap();
+
+    // The stream takes publishes throughout; its API, under a prefix of this test's, answers late.
+    let client = async_nats::connect(std::env::var("NATS_URL").unwrap()).await.unwrap();
+    let publisher = Publisher::nats(jetstream::with_prefix(client.clone(), &queue), Provision::default());
+    let (late, info) = (format!("{queue}.STREAM.INFO.{stream}"), format!("$JS.API.STREAM.INFO.{stream}"));
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let mut reads = client.subscribe(late).await.unwrap();
+        let read = reads.next().await.unwrap();
+        let info = client.request(info, "".into()).await.unwrap();
+        client.publish(read.reply.unwrap(), info.payload).await.unwrap();
+    });
+    let payload = json!({ "n": 1 });
+    let published = tokio::time::timeout(Duration::from_secs(15), publisher.publish(&queue, &payload)).await;
+    let published = published.expect("the publish did not end");
+
+    let stored = last(&js, &stream).await;
+    assert_eq!(stored.headers.get("Nats-Msg-Id").unwrap().as_str(), published.unwrap());
+    assert_eq!(js.get_stream(&stream).await.unwrap().info().await.unwrap().state.messages, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server: NATS_URL"]
+async fn refuses_a_stream_another_queue_owns_and_counts_what_it_refused() {
+    let exporter = InMemoryMetricExporter::default();
+    let provider = SdkMeterProvider::builder().with_reader(PeriodicReader::builder(exporter.clone()).build()).build();
+    opentelemetry::global::set_meter_provider(provider.clone());
     let js = js().await;
     // `a.b` and `a_b` share the stream Q_A_B.
     let owner = fresh(&js, "own_er").await;
@@ -168,8 +203,26 @@ async fn refuses_a_stream_another_queue_owns() {
     // Nor once the same publisher has found the stream to be its owner's.
     let publisher = Publisher::nats(js.clone(), Provision::default());
     publisher.publish(&owner, &json!({})).await.unwrap();
-    let error = publisher.publish(&other, &json!({})).await.unwrap_err();
+    let error = publisher.publish_many(&other, &[json!({}), json!({})]).await.unwrap_err();
     assert!(error.to_string().contains("already belongs to queue"), "{error}");
+
+    provider.force_flush().unwrap();
+    let exported = exporter.get_finished_metrics().unwrap();
+    let failures = exported
+        .last()
+        .unwrap()
+        .scope_metrics()
+        .flat_map(|scope| scope.metrics())
+        .find(|metric| metric.name() == "messaging.publish.failures")
+        .expect("messaging.publish.failures was not exported");
+    let AggregatedMetrics::U64(MetricData::Sum(sum)) = failures.data() else {
+        panic!("messaging.publish.failures is not a counter")
+    };
+    let failed = |queue: &str| {
+        let name = KeyValue::new("messaging.destination.name", queue.to_owned());
+        sum.data_points().find(|point| point.attributes().eq([&name])).map(|point| point.value())
+    };
+    assert_eq!((failed(&owner), failed(&other)), (Some(0), Some(3)));
 }
 
 #[tokio::test]

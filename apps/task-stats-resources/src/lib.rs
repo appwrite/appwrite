@@ -92,7 +92,10 @@ where
         Some(endpoint) => {
             let instance = config.worker.hostname.as_deref().unwrap_or("");
             match OpenTelemetry::new(endpoint, &config.worker.edition, SERVICE, instance) {
-                Ok(otlp) => Some(otlp),
+                Ok(otlp) => {
+                    otlp.install();
+                    Some(otlp)
+                }
                 Err(error) => {
                     start.finish_with(None, Some(Failure::from_error(&error)));
                     Span::flush(SENTRY_FLUSH);
