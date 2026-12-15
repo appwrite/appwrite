@@ -89,9 +89,7 @@ impl Publisher {
                 let provision = Provision::from_dsn(&parsed)?;
                 let (options, server) = crate::nats::options(&parsed);
                 let client = options.retry_on_initial_connect().connect(server).await.map_err(nats)?;
-                let mut js = async_nats::jetstream::new(client);
-                js.set_timeout(REQUEST_TIMEOUT);
-                Ok(Self::nats(js, provision))
+                Ok(Self::nats(async_nats::jetstream::new(client), provision))
             }
             "redis" => {
                 let client = redis::Client::open(dsn)?;
@@ -102,8 +100,9 @@ impl Publisher {
     }
 
     /// A publisher on an existing JetStream context. A missing stream is created as `provision`
-    /// describes it.
-    pub fn nats(js: Context, provision: Provision) -> Self {
+    /// describes it. The publisher's own requests wait 5 seconds, whatever `js` waits.
+    pub fn nats(mut js: Context, provision: Provision) -> Self {
+        js.set_timeout(REQUEST_TIMEOUT);
         Self::new(Broker::Nats(Nats { js, provision, owned: Mutex::default(), duplicates: AtomicU64::new(0) }))
     }
 
