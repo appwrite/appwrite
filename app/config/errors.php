@@ -1444,6 +1444,11 @@ return [
         'description' => 'This project requires an integrity token, and the request has none or it is invalid or expired. Create one with the Integrity service and send it in the X-Appwrite-Integrity header.',
         'code' => 401,
     ],
+    Exception::INTEGRITY_VERIFICATION_FAILED => [
+        'name' => Exception::INTEGRITY_VERIFICATION_FAILED,
+        'description' => 'The integrity provider did not verify the token. Make sure the request comes from your released app and the platform\'s integrity settings are correct.',
+        'code' => 401,
+    ],
     Exception::VARIABLE_NOT_FOUND => [
         'name' => Exception::VARIABLE_NOT_FOUND,
         'description' => 'Variable with the requested ID could not be found.',
