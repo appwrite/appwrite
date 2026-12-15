@@ -99,6 +99,7 @@ use Appwrite\Utopia\Response\Model\Index;
 use Appwrite\Utopia\Response\Model\Insight;
 use Appwrite\Utopia\Response\Model\InsightCTA;
 use Appwrite\Utopia\Response\Model\Installation;
+use Appwrite\Utopia\Response\Model\IntegrityToken;
 use Appwrite\Utopia\Response\Model\JWT;
 use Appwrite\Utopia\Response\Model\Key;
 use Appwrite\Utopia\Response\Model\Language;
