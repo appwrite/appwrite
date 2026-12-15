@@ -825,7 +825,16 @@ export async function fetchProjectDatabases(
   const searchArg = search?.trim() || undefined
   const mergeQueries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(MERGED_DATABASE_LIST_LIMIT),
   ]
@@ -904,7 +913,16 @@ export async function fetchProjectProductDatabases(
   const searchArg = search?.trim() || undefined
   const queries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(limit),
     Query.offset(page * limit),

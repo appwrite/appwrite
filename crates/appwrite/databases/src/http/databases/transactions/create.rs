@@ -61,7 +61,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     let db = context.db()?;
     let transaction = db.authorization().skip(db.create_document("transactions", transaction)).await?;
 
-    let mut response = super::render(&transaction);
+    let mut response = super::render(&transaction)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
 }

@@ -252,10 +252,12 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-runtimes",
  "bytes",
  "http-body-util",
  "serde_json",
  "tower",
+ "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
@@ -302,6 +304,13 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
 ]
 
 [[package]]
@@ -402,6 +411,7 @@ dependencies = [
 name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
+ "appwrite-account",
  "appwrite-core",
  "appwrite-logging",
  "async-trait",
@@ -5548,7 +5558,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5787,7 +5797,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "argon2",
  "blake2",

@@ -140,7 +140,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         let log = staging::log(&parents, &transaction, Some(&document_id), "create", document.array_copy());
         staging::stage(context, &db, transaction_id, vec![log], max).await?;
         let answer = staging::answer(api, &id, &collection_id, &database_id, &[document.as_array()]);
-        let mut response = model::document(context, api, answer);
+        let mut response = model::document(context, api, answer)?;
         response.set_status(StatusCode::CREATED);
         return Ok(response);
     }
@@ -206,12 +206,12 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
 
     let created_id = created.id().to_owned();
+    let mut response = model::document(context, api, created.clone())?;
+    response.set_status(StatusCode::CREATED);
     context.events.event = Some(EVENT.to_owned());
-    context.events.payload = Some(model::payload(api, created.clone()));
+    context.events.payload = Some(model::payload(api, created));
     context.events.sensitive = write::sensitive(&parents.collection);
     write::event(context, &parents, &database_id, &created_id);
-    let mut response = model::document(context, api, created);
-    response.set_status(StatusCode::CREATED);
     Ok(response)
 }
 

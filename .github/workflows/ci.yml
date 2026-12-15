@@ -1342,6 +1342,7 @@ jobs:
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -1375,14 +1376,30 @@ jobs:
       # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
       # Traefik picks the router up a few seconds after the container starts, so each path gets up
       # to 30s to switch.
-      - name: Verify /v1/users and its account, teams, storage and messaging routes are served by Rust
+      - name: Verify the Rust API serves the expected routes
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
             docker compose exec -T appwrite curl -s -o /dev/null -D - -X "${2:-GET}" -H 'Host: appwrite.test' "http://appwrite.test$1" \
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
+          schema_paths=(
+            /v1/databases /v1/databases/unknown
+            /v1/databases/unknown/collections /v1/databases/unknown/collections/unknown
+            /v1/databases/unknown/collections/unknown/attributes
+            /v1/databases/unknown/collections/unknown/attributes/unknown
+            /v1/databases/unknown/collections/unknown/indexes
+            /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/tablesdb /v1/tablesdb/unknown
+            /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
+            /v1/tablesdb/unknown/tables/unknown/columns
+            /v1/tablesdb/unknown/tables/unknown/columns/unknown
+            /v1/tablesdb/unknown/tables/unknown/indexes
+            /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+          )
+          printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1416,6 +1433,12 @@ jobs:
           done
           for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
+            "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/increment" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
             "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
             served="$(backend "${route#* }" "${route%% *}")"
@@ -1425,6 +1448,46 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Run Databases and TablesDB against Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
+          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
+          schema='UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
+          numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
+          filter="/$writes|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          for suite in Databases TablesDB; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
+              --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
+          done
+
+          docker compose logs --no-log-prefix traefik \
+            | awk -F'"' '/"appwrite_rust_http@docker"/ && $2 ~ /^GET / && $3 ~ /^ 200 / {
+                split($2, request, " ")
+                sub(/[?].*/, "", request[2])
+                if (request[2] !~ /^\/v1\/(databases|tablesdb)\/transactions$/) print request[2]
+              }' > "$RUNNER_TEMP/rust-gets"
+          while read -r path; do
+            pattern=${path//unknown/[^\/]+}
+            if ! grep -Exq "$pattern" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust GET for $path"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/schema-paths"
+
+      - name: Run GraphQL Users reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1508,7 +1571,15 @@ jobs:
           # autogravity, borders, radius, opacity, rotation and backgrounds, AVIF output, and
           # image-bomb.png's 60000x1, whose error PHP words with the declared size.
           EXPECTED: |-
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/databases/:databaseId transactionList
+            /v1/tablesdb/:databaseId transactionList
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
@@ -1591,6 +1662,9 @@ jobs:
             echo "::error::the shadow Rust API did not refuse a write that is not a dry run"
             exit 1
           fi
+
+      - name: Replay immediate async executions on the shadow API
+        run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
       - name: Run the Users and Account suites, each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1965,8 +2039,8 @@ jobs:
     name: Tests / E2E / ${{ matrix.config.label }} (${{ matrix.mode }})
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 35
-    needs: [build, changes]
-    if: needs.changes.outputs.groups != '[]'
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.changes.outputs.groups != '[]' }}
     permissions:
       contents: read
       packages: read
@@ -1998,10 +2072,22 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Pull the Rust API for the shared JWT limit
+        if: matrix.config.group == 'abuseEnabled' && needs.build-rust.result == 'success'
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+          echo '_APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1' >> "$GITHUB_ENV"
+
       - name: Load and Start Appwrite
         timeout-minutes: ${{ matrix.config.wait == 'clamav' && 15 || 5 }}
         env:
           _APP_OPTIONS_ABUSE: ${{ matrix.config.options_abuse }}
+          _APP_RUST_FALLBACK_RETIRED: account
           _APP_STORAGE_ANTIVIRUS: ${{ matrix.config.storage_antivirus }}
           # The s3 config points every storage device and the executor at the MinIO profile service.
           _APP_STORAGE_DEVICE: ${{ matrix.config.storage_device || 'local' }}
@@ -2025,6 +2111,9 @@ jobs:
             docker compose up -d --quiet-pull --wait --wait-timeout 780
           else
             docker compose up -d --quiet-pull --wait
+          fi
+          if [ -n "${_APP_E2E_RUST_ENDPOINT:-}" ]; then
+            docker compose up -d --no-deps --no-build --wait appwrite-rust
           fi
 
       - name: Wait for Open Runtimes
@@ -2077,6 +2166,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
+          -e _APP_E2E_RUST_ENDPOINT
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
 
       - name: Run tests with the cache device down
@@ -2170,6 +2260,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}:after"
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev:after
@@ -2194,6 +2287,7 @@ jobs:
       - name: Prepare benchmark before
         id: benchmark_before_prepare
         continue-on-error: true
+        timeout-minutes: 10
         env:
           BENCHMARK_BEFORE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -2205,11 +2299,22 @@ jobs:
           else
             docker build \
               --cache-from "$IMAGE:after" \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache" \
               --target development \
               --build-arg DEBUG=false \
               --build-arg TESTING=true \
               --build-arg VERSION=dev \
               --tag "$IMAGE:before" \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_STATS_RESOURCES_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_STATS_RESOURCES_IMAGE"; then
+            docker tag "$BEFORE_STATS_RESOURCES_IMAGE" appwrite-task-stats-resources-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/task-stats-resources/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/task-stats-resources/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-task-stats-resources" \
+              --tag appwrite-task-stats-resources-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_EXEC_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${BENCHMARK_BEFORE_SHA}"
@@ -2218,6 +2323,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-executions" \
               --tag appwrite-worker-executions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2227,6 +2333,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-functions/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-functions/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-functions" \
               --tag appwrite-worker-functions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2236,6 +2343,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-mails" \
               --tag appwrite-worker-mails-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2245,6 +2353,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-screenshots" \
               --tag appwrite-worker-screenshots-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2254,6 +2363,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-webhooks/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-webhooks/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-webhooks" \
               --tag appwrite-worker-webhooks-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2270,6 +2380,9 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:before" "$IMAGE"
+          if docker image inspect appwrite-task-stats-resources-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-task-stats-resources-dev:before appwrite-task-stats-resources-dev
+          fi
           if docker image inspect appwrite-worker-executions-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-executions-dev:before appwrite-worker-executions-dev
           fi
@@ -2349,6 +2462,7 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
+          docker tag appwrite-task-stats-resources-dev:after appwrite-task-stats-resources-dev
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev

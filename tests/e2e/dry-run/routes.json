@@ -430,6 +430,21 @@
         "aliases": []
     },
     {
+        "method": "PUT",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+        "aliases": []
+    },
+    {
         "method": "POST",
         "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows",
         "aliases": []
@@ -442,6 +457,21 @@
     {
         "method": "DELETE",
         "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
         "aliases": []
     },
     {
@@ -472,6 +502,11 @@
     {
         "method": "POST",
         "path": "/v1/tablesdb/transactions/:transactionId/operations",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/functions/:functionId/executions",
         "aliases": []
     }
 ]

@@ -141,7 +141,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
 
     let staged = known.split_off(stored);
     let transaction = db.authorization().skip(staging::stage(context, &db, &transaction_id, staged, max)).await?;
-    let mut response = super::render(&transaction);
+    let mut response = super::render(&transaction)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
 }

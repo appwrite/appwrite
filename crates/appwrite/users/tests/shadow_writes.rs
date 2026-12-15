@@ -672,6 +672,15 @@ impl Rig {
         points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
+    /// The writes `counter` (`shadow.dry_run.results` or `rust.writes.results`) counted under `result`.
+    fn results(&self, counter: &str, result: &str) -> f64 {
+        let points = self.metrics.points(Kind::Counter, counter).unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            point.attributes.iter().any(|(name, value)| name == "result" && *value == result.into())
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
     async fn rows(&self) -> String {
         rows(&self.platform_db, &self.project_db).await
     }
@@ -936,7 +945,8 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
 const FIXTURE_KEY: &str = "preimage-fixture-key";
 
 fn decrypted(stored: &Json) -> Option<String> {
-    appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))
+    let plain = appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))?;
+    String::from_utf8(plain).ok()
 }
 
 /// The state PHP sends is the row as its MariaDB adapter returns it, which the library's
@@ -1066,6 +1076,8 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     rig.assert_untouched(&untouched).await;
     let outcomes = ["ran", "forbidden", "refused", "skewed", "invalid", "live"];
     assert_eq!(outcomes.map(|outcome| rig.dry_runs(outcome)), [2.0, 4.0, 2.0, 2.0, 4.0, 0.0]);
+    let results = ["success", "refused", "conflict", "validation", "error"];
+    assert_eq!(results.map(|result| rig.results("shadow.dry_run.results", result)), [2.0, 0.0, 0.0, 0.0, 0.0]);
     // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
     // it carries, and nothing is written, cached, queued or counted against a rate limit.
     settle().await;
@@ -1100,6 +1112,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert_ne!(rig.rows().await, untouched.0, "the live write wrote nothing");
+    assert_eq!(results.map(|result| rig.results("rust.writes.results", result)), [1.0, 0.0, 0.0, 0.0, 0.0]);
     // The live requests' background work is over once the stores stop changing.
     let mut untouched = rig.stores().await;
     for _ in 0..20 {
@@ -1196,8 +1209,29 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     rig.done();
 }
 
+/// The log lines written while it is the subscriber's writer.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[utopia_async::test]
 async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_that_are_gone() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    // For the process: another test's thread may reach the log line first, and a thread without
+    // a subscriber would turn it off for all of them.
+    tracing::subscriber::set_global_default(subscriber).unwrap();
     let rig = Rig::new("create-delete").await;
     let create = r#"{"userId":"unique()","email":"bob@example.com","name":"Bob"}"#;
 
@@ -1212,6 +1246,10 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     // Run again over what PHP left, the create finds the user it made.
     let (status, body) = send(&rig.shadowed, "POST", "/v1/users", &replay_body(create, &json!({}), &[]), &REPLAY).await;
     assert_eq!(status, 409, "{body}");
+    let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    let ended: Vec<&str> = logged.lines().filter(|line| line.contains("shadow dry run ended")).collect();
+    let refused = |line: &&str| line.contains("status=409") && line.contains("error=\"user_already_exists\"");
+    assert!(ended.iter().any(refused), "{ended:?}");
 
     // Told that neither document existed, and the ids PHP generated, it answers as PHP did.
     let absent = json!({ "users": { user_id.as_str(): null }, "targets": { target_id.as_str(): null } });
@@ -1566,4 +1604,41 @@ fn every_write_route_is_dry_run_and_checked() {
         );
     }
     assert_eq!(CASES.len(), writes.len());
+}
+
+/// A user's encrypted password is written back byte for byte by an update of another attribute:
+/// a name change, and the `accessedAt` stamp of a signed-in request.
+#[utopia_async::test]
+async fn an_update_writes_the_encrypted_password_back_exactly() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before this test reads the environment; no other test encrypts.
+    ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
+    let rig = Rig::new("encrypted-password").await;
+    let db = &rig.project_db;
+    let encrypted = utopia_database::attribute::Update {
+        filters: Some(vec!["encrypt".into()]),
+        size: Some(16384),
+        ..Default::default()
+    };
+    db.update_attribute("users", "password", encrypted).await.unwrap();
+    let password = Value::Str(b"hash\xff\xfe\x00"[..].into());
+    let mut updates = Document::default();
+    updates.put("password", password.clone());
+    let skipped = filters::names(filters::USERS_SUBQUERIES);
+    db.skip_filters(Some(skipped.as_slice()), db.update_document("users", "u1", updates)).await.unwrap();
+
+    let (status, answer) = send(&rig.live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#, &[]).await;
+    let stored =
+        db.skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.get("name"), Some(&Value::from("Bob")), "{status} {answer}");
+    assert_eq!(stored.get("password"), Some(&password));
+
+    let mut updates = Document::default();
+    updates.put("accessedAt", Value::from("2026-12-02T00:00:00.000+00:00"));
+    db.skip_filters(Some(skipped.as_slice()), db.update_document("users", "u1", updates)).await.unwrap();
+    let stored =
+        db.skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.get("accessedAt"), Some(&Value::from("2026-12-02T00:00:00.000+00:00")));
+    assert_eq!(stored.get("password"), Some(&password));
+    rig.done();
 }

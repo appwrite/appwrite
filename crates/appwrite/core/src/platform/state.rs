@@ -54,10 +54,16 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
+    /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
+    pub dry_run_results: Counter,
+    /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
+    pub write_results: Counter,
     /// Optional per-stage results for the Sydney shadow execution list.
     pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
+    /// The database connections each project's lists hold ([`crate::share`]).
+    pub shares: crate::share::Shares,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
@@ -154,7 +160,10 @@ impl State {
             self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
         }
         self.dry_runs = dry_runs(&*telemetry);
+        self.dry_run_results = dry_run_results(&*telemetry);
+        self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
+        self.shares = crate::share::Shares::new(&*telemetry);
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -263,8 +272,11 @@ impl State {
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
+            dry_run_results: dry_run_results(&NoTelemetry),
+            write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
+            shares: crate::share::Shares::new(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
@@ -314,6 +326,14 @@ impl State {
 
 fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("shadow.dry_runs", Some("{request}"), None)
+}
+
+fn dry_run_results(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("shadow.dry_run.results", Some("{request}"), None)
+}
+
+fn write_results(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("rust.writes.results", Some("{request}"), None)
 }
 
 fn unported(telemetry: &dyn Telemetry) -> Counter {

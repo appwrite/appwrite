@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 use sha1::Sha1;
 use utopia_database::{Database, Document, Value};
 
-use crate::database::documents::{Attributes, User};
+use crate::database::documents::{Attributes, User, json_fields};
 use crate::{Error, Result};
 
 /// `Type::TOTP`.
@@ -130,18 +130,20 @@ pub async fn spend(db: &Database, user: &User, step: i64, enrolling: bool) -> ut
     if locked.is_empty() {
         return Ok(false);
     }
-    let mut data = match locked.json("data") {
-        Some(Json::Object(data)) => data,
-        _ => serde_json::Map::new(),
-    };
-    if step <= last_step(&Json::Object(data.clone())) {
-        return Ok(false);
-    }
-    data.insert("step".into(), Json::from(step));
+    let Some(data) = with_step(&locked, step) else { return Ok(false) };
     let mut updates = Document::default();
-    updates.put("data", Value::from_json(&Json::Object(data)));
+    updates.put("data", data);
     db.update_document("authenticators", &authenticator.id, updates).await?;
     Ok(true)
+}
+
+fn with_step(locked: &Document, step: i64) -> Option<Value> {
+    let mut data = Json::Object(json_fields(locked, "data")?);
+    if step <= last_step(&data) {
+        return None;
+    }
+    data["step"] = Json::from(step);
+    Some(Value::from_json(&data))
 }
 
 fn has_colon(value: &str) -> bool {
@@ -184,6 +186,17 @@ fn base32_decode(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_a_step_keeps_existing_entries() {
+        let mut row = Document::default();
+        row.put("data", Value::from_json(&serde_json::json!(["existing"])));
+        let updated = with_step(&row, 2).unwrap();
+        assert_eq!(updated.to_json(), serde_json::json!({"0": "existing", "step": 2}));
+        row.put("data", updated);
+        assert!(with_step(&row, 2).is_none());
+        assert_eq!(with_step(&row, 3).unwrap().to_json(), serde_json::json!({"0": "existing", "step": 3}));
+    }
 
     #[test]
     fn codes_match_rfc_6238() {
