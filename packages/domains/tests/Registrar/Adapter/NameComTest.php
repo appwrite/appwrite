@@ -28,7 +28,7 @@ final class NameComTest extends TestCase
             'lastPage' => 1,
         ], JSON_THROW_ON_ERROR));
 
-        $verifications = (new NameCom('user', 'token', 'api.name.com', $client))->getUnverifiedContacts();
+        $verifications = new NameCom('user', 'token', 'api.name.com', $client)->getUnverifiedContacts();
 
         $this->assertSame('GET', $client->last()->getMethod());
         $this->assertSame('/core/v1/contacts/unverified', $client->last()->getUri()->getPath());
@@ -43,7 +43,7 @@ final class NameComTest extends TestCase
     {
         $client = new Client('{"sent":true,"verificationId":4815162342,"nextEligibleAt":"2026-12-15T12:15:00Z"}');
 
-        $sent = (new NameCom('user', 'token', 'api.name.com', $client))->resendVerification('4815162342');
+        $sent = new NameCom('user', 'token', 'api.name.com', $client)->resendVerification('4815162342');
 
         $this->assertTrue($sent);
         $this->assertSame('POST', $client->last()->getMethod());
