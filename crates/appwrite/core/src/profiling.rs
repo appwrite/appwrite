@@ -377,7 +377,6 @@ impl Throttle {
     }
 
     /// Logs `error` as `what`, when [`Throttle::allow`] lets it through.
-    #[cfg(target_os = "linux")]
     fn warn(&mut self, error: &str, what: &'static str) {
         if let Some(suppressed) = self.allow(Instant::now()) {
             tracing::warn!(error, suppressed, "{what}");
