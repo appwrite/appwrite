@@ -12,7 +12,6 @@ export const TOPOLOGY_SERVICES = {
     'appwrite-task-scheduler-alerts',
     'appwrite-task-scheduler-maintenance',
     'appwrite-worker-maintenance',
-    'appwrite-worker-webhooks',
     'appwrite-worker-deletes',
     'appwrite-worker-databases',
     'appwrite-worker-builds',
@@ -1494,46 +1493,58 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'appwrite-worker-webhooks',
     block: `  appwrite-worker-webhooks:
-    entrypoint: worker-webhooks
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-webhooks
-    image: appwrite/appwrite:2.8.0
+    image: appwrite/appwrite:2.8.0-worker-webhooks
     networks:
       - appwrite
     depends_on:
       - redis
       - \${_APP_DB_HOST:-postgresql}
     environment:
-      - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
+      - _APP_USAGE_STATS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
+      - _APP_SYSTEM_SECURITY_EMAIL_ADDRESS
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_WEBHOOKS
+      - _APP_CONNECTIONS_QUEUE_NOTIFICATIONS
+      - _APP_CONNECTIONS_QUEUE_STATS_USAGE
+      - _APP_WEBHOOK_QUEUE_NAME
+      - _APP_NOTIFICATIONS_QUEUE_NAME
+      - _APP_STATS_USAGE_QUEUE_NAME
+      - _APP_CONNECTIONS_CACHE
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_WEBHOOK_MAX_FAILED_ATTEMPTS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
