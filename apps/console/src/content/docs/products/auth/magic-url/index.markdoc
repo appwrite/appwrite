@@ -98,7 +98,7 @@ mutation {
 The `url` parameter specifies where users will be redirected after clicking the magic link.
 The `tokenId` and `secret` will be automatically appended as query parameters to this URL.
 
-In a mobile app, the URL must open your app. Use an [Android App Link](https://developer.android.com/training/app-links) or an [Apple Universal Link](https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app) on a hostname added to your project as a Web platform. Don't leave `url` empty: the default page signs in to the Appwrite Console, not to your app.
+In a mobile app, the URL must open your app. Use an [Android App Link](https://developer.android.com/training/app-links) or an [Apple Universal Link](https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app) on a hostname added to your project as a Web platform. Don't leave `url` empty: the link then opens a page on the Appwrite Console, which can't sign users in to your app.
 
 # Login {% #login %}
 
