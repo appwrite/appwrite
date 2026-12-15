@@ -370,6 +370,23 @@ export async function retryDomainVerification(domainId: string) {
 }
 
 /**
+ * Send the registrant verification email of a domain again.
+ *
+ * The pinned SDK predates this route; call
+ * `sdk.forConsole.domains.createRegistrantVerification()` once it has it.
+ */
+export async function resendRegistrantVerification(domainId: string) {
+  const { client } = sdk.forConsole.domains
+  await client.call(
+    'post',
+    new URL(
+      `${client.config.endpoint}/domains/${encodeURIComponent(domainId)}/registrant/verification`,
+    ),
+    { 'content-type': 'application/json' },
+  )
+}
+
+/**
  * Mutation function to move a domain to a different organization
  *
  * @param domainId - The domain ID
