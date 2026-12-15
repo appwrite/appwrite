@@ -78,6 +78,7 @@ import {
   firewallRateLimitIntervalSeconds,
 } from './FirewallRateLimitIntervalField'
 import { FirewallPresetImpactPreview } from './FirewallPresetImpactPreview'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type AddFirewallPresetsProps = {
   projectId: string
@@ -127,7 +128,11 @@ function OtpScopeFields({
   onSendChange,
   onVerifyChange,
   disabled,
-}: OtpFlowSelection & {
+}: {
+  includePhone: boolean
+  includeEmail: boolean
+  includeSend: boolean
+  includeVerify: boolean
   onPhoneChange: (checked: boolean) => void
   onEmailChange: (checked: boolean) => void
   onSendChange: (checked: boolean) => void
@@ -945,6 +950,9 @@ export function AddFirewallPresets({
                   size="sm"
                   className="h-9 text-[13px]"
                   onClick={openPremiumGeoGate}
+                  {...(planSupportsPremiumGeoDB
+                    ? {}
+                    : analyticsAttrs('firewall-premium-geo-upgrade'))}
                 >
                   {planSupportsPremiumGeoDB
                     ? t('Enable Premium Geo DB')

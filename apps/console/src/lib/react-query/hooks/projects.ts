@@ -14,6 +14,7 @@ import {
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import {
+  AppwriteException,
   Query,
   ID,
   Status,
@@ -29,7 +30,11 @@ import {
 import { sdk, getApiEndpoint } from '@/lib/appwrite/sdk'
 import { fetchProjectById } from '@/lib/project-settings'
 import { registerProjectRegionsFromProjects } from '@/lib/project-region'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { registerProjectStatuses } from '@/lib/usage/paused-projects'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
 import {
   fetchAllVariables,
   getVariableValueError,
@@ -38,6 +43,7 @@ import {
 import {
   ensureFingerprintServerTimeSynced,
   generateFingerprintToken,
+  resetFingerprintCache,
 } from '@/lib/fingerprint'
 import {
   DEFAULT_STALE_TIME,
@@ -151,26 +157,24 @@ function getProjectStatusQueries(): string[] {
 }
 
 /**
- * Legacy console project list search: fulltext on the `search` attribute OR
- * substring match on `labels` (e.g. finding a project by ID used as a label).
+ * Project list search: fulltext on the `search` attribute OR substring match on
+ * `labels`, plus an exact `$id` match when the term could be a project ID, so a
+ * pasted ID resolves in the same request.
  * Prefer this over the list endpoint's `search` param, which does not mirror that OR.
  */
 function projectListSearchOrQuery(trimmedSearch: string): string {
   return Query.or([
     Query.search('search', trimmedSearch),
     Query.contains('labels', trimmedSearch),
+    ...(isProbableConsoleProjectId(trimmedSearch)
+      ? [Query.equal('$id', trimmedSearch)]
+      : []),
   ])
 }
 
 /** Console project custom ID rules (a–z, 0–9, hyphen; max 36; no leading special char). */
 function isProbableConsoleProjectId(value: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,35}$/i.test(value)
-}
-
-function projectMatchesActiveListStatus(project: Models.Project): boolean {
-  if (!getActiveProfileFeatures().billing) return true
-  const status = project.status
-  return status == null || status !== 'archived'
 }
 
 // ============================================================================
@@ -241,7 +245,6 @@ export async function fetchActiveProjects(
   if (isRestricted && allowedIds.length === 0) {
     return { projects: [], total: 0 }
   }
-  const allowedIdSet = new Set(allowedIds)
   const restrictQueries = isRestricted
     ? [
         allowedIds.length === 1
@@ -251,7 +254,8 @@ export async function fetchActiveProjects(
     : []
 
   // Environments are reached through their project's switcher, not listed beside it.
-  const hideEnvironments = getActiveProfileFeatures().projectEnvironments
+  // Cloud only: self-hosted has no environments and rejects `parentId` in project list queries.
+  const hideEnvironments = isCloudProfile()
   const statusQueries = [
     ...getProjectStatusQueries(),
     ...(hideEnvironments ? [Query.isNull('parentId')] : []),
@@ -278,29 +282,6 @@ export async function fetchActiveProjects(
       ? excludeProjectIds
       : []
 
-  // `projects.list` only documents filters on name/teamId/labels/search - not `$id`.
-  // Pasting a project ID never hits fulltext/labels, so resolve ID-shaped terms via get.
-  if (trimmedSearch && isProbableConsoleProjectId(trimmedSearch)) {
-    try {
-      const direct = await fetchProjectById(trimmedSearch)
-      if (
-        !excludeIds.includes(direct.$id) &&
-        direct.teamId === teamId &&
-        // Pasting an id must not reveal a project outside the member's scope.
-        (!isRestricted || allowedIdSet.has(direct.$id)) &&
-        projectMatchesActiveListStatus(direct) &&
-        !(hideEnvironments && direct.parentId)
-      ) {
-        return {
-          projects: page === 0 ? [direct] : [],
-          total: 1,
-        }
-      }
-    } catch {
-      // Not found, wrong console, or no access - fall through to list search.
-    }
-  }
-
   const queries =
     excludeIds.length > 0
       ? [
@@ -323,6 +304,7 @@ export async function fetchActiveProjects(
 
   const projects = response.projects || []
   registerProjectRegionsFromProjects(projects)
+  registerProjectStatuses(projects)
 
   return {
     projects,
@@ -358,9 +340,7 @@ export async function fetchProjectsByIds(
       Query.select(getProjectListSelect()),
       Query.equal('teamId', teamId),
       ...getProjectStatusQueries(),
-      ...(getActiveProfileFeatures().projectEnvironments
-        ? [Query.isNull('parentId')]
-        : []),
+      ...(isCloudProfile() ? [Query.isNull('parentId')] : []),
       idQuery,
       Query.limit(validIds.length),
     ],
@@ -375,6 +355,7 @@ export async function fetchProjectsByIds(
   registerProjectRegionsFromProjects(
     projects as Array<{ $id?: string; region?: string }>,
   )
+  registerProjectStatuses(projects as Array<{ $id?: string; status?: string }>)
   return { projects }
 }
 
@@ -648,7 +629,7 @@ export function projectsForTeamInfiniteQueryKey(
     search,
     excludeKey,
     projectRestrictionKey(restrictToProjectIds),
-    getActiveProfileFeatures().projectEnvironments,
+    isCloudProfile(),
   ]
 }
 
@@ -668,7 +649,7 @@ export function activeProjectsTotalQueryOptions(
       'total',
       orgId,
       restrictKey,
-      getActiveProfileFeatures().projectEnvironments,
+      isCloudProfile(),
     ],
     queryFn: () =>
       fetchActiveProjects(orgId!, 0, 1, '', undefined, restrictToProjectIds),
@@ -705,7 +686,7 @@ export function activeProjectsQueryOptions(
       search,
       excludeKey,
       restrictKey,
-      getActiveProfileFeatures().projectEnvironments,
+      isCloudProfile(),
     ],
     queryFn: () =>
       fetchActiveProjects(
@@ -739,13 +720,7 @@ export function pinnedProjectsQueryOptions(
   const idsKey =
     projectIds.length > 0 ? projectIds.slice().sort().join(',') : ''
   return queryOptions({
-    queryKey: [
-      'projects',
-      'pinned',
-      orgId,
-      idsKey,
-      getActiveProfileFeatures().projectEnvironments,
-    ],
+    queryKey: ['projects', 'pinned', orgId, idsKey, isCloudProfile()],
     queryFn: () => fetchProjectsByIds(orgId!, projectIds),
     enabled: !!orgId,
     staleTime: DEFAULT_STALE_TIME,
@@ -769,13 +744,7 @@ export function projectsByIdsQueryOptions(
   const idsKey =
     projectIds.length > 0 ? projectIds.slice().sort().join(',') : ''
   return queryOptions({
-    queryKey: [
-      'projects',
-      'by-ids',
-      orgId,
-      idsKey,
-      getActiveProfileFeatures().projectEnvironments,
-    ],
+    queryKey: ['projects', 'by-ids', orgId, idsKey, isCloudProfile()],
     queryFn: () => fetchProjectsByIds(orgId!, projectIds),
     enabled: !!orgId && projectIds.length > 0,
     staleTime: DEFAULT_STALE_TIME,
@@ -880,6 +849,7 @@ export function useProject(projectId: string | undefined) {
       status: projectData.status,
       pingCount: (projectData as { pingCount?: number }).pingCount,
       pingedAt: (projectData as { pingedAt?: string }).pingedAt,
+      firstAccessedAt: projectData.firstAccessedAt,
       billingLimits: projectData.billingLimits,
     } as Project & { status?: string }
   }, [projectData])
@@ -966,20 +936,35 @@ export function useResumeProject(projectId: string | undefined) {
         headers?: Record<string, string>
         config?: { endpoint?: string; project?: string }
       }
-      await ensureFingerprintServerTimeSynced(
-        client.config?.endpoint ?? '',
-        client.config?.project ?? 'console',
-      )
-      const fingerprint = await generateFingerprintToken()
-      if (client.headers)
-        client.headers[CONSOLE_FINGERPRINT_HEADER] = fingerprint
+      const resume = async () => {
+        await ensureFingerprintServerTimeSynced(
+          client.config?.endpoint ?? '',
+          client.config?.project ?? 'console',
+        )
+        const fingerprint = await generateFingerprintToken()
+        if (client.headers)
+          client.headers[CONSOLE_FINGERPRINT_HEADER] = fingerprint
+        try {
+          await sdk.forConsole.projects.updateStatus({
+            projectId,
+            status: Status.Active,
+          })
+        } finally {
+          if (client.headers) delete client.headers[CONSOLE_FINGERPRINT_HEADER]
+        }
+      }
       try {
-        await sdk.forConsole.projects.updateStatus({
-          projectId,
-          status: Status.Active,
-        })
-      } finally {
-        if (client.headers) delete client.headers[CONSOLE_FINGERPRINT_HEADER]
+        await resume()
+      } catch (error) {
+        if (
+          !(error instanceof AppwriteException) ||
+          error.code !== 401 ||
+          error.message !== 'Invalid console fingerprint'
+        )
+          throw error
+        // Re-sync the clock and re-collect signals, as a page reload would.
+        resetFingerprintCache()
+        await resume()
       }
     },
     onSuccess: async () => {
@@ -1035,7 +1020,7 @@ export function useProjectsForTeam(
       page,
       limit,
       search,
-      getActiveProfileFeatures().projectEnvironments,
+      isCloudProfile(),
     ],
     queryFn: () => fetchActiveProjects(teamId!, page, limit, search),
     enabled: !!teamId,
@@ -1564,7 +1549,8 @@ export function useCreatePlatform(projectId: string | null | undefined) {
 
 /**
  * Hook to fetch project variables.
- * When `limit` is omitted, returns the full list (e.g. global-key lookup for sites).
+ * When `limit` is omitted, `variables` is the full list (e.g. global-key lookup).
+ * `allVariables` is always the full list.
  *
  * @param projectId - The project ID
  * @param page - Page number (0-indexed) when paginating
@@ -1595,6 +1581,7 @@ export function useProjectVariables(
 
   return {
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1787,6 +1774,21 @@ export function useCreateProject(teamId: string | null | undefined) {
       queryClient.invalidateQueries({
         queryKey: ['projects'],
       })
+      // The team's project lists never refetch on mount, so one no page shows
+      // right now (the overview prefetched at sign-in, before onboarding made
+      // the first project) would come back without the new project. Fetch
+      // those again too; the invalidation above covers the ones on screen.
+      // Creation resolves once they land, so the overview never reads the
+      // old empty total and prompts for a first project. A failed refetch
+      // does not reject.
+      return Promise.all(
+        [
+          ['projects', 'active', teamId],
+          ['projects', 'active', 'total', teamId],
+        ].map((queryKey) =>
+          queryClient.refetchQueries({ queryKey, type: 'inactive' }),
+        ),
+      )
     },
   })
 }

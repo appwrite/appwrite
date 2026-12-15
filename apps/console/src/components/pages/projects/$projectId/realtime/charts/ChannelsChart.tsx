@@ -148,11 +148,11 @@ export function RealtimeChannelsChart({
     const timeoutId = setTimeout(addSvgListeners, 100)
 
     return () => {
-      card.removeEventListener('wheel', handleWheel, options)
+      card.removeEventListener('wheel', handleWheel)
       clearTimeout(timeoutId)
       const svgElements = card.querySelectorAll('svg')
       svgElements.forEach((svg) => {
-        svg.removeEventListener('wheel', handleWheel, options)
+        svg.removeEventListener('wheel', handleWheel)
       })
     }
   }, [])
@@ -254,7 +254,7 @@ export function RealtimeChannelsChart({
               </defs>
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="hsl(var(--border))"
+                stroke="var(--border)"
                 vertical={false}
               />
               <SeriesChartXAxis pointCount={chartData.length} />

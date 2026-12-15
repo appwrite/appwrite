@@ -23,6 +23,7 @@ import {
   buildDedicatedDbBillingSpecLookup,
   getBillingProjectResourceIdMap,
   getBillingPlanResourceLimit,
+  getUncategorizedBillingLines,
   isBillingPlanResourceUnavailable,
   resolveBillingProjectResourceMapping,
   groupBillingProjectResources,
@@ -34,6 +35,7 @@ import {
   type BillingProjectResourceCategoryGroup,
   type DedicatedDbBillingSpecGroup,
 } from '@/lib/billing/project-breakdown-resources'
+import { getProjectBreakdownTotals } from '@/lib/billing/project-breakdown-totals'
 import {
   databaseSpecificationsQueryOptions,
   dedicatedDatabaseSourceFromEngine,
@@ -55,6 +57,8 @@ import {
   useOrganizationById,
   useOrganizationPlan,
   organizationInvoiceQueryOptions,
+  fetchOrganizationProjects,
+  organizationProjectsQueryOptions,
   organizationBillingAggregationQueryOptions,
   useOrganizationScopes,
   canSeeOrganizationBilling,
@@ -86,7 +90,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
   const pageLimit = 10
   const displayedPage = Math.max(1, Number(search?.page) || 1)
   const { organization } = useOrganizationById(orgId)
-  const { plan } = useOrganizationPlan(orgId)
+  const { plan, isLoading: planLoading } = useOrganizationPlan(orgId)
   const { access } = useOrganizationScopes(orgId, undefined, {
     projectId: null,
   })
@@ -95,6 +99,12 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
     ...organizationInvoiceQueryOptions(orgId, organization?.billingInvoiceId),
     enabled: canReadInvoice && !!orgId && !!organization?.billingInvoiceId,
   })
+  // Cloud records per-project usage lines on the draft only for plans billed
+  // per project. Every other organization, invoiced or not, reads its usage
+  // from the aggregation until cloud serves an upcoming invoice.
+  const usageFromItems =
+    !!organization?.billingInvoiceId && plan?.usagePerProject === true
+  const usageFromAggregation = !planLoading && !usageFromItems
   const {
     data: aggregation,
     error: usageError,
@@ -105,11 +115,67 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       orgId,
       organization?.billingAggregationId,
     ),
-    enabled: canReadInvoice && !!orgId && !!organization?.billingAggregationId,
+    enabled:
+      canReadInvoice &&
+      !!orgId &&
+      !!organization?.billingAggregationId &&
+      usageFromAggregation,
   })
+  const { data: firstProjects } = useQuery({
+    ...organizationProjectsQueryOptions(orgId),
+    enabled: canReadInvoice && !!orgId && usageFromItems,
+  })
+  const listedProjects = firstProjects?.projects.length ?? 0
+  const { data: moreProjects } = useQuery({
+    queryKey: ['organization-projects', orgId, 'after', listedProjects],
+    queryFn: async () => {
+      const projects: Models.Project[] = []
+      for (let page = 1; ; page++) {
+        const result = await fetchOrganizationProjects(orgId!, page)
+        projects.push(...result.projects)
+        if (
+          result.projects.length === 0 ||
+          listedProjects + projects.length >= (firstProjects?.total ?? 0)
+        )
+          return projects
+      }
+    },
+    enabled:
+      canReadInvoice &&
+      !!orgId &&
+      usageFromItems &&
+      (firstProjects?.total ?? 0) > listedProjects,
+  })
+  const organizationProjects = useMemo(
+    () => ({
+      projects: [...(firstProjects?.projects ?? []), ...(moreProjects ?? [])],
+    }),
+    [firstProjects?.projects, moreProjects],
+  )
+  const lines = useMemo(() => invoice?.items ?? [], [invoice?.items])
+  // Environments are billed under their parent project's lines.
+  const projectNames = useMemo(
+    () =>
+      new Map(
+        usageFromAggregation
+          ? (aggregation?.breakdown ?? []).map((project) => [
+              project.$id,
+              project.name,
+            ])
+          : (organizationProjects?.projects ?? [])
+              .filter((project) => !(project as { parentId?: string }).parentId)
+              .map((project) => [project.$id, project.name]),
+      ),
+    [
+      usageFromAggregation,
+      aggregation?.breakdown,
+      organizationProjects?.projects,
+    ],
+  )
   const { data: databaseSpecificationsData } = useQuery(
     databaseSpecificationsQueryOptions(
-      aggregation?.breakdown[0]?.$id,
+      lines.find((item) => item.projectId)?.projectId ??
+        projectNames.keys().next().value,
       dedicatedDatabaseSourceFromEngine('postgresql'),
     ),
   )
@@ -120,66 +186,85 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       ),
     [databaseSpecificationsData?.specifications],
   )
-  const lines = useMemo(() => invoice?.items ?? [], [invoice?.items])
   const {
     displayedBreakdowns,
     totalProjects,
+    projectsSubtotal,
     organizationLines,
     organizationUsageCategories,
     organizationItems,
+    organizationAdjustments,
   } = useMemo(() => {
     const projectIds = [
       ...new Set([
-        ...(aggregation?.breakdown ?? []).map((project) => project.$id),
+        ...projectNames.keys(),
         ...lines.flatMap((item) => (item.projectId ? [item.projectId] : [])),
       ]),
     ]
-    const displayedBreakdowns = projectIds
+    const { projects, subtotal } = getProjectBreakdownTotals(projectIds, lines)
+    // Sorted before slicing so the cost order holds across client-side pages.
+    const displayedBreakdowns = projects
       .slice((displayedPage - 1) * pageLimit, displayedPage * pageLimit)
-      .map((projectId) => {
-        const project = aggregation?.breakdown.find(
-          (project) => project.$id === projectId,
+      .map(({ projectId, items, total }) => {
+        const categories = usageCategories(
+          usageFromAggregation
+            ? aggregation?.breakdown.find(
+                (project) => project.$id === projectId,
+              )?.resources
+            : recordedUsage(items),
+          items,
+          plan,
+          dedicatedDbBillingSpecLookup,
         )
-        const items = lines.filter((item) => item.projectId === projectId)
         return {
           projectId,
-          projectName: project?.name || projectId,
+          projectName: projectNames.get(projectId) || projectId,
           items,
-          categories: usageCategories(
-            project?.resources,
-            items,
-            plan,
-            dedicatedDbBillingSpecLookup,
-          ),
-          total: items.reduce((sum, item) => sum + item.amount, 0) / 100,
+          categories,
+          otherItems: getUncategorizedBillingLines(items, categories),
+          total,
         }
       })
     const organizationLines = lines.filter((item) => !item.projectId)
     const organizationUsageCategories =
-      plan?.usagePerProject || (!aggregation && organizationLines.length === 0)
+      plan?.usagePerProject ||
+      (usageFromAggregation
+        ? !aggregation && organizationLines.length === 0
+        : organizationLines.length === 0)
         ? []
         : usageCategories(
-            aggregation?.resources,
+            usageFromAggregation
+              ? aggregation?.resources
+              : recordedUsage(organizationLines),
             organizationLines,
             plan,
             dedicatedDbBillingSpecLookup,
           )
-    const organizationItems = organizationLines.filter(
-      (item) =>
-        !organizationUsageCategories.some((category) =>
-          category.resources.some(
-            (resource) => resource.resourceId === item.resourceId,
-          ),
-        ),
+    const organizationItems = getUncategorizedBillingLines(
+      organizationLines,
+      organizationUsageCategories,
     )
     return {
       displayedBreakdowns,
       totalProjects: projectIds.length,
+      projectsSubtotal: subtotal,
       organizationLines,
       organizationUsageCategories,
-      organizationItems,
+      organizationItems: organizationItems.filter((item) => item.amount >= 0),
+      // Org-level credits and discounts render after the projects they offset.
+      organizationAdjustments: organizationItems.filter(
+        (item) => item.amount < 0,
+      ),
     }
-  }, [aggregation, lines, plan, dedicatedDbBillingSpecLookup, displayedPage])
+  }, [
+    usageFromAggregation,
+    aggregation,
+    projectNames,
+    lines,
+    plan,
+    dedicatedDbBillingSpecLookup,
+    displayedPage,
+  ])
   const toggleProject = (id: string) =>
     setExpandedProjects((previous) => {
       const next = new Set(previous)
@@ -334,7 +419,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
           )}
         >
           <div className="border-t border-border px-6 py-4 space-y-4">
-            {usageError && (
+            {usageFromAggregation && usageError && (
               <div
                 role="status"
                 className="flex items-center justify-between gap-4 text-[12px] text-muted-foreground"
@@ -420,9 +505,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                           </span>
                           <span className="flex items-center gap-2">
                             <span className="font-medium text-foreground">
-                              {project.items.length
-                                ? formatCurrency(project.total, currency)
-                                : '-'}
+                              {formatCurrency(project.total, currency)}
                             </span>
                             {expandedProjects.has(project.projectId) ? (
                               <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
@@ -447,24 +530,21 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                                 }
                               />
                             ))}
+                            {project.otherItems.length > 0 && (
+                              <div className="py-3 first:pt-0 last:pb-0">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground pb-1.5">
+                                  {t('Other')}
+                                </p>
+                                {project.otherItems.map((item, index) => (
+                                  <RecordedLine
+                                    key={index}
+                                    item={item}
+                                    currency={currency}
+                                  />
+                                ))}
+                              </div>
+                            )}
                           </div>
-                          {project.items
-                            .filter(
-                              (item) =>
-                                !project.categories.some((category) =>
-                                  category.resources.some(
-                                    (resource) =>
-                                      resource.resourceId === item.resourceId,
-                                  ),
-                                ),
-                            )
-                            .map((item, index) => (
-                              <RecordedLine
-                                key={index}
-                                item={item}
-                                currency={currency}
-                              />
-                            ))}
                           {orgId && (
                             <Link
                               to="/projects/$projectId/usage"
@@ -490,14 +570,13 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                       pageSize={pageLimit}
                       onPageChange={(page) => {
                         navigate({
-                          search: (prev: unknown) =>
-                            ({
-                              ...(typeof prev === 'object' && prev !== null
-                                ? (prev as Record<string, unknown>)
-                                : {}),
-                              page,
-                              limit: pageLimit,
-                            }) as never,
+                          from: '/organizations/$orgId/settings/billing',
+                          search: (prev) => ({
+                            ...prev,
+                            createOrg: prev.createOrg?.toString(),
+                            page,
+                            limit: pageLimit,
+                          }),
                         })
                       }}
                       onPageSizeChange={() => {}}
@@ -510,6 +589,19 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
               </div>
             )}
 
+            {organizationAdjustments.length > 0 && totalProjects > 0 && (
+              <div className="flex items-center justify-between border-t border-border pt-3 text-[13px]">
+                <span className="text-muted-foreground">
+                  {t('Projects subtotal')}
+                </span>
+                <span className="font-medium text-foreground">
+                  {formatCurrency(projectsSubtotal, currency)}
+                </span>
+              </div>
+            )}
+            {organizationAdjustments.map((item, index) => (
+              <RecordedLine key={index} item={item} currency={currency} />
+            ))}
             {creditsApplied > 0 && (
               <div className="flex items-center justify-between text-[13px]">
                 <span className="text-muted-foreground">
@@ -543,7 +635,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 size="sm"
                 className="h-9 text-[13px] gap-1.5"
                 onClick={onChangePlan}
-                {...analyticsAttrs('upgrade-clicked')}
+                {...analyticsAttrs('billing-upgrade')}
               >
                 <ArrowUpCircle className="h-4 w-4" />
                 {t('Upgrade')}
@@ -876,6 +968,7 @@ function BillingProjectResourceRow({
                 type="button"
                 className="link-neutral text-[11px]"
                 onClick={onUpgrade}
+                {...analyticsAttrs('billing-resource-upgrade')}
               >
                 {t('Upgrade')}
               </button>
@@ -934,6 +1027,24 @@ function formatResourceLimit(
     return `${value.toLocaleString()}`
   }
   return formatNumber(value)
+}
+
+/** Usage as the invoice recorded it: each line's quantity, by resource. */
+function recordedUsage(
+  items: readonly Models.InvoiceItem[],
+): AggregationResourceLike[] {
+  return items.flatMap((item) =>
+    item.resourceId && item.quantity != null
+      ? [
+          {
+            resourceId: item.resourceId,
+            value: item.quantity,
+            amount: item.amount / 100,
+            name: item.description,
+          },
+        ]
+      : [],
+  )
 }
 
 function usageCategories(
@@ -1022,7 +1133,9 @@ function RecordedLine({
         <span className="flex items-center gap-2">
           {item.description}
           {item.type === 'addon' &&
-            (item.resourceId === 'member' || item.resourceId === 'projects') &&
+            ['member', 'projects', 'probes', 'responders'].includes(
+              item.resourceId ?? '',
+            ) &&
             item.quantity != null && (
               <Badge
                 variant="info"

@@ -31,7 +31,6 @@ import {
   canSeeActivityNav,
   canSeeProjectNavItem,
 } from '@/lib/console-access-checks'
-import { loadDebugOverrides } from '@/lib/debug-overrides'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import { registerCommands } from '../registry'
@@ -73,14 +72,18 @@ const PROJECT_NAV: CommandEntry[] = [
       'agent',
       'agents',
       'cursor',
+      'grok',
+      'grok build',
       'claude',
       'codex',
+      'opencode',
       'vscode',
+      'windsurf',
+      'zed',
+      'chatgpt',
       'connect',
     ],
-    available: (ctx) =>
-      loadDebugOverrides().showProjectAgents &&
-      canShowAgentMcpConnectCta(ctx.access, ctx.features),
+    available: (ctx) => canShowAgentMcpConnectCta(ctx.access, ctx.features),
     to: (ctx) => `/projects/${ctx.projectId}/agents`,
   },
   {
@@ -198,7 +201,6 @@ const PROJECT_NAV: CommandEntry[] = [
     shortcut: 'G V',
     keywords: ['video', 'streaming', 'hls', 'dash', 'renditions', 'subtitles'],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
     to: (ctx) => `/projects/${ctx.projectId}/videos`,
   },

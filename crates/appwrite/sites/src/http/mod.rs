@@ -1,0 +1,43 @@
+//! HTTP actions, one file per route (`Modules/Sites/Http`).
+
+pub mod deployments;
+pub mod logs;
+pub mod sites;
+pub mod variables;
+
+use utopia_database::{Database, Document};
+
+use appwrite_core::platform::{Context, Route};
+use appwrite_core::{Error, ErrorType, Result};
+
+pub const ROUTES: &[Route] = &[
+    // Sites
+    sites::get::ROUTE,
+    sites::list::ROUTE,
+    // Deployments
+    deployments::get::ROUTE,
+    deployments::list::ROUTE,
+    // Logs
+    logs::get::ROUTE,
+    logs::list::ROUTE,
+    // Variables
+    variables::get::ROUTE,
+    variables::list::ROUTE,
+];
+
+/// `$dbForProject->getDocument('sites', $siteId)`, or `site_not_found`.
+pub(crate) async fn site(db: &Database, id: &str) -> Result<Document> {
+    let site = db.get_document("sites", id, Vec::new(), false).await?;
+    if site.is_empty() {
+        return Err(Error::new(ErrorType::SiteNotFound));
+    }
+    Ok(site)
+}
+
+/// The `siteId` parameter's site.
+pub(crate) async fn site_param(context: &mut Context) -> Result<(Database, Document)> {
+    let db = context.db()?;
+    let id = context.required_str("siteId", &appwrite_core::validators::uid_for(&db))?;
+    let site = site(&db, &id).await?;
+    Ok((db, site))
+}

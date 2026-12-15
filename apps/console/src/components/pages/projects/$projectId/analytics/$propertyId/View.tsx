@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import type { DateRange } from 'react-day-picker'
 import { differenceInHours } from 'date-fns'
 import { AlertTriangle, Download } from 'lucide-react'
@@ -26,8 +27,10 @@ import {
   useAnalyticsEvents,
   useAnalyticsProperty,
   useAnalyticsLinkedSite,
+  useAnalyticsReleases,
   useAnalyticsStats,
   getLast24HoursAnalyticsRange,
+  ANALYTICS_APP_VERSION_PROP,
   useOrganizationScopes,
   useRefreshAnalyticsProperty,
   useProject,
@@ -42,7 +45,10 @@ import {
 } from '@/lib/usage/usage-date-range-presets'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useAnalyticsChartPrefs } from '@/hooks/use-analytics-chart-prefs'
-import { canWriteRules } from '@/lib/console-access-checks'
+import {
+  canCreateAnalyticsProperty,
+  canWriteRules,
+} from '@/lib/console-access-checks'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { AnalyticsOverview } from '../_components/AnalyticsOverview'
 import {
@@ -51,7 +57,8 @@ import {
   usePropertyTabs,
 } from '../_components/PropertyHeader'
 import { ExportMenu } from '../_components/ExportMenu'
-import { InstallsPushPanel } from '../_components/InstallsPushPanel'
+import { InstallsPanel } from '../_components/InstallsPanel'
+import { PushPanel } from '../_components/PushPanel'
 import type { AnalyticsChartMetric } from '../_components/AnalyticsOverview'
 import {
   BotsPanel,
@@ -66,6 +73,8 @@ import {
   useShowUsersPanel,
 } from '../_components/DimensionPanels'
 import { EventsPanel } from '../_components/EventsPanel'
+import { Releases } from '../_components/Releases'
+import { VersionFilter } from '../_components/VersionFilter'
 import { TrafficSplit } from '../_components/TrafficSplit'
 import { CompareControl, compareModeLabel } from '../_components/CompareControl'
 import {
@@ -76,6 +85,7 @@ import {
 import {
   analyticsFilterColumns,
   analyticsFiltersFromMap,
+  analyticsPropFilterAttribute,
   equalFilterEntry,
   trafficKindFilterEntry,
   trafficKindOfFilterKey,
@@ -99,6 +109,8 @@ export type PropertyDetailInitialData = {
 interface ViewProps {
   projectId: string
   propertyId: string
+  /** Overview (the dashboard) or, for apps, Releases. */
+  tab?: 'overview' | 'releases'
   onBack?: () => void
   initialData?: PropertyDetailInitialData
   /** Encoded `FilterMap` from the URL `?query=` param. */
@@ -122,9 +134,21 @@ type DimensionPanel =
   | 'eventProps'
   | 'models'
   | 'installs'
+  | 'push'
+  | 'releases'
+
+const HUMANS_ONLY = trafficKindFilterEntry('human')
+const MOBILE_DEFAULT_FILTER_QUERY = mapToQueryParam(
+  new Map([[HUMANS_ONLY.key, HUMANS_ONLY.query]]),
+)
+const NO_FILTERS_QUERY = encodeURIComponent('[]')
+const VERSION_ATTRIBUTE = analyticsPropFilterAttribute(
+  ANALYTICS_APP_VERSION_PROP,
+)
 
 // Overview, custom events, users and event properties apply to every type. Mobile
-// apps have no referrers or crawlers; agents only send their own events.
+// apps have no referrers or crawlers, but do have test devices; agents only
+// send their own events.
 const PANELS_BY_TYPE: Record<
   AnalyticsPropertyType,
   ReadonlySet<DimensionPanel>
@@ -141,6 +165,9 @@ const PANELS_BY_TYPE: Record<
   ]),
   [AnalyticsPropertyType.Mobile]: new Set([
     'installs',
+    'split',
+    'push',
+    'releases',
     'pages',
     'locations',
     'technology',
@@ -161,15 +188,15 @@ function defaultIntervalForRange(dateRange: DateRange): AnalyticsChartInterval {
 export function View({
   projectId,
   propertyId,
+  tab = 'overview',
   onBack,
   initialData,
   filterQuery,
   onFilterQueryChange,
 }: ViewProps) {
   const t = useT()
+  const navigate = useNavigate()
   const [installOpen, setInstallOpen] = useState(false)
-  // Settings is its own route (settings/View.tsx); this page is the Analytics tab.
-  const tabs = usePropertyTabs(projectId, propertyId)
 
   // Install nudge: unfiltered events in the last 24 hours, independent of
   // the selected range and filters. Shown only once that's known to be zero
@@ -182,24 +209,47 @@ export function View({
   )
   const [filtersOpen, setFiltersOpen] = useState(false)
 
+  const { property: propertyFromHook, isLoading: propertyLoading } =
+    useAnalyticsProperty(projectId, propertyId)
+  const property = propertyFromHook ?? initialData?.property
+  const resolvedType = propertyType(property)
+  const isMobile = resolvedType === AnalyticsPropertyType.Mobile
+  // Overview and Releases are this page; Settings is its own (settings/View.tsx).
+  const tabs = usePropertyTabs(projectId, propertyId, {
+    type: property ? resolvedType : undefined,
+    query: filterQuery,
+  })
+  const onReleases = tab === 'releases'
+
   // ── Filters ──
   // Same model as Usage: a FilterMap encoded in the URL. Clicking a row in
   // any card adds an `equal` filter; the popover edits the rest.
+  // Play tests every app upload on cloud devices, so apps open on humans only;
+  // an explicit empty list in the URL is the user turning that off.
+  const effectiveFilterQuery =
+    filterQuery ?? (isMobile ? MOBILE_DEFAULT_FILTER_QUERY : undefined)
   const filterMap = useMemo(
-    () => sanitizeAnalyticsFilterMap(queryParamToMap(filterQuery)),
-    [filterQuery],
+    () => sanitizeAnalyticsFilterMap(queryParamToMap(effectiveFilterQuery)),
+    [effectiveFilterQuery],
   )
   const filters = useMemo(() => analyticsFiltersFromMap(filterMap), [filterMap])
-  const filterColumns = useMemo(() => analyticsFilterColumns(filters), [filters])
+  const filterColumns = useMemo(
+    () => analyticsFilterColumns(filters),
+    [filters],
+  )
 
   const commitFilterMap = useCallback(
     (next: FilterMap) => {
       const sanitized = sanitizeAnalyticsFilterMap(next)
       onFilterQueryChange?.(
-        sanitized.size > 0 ? mapToQueryParam(sanitized) : undefined,
+        sanitized.size > 0
+          ? mapToQueryParam(sanitized)
+          : isMobile
+            ? NO_FILTERS_QUERY
+            : undefined,
       )
     },
-    [onFilterQueryChange],
+    [onFilterQueryChange, isMobile],
   )
 
   const filtersContext = useMemo((): AnalyticsFiltersContextValue => {
@@ -271,11 +321,11 @@ export function View({
         next.delete(key)
         commitFilterMap(next)
       },
-      onClearAllFilters: () => onFilterQueryChange?.(undefined),
+      onClearAllFilters: () => commitFilterMap(new Map()),
       onApplySavedFilterQuery: (queryParam) =>
         commitFilterMap(queryParamToMap(queryParam)),
     }
-  }, [filterMap, filters, commitFilterMap, onFilterQueryChange])
+  }, [filterMap, filters, commitFilterMap])
   const [activeSeries, setActiveSeries] =
     useState<AnalyticsChartMetric>('visitors')
 
@@ -289,9 +339,6 @@ export function View({
   //
   // "All time" starts on the day the property was created. The loader resolves
   // a saved "All time" with the same date, so first-paint query keys match.
-  const { property: propertyFromHook, isLoading: propertyLoading } =
-    useAnalyticsProperty(projectId, propertyId)
-  const property = propertyFromHook ?? initialData?.property
   const propertyCreatedAt = property?.$createdAt
   const presetContext = useMemo(
     () => ({
@@ -344,12 +391,80 @@ export function View({
     { projectId, propertyId, range },
     filters,
   )
-  const resolvedType = propertyType(property)
   const panels = PANELS_BY_TYPE[resolvedType]
   const modelTabs = useModelTabs(
     { projectId, propertyId, range },
     filters,
     panels.has('models'),
+  )
+
+  // ── Releases (mobile) ──
+  // Without the version filter itself, or picking a version would hide the rest.
+  const releaseFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute !== VERSION_ATTRIBUTE),
+    [filters],
+  )
+  const filteredVersion =
+    [...filterMap.keys()]
+      .filter((key) => key.c === VERSION_ATTRIBUTE && key.o === 'equal')
+      .map((key) => String(key.v))[0] ?? null
+  const { releases, isLoading: releasesLoading } = useAnalyticsReleases(
+    projectId,
+    propertyId,
+    range,
+    releaseFilters,
+    panels.has('releases') && onReleases,
+  )
+  // Read back to the property's creation, so a version shipped before the
+  // range keeps its first-seen date and its place in the release order. Only the
+  // humans filter (which drops test devices) applies: a country or screen filter
+  // would otherwise reorder releases and move their markers.
+  const historyFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute === 'trafficType'),
+    [filters],
+  )
+  const historyRange = useMemo(
+    () => ({
+      startAt:
+        propertyCreatedAt &&
+        new Date(propertyCreatedAt).getTime() <
+          new Date(range.startAt).getTime()
+          ? new Date(propertyCreatedAt).toISOString()
+          : range.startAt,
+      endAt: range.endAt,
+    }),
+    [propertyCreatedAt, range],
+  )
+  const { releases: releaseHistory } = useAnalyticsReleases(
+    projectId,
+    propertyId,
+    historyRange,
+    historyFilters,
+    panels.has('releases'),
+  )
+  const { stats: releaseStats } = useAnalyticsStats(
+    projectId,
+    panels.has('releases') && onReleases ? propertyId : null,
+    range,
+    releaseFilters,
+  )
+
+  // A release row opens the Overview on that version, with the other filters.
+  const openVersion = useCallback(
+    (version: string) => {
+      const next = new Map(filterMap)
+      for (const key of next.keys()) {
+        if (key.c === VERSION_ATTRIBUTE && key.o === 'equal') next.delete(key)
+      }
+      const entry = equalFilterEntry(VERSION_ATTRIBUTE, version)
+      next.set(entry.key, entry.query)
+      navigate({
+        to: '/projects/$projectId/analytics/$propertyId',
+        params: { projectId, propertyId },
+        search: { query: mapToQueryParam(sanitizeAnalyticsFilterMap(next)) },
+      })
+    },
+    [filterMap, navigate, projectId, propertyId],
   )
 
   // Hourly buckets are capped at 31 days and daily buckets need more than a
@@ -491,19 +606,44 @@ export function View({
 
   // ── Events ──
   const { events: eventsFromHook, isLoading: eventsLoading } =
-    useAnalyticsEvents(projectId, propertyId, range, undefined, filters)
+    useAnalyticsEvents(
+      projectId,
+      onReleases ? null : propertyId,
+      range,
+      undefined,
+      filters,
+    )
   const events = useMemo(() => {
     if (eventsFromHook.length > 0) return eventsFromHook
     if (isDefaultRange) return initialData?.events?.events ?? []
     return []
   }, [eventsFromHook, isDefaultRange, initialData])
 
+  // Custom events close the page on web and mobile alike: a new site or app
+  // has none yet, and the empty state carries the how-to CTA, while the
+  // automatic cards above have data from the first visit or install.
+  const eventsPanel = (
+    <div className="lg:col-span-2">
+      <EventsPanel
+        projectId={projectId}
+        propertyId={propertyId}
+        range={range}
+        events={events}
+        isLoading={eventsLoading}
+        property={property}
+        onOpenSetup={() => setInstallOpen(true)}
+      />
+    </div>
+  )
+
   const breakdownCount = [...panels].filter(
     (panel) =>
       panel !== 'users' &&
       panel !== 'eventProps' &&
       panel !== 'models' &&
-      panel !== 'installs',
+      panel !== 'installs' &&
+      panel !== 'push' &&
+      panel !== 'releases',
   ).length
 
   if (!property && !propertyLoading) {
@@ -550,9 +690,10 @@ export function View({
               />
             }
             tabs={tabs}
-            activeTab="analytics"
-            // Analytics tab toolbar, laid out like the other detail views:
-            // Filters on the start side; time controls before Refresh.
+            activeTab={tab}
+            // Toolbar laid out like the other detail views: Filters on the
+            // start side; time controls before Refresh. Releases compares
+            // versions, not periods, and has nothing to export.
             showFilters
             filterTrigger={
               <FiltersPopover
@@ -568,6 +709,11 @@ export function View({
                 onApplyQuery={filtersContext.onApplySavedFilterQuery}
                 teamId={project?.teamId}
               />
+            }
+            rightContent={
+              panels.has('releases') && !onReleases ? (
+                <VersionFilter releases={releaseHistory} />
+              ) : undefined
             }
             beforeRefreshButtons={
               <>
@@ -588,29 +734,33 @@ export function View({
                   presetContext={presetContext}
                   className="h-9 shrink-0"
                 />
-                <CompareControl
-                  mode={compareMode}
-                  onModeChange={handleCompareModeChange}
-                  customDateRange={customCompareDateRange}
-                  onCustomDateRangeChange={handleCustomCompareDateRangeChange}
-                  comparisonRange={comparisonRange}
-                />
+                {onReleases ? null : (
+                  <CompareControl
+                    mode={compareMode}
+                    onModeChange={handleCompareModeChange}
+                    customDateRange={customCompareDateRange}
+                    onCustomDateRangeChange={handleCustomCompareDateRangeChange}
+                    comparisonRange={comparisonRange}
+                  />
+                )}
               </>
             }
             showRefresh
             onRefresh={handleRefresh}
             isRefreshing={isRefreshing}
             afterRefreshButtons={
-              <ExportMenu
-                projectId={projectId}
-                property={property}
-                range={range}
-                interval={resolvedInterval}
-                comparisonRange={comparisonRange}
-                compareLabel={
-                  comparisonRange ? t(compareModeLabel(compareMode)) : null
-                }
-              />
+              onReleases ? undefined : (
+                <ExportMenu
+                  projectId={projectId}
+                  property={property}
+                  range={range}
+                  interval={resolvedInterval}
+                  comparisonRange={comparisonRange}
+                  compareLabel={
+                    comparisonRange ? t(compareModeLabel(compareMode)) : null
+                  }
+                />
+              )
             }
             showToolbarBottomBorder
             fullWidthBorder
@@ -647,145 +797,169 @@ export function View({
                 </Button>
               </div>
             ) : null}
-            {/* Full-width traffic overview, same layout as Firewall. */}
-            <AnalyticsOverview
-              projectId={projectId}
-              propertyId={propertyId}
-              dateRange={dateRange}
-              onDateRangeChange={handleDateRangeChange}
-              range={range}
-              interval={resolvedInterval}
-              activeSeries={activeSeries}
-              onActiveSeriesChange={setActiveSeries}
-              fallbackStats={isDefaultRange ? initialData?.stats : undefined}
-              fallbackSeries={isDefaultRange ? initialData?.series : undefined}
-              compareMode={compareMode}
-              comparisonRange={comparisonRange}
-              onRefresh={handleRefresh}
-              showUsers={showUsersPanel}
-              type={resolvedType}
-            />
+            {onReleases && isMobile ? (
+              <Releases
+                projectId={projectId}
+                propertyId={propertyId}
+                range={range}
+                interval={resolvedInterval}
+                filters={releaseFilters}
+                releases={releases}
+                history={releaseHistory}
+                activeUsers={releaseStats?.visitors}
+                isLoading={releasesLoading}
+                filteredVersion={filteredVersion}
+                onOpenVersion={openVersion}
+              />
+            ) : (
+              <>
+                {/* Full-width traffic overview, same layout as Firewall. */}
+                <AnalyticsOverview
+                  projectId={projectId}
+                  propertyId={propertyId}
+                  dateRange={dateRange}
+                  onDateRangeChange={handleDateRangeChange}
+                  range={range}
+                  interval={resolvedInterval}
+                  activeSeries={activeSeries}
+                  onActiveSeriesChange={setActiveSeries}
+                  fallbackStats={
+                    isDefaultRange ? initialData?.stats : undefined
+                  }
+                  fallbackSeries={
+                    isDefaultRange ? initialData?.series : undefined
+                  }
+                  compareMode={compareMode}
+                  comparisonRange={comparisonRange}
+                  onRefresh={handleRefresh}
+                  showUsers={showUsersPanel}
+                  type={resolvedType}
+                  canAnnotate={canCreateAnalyticsProperty(access, features)}
+                  releases={panels.has('releases') ? releaseHistory : undefined}
+                />
 
-            <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-              {/* Dimension breakdowns. Each panel requests only the dimension
+                <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6">
+                  {/* Dimension breakdowns. Each panel requests only the dimension
                 of its visible tab, and every card has a fixed body height
                 so switching tabs never shifts the grid. */}
-              <div className="grid gap-4 lg:grid-cols-2">
-                {panels.has('installs') ? (
-                  <div className="lg:col-span-2">
-                    <InstallsPushPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                      interval={resolvedInterval}
-                      onOpenSetup={() => setInstallOpen(true)}
-                    />
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {/* App lifecycle and push engagement, side by side: two
+                  different stories from the mobile SDK's automatic events. */}
+                    {panels.has('installs') ? (
+                      <InstallsPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        interval={resolvedInterval}
+                        comparisonRange={comparisonRange ?? null}
+                        onOpenSetup={() => setInstallOpen(true)}
+                      />
+                    ) : null}
+                    {panels.has('push') ? (
+                      <PushPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        interval={resolvedInterval}
+                        comparisonRange={comparisonRange ?? null}
+                      />
+                    ) : null}
+                    {/* Channels, referrers and UTM campaigns in one card. */}
+                    {panels.has('sources') ? (
+                      <TrafficSourcesPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                      />
+                    ) : null}
+                    {/* Humans vs bots, stretched to the sources card's height. */}
+                    {panels.has('split') ? (
+                      <TrafficSplit
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        comparisonRange={comparisonRange}
+                        compareLabel={t(compareModeLabel(compareMode))}
+                      />
+                    ) : null}
+                    {panels.has('pages') ? (
+                      <PagesPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        screens={resolvedType === AnalyticsPropertyType.Mobile}
+                      />
+                    ) : null}
+                    {panels.has('locations') ? (
+                      <LocationsPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                        type={resolvedType}
+                      />
+                    ) : null}
+                    {panels.has('technology') ? (
+                      // With an odd panel count (mobile) it would sit alone on its row.
+                      <div
+                        className={
+                          breakdownCount % 2 === 1
+                            ? 'lg:col-span-2'
+                            : 'contents'
+                        }
+                      >
+                        <TechnologyPanel
+                          projectId={projectId}
+                          propertyId={propertyId}
+                          range={range}
+                          type={resolvedType}
+                        />
+                      </div>
+                    ) : null}
+                    {panels.has('bots') ? (
+                      <BotsPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                      />
+                    ) : null}
+                    {panels.has('models') && modelTabs.length > 0 ? (
+                      <div className="lg:col-span-2">
+                        <ModelsPanel
+                          projectId={projectId}
+                          propertyId={propertyId}
+                          range={range}
+                          tabs={modelTabs}
+                        />
+                      </div>
+                    ) : null}
+                    {panels.has('users') && showUsersPanel ? (
+                      <UsersPanel
+                        projectId={projectId}
+                        propertyId={propertyId}
+                        range={range}
+                      />
+                    ) : null}
+                    {panels.has('eventProps') ? (
+                      // Full width when it has no Users card beside it.
+                      <div
+                        className={
+                          panels.has('users') && showUsersPanel
+                            ? undefined
+                            : 'lg:col-span-2'
+                        }
+                      >
+                        <EventPropertiesPanel
+                          projectId={projectId}
+                          propertyId={propertyId}
+                          range={range}
+                        />
+                      </div>
+                    ) : null}
+                    {eventsPanel}
                   </div>
-                ) : null}
-                {/* Channels, referrers and UTM campaigns in one card. */}
-                {panels.has('sources') ? (
-                  <TrafficSourcesPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {/* Humans vs bots, stretched to the sources card's height. */}
-                {panels.has('split') ? (
-                  <TrafficSplit
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    comparisonRange={comparisonRange}
-                    compareLabel={t(compareModeLabel(compareMode))}
-                  />
-                ) : null}
-                {panels.has('pages') ? (
-                  <PagesPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    screens={resolvedType === AnalyticsPropertyType.Mobile}
-                  />
-                ) : null}
-                {panels.has('locations') ? (
-                  <LocationsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {panels.has('technology') ? (
-                  // With an odd panel count (mobile) it would sit alone on its row.
-                  <div
-                    className={
-                      breakdownCount % 2 === 1 ? 'lg:col-span-2' : 'contents'
-                    }
-                  >
-                    <TechnologyPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                      type={resolvedType}
-                    />
-                  </div>
-                ) : null}
-                {panels.has('bots') ? (
-                  <BotsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {panels.has('models') && modelTabs.length > 0 ? (
-                  <div className="lg:col-span-2">
-                    <ModelsPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                      tabs={modelTabs}
-                    />
-                  </div>
-                ) : null}
-                {panels.has('users') && showUsersPanel ? (
-                  <UsersPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                  />
-                ) : null}
-                {panels.has('eventProps') ? (
-                  // Full width when it has no Users card beside it.
-                  <div
-                    className={
-                      panels.has('users') && showUsersPanel
-                        ? undefined
-                        : 'lg:col-span-2'
-                    }
-                  >
-                    <EventPropertiesPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                    />
-                  </div>
-                ) : null}
-                {/* Custom events close the page at full width: it's the card
-                  most specific to the product, and its empty state carries
-                  the how-to CTA. */}
-                <div className="lg:col-span-2">
-                  <EventsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    events={events}
-                    isLoading={eventsLoading}
-                    property={property}
-                    onOpenSetup={() => setInstallOpen(true)}
-                  />
                 </div>
-              </div>
-            </div>
+              </>
+            )}
           </div>
 
           {property ? (

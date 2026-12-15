@@ -5,7 +5,6 @@ import {
   getFaviconStatus,
   subscribeFaviconStatus,
   type FaviconApplyMeta,
-  type FaviconStatus,
   type FaviconVariant,
 } from '@/lib/favicon'
 

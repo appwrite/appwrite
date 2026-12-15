@@ -83,6 +83,18 @@ trait JoinAliasDefault
         $this->assertSame(6, $result['body']['total']);
     }
 
+    public function testJoinOfAnotherTableAliasedAsTheQueriedTableIsRefused(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            Query::join('customers', 'orders', [Query::on('customerId', '$id')])->toString(),
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertStringContainsString('Join alias "orders" is the ID of the', $result['body']['message']);
+    }
+
     public function testJoinWithoutAliasToAUniqueTableIdIsNamedAfterTheTable(): void
     {
         $this->assertJoinWithoutAliasReadsNames(self::UNIQUE_CUSTOMERS, 'name');

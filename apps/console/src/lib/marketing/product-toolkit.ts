@@ -1,19 +1,22 @@
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { isProductReleased } from '@/lib/products/availability'
 import {
   getMarketingProductMenuCategories,
   PRODUCT_NAV_REGISTRY,
 } from '@/lib/products/registry'
-import type { ProductNavItemId } from '@/lib/products/types'
+import type { ProductIcon, ProductNavItemId } from '@/lib/products/types'
 
 export type MarketingProductToolkitItem = {
   label: string
   href: string
+  icon: ProductIcon
 }
 
 function toToolkitItems(ids: readonly ProductNavItemId[]) {
-  return ids.map((id) => {
+  const features = getActiveProfileFeatures()
+  return ids.filter((id) => isProductReleased(id, features)).map((id) => {
     const item = PRODUCT_NAV_REGISTRY[id]
-    return { label: item.name, href: item.href }
+    return { label: item.name, href: item.href, icon: item.icon }
   })
 }
 

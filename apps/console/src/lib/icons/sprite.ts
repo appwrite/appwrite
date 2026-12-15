@@ -55,7 +55,8 @@ const icons: readonly LucideIcon[] = [
 ]
 
 /** Kebab-case Lucide name, matching the `lucide-<name>` class Lucide renders. */
-export function getSpriteId(icon: LucideIcon): string {
+/** Sprite symbol id from an icon's display name; custom icons without one get `''` and draw inline. */
+export function getSpriteId(icon: { displayName?: string }): string {
   return (icon.displayName ?? '')
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .replace(/([a-zA-Z])([0-9])/g, '$1-$2')

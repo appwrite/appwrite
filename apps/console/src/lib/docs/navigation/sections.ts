@@ -115,6 +115,58 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
     ],
   },
   {
+    prefix: 'advanced/environments',
+    parent: {
+      href: '/docs',
+      label: 'Environments',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/advanced/environments',
+          },
+          {
+            label: 'Create an environment',
+            href: '/docs/advanced/environments/create',
+          },
+        ],
+      },
+      {
+        label: 'Concepts',
+        items: [
+          {
+            label: 'Copy a project',
+            href: '/docs/advanced/environments/copy',
+          },
+          {
+            label: 'Limits and billing',
+            href: '/docs/advanced/environments/limits',
+          },
+        ],
+      },
+      {
+        label: 'Guides',
+        items: [
+          {
+            label: 'Connect to an environment',
+            href: '/docs/advanced/environments/connect',
+          },
+          {
+            label: 'Development workflow',
+            href: '/docs/advanced/environments/workflow',
+          },
+          {
+            label: 'Manage environments',
+            href: '/docs/advanced/environments/manage',
+          },
+        ],
+      },
+    ],
+  },
+  {
     prefix: 'advanced/migrations',
     parent: {
       href: '/docs',
@@ -341,6 +393,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Functions',
             href: '/docs/advanced/self-hosting/configuration/functions',
+          },
+          {
+            label: 'Code reviews',
+            href: '/docs/advanced/self-hosting/configuration/reviews',
           },
           {
             label: 'Sites',
@@ -1748,6 +1804,14 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/databases/tablesdb/geo-queries',
           },
           {
+            label: 'Joins',
+            href: '/docs/products/databases/tablesdb/joins',
+          },
+          {
+            label: 'Aggregations',
+            href: '/docs/products/databases/tablesdb/aggregations',
+          },
+          {
             label: 'Backups',
             href: '/docs/products/databases/tablesdb/backups',
           },
@@ -2051,6 +2115,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/messaging/fcm',
           },
           {
+            label: 'Email with Bird',
+            href: '/docs/products/messaging/bird-email',
+          },
+          {
             label: 'Email with Mailgun',
             href: '/docs/products/messaging/mailgun',
           },
@@ -2069,6 +2137,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'SMS with Twilio',
             href: '/docs/products/messaging/twilio',
+          },
+          {
+            label: 'SMS with Bird',
+            href: '/docs/products/messaging/bird-sms',
           },
           {
             label: 'SMS with MSG91',
@@ -2267,6 +2339,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Deploy manually',
             href: '/docs/products/sites/deploy-manually',
+          },
+          {
+            label: 'Migrate from Vercel',
+            href: '/docs/products/sites/migrations/vercel',
           },
         ],
       },
@@ -2572,8 +2648,8 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/tooling/ai/agents/codex',
           },
           {
-            label: 'Cursor',
-            href: '/docs/tooling/ai/agents/cursor',
+            label: 'Grok Build',
+            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'VS Code',
@@ -2590,10 +2666,6 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Google Antigravity',
             href: '/docs/tooling/ai/agents/antigravity',
-          },
-          {
-            label: 'Grok Build',
-            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'Pi',
@@ -2696,6 +2768,14 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Generate SDK',
             href: '/docs/tooling/command-line/generate',
+          },
+          {
+            label: 'Terminal',
+            href: '/docs/tooling/command-line/terminal',
+          },
+          {
+            label: 'Zero',
+            href: '/docs/tooling/command-line/zero',
           },
         ],
       },

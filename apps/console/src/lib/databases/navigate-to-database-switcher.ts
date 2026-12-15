@@ -90,7 +90,7 @@ export function resolveDatabaseSwitcherHomeLink(
       })
       return {
         to: link.to,
-        params: link.params as unknown as Record<string, string>,
+        params: link.params,
       }
     }
 
@@ -102,7 +102,7 @@ export function resolveDatabaseSwitcherHomeLink(
       })
       return {
         to: link.to,
-        params: link.params as unknown as Record<string, string>,
+        params: link.params,
       }
     }
   }
@@ -111,7 +111,7 @@ export function resolveDatabaseSwitcherHomeLink(
   const link = productDatabaseListLink(projectId, selection.id, type)
   return {
     to: link.to,
-    params: link.params as unknown as Record<string, string>,
+    params: link.params,
   }
 }
 
@@ -173,7 +173,7 @@ export async function navigateToDatabaseFromSwitcher(options: {
     })
     navigate({
       to: link.to,
-      params: link.params as unknown as Record<string, string>,
+      params: link.params,
     })
   } catch {
     navigate(home)

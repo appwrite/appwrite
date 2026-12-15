@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "99fea43abefc83f478758434e8f406dc",
+    "content-hash": "35d0ae4b1d0ae989866b432f1da3a6d1",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -69,16 +69,16 @@
         },
         {
             "name": "appwrite/appwrite",
-            "version": "32.3.0",
+            "version": "34.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-for-php.git",
-                "reference": "2ed11392c3759c5f7df415ede8296b5b75ff7f9c"
+                "reference": "79c01aa36a6ba5aeba3d3648945550021b17a5d9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-for-php/zipball/2ed11392c3759c5f7df415ede8296b5b75ff7f9c",
-                "reference": "2ed11392c3759c5f7df415ede8296b5b75ff7f9c",
+                "url": "https://api.github.com/repos/appwrite/sdk-for-php/zipball/79c01aa36a6ba5aeba3d3648945550021b17a5d9",
+                "reference": "79c01aa36a6ba5aeba3d3648945550021b17a5d9",
                 "shasum": ""
             },
             "require": {
@@ -111,10 +111,10 @@
             "support": {
                 "email": "team@appwrite.io",
                 "issues": "https://github.com/appwrite/sdk-for-php/issues",
-                "source": "https://github.com/appwrite/sdk-for-php/tree/32.3.0",
+                "source": "https://github.com/appwrite/sdk-for-php/tree/34.0.0",
                 "url": "https://appwrite.io/support"
             },
-            "time": "2026-11-11T13:02:34+00:00"
+            "time": "2026-12-08T16:33:29+00:00"
         },
         {
             "name": "appwrite/php-clamav",
@@ -169,16 +169,16 @@
         },
         {
             "name": "appwrite/php-runtimes",
-            "version": "0.20.7",
+            "version": "0.20.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/runtimes.git",
-                "reference": "d2da6695c9f9150a59386479777bd80e24485647"
+                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/d2da6695c9f9150a59386479777bd80e24485647",
-                "reference": "d2da6695c9f9150a59386479777bd80e24485647",
+                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/ac2bbde3432a098899ecab50c246b4bff7a330b2",
+                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2",
                 "shasum": ""
             },
             "require": {
@@ -218,9 +218,9 @@
             ],
             "support": {
                 "issues": "https://github.com/appwrite/runtimes/issues",
-                "source": "https://github.com/appwrite/runtimes/tree/0.20.7"
+                "source": "https://github.com/appwrite/runtimes/tree/0.20.8"
             },
-            "time": "2026-10-22T20:46:12+00:00"
+            "time": "2026-12-09T15:27:07+00:00"
         },
         {
             "name": "brick/math",
@@ -281,6 +281,61 @@
                 }
             ],
             "time": "2026-09-12T10:28:18+00:00"
+        },
+        {
+            "name": "captioning/captioning",
+            "version": "3.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/captioning/captioning.git",
+                "reference": "ec3c9bf7d06b68d6556d3c991f4b8693302f7964"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/captioning/captioning/zipball/ec3c9bf7d06b68d6556d3c991f4b8693302f7964",
+                "reference": "ec3c9bf7d06b68d6556d3c991f4b8693302f7964",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.0"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^6.0|^9.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-0": {
+                    "Captioning": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Julien Villetorte",
+                    "email": "j.villetorte@gmail.com",
+                    "homepage": "http://www.delphiki.com",
+                    "role": "Developer"
+                }
+            ],
+            "description": "A collection of tools to manipulate subtitles",
+            "keywords": [
+                "ass",
+                "srt",
+                "ssa",
+                "subrip",
+                "substation",
+                "subtitle",
+                "vtt",
+                "webvtt"
+            ],
+            "support": {
+                "issues": "https://github.com/captioning/captioning/issues",
+                "source": "https://github.com/captioning/captioning/tree/3.0.0"
+            },
+            "time": "2022-09-14T17:15:53+00:00"
         },
         {
             "name": "chillerlan/php-qrcode",
@@ -661,241 +716,6 @@
                 "source": "https://github.com/darylldoyle/svg-sanitizer/tree/1.0.0"
             },
             "time": "2026-09-01T09:35:47+00:00"
-        },
-        {
-            "name": "freedsx/asn1",
-            "version": "0.4.8",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/FreeDSx/ASN1.git",
-                "reference": "a136e7981d2ca76b140570834bd65debf42ee3da"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/FreeDSx/ASN1/zipball/a136e7981d2ca76b140570834bd65debf42ee3da",
-                "reference": "a136e7981d2ca76b140570834bd65debf42ee3da",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=7.1"
-            },
-            "require-dev": {
-                "friends-of-phpspec/phpspec-code-coverage": "^4.3|^6.1",
-                "phpspec/phpspec": "^5.1|^6.1|^7.1",
-                "phpstan/phpstan": "^0.11.15|^0.12",
-                "slevomat/coding-standard": "~7.0",
-                "squizlabs/php_codesniffer": "3.*",
-                "symplify/easy-coding-standard": "^6.1|^7.3|^9.0"
-            },
-            "suggest": {
-                "ext-gmp": "For big integer support in Integer/Enumerated/OID types and tag numbers."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "FreeDSx\\Asn1\\": "src/FreeDSx/Asn1"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Chad Sikorra",
-                    "email": "Chad.Sikorra@gmail.com"
-                }
-            ],
-            "description": "An ASN.1 library for PHP.",
-            "homepage": "https://github.com/FreeDSx/ASN1",
-            "keywords": [
-                "DER",
-                "asn.1",
-                "asn1",
-                "ber",
-                "x.690"
-            ],
-            "support": {
-                "issues": "https://github.com/FreeDSx/ASN1/issues",
-                "source": "https://github.com/FreeDSx/ASN1/tree/0.4.8"
-            },
-            "time": "2024-10-13T15:35:35+00:00"
-        },
-        {
-            "name": "freedsx/ldap",
-            "version": "0.9.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/FreeDSx/LDAP.git",
-                "reference": "839bef5acc9bbee5b4bec56a56d91439b4be509f"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/FreeDSx/LDAP/zipball/839bef5acc9bbee5b4bec56a56d91439b4be509f",
-                "reference": "839bef5acc9bbee5b4bec56a56d91439b4be509f",
-                "shasum": ""
-            },
-            "require": {
-                "freedsx/asn1": ">=0.4,<1.0",
-                "freedsx/sasl": ">=0.1,<1.0",
-                "freedsx/socket": ">=0.5,<1.0",
-                "php": ">=7.1",
-                "psr/log": "^1||^2||^3"
-            },
-            "require-dev": {
-                "friends-of-phpspec/phpspec-code-coverage": "^4.3|^6.1|dev-master",
-                "phpspec/phpspec": "^7.2|^7.1|^6.1|^5.1",
-                "phpstan/phpstan": "^0.12.70",
-                "phpunit/phpunit": "^9.3|^8.0|^7.0",
-                "slevomat/coding-standard": "~7.0",
-                "squizlabs/php_codesniffer": "3.*",
-                "symfony/process": "^3.0|^4.0|^5.0",
-                "symplify/easy-coding-standard": "^6.1|^7.3|^9.0"
-            },
-            "suggest": {
-                "ext-openssl": "For SSL/TLS support and some SASL mechanisms.",
-                "ext-pcntl": "For LDAP server functionality.",
-                "ext-posix": "For LDAP server functionality."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "FreeDSx\\Ldap\\": "src/FreeDSx/Ldap"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Chad Sikorra",
-                    "email": "Chad.Sikorra@gmail.com"
-                }
-            ],
-            "description": "A Pure PHP LDAP library",
-            "homepage": "https://github.com/FreeDSx/LDAP",
-            "keywords": [
-                "activedirectory",
-                "ldap",
-                "openldap"
-            ],
-            "support": {
-                "issues": "https://github.com/FreeDSx/LDAP/issues",
-                "source": "https://github.com/FreeDSx/LDAP/tree/0.9.0"
-            },
-            "time": "2026-08-28T22:14:23+00:00"
-        },
-        {
-            "name": "freedsx/sasl",
-            "version": "0.2.1",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/FreeDSx/SASL.git",
-                "reference": "8dfa6e105f101960d9fa5f9c57d9c461d2c20593"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/FreeDSx/SASL/zipball/8dfa6e105f101960d9fa5f9c57d9c461d2c20593",
-                "reference": "8dfa6e105f101960d9fa5f9c57d9c461d2c20593",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=7.1"
-            },
-            "require-dev": {
-                "phpstan/phpstan": "^0.11|^0.12",
-                "phpunit/phpunit": "^7.0|^8.5|^9.5",
-                "symfony/polyfill-php80": "^1.27",
-                "symplify/easy-coding-standard": ">=6.1"
-            },
-            "suggest": {
-                "ext-openssl": "Needed for encryption for certain mechanisms."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "FreeDSx\\Sasl\\": "src/FreeDSx/Sasl"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Chad Sikorra",
-                    "email": "Chad.Sikorra@gmail.com"
-                }
-            ],
-            "description": "A Pure PHP SASL Library",
-            "homepage": "https://github.com/FreeDSx/SASL",
-            "keywords": [
-                "CRAM-MD5",
-                "DIGEST-MD5",
-                "sasl"
-            ],
-            "support": {
-                "issues": "https://github.com/FreeDSx/SASL/issues",
-                "source": "https://github.com/FreeDSx/SASL/tree/0.2.1"
-            },
-            "time": "2026-03-22T23:50:16+00:00"
-        },
-        {
-            "name": "freedsx/socket",
-            "version": "0.6.3",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/FreeDSx/Socket.git",
-                "reference": "d0c8c6f684582e5ddbf5fc3d59d2316d3914b271"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/FreeDSx/Socket/zipball/d0c8c6f684582e5ddbf5fc3d59d2316d3914b271",
-                "reference": "d0c8c6f684582e5ddbf5fc3d59d2316d3914b271",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=7.1"
-            },
-            "require-dev": {
-                "freedsx/asn1": ">=0.4, <1.0",
-                "friends-of-phpspec/phpspec-code-coverage": "^6.1|^7.0",
-                "phpspec/phpspec": "^7.1|^8.0",
-                "phpstan/phpstan": "^2.0"
-            },
-            "suggest": {
-                "ext-openssl": "For SSL/TLS support.",
-                "freedsx/asn1": "For ASN.1 based message queues."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "FreeDSx\\Socket\\": "src/FreeDSx/Socket"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Chad Sikorra",
-                    "email": "Chad.Sikorra@gmail.com"
-                }
-            ],
-            "description": "A simple socket library for FreeDSx",
-            "homepage": "https://github.com/FreeDSx/Socket",
-            "keywords": [
-                "Socket",
-                "tcp",
-                "udp"
-            ],
-            "support": {
-                "issues": "https://github.com/FreeDSx/Socket/issues",
-                "source": "https://github.com/FreeDSx/Socket/tree/0.6.3"
-            },
-            "time": "2026-04-25T17:18:43+00:00"
         },
         {
             "name": "google/protobuf",
@@ -2711,17 +2531,81 @@
             "time": "2026-09-16T11:39:30+00:00"
         },
         {
-            "name": "spomky-labs/cbor-php",
-            "version": "3.4.2",
+            "name": "spomky-labs/aes-key-wrap",
+            "version": "v7.0.1",
             "source": {
                 "type": "git",
-                "url": "https://github.com/Spomky-Labs/cbor-php.git",
-                "reference": "8f5ea00a07ad529d20886505cdbeb2b9ac7bb2d6"
+                "url": "https://github.com/Spomky-Labs/aes-key-wrap.git",
+                "reference": "08a83f62d311ab348f137cad30a893d5cbe58580"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/8f5ea00a07ad529d20886505cdbeb2b9ac7bb2d6",
-                "reference": "8f5ea00a07ad529d20886505cdbeb2b9ac7bb2d6",
+                "url": "https://api.github.com/repos/Spomky-Labs/aes-key-wrap/zipball/08a83f62d311ab348f137cad30a893d5cbe58580",
+                "reference": "08a83f62d311ab348f137cad30a893d5cbe58580",
+                "shasum": ""
+            },
+            "require": {
+                "ext-mbstring": "*",
+                "ext-openssl": "*",
+                "php": ">=8.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "AESKW\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Florent Morselli",
+                    "homepage": "https://github.com/Spomky-Labs/aes-key-wrap/contributors"
+                }
+            ],
+            "description": "AES Key Wrap for PHP.",
+            "homepage": "https://github.com/Spomky-Labs/aes-key-wrap",
+            "keywords": [
+                "A128KW",
+                "A192KW",
+                "A256KW",
+                "RFC3394",
+                "RFC5649",
+                "aes",
+                "key",
+                "padding",
+                "wrap"
+            ],
+            "support": {
+                "issues": "https://github.com/Spomky-Labs/aes-key-wrap/issues",
+                "source": "https://github.com/Spomky-Labs/aes-key-wrap/tree/v7.0.1"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/Spomky",
+                    "type": "github"
+                },
+                {
+                    "url": "https://www.patreon.com/FlorentMorselli",
+                    "type": "patreon"
+                }
+            ],
+            "time": "2026-12-06T06:58:11+00:00"
+        },
+        {
+            "name": "spomky-labs/cbor-php",
+            "version": "3.5.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/Spomky-Labs/cbor-php.git",
+                "reference": "bd9637e9dc31115c1616a419582425864a12e630"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/bd9637e9dc31115c1616a419582425864a12e630",
+                "reference": "bd9637e9dc31115c1616a419582425864a12e630",
                 "shasum": ""
             },
             "require": {
@@ -2768,7 +2652,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/cbor-php/issues",
-                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.4.2"
+                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.5.0"
             },
             "funding": [
                 {
@@ -2780,20 +2664,20 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-09-15T06:55:29+00:00"
+            "time": "2026-12-05T22:33:32+00:00"
         },
         {
             "name": "spomky-labs/otphp",
-            "version": "11.5.1",
+            "version": "11.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Spomky-Labs/otphp.git",
-                "reference": "16866d2206d6f0c0421294357da23a28b78852f7"
+                "reference": "890d7d0110131899f1bf1c14663b9095d9c032e7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/otphp/zipball/16866d2206d6f0c0421294357da23a28b78852f7",
-                "reference": "16866d2206d6f0c0421294357da23a28b78852f7",
+                "url": "https://api.github.com/repos/Spomky-Labs/otphp/zipball/890d7d0110131899f1bf1c14663b9095d9c032e7",
+                "reference": "890d7d0110131899f1bf1c14663b9095d9c032e7",
                 "shasum": ""
             },
             "require": {
@@ -2838,7 +2722,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/otphp/issues",
-                "source": "https://github.com/Spomky-Labs/otphp/tree/11.5.1"
+                "source": "https://github.com/Spomky-Labs/otphp/tree/11.6.0"
             },
             "funding": [
                 {
@@ -2850,20 +2734,20 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-11-07T17:39:42+00:00"
+            "time": "2026-12-05T16:49:13+00:00"
         },
         {
             "name": "spomky-labs/pki-framework",
-            "version": "1.6.3",
+            "version": "1.6.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Spomky-Labs/pki-framework.git",
-                "reference": "792e909d4e387adffe3c4f404451c7d57a3d2022"
+                "reference": "7768557b0dfce77f4be5fa45085fedf195b3b589"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/pki-framework/zipball/792e909d4e387adffe3c4f404451c7d57a3d2022",
-                "reference": "792e909d4e387adffe3c4f404451c7d57a3d2022",
+                "url": "https://api.github.com/repos/Spomky-Labs/pki-framework/zipball/7768557b0dfce77f4be5fa45085fedf195b3b589",
+                "reference": "7768557b0dfce77f4be5fa45085fedf195b3b589",
                 "shasum": ""
             },
             "require": {
@@ -2872,22 +2756,11 @@
                 "php": ">=8.1"
             },
             "require-dev": {
-                "ekino/phpstan-banned-code": "^1.0|^2.0|^3.0",
                 "ext-gmp": "*",
                 "ext-openssl": "*",
-                "infection/infection": "^0.28|^0.29|^0.31",
-                "php-parallel-lint/php-parallel-lint": "^1.3",
-                "phpstan/extension-installer": "^1.3|^2.0",
-                "phpstan/phpstan": "^1.8|^2.0",
-                "phpstan/phpstan-deprecation-rules": "^1.0|^2.0",
-                "phpstan/phpstan-phpunit": "^1.1|^2.0",
-                "phpstan/phpstan-strict-rules": "^1.3|^2.0",
-                "phpunit/phpunit": "^10.1|^11.0|^12.0",
-                "rector/rector": "^1.0|^2.0",
                 "roave/security-advisories": "dev-latest",
                 "symfony/string": "^6.4|^7.0|^8.0",
-                "symfony/var-dumper": "^6.4|^7.0|^8.0",
-                "symplify/easy-coding-standard": "^12.0 || ^13.0"
+                "symfony/var-dumper": "^6.4|^7.0|^8.0"
             },
             "suggest": {
                 "ext-bcmath": "For better performance (or GMP)",
@@ -2948,7 +2821,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/pki-framework/issues",
-                "source": "https://github.com/Spomky-Labs/pki-framework/tree/1.6.3"
+                "source": "https://github.com/Spomky-Labs/pki-framework/tree/1.6.4"
             },
             "funding": [
                 {
@@ -2960,7 +2833,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-09-12T19:02:49+00:00"
+            "time": "2026-12-05T22:21:51+00:00"
         },
         {
             "name": "symfony/clock",
@@ -3112,16 +2985,16 @@
         },
         {
             "name": "symfony/http-client",
-            "version": "v7.4.23",
+            "version": "v7.4.25",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/http-client.git",
-                "reference": "ed012bfca0f7b45d97016efcdf9b0639c52a1722"
+                "reference": "fe047cdc68aee54b315b2f142ab4c0e9c705cefc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/http-client/zipball/ed012bfca0f7b45d97016efcdf9b0639c52a1722",
-                "reference": "ed012bfca0f7b45d97016efcdf9b0639c52a1722",
+                "url": "https://api.github.com/repos/symfony/http-client/zipball/fe047cdc68aee54b315b2f142ab4c0e9c705cefc",
+                "reference": "fe047cdc68aee54b315b2f142ab4c0e9c705cefc",
                 "shasum": ""
             },
             "require": {
@@ -3154,6 +3027,7 @@
                 "symfony/amphp-http-client-meta": "^1.0|^2.0",
                 "symfony/cache": "^6.4|^7.0|^8.0",
                 "symfony/dependency-injection": "^6.4|^7.0|^8.0",
+                "symfony/http-foundation": "^6.4.50|^7.4.23|^8.1.11",
                 "symfony/http-kernel": "^6.4|^7.0|^8.0",
                 "symfony/messenger": "^6.4|^7.0|^8.0",
                 "symfony/process": "^6.4|^7.0|^8.0",
@@ -3189,7 +3063,7 @@
                 "http"
             ],
             "support": {
-                "source": "https://github.com/symfony/http-client/tree/v7.4.23"
+                "source": "https://github.com/symfony/http-client/tree/v7.4.25"
             },
             "funding": [
                 {
@@ -3209,7 +3083,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-04T08:27:22+00:00"
+            "time": "2026-11-27T13:02:26+00:00"
         },
         {
             "name": "symfony/http-client-contracts",
@@ -4040,16 +3914,16 @@
         },
         {
             "name": "symfony/serializer",
-            "version": "v8.1.11",
+            "version": "v8.1.13",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/serializer.git",
-                "reference": "05624c94507c3acf065b6486bb626f0d741af459"
+                "reference": "64876a1e359955e31b7de07d795249e49bc4e7d0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/serializer/zipball/05624c94507c3acf065b6486bb626f0d741af459",
-                "reference": "05624c94507c3acf065b6486bb626f0d741af459",
+                "url": "https://api.github.com/repos/symfony/serializer/zipball/64876a1e359955e31b7de07d795249e49bc4e7d0",
+                "reference": "64876a1e359955e31b7de07d795249e49bc4e7d0",
                 "shasum": ""
             },
             "require": {
@@ -4115,7 +3989,7 @@
             "description": "Handles serializing and deserializing data structures, including object graphs, into array structures or other formats like XML and JSON.",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/serializer/tree/v8.1.11"
+                "source": "https://github.com/symfony/serializer/tree/v8.1.13"
             },
             "funding": [
                 {
@@ -4135,7 +4009,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-04T08:39:20+00:00"
+            "time": "2026-11-27T14:07:58+00:00"
         },
         {
             "name": "symfony/service-contracts",
@@ -4595,12 +4469,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "ce9e775a41cf9fa79b850b39a229e3170af70fe6"
+                "reference": "1ab527b9d83d97e38eae5127b7e3cfbb88558356"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/ce9e775a41cf9fa79b850b39a229e3170af70fe6",
-                "reference": "ce9e775a41cf9fa79b850b39a229e3170af70fe6",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/1ab527b9d83d97e38eae5127b7e3cfbb88558356",
+                "reference": "1ab527b9d83d97e38eae5127b7e3cfbb88558356",
                 "shasum": ""
             },
             "require": {
@@ -4610,11 +4484,11 @@
                 "ext-redis": "*",
                 "php": ">=8.5",
                 "utopia-php/async": "^0.2",
-                "utopia-php/cache": "^6.1.3 || ^7.0",
+                "utopia-php/cache": "^8.0",
                 "utopia-php/console": "^0.1 || ^0.2",
-                "utopia-php/mongo": "^1.5.4",
+                "utopia-php/mongo": "^1.6.1",
                 "utopia-php/pools": "^2.0",
-                "utopia-php/query": "^0.7.2",
+                "utopia-php/query": "^0.8.1 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
             },
             "require-dev": {
@@ -4660,20 +4534,62 @@
                 "issues": "https://github.com/utopia-php/database/issues",
                 "source": "https://github.com/utopia-php/database/tree/collection-level-column-permissions"
             },
-            "time": "2026-11-03T07:08:15+00:00"
+            "time": "2026-12-15T06:22:32+00:00",
+            "published-time": "2026-12-15T06:22:45+00:00"
         },
         {
-            "name": "utopia-php/mongo",
-            "version": "1.5.4",
+            "name": "utopia-php/fetch",
+            "version": "1.1.2",
             "source": {
                 "type": "git",
-                "url": "https://github.com/utopia-php/mongo.git",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88"
+                "url": "https://github.com/utopia-php/fetch.git",
+                "reference": "64f2b3a789480f1deb102ce684dac4217d8e98d5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
+                "url": "https://api.github.com/repos/utopia-php/fetch/zipball/64f2b3a789480f1deb102ce684dac4217d8e98d5",
+                "reference": "64f2b3a789480f1deb102ce684dac4217d8e98d5",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.1"
+            },
+            "require-dev": {
+                "laravel/pint": "^1.5.0",
+                "phpstan/phpstan": "^1.10",
+                "phpunit/phpunit": "^9.5",
+                "swoole/ide-helper": "^6.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Utopia\\Fetch\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "A simple library that provides an interface for making HTTP Requests.",
+            "support": {
+                "issues": "https://github.com/utopia-php/fetch/issues",
+                "source": "https://github.com/utopia-php/fetch/tree/1.1.2"
+            },
+            "abandoned": true,
+            "time": "2026-04-29T11:19:19+00:00"
+        },
+        {
+            "name": "utopia-php/mongo",
+            "version": "1.6.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/utopia-php/mongo.git",
+                "reference": "135413e43d08f18030490d8d4f51acf856261101"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/135413e43d08f18030490d8d4f51acf856261101",
+                "reference": "135413e43d08f18030490d8d4f51acf856261101",
                 "shasum": ""
             },
             "require": {
@@ -4718,22 +4634,86 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/mongo/issues",
-                "source": "https://github.com/utopia-php/mongo/tree/1.5.4"
+                "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
-            "time": "2026-09-09T05:42:37+00:00"
+            "time": "2026-12-04T20:07:16+00:00"
         },
         {
-            "name": "web-auth/cose-lib",
-            "version": "4.8.2",
+            "name": "utopia-php/video",
+            "version": "0.0.7",
             "source": {
                 "type": "git",
-                "url": "https://github.com/web-auth/cose-lib.git",
-                "reference": "8849e8bf043a2d42d0bec5bda5db2469ad376148"
+                "url": "https://github.com/utopia-php/video.git",
+                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/web-auth/cose-lib/zipball/8849e8bf043a2d42d0bec5bda5db2469ad376148",
-                "reference": "8849e8bf043a2d42d0bec5bda5db2469ad376148",
+                "url": "https://api.github.com/repos/utopia-php/video/zipball/ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
+                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
+                "shasum": ""
+            },
+            "require": {
+                "ext-dom": "*",
+                "ext-json": "*",
+                "php": ">=8.2",
+                "utopia-php/console": "0.1.* || ^0.2"
+            },
+            "require-dev": {
+                "laravel/pint": "1.*",
+                "phpstan/phpstan": "^2.0",
+                "phpunit/phpunit": "11.*",
+                "swoole/ide-helper": "6.2.5"
+            },
+            "suggest": {
+                "ext-swoole": "Needed to run the library inside Swoole coroutines."
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Utopia\\Video\\": "src/Video"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Shimon Newman",
+                    "email": "shimon@appwrite.io"
+                }
+            ],
+            "description": "A simple library to probe, encode and package video for adaptive streaming",
+            "keywords": [
+                "cmaf",
+                "dash",
+                "ffmpeg",
+                "framework",
+                "hls",
+                "php",
+                "streaming",
+                "upf",
+                "utopia",
+                "video"
+            ],
+            "support": {
+                "issues": "https://github.com/utopia-php/video/issues",
+                "source": "https://github.com/utopia-php/video/tree/0.0.7"
+            },
+            "time": "2026-11-21T13:26:31+00:00"
+        },
+        {
+            "name": "web-auth/cose-lib",
+            "version": "4.9.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/web-auth/cose-lib.git",
+                "reference": "76d4ab4aa298ce6257a270c004cf4052813e4977"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/web-auth/cose-lib/zipball/76d4ab4aa298ce6257a270c004cf4052813e4977",
+                "reference": "76d4ab4aa298ce6257a270c004cf4052813e4977",
                 "shasum": ""
             },
             "require": {
@@ -4741,18 +4721,20 @@
                 "ext-json": "*",
                 "ext-openssl": "*",
                 "php": ">=8.1",
-                "spomky-labs/pki-framework": "^1.0"
+                "spomky-labs/aes-key-wrap": "^7.0",
+                "spomky-labs/pki-framework": "^1.6.2"
             },
             "conflict": {
                 "spomky-labs/cbor-php": "<3.4.0"
             },
             "require-dev": {
-                "spomky-labs/cbor-php": "^3.4"
+                "spomky-labs/cbor-php": "^3.4",
+                "symfony/var-dumper": "^6.4 || ^7.0 || ^8.0"
             },
             "suggest": {
                 "ext-bcmath": "Recommended: without GMP or BCMath, signing with RSASSA-PSS (PS256/PS384/PS512) blinds its private exponentiation in pure PHP",
                 "ext-gmp": "Recommended: without GMP or BCMath, signing with RSASSA-PSS (PS256/PS384/PS512) blinds its private exponentiation in pure PHP",
-                "ext-sodium": "Required by the EdDSA/Ed25519 signature algorithms (-8, -19, -260, -261) and to recompute an OKP public key from its private key",
+                "ext-sodium": "Required by the EdDSA/Ed25519 signature algorithms (-8, -19, -260, -261) and to recompute an OKP public key from its private key; used by ChaCha20/Poly1305 (24) when present, OpenSSL otherwise",
                 "spomky-labs/cbor-php": "Required by the RFC 9052 header reader and cryptographic structures. 3.4.0 or later: it ships the six COSE message classes (CBOR\\Tag\\CoseSign1Tag and its siblings) that replace the deprecated Cose\\...Tag classes, and its decoder is what enforces the RFC 9052 label uniqueness and nesting bounds this library relies on"
             },
             "type": "library",
@@ -4779,11 +4761,26 @@
             "homepage": "https://github.com/web-auth",
             "keywords": [
                 "COSE",
-                "RFC8152"
+                "RFC8230",
+                "RFC8812",
+                "RFC9052",
+                "RFC9053",
+                "RFC9054",
+                "RFC9338",
+                "RFC9360",
+                "RFC9596",
+                "RFC9597",
+                "RFC9679",
+                "RFC9864",
+                "RFC9921",
+                "RFC9942",
+                "RFC9964",
+                "RFC9995",
+                "cbor"
             ],
             "support": {
                 "issues": "https://github.com/web-auth/cose-lib/issues",
-                "source": "https://github.com/web-auth/cose-lib/tree/4.8.2"
+                "source": "https://github.com/web-auth/cose-lib/tree/4.9.0"
             },
             "funding": [
                 {
@@ -4795,20 +4792,20 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-09-15T17:30:33+00:00"
+            "time": "2026-12-05T22:50:59+00:00"
         },
         {
             "name": "web-auth/webauthn-lib",
-            "version": "5.3.12",
+            "version": "5.3.18",
             "source": {
                 "type": "git",
                 "url": "https://github.com/web-auth/webauthn-lib.git",
-                "reference": "c7aeeb1d35e39b7d32ab5146cce4b668f271a68e"
+                "reference": "5fb645912480c0bb4d33b4c3fe5895dc97f83237"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/web-auth/webauthn-lib/zipball/c7aeeb1d35e39b7d32ab5146cce4b668f271a68e",
-                "reference": "c7aeeb1d35e39b7d32ab5146cce4b668f271a68e",
+                "url": "https://api.github.com/repos/web-auth/webauthn-lib/zipball/5fb645912480c0bb4d33b4c3fe5895dc97f83237",
+                "reference": "5fb645912480c0bb4d33b4c3fe5895dc97f83237",
                 "shasum": ""
             },
             "require": {
@@ -4869,7 +4866,7 @@
                 "webauthn"
             ],
             "support": {
-                "source": "https://github.com/web-auth/webauthn-lib/tree/5.3.12"
+                "source": "https://github.com/web-auth/webauthn-lib/tree/5.3.18"
             },
             "funding": [
                 {
@@ -4881,7 +4878,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-11-03T09:21:08+00:00"
+            "time": "2026-12-04T09:04:46+00:00"
         },
         {
             "name": "webmozart/assert",
@@ -5025,16 +5022,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.20.0",
+            "version": "5.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "9334947ed6eaad4f43ecf166ee46bb775c14028b"
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/9334947ed6eaad4f43ecf166ee46bb775c14028b",
-                "reference": "9334947ed6eaad4f43ecf166ee46bb775c14028b",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
                 "shasum": ""
             },
             "require": {
@@ -5072,9 +5069,9 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.20.0"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.25.0"
             },
-            "time": "2026-11-13T12:05:35+00:00"
+            "time": "2026-12-11T08:04:11+00:00"
         },
         {
             "name": "brianium/paratest",
@@ -7791,16 +7788,16 @@
         },
         {
             "name": "twig/twig",
-            "version": "v3.30.0",
+            "version": "v3.31.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/twigphp/Twig.git",
-                "reference": "8c737079b726af72ff8ef3c595be9f6a810ea1ef"
+                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/twigphp/Twig/zipball/8c737079b726af72ff8ef3c595be9f6a810ea1ef",
-                "reference": "8c737079b726af72ff8ef3c595be9f6a810ea1ef",
+                "url": "https://api.github.com/repos/twigphp/Twig/zipball/6f6ec372231b53d1d564567a78beb8844cafa132",
+                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132",
                 "shasum": ""
             },
             "require": {
@@ -7855,7 +7852,7 @@
             ],
             "support": {
                 "issues": "https://github.com/twigphp/Twig/issues",
-                "source": "https://github.com/twigphp/Twig/tree/v3.30.0"
+                "source": "https://github.com/twigphp/Twig/tree/v3.31.1"
             },
             "funding": [
                 {
@@ -7867,15 +7864,15 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-25T13:20:01+00:00"
+            "time": "2026-11-24T12:48:40+00:00"
         }
     ],
     "aliases": [
         {
             "package": "utopia-php/database",
             "version": "dev-collection-level-column-permissions",
-            "alias": "10.1.999",
-            "alias_normalized": "10.1.999.0"
+            "alias": "10.4.999",
+            "alias_normalized": "10.4.999.0"
         }
     ],
     "minimum-stability": "dev",
@@ -7893,6 +7890,7 @@
         "ext-dom": "*",
         "ext-redis": "*",
         "ext-igbinary": "*",
+        "ext-msgpack": "*",
         "ext-swoole": "6.*",
         "ext-pdo": "*",
         "ext-openssl": "*",
@@ -7903,5 +7901,5 @@
     "platform-dev": {
         "ext-fileinfo": "*"
     },
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.11.0"
 }

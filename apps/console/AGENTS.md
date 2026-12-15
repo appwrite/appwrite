@@ -30,7 +30,7 @@ const databases = await projectSdk.tablesDB.list() // Returns Models.DatabaseLis
 
 **Unreleased API changes**: `@appwrite.io/console` is generated from the Cloud spec, so an endpoint added or changed in this repository is missing until Cloud releases the next Console SDK. Build the Console against it in the same PR:
 
-1. `bun run sdk:preview` lays this branch's console spec over the pinned SDK's `spec.json`, builds the SDK and installs it into `node_modules` (needs PHP with swoole and `composer install` at the repository root). `bun install --force` restores the pinned SDK.
+1. `bun run sdk:preview` lays this branch's console spec over the pinned SDK's `spec.json`, builds the SDK and installs it into `node_modules` (runs the Appwrite CLI in the `appwrite` Compose service's image, since Appwrite boots only with the utopia extension: run `docker compose build appwrite` at the repository root first; no service needs to be running). `bun install --force` restores the pinned SDK.
 2. Push. On a PR that changes both `apps/console` and the API, the SDK Preview workflow publishes the same build to pkg.pr.new and comments its URL.
 3. Pin `@appwrite.io/console` to the build for your commit, `https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@<sha>`, so the Console build in CI uses it. The `@<pr>` URL in the comment follows the latest push, so it does not stay matched to the lockfile. Once a Console SDK release carries the change, pin that version instead.
 
@@ -504,6 +504,8 @@ Checklist (in this order):
 - **Button icon spacing**: Use `mr-1.5` or `gap-1.5`, not `mr-2` or larger
 - **Date tooltips**: Always include when showing dates for timezone clarity
 - **Wizard headers are title-only**: Never pass a description, subtitle, or helper line to `WizardLayout`. The header is the title (and close/back). Put explanation in the page body, on a field, or omit it.
+- **Theme colors in code**: Tokens such as `--border` and `--muted` are complete oklch colors. Use `var(--border)` in SVG props and inline styles, and `color-mix(in oklab, var(--muted) 30%, transparent)` for transparency (`color-mix(in_oklab,var(--primary)_35%,transparent)` inside Tailwind arbitrary values). Never wrap a token in `hsl()`: `hsl(var(--border))` computes to no color, so the grid line, border or fill disappears.
+- **Chart grids**: Every chart in a card or panel draws `<CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />`, so all charts read the same. Only sparklines (stat tiles, resource cards, list rows) skip it.
 
 ### Date and time (Appwrite datetimes)
 
@@ -1173,8 +1175,6 @@ These flags do not grant backend permissions. Curl cannot call this browser API.
 - `VITE_CONSOLE_USER_VERIFICATION` – `true`/`false` to force post-signup email verification
 - `VITE_CONSOLE_COOKIE_BANNER` – `true`/`false` to enable/disable the cookie consent banner logic (GDPR prompt)
 - `VITE_CONSOLE_BLOG_DRAFTS` – `true`/`false` to show draft blog posts (off in both profiles by default)
-- `VITE_CONSOLE_VCS_ORIGIN` – `true`/`false` to show Origin (Cursor) on Git connect. Off in both profiles by default; accounts with the `quality` label can also turn it on from the header Previews menu.
-- `VITE_CONSOLE_PROJECT_ENVIRONMENTS` – `true`/`false` to show the project environments switcher and leave environments out of organization project lists. Off by default; ignored on self-hosted, which has no environments API.
 
 **Pre-launch mode** (not a profile feature; unset = off):
 
@@ -1187,7 +1187,7 @@ These flags do not grant backend permissions. Curl cannot call this browser API.
 - When ready for a new default for everyone, change `getInitMockCurrentDayDefault()` to the day you want unlocked.
   **Debug mode:** When debug menu is open (type `pink`, case-insensitive), use Console profile submenu to override the env-selected profile. Override is stored in localStorage and takes precedence until "Use env var" is selected.
 
-**Feature flags:** Use `useConsoleProfile()` or `getActiveProfileFeatures()` for flags that still vary by profile or env (e.g. `features.billing`, `features.compliance`, `features.databaseBackups`, `features.databaseSpecifications`, `features.nativeDbsMongo`, `features.accountApplications`, `features.agent`, `features.notifications`, `features.cookieBanner`). Prefer adding a flag over a bare profile check: every cloud/self-hosted difference should be a row in the debug Compare profiles table. Cloud-only surfaces that shipped during Init (domains, marketplace, firewall, storage S3, OAuth2 server, OAuth apps, dedicated/product/native Postgres and MySQL databases) no longer have profile flags; gate them with `isCloudProfile()` from `@/lib/console-profiles` or helpers such as `isCloudDedicatedDatabasesEnabled()` from `@/lib/database-routes`.
+**Feature flags:** Use `useConsoleProfile()` or `getActiveProfileFeatures()` for flags that still vary by profile or env (e.g. `features.billing`, `features.compliance`, `features.databaseBackups`, `features.databaseSpecifications`, `features.nativeDbsMongo`, `features.accountApplications`, `features.agent`, `features.cookieBanner`). Prefer adding a flag over a bare profile check: every cloud/self-hosted difference should be a row in the debug Compare profiles table. Cloud-only surfaces that shipped during Init (domains, marketplace, firewall, storage S3, OAuth2 server, OAuth apps, dedicated/product/native Postgres and MySQL databases) no longer have profile flags; gate them with `isCloudProfile()` from `@/lib/console-profiles` or helpers such as `isCloudDedicatedDatabasesEnabled()` from `@/lib/database-routes`.
 
 **Feature-driven keys:** Each remaining flag must map to a single, specific feature. Do not use generic or grouped flags (e.g. `orgCloudSettings`, `databaseCloudFeatures`). Split into explicit flags per feature (e.g. `compliance`, `orgApiKeys` for org settings; `databaseBackups`, `databasePitrRestore`, `nativeDbsMongo` for database).
 
@@ -1353,6 +1353,7 @@ Product analytics uses Plausible and must stay privacy-friendly. Most interactio
 - **Keep manual tracking low-cardinality**: Manual event props should be booleans, counts, fixed enums, route templates, resource types, steps, results, or error names. Avoid labels or arbitrary strings from the UI.
 - **Track important outcomes manually**: For create/update/delete flows, track success and API failure when automatic form/click tracking is not enough.
 - **Avoid duplicates**: When a component has richer explicit tracking for a click or form, add `data-analytics-track="manual"` to the generic DOM element so the root tracker skips it.
+- **Say what opened a page**: the root tracker remembers every click (the catalog id, or `untagged` for a control without one) and every back/forward step (`history`), newest first, so a page can report its `source` (the upgrade page does). A control tracked by hand that opens a page, such as a toast action, calls `rememberAnalyticsAction('<its-id>')` in its handler.
 
 ### Automatic event names
 
@@ -1379,7 +1380,13 @@ Use manual tracking only for outcomes and flows that generic interaction trackin
 - `Form Validation Failed`
 - `Resource Created`
 - `Resource Creation Failed`
+- `Resource Deleted` (account and organization deletion, with the fixed `reason` from `DELETION_REASONS`)
 - `Error Shown`
+- `Experiment Exposed`: once per session when an account (or, for a `unit: 'visitor'` test, a guest) can see a running A/B test. Props: `action` (`experiment-exposed`), `experiment`, `variant`. Tests live in `AB_TESTS` (`src/lib/ab-tests.ts`); Debug → A/B tests lists them and picks a variant for this browser. Visitor tests (the homepage hero, `HOME_HERO_TEST`) pick at random on a guest's first view and keep it in the `ab_<test id>` cookie (`src/lib/ab-test-visitor.ts`); crawlers and agents always get control. While the homepage is open every event it sends carries `experiment` and `variant`, and an account created in the last day saves the cookie's variants in its prefs under `console.abTests` (a JSON string of test id to variant), which the test's report reads
+- `Project Activated`: a project the Console saw idle received its first non-Console request in this session (the project activation bar). Props: `via` (`sdk` for a `client.ping()`, `mcp` for Appwrite MCP, `request` for anything else), `cta` (the bar's last button used first: `sdk`, `mcp`, `prompt` for the copied MCP prompt, or `none`)
+- `Project Activation Bar Shown`: the activation bar's waiting state was on screen, once per project per page load. Props: `age` (time since the project was created: `under-1h`, `under-1d`, `under-7d`, `over-7d`), `mcpConnected` (the MCP button read Copy MCP prompt). The bar's buttons use catalog clicks: `Project Activation SDK Connect Clicked`, `Project Activation MCP Connect Clicked`, `Project Activation MCP Prompt Copied`, `Project Activation Snoozed`, `Project Activation Dismissed`
+- `Project Activation MCP Connected`: a coding agent signed in to Appwrite MCP while the activation bar was on screen. Props: `cta` (the bar's last button used: `sdk`, `mcp`, `prompt`, or `none`)
+- `Project Activation Prompt Copy Failed`: the browser refused to put the MCP prompt on the clipboard
 - `Wizard Opened`
 - `Wizard Option Selected`
 - `Overview Quick Start Clicked`, `Overview Resource Create Clicked`, `Overview Resource Opened`, `Overview Resource View All Clicked`: project dashboard cards. Props: `resource` (service id), `placement` (`header`, `filler`, `empty-card`), `action`, `option` (quick start id such as `postgres`, `git-import`, `node`)
@@ -1402,7 +1409,7 @@ Console uses **team** (organization) and **user** (account) preferences to store
 ### Key format
 
 - **Pattern**: `console.<feature>.<optionalSubKey>`
-- **Examples**: `console.pinnedProjectIds`, `console.sidebarCollapsed`, `console.databases.adminNavCollapsed`, `organization` (preferred org on account prefs).
+- **Examples**: `console.pinnedProjectIds`, `console.sidebarCollapsed`, `console.databases.adminNavCollapsed`, `organization` (preferred org on account prefs), `console.videos.createSource` (`upload`, `storage`, or `demo`; account-wide create-video source tab, not per project).
 - **Scope**: Team prefs are per organization (`sdk.forConsole.teams.get/updatePrefs` with `teamId`). User/account prefs are per user (`sdk.forConsole.account.updatePrefs`).
 
 ### Value format
@@ -1736,7 +1743,7 @@ Set `VITE_APPWRITE_ENDPOINT` in `.env` (default: `https://cloud.appwrite.io/v1`)
 - **Runtime/package manager**: This project uses **Bun** (not npm/pnpm). `bun.lock` is the only lockfile, and `lint:sdk-pins` scans every lockfile it finds. Use `bun run <script>` for all scripts in `package.json`. Bun is installed at `~/.bun/bin/bun`; the update script runs `bun install`.
 - **No local backend**: There is no local backend server and no `docker-compose`. The console is a client-side app that talks to a **remote backend** whose endpoint is set via the `VITE_*` endpoint variable documented in the `## Environment` section above. Copy `.env` from `.env.example` (`.env` is gitignored). In Cloud Agent VMs, the endpoint, the console fingerprint key, and other `VITE_*` values are injected as secrets and take precedence over the placeholder values in `.env.example`.
 - **Standard commands** (see README "Scripts" and `package.json`): `bun run dev` (Vite dev server on port 3000), `bun run lint` (ESLint), `bun run check` (`tsc --noEmit`), `bun run test` / `bun run e2e` (Playwright; needs `bun run install-browsers` first plus a reachable backend and `E2E_TEST_EMAIL`/`E2E_TEST_PASSWORD` or `E2E_TEST_SESSION_SECRET`). Database write suites need `E2E_ORG_ID` (Frankfurt). Use `bun run e2e:mysql`, `bun run e2e:postgres`, `bun run e2e:tablesdb`, `bun run e2e:documentsdb`, `bun run e2e:vectorsdb`, or `bun run e2e:databases` to run only those projects.
-- **Pre-existing lint/type issues**: `bun run lint` reports many pre-existing errors, and `bun run check` reports the type errors recorded in `types-baseline.json`. CI runs `bun run lint:types`, which fails when any file has more type errors than its baseline, and when it has fewer: after fixing type errors, run `bun run lint:types --update` and commit the smaller baseline. CI also fails when the baseline allows an error the base commit's did not, so `--update` cannot absorb new errors. Reproduce that check locally with `git fetch origin main && bun run lint:types --against origin/main` before pushing. Baseline entries match by message text, so an error whose message spells out a type (such as the union of reference versions) counts as new when that type changes, even if the code that raises it did not. Fix that error instead of rewriting the baseline.
+- **Type checking**: Run `bun run lint:types` before pushing. CI requires a clean `bun run check`. Fix type errors at their source. Both lint and CI reject `types-baseline.json`.
 - **Login for manual testing**: Log into the dev server (`http://localhost:3000/sign-in`) with the injected `E2E_TEST_EMAIL` / `E2E_TEST_PASSWORD` secrets. Pre-launch is off by default; if it was enabled via env, unset or set `VITE_CONSOLE_PRE_LAUNCH=false` before testing the full site. The account's project creation may be blocked by org permissions/plan limits on some orgs; project-scoped write actions (e.g. creating an Auth user, storage bucket, or database inside an existing project) work for hello-world verification.
 - **Vite alias**: `vite` is aliased to `npm:rolldown-vite` (Rolldown), so dev/build logs mention `ROLLDOWN-VITE`; this is expected.
 

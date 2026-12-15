@@ -2,12 +2,10 @@ import { useCallback, useMemo, useState } from 'react'
 import { useParams, useLocation } from '@tanstack/react-router'
 import { useProject, useOrganizationScopes } from '@/lib/react-query/hooks'
 import {
-  canSeeProjectNavItem,
   canWriteProjectDomains,
   canWriteWebhooks,
   canCreateMigration,
 } from '@/lib/console-access-checks'
-import { isCloudProfile } from '@/lib/console-profiles'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
@@ -16,14 +14,10 @@ import { Domains } from './Domains'
 import { Webhooks } from './Webhooks'
 import { Migrations } from './Migrations'
 import { SMTP } from './SMTP'
-import { IdentityServers } from './IdentityServers'
+import { IdentityServersLayout } from './identity-servers/Layout'
+import { LDAP } from './identity-servers/LDAP'
 import { Variables } from './Variables'
-import { Firewall } from '../firewall/Firewall'
 import type { Models } from '@appwrite.io/console'
-import type { FirewallResourceSelection } from '@/lib/firewall/conditions'
-
-/** The settings Firewall tab manages rules for the project API. */
-const API_SCOPE: FirewallResourceSelection = { resourceType: 'api' }
 
 export interface SettingsViewProps {
   /** Prefetched migrations from route loader; avoids loading spinner on first paint */
@@ -76,7 +70,6 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
             'smtp',
             'variables',
             'identity-servers',
-            'firewall',
           ].includes(tabFromPath)
         ) {
           return tabFromPath
@@ -89,10 +82,8 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
   }, [location.pathname])
 
   const { project } = useProject(projectId)
-  const { features } = useConsoleProfile()
+  const { features, isCloud } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
-  const showFirewallTab =
-    isCloudProfile() && canSeeProjectNavItem(access, features, 'firewall')
 
   // Update tabs with route paths
   const tabs: Tab[] = useMemo(
@@ -109,16 +100,6 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
         to: '/projects/$projectId/settings/domains',
         params: { projectId: projectId as string },
       },
-      ...(showFirewallTab
-        ? [
-            {
-              id: 'firewall',
-              label: t('Firewall'),
-              to: '/projects/$projectId/settings/firewall',
-              params: { projectId: projectId as string },
-            },
-          ]
-        : []),
       {
         id: 'variables',
         label: t('Variables'),
@@ -143,19 +124,19 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
         to: '/projects/$projectId/settings/smtp',
         params: { projectId: projectId as string },
       },
-      // Preview: the route redirects to the overview while the flag is off.
-      ...(features.identityServers
+      // Identity servers (LDAP) are an Appwrite Cloud feature.
+      ...(isCloud
         ? [
             {
               id: 'identity-servers',
               label: t('Identity servers'),
-              to: '/projects/$projectId/settings/identity-servers',
+              to: '/projects/$projectId/settings/identity-servers/ldap',
               params: { projectId: projectId as string },
             },
           ]
         : []),
     ],
-    [projectId, showFirewallTab, t, features.identityServers],
+    [projectId, t, isCloud],
   )
 
   const noDomainsPermission = !canWriteProjectDomains(access, features)
@@ -179,8 +160,7 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
     activeTab !== 'overview' &&
     activeTab !== 'smtp' &&
     activeTab !== 'variables' &&
-    activeTab !== 'identity-servers' &&
-    activeTab !== 'firewall'
+    activeTab !== 'identity-servers'
   const searchPlaceholder = hasSearch
     ? activeTab === 'domains'
       ? t('Search domains...')
@@ -228,7 +208,6 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
         activeTab={activeTab}
         showFilters={false}
         fullWidthBorder
-        fullWidth={activeTab === 'firewall'}
         hideToolbar={firstRunEmptyTab === activeTab}
         searchPlaceholder={searchPlaceholder}
         searchValue={hasSearch ? searchValue : undefined}
@@ -282,13 +261,12 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
           />
         )}
         {activeTab === 'smtp' && <SMTP projectId={projectId} />}
-        {activeTab === 'identity-servers' && features.identityServers && (
-          <IdentityServers projectId={projectId} />
+        {activeTab === 'identity-servers' && (
+          <IdentityServersLayout projectId={projectId} activeSubTab="ldap">
+            <LDAP projectId={projectId} />
+          </IdentityServersLayout>
         )}
         {activeTab === 'variables' && <Variables />}
-        {activeTab === 'firewall' && (
-          <Firewall projectId={projectId} resourceSelection={API_SCOPE} />
-        )}
       </div>
     </div>
   )

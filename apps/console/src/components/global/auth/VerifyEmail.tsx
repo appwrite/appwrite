@@ -2,7 +2,19 @@
 
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import * as z from 'zod'
 import { Button } from '@/components/ui/button'
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form'
+import { Input } from '@/components/ui/input'
 import { Link } from '@tanstack/react-router'
 import {
   AuthFlowDescription,
@@ -11,11 +23,23 @@ import {
 } from '@/components/global/auth/AuthFlowCard'
 import { AuthFlowIllustrationColumn } from '@/components/global/auth/AuthFlowShell'
 import { performConsoleSignOut } from '@/lib/react-query/hooks/auth'
-import { useT } from '@/lib/i18n/translate'
+import { useT, type Translator } from '@/lib/i18n/translate'
+
+const createChangeEmailSchema = (t: Translator) =>
+  z.object({
+    email: z.string().email(t('Please enter a valid email address')),
+    password: z.string().min(1, t('Password is required')),
+  })
+
+type ChangeEmailValues = z.infer<ReturnType<typeof createChangeEmailSchema>>
 
 interface VerifyEmailProps {
   onResend?: () => void
+  /** Moves the account to another address; rejects when the update fails, keeping the form open. */
+  onChangeEmail?: (values: ChangeEmailValues) => Promise<unknown>
   isResendLoading?: boolean
+  /** Seconds until another email may be sent; the resend button waits until it reaches 0. */
+  resendCooldown?: number
   /** Optional redirect path to preserve when linking to sign-in (e.g. / or /projects/xyz) */
   redirect?: string
   /** When 'confirming', only show the verifying message (same card layout as sign-in) */
@@ -26,7 +50,9 @@ interface VerifyEmailProps {
 
 export function VerifyEmail({
   onResend,
+  onChangeEmail,
   isResendLoading,
+  resendCooldown = 0,
   redirect,
   status = 'pending',
   preview = false,
@@ -34,6 +60,11 @@ export function VerifyEmail({
   const t = useT()
   const queryClient = useQueryClient()
   const [isSigningOutToSignIn, setIsSigningOutToSignIn] = useState(false)
+  const [isChangingEmail, setIsChangingEmail] = useState(false)
+  const form = useForm<ChangeEmailValues>({
+    resolver: zodResolver(createChangeEmailSchema(t)),
+    defaultValues: { email: '', password: '' },
+  })
 
   // Session is still active on this page, so /sign-in would bounce back here.
   // Sign out first, then open sign-in (optionally preserving a pending redirect).
@@ -43,6 +74,93 @@ export function VerifyEmail({
     void performConsoleSignOut(queryClient, {
       redirect: redirect || undefined,
     })
+  }
+
+  const handleChangeEmail = async (values: ChangeEmailValues) => {
+    if (!onChangeEmail) return
+    try {
+      await onChangeEmail(values)
+      form.reset()
+      setIsChangingEmail(false)
+    } catch {
+      // The caller reports the failure; keep the form for another try.
+    }
+  }
+
+  if (isChangingEmail && status === 'pending') {
+    return (
+      <AuthFlowIllustrationCard illustration={<AuthFlowIllustrationColumn />}>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleChangeEmail)}
+            className="space-y-6"
+          >
+            <div className="space-y-2">
+              <AuthFlowTitle>{t('Change your email')}</AuthFlowTitle>
+              <AuthFlowDescription>
+                {t(
+                  'Enter the right address and your password. We will send a new verification link there.',
+                )}
+              </AuthFlowDescription>
+            </div>
+            <div className="space-y-4">
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Email')}</FormLabel>
+                    <FormControl>
+                      <Input type="email" autoComplete="email" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Password')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="current-password"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            <div className="space-y-4">
+              <Button
+                type="submit"
+                variant="brandCta"
+                className="w-full"
+                disabled={form.formState.isSubmitting}
+              >
+                {t('Update email')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full"
+                disabled={form.formState.isSubmitting}
+                onClick={() => {
+                  form.reset()
+                  setIsChangingEmail(false)
+                }}
+              >
+                {t('Cancel')}
+              </Button>
+            </div>
+          </form>
+        </Form>
+      </AuthFlowIllustrationCard>
+    )
   }
 
   return (
@@ -70,9 +188,18 @@ export function VerifyEmail({
                   variant="brandCta"
                   className="w-full"
                   onClick={onResend}
-                  disabled={isResendLoading || isSigningOutToSignIn}
+                  disabled={
+                    isResendLoading ||
+                    isSigningOutToSignIn ||
+                    resendCooldown > 0
+                  }
                 >
-                  {t('Resend verification email')}
+                  {resendCooldown > 0
+                    ? t('Resend email in {seconds}s').replace(
+                        '{seconds}',
+                        String(resendCooldown),
+                      )
+                    : t('Resend verification email')}
                 </Button>
               )}
               {preview ? (
@@ -95,21 +222,36 @@ export function VerifyEmail({
                 </Link>
               )}
             </div>
-            <AuthFlowDescription className="text-center">
-              {t('Already verified?')}{' '}
-              {preview ? (
-                <span className="link-neutral">{t('Sign in')}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="link-neutral disabled:opacity-50"
-                  onClick={handleSignIn}
-                  disabled={isSigningOutToSignIn}
-                >
-                  {t('Sign in')}
-                </button>
+            <div className="space-y-1">
+              <AuthFlowDescription className="text-center">
+                {t('Already verified?')}{' '}
+                {preview ? (
+                  <span className="link-neutral">{t('Sign in')}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="link-neutral disabled:opacity-50"
+                    onClick={handleSignIn}
+                    disabled={isSigningOutToSignIn}
+                  >
+                    {t('Sign in')}
+                  </button>
+                )}
+              </AuthFlowDescription>
+              {onChangeEmail && (
+                <AuthFlowDescription className="text-center">
+                  {t('Wrong email?')}{' '}
+                  <button
+                    type="button"
+                    className="link-neutral disabled:opacity-50"
+                    onClick={() => setIsChangingEmail(true)}
+                    disabled={isSigningOutToSignIn}
+                  >
+                    {t('Change email')}
+                  </button>
+                </AuthFlowDescription>
               )}
-            </AuthFlowDescription>
+            </div>
           </>
         )}
       </div>

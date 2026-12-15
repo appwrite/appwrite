@@ -22,21 +22,83 @@
     ],
     "extension": [
       "crates/",
+      "apps/task-stats-resources/",
+      "apps/worker-executions/",
+      "apps/worker-functions/",
+      "apps/worker-mails/",
+      "apps/worker-screenshots/",
+      "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
       "rustfmt.toml",
-      "packages/dsn/",
+      "rust-toolchain.toml",
       "packages/image/",
+      "packages/validators/",
+      "packages/auth/",
+      "packages/detector/",
+      "packages/compression/",
+      "packages/balancer/",
       "Dockerfile",
-      ".dockerignore"
+      ".dockerignore",
+      "tests/compat/",
+      "bin/compat",
+      "bin/compat-php",
+      "Dockerfile.rust",
+      "docker-compose.override.yml",
+      "packages/abuse/",
+      "packages/cache/",
+      "packages/domains/",
+      "packages/emails/",
+      "packages/http/",
+      "packages/lock/",
+      "packages/query/",
+      "packages/queue/",
+      "packages/storage/",
+      "packages/system/",
+      "packages/user-agent/",
+      "src/Appwrite/Platform/Modules/Account/",
+      "src/Appwrite/Platform/Modules/Databases/",
+      "src/Appwrite/Platform/Modules/Functions/",
+      "src/Appwrite/Platform/Modules/Health/",
+      "src/Appwrite/Platform/Modules/Messaging/",
+      "src/Appwrite/Platform/Modules/Mock/",
+      "src/Appwrite/Platform/Modules/Sites/",
+      "src/Appwrite/Platform/Modules/Storage/",
+      "src/Appwrite/Platform/Modules/Teams/",
+      "src/Appwrite/Platform/Modules/Users/",
+      "src/Appwrite/Presences/",
+      "src/Appwrite/Utopia/Database/Validator/Queries",
+      "src/Appwrite/Utopia/Response/Model/",
+      "app/init/constants.php",
+      "app/init/database/",
+      "app/config/auth.php",
+      "app/config/collections",
+      "app/config/console.php",
+      "app/config/cors.php",
+      "app/config/errors.php",
+      "app/config/locale/",
+      "app/config/oAuthProviders.php",
+      "app/config/onboarding.php",
+      "app/config/platform.php",
+      "app/config/roles.php",
+      "app/config/scopes/",
+      "app/config/storage/",
+      "app/assets/security/"
     ],
     "checks": [
       "crates/",
+      "apps/task-stats-resources/",
+      "apps/worker-executions/",
+      "apps/worker-functions/",
+      "apps/worker-mails/",
+      "apps/worker-screenshots/",
+      "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
       "rustfmt.toml",
+      "rust-toolchain.toml",
       ".github/",
       "docs/",
       "tests/unit/",
@@ -57,6 +119,7 @@
       "packages/openapi/",
       "packages/nats/",
       "packages/orchestration/",
+      "packages/analytics/",
       "packages/queue/src/Broker/Nats.php"
     ]
   },
@@ -75,7 +138,7 @@
         "src/Appwrite/Auth/Passkey/",
         "src/Appwrite/Auth/MFA/",
         "src/Appwrite/Auth/OTPToken.php",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "app/config/oAuthProviders.php",
         "packages/messaging/",
         "app/config/locale/",
@@ -131,8 +194,8 @@
         "src/Appwrite/Platform/Modules/Functions/",
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Modules/VCS/",
-        "src/Appwrite/Platform/Workers/Functions.php",
-        "src/Appwrite/Platform/Workers/Executions.php",
+        "apps/worker-executions/",
+        "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
         "src/Appwrite/Platform/Tasks/QueueRetry.php",
@@ -149,7 +212,7 @@
       "paths": [
         "src/Appwrite/Platform/Modules/Functions/",
         "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Workers/Functions.php",
+        "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
         "src/Appwrite/Platform/Tasks/Interval.php"
@@ -218,6 +281,8 @@
         "src/Appwrite/Schedule/Source/Alerts.php",
         "src/Appwrite/Platform/Tasks/ScheduleAlerts.php",
         "src/Appwrite/Platform/Workers/Notifications.php",
+        "src/Appwrite/Utopia/Messaging/",
+        "src/Appwrite/Utopia/Response/Model/Notification.php",
         "app/config/alerts.php",
         "app/config/locale/templates/email-alert.tpl"
       ]
@@ -271,7 +336,7 @@
         "src/Appwrite/Platform/Modules/Storage/",
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
-        "src/Appwrite/Platform/Workers/Functions.php",
+        "apps/worker-functions/",
         "src/Appwrite/Messaging/Adapter/Realtime.php",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
@@ -287,6 +352,7 @@
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Modules/VCS/",
         "src/Appwrite/Platform/Tasks/Screenshot.php",
+        "apps/worker-screenshots/",
         "packages/vcs/",
         "packages/detector/"
       ]
@@ -331,7 +397,7 @@
       "paths": [
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Organization/",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "app/config/locale/",
         "packages/smtp/"
       ]
@@ -351,7 +417,9 @@
         "src/Appwrite/Platform/Workers/StatsUsage.php",
         "src/Appwrite/Platform/Tasks/StatsResources.php",
         "src/Appwrite/Platform/Tasks/UsageSetup.php",
-        "src/Appwrite/Platform/Workers/Executions.php",
+        "apps/task-stats-resources/",
+        "apps/worker-executions/",
+        "apps/worker-functions/",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
       ]
@@ -365,8 +433,30 @@
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Auth/MFA/",
         "src/Appwrite/Auth/Passkey/",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "packages/smtp/"
+      ]
+    },
+    {
+      "name": "Videos",
+      "runner": "e2e",
+      "functional": true,
+      "processes": null,
+      "paths": [
+        "src/Appwrite/Platform/Modules/Videos/",
+        "src/Appwrite/Video/",
+        "src/Appwrite/Storage/",
+        "src/Appwrite/Platform/Modules/Storage/Http/Buckets/Files/Download/",
+        "src/Appwrite/Event/Publisher/Video.php",
+        "src/Appwrite/Event/Message/Video",
+        "src/Appwrite/Platform/Modules/Project/Http/Project/Videos/Profiles/",
+        "src/Appwrite/Platform/Workers/Deletes.php",
+        "src/Appwrite/Utopia/Response/Model/Video",
+        "src/Appwrite/Utopia/Database/Validator/Queries/Videos.php",
+        "src/Appwrite/Usage/Video.php",
+        "src/Appwrite/Messaging/Adapter/Realtime.php",
+        "app/views/videos/",
+        "app/config/videos-"
       ]
     },
     {
@@ -376,7 +466,8 @@
       "processes": null,
       "paths": [
         "src/Appwrite/Platform/Modules/Webhooks/",
-        "src/Appwrite/Platform/Workers/Webhooks.php"
+        "src/Appwrite/Platform/Workers/Webhooks.php",
+        "apps/worker-webhooks/"
       ]
     },
     {
@@ -394,6 +485,7 @@
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Platform/Workers/Webhooks.php",
+        "apps/worker-webhooks/",
         "src/Appwrite/Platform/Tasks/QueueRetry.php",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
@@ -465,6 +557,8 @@
         "src/Appwrite/Platform/Modules/Notifications/",
         "src/Appwrite/Platform/Modules/Messaging/",
         "src/Appwrite/Platform/Workers/Notifications.php",
+        "src/Appwrite/Utopia/Messaging/",
+        "src/Appwrite/Utopia/Response/Model/Notification.php",
         "src/Appwrite/Messaging/Adapter/Push/",
         "packages/messaging/",
         "packages/smtp/"
@@ -493,11 +587,7 @@
         "src/Appwrite/Platform/Modules/Project/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
         "src/Appwrite/Platform/Workers/StatsUsage.php",
-        "packages/smtp/",
-        "src/Appwrite/Auth/LDAP/",
-        "src/Appwrite/Platform/Modules/Account/Base.php",
-        "src/Appwrite/Platform/Modules/Account/Http/Account/Sessions/LDAP/",
-        "dev/openldap/"
+        "packages/smtp/"
       ]
     },
     {
@@ -547,7 +637,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "",
-      "services": ["Account"]
+      "services": ["Account", "Realtime", "Videos"]
     },
     {
       "label": "Screenshots",
@@ -578,7 +668,7 @@
       "compose_profiles": "s3",
       "wait": "executor",
       "storage_device": "s3",
-      "services": ["Functions", "Project", "Storage"]
+      "services": ["Functions", "Project", "Storage", "Videos"]
     },
     {
       "label": "Response Cache",

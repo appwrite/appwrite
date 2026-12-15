@@ -1,8 +1,4 @@
-FROM composer:2 AS composer
-
-# Distrust the compromised eMudhra chains before downloading dependencies.
-RUN apk add --no-cache 'ca-certificates>=20261020-r0' 'ca-certificates-bundle>=20261020-r0' && \
-    update-ca-certificates
+FROM composer:2.11.2@sha256:50ea4d33fdcde1adb0f045547295faa1548b33872e5f789dae5b02ce2fb5de93 AS composer
 
 ARG TESTING=false
 ENV TESTING=$TESTING
@@ -16,24 +12,75 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-# The utopia extension, built against the base image's own PHP headers and
-# libheif so the ABI matches. Alpine's Rust is older than the workspace needs.
-FROM appwrite/base:2.3.1@sha256:8476fd5f134f9953341152c45a7bf1bb5d08b0d039ce76018d062edd20457fd8 AS extension-build
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
 
-RUN apk add --no-cache rustup clang-dev libheif-dev build-base && \
-    rustup-init -y --profile minimal --default-toolchain 1.97.1
+# Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
+# Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
+# GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
+# a presigned URL, and without a TLS library ffmpeg has no https at all.
+# Cloned from the GitHub mirror at the release tag, like every other pinned source
+# the utopia libraries build; ffmpeg.org drops connections from CI runners.
+ARG FFMPEG_VERSION=8.1.2
+
+RUN apk add --no-cache \
+        build-base nasm pkgconf git \
+        x264-dev x265-dev libvpx-dev opus-dev lame-dev zlib-dev \
+        libtheora-dev libvorbis-dev gnutls-dev \
+    && git clone --depth 1 --branch "n${FFMPEG_VERSION}" https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg \
+    && cd /tmp/ffmpeg \
+    && ./configure \
+        --prefix=/opt/ffmpeg \
+        --enable-gpl \
+        --enable-libx264 \
+        --enable-libx265 \
+        --enable-libvpx \
+        --enable-libopus \
+        --enable-libmp3lame \
+        --enable-libtheora \
+        --enable-libvorbis \
+        --enable-gnutls \
+        --disable-debug \
+        --disable-doc \
+        --disable-ffplay \
+    && make -j"$(nproc)" \
+    && make install \
+    && rm -rf /tmp/ffmpeg
+
+# The utopia extension, built against the base image's own PHP headers and
+# libheif so the ABI matches. The recipe is crates/extension/build.sh.
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS extension-toolchain
 
 WORKDIR /usr/local/src
+
+COPY rust-toolchain.toml ./
+COPY crates/extension/build.sh /tmp/
+RUN /tmp/build.sh toolchain
+
+FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
 
-RUN . "$HOME/.cargo/env" && \
-    cargo build --release --locked -p utopia-extension && \
-    strip target/release/libutopia.so
+# Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
+ARG UTOPIA_EXTENSION_VERSION=""
+# Unset, Cargo.toml's release profile applies. CI sets them on pull requests that change Rust.
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
-FROM appwrite/base:2.3.1@sha256:8476fd5f134f9953341152c45a7bf1bb5d08b0d039ce76018d062edd20457fd8 AS base
+# The target directory and crate downloads stay out of the layer, so the layer cache holds only the library.
+RUN --mount=type=cache,target=/usr/local/src/target \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
+    crates/extension/build.sh && cp target/release/libutopia.so /usr/local/src/libutopia.so
+
+# The extension on its own, published as appwrite/utopia-extension so PHP services outside this
+# image (Edge, DNS) can load the same build: COPY --from=appwrite/utopia-extension:<version>
+# /utopia.so. See crates/extension/README.md.
+FROM scratch AS extension
+
+COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
+
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -47,6 +94,24 @@ ENV _APP_VERSION=$VERSION \
 RUN if [ "$DEBUG" == "true" ]; then \
     apk add boost boost-dev; \
     fi
+
+# Runtime libs for the source-built ffmpeg 8.1.2; mediainfo is unused by the
+# worker today (probe is ffprobe) but kept until that Dockerfile comment is retired.
+RUN apk add --no-cache \
+        mediainfo \
+        x264-libs \
+        x265-libs \
+        libvpx \
+        opus \
+        lame-libs \
+        libtheora \
+        libvorbis \
+        gnutls \
+        libstdc++ \
+    && rm -rf /var/cache/apk/*
+
+COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/ffprobe
 
 WORKDIR /usr/src/code
 
@@ -81,6 +146,8 @@ RUN mkdir -p /storage/uploads && \
     mkdir -p /storage/config && \
     mkdir -p /storage/certificates && \
     mkdir -p /storage/functions && \
+    mkdir -p /storage/videos && \
+    mkdir -p /storage/videos-tmp && \
     mkdir -p /storage/debug && \
     chown -Rf www-data:www-data /storage/uploads && chmod -Rf 0755 /storage/uploads && \
     chown -Rf www-data:www-data /storage/imports && chmod -Rf 0755 /storage/imports && \
@@ -88,6 +155,8 @@ RUN mkdir -p /storage/uploads && \
     chown -Rf www-data:www-data /storage/config && chmod -Rf 0755 /storage/config && \
     chown -Rf www-data:www-data /storage/certificates && chmod -Rf 0755 /storage/certificates && \
     chown -Rf www-data:www-data /storage/functions && chmod -Rf 0755 /storage/functions && \
+    chown -Rf www-data:www-data /storage/videos && chmod -Rf 0755 /storage/videos && \
+    chown -Rf www-data:www-data /storage/videos-tmp && chmod -Rf 0755 /storage/videos-tmp && \
     chown -Rf www-data:www-data /storage/debug && chmod -Rf 0755 /storage/debug
 
 # Executables
@@ -127,21 +196,20 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-executions && \
-    chmod +x /usr/local/bin/worker-functions && \
-    chmod +x /usr/local/bin/worker-mails && \
     chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
     chmod +x /usr/local/bin/worker-migrations && \
+    chmod +x /usr/local/bin/worker-videos && \
     chmod +x /usr/local/bin/worker-stats-resources && \
     chmod +x /usr/local/bin/worker-stats-usage && \
     chmod +x /usr/local/bin/worker-webhooks
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
 
-# Registers Utopia\Image\Canvas; see crates/extension/README.md.
-COPY --from=extension-build /usr/local/src/target/release/libutopia.so /usr/local/lib/php/utopia.so
+# Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
+# build it tested with --build-context extension=<dir holding utopia.so>.
+COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
@@ -155,7 +223,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.3.1-xdebug@sha256:002619e443c3a259ffa64817c1c85683d2a795acc2263e54c75d8a9a60641bca AS xdebug
+FROM appwrite/base:2.7.0-xdebug@sha256:4afa822287c61cbc2d20d4f7566013b957ac96f0b9a1a0d91f0147a4e3677e0b AS xdebug
 
 FROM base AS development
 
@@ -165,7 +233,7 @@ RUN printf 'opcache.validate_timestamps=1\nopcache.revalidate_freq=0\n' > /usr/l
 COPY ./docs /usr/src/code/docs
 COPY ./dev /usr/src/code/dev
 
-# appwrite/base:2.3.1 ships without XDebug, so it cannot reach production or
+# appwrite/base ships without XDebug, so it cannot reach production or
 # Cloud. The -xdebug tag is the same build with the extension; mounting it
 # rather than copying keeps xdebug.so out of every layer unless DEBUG asked
 # for it, and guarantees an ABI match because both tags are one base build.

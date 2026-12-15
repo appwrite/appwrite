@@ -427,6 +427,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Remember your password?': 'זוכרים את הסיסמה?',
   'Requested resources': 'משאבים מבוקשים',
   'Resend verification email': 'שליחה חוזרת של אימייל האימות',
+  'Resend email in {seconds}s': 'שליחה חוזרת בעוד {seconds} שניות',
   'Reset password': 'איפוס סיסמה',
   'Reset your password': 'איפוס הסיסמה שלכם',
   'Send recovery link': 'שליחת קישור שחזור',
@@ -446,6 +447,11 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Verified but could not open the console':
     'האימות הצליח אך לא ניתן היה לפתוח את הקונסולה',
   Verify: 'אימות',
+  'Change email': 'שינוי אימייל',
+  'Change your email': 'שנו את האימייל שלכם',
+  'Enter the right address and your password. We will send a new verification link there.':
+    'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
+  'Wrong email?': 'האימייל שגוי?',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret
@@ -1017,6 +1023,10 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'בחרו מתודה כדי לבדוק ולשלוח בקשה.',
   'Select a project user': 'בחרו משתמש בפרויקט',
   'Select a service': 'בחרו שירות',
+  'The {service} API is not available in client SDKs.':
+    'ה-API של {service} אינו זמין ב-SDK של לקוח.',
+  'Use a server SDK instead.': 'השתמשו ב-SDK של שרת במקום.',
+  'View server reference': 'צפייה בתיעוד לשרת',
   'Select a user to act as, or choose Guest.':
     'בחרו משתמש לפעול בשמו, או בחרו אורח.',
   'Select at least one scope for the ephemeral key.':
@@ -1220,6 +1230,13 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'שדרגו את התוכנית כדי להימנע מהשהיה, או שחזרו את הפרויקט כדי להמשיך להשתמש בו כעת.',
   'Resuming…': 'מפעיל מחדש…',
   'Restore project': 'שחזור הפרויקט',
+  'Restoring project': 'משחזרים את הפרויקט',
+  'Project restored': 'הפרויקט שוחזר',
+  'Opening your project.': 'פותחים את הפרויקט שלכם.',
+  'Verifying access': 'אימות הרשאות',
+  'Lifting the pause': 'הסרת ההשהיה',
+  'Reopening API access': 'פתיחה מחדש של הגישה ל-API',
+  'Loading project data': 'טעינת נתוני הפרויקט',
   'Budget limit reached': 'מגבלת התקציב הושגה',
   'Back to organization': 'חזרה לארגון',
   'Back to console': 'חזרה לקונסול',
@@ -1458,6 +1475,89 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'רק בעלים של הארגון יכולים לתבוע בעלות על פרויקט לתוכו.',
   'Only an owner of the organization can claim a project into it. Create an organization you own to receive it.':
     'רק בעלים של הארגון יכולים לתבוע בעלות על פרויקט לתוכו. צרו ארגון בבעלותכם כדי לקבל אותו.',
-  'Until the project is claimed, the site only opens on a device that has opened its owner link. Use Visit on that device first.':
-    'עד שתיתבע בעלות על הפרויקט, האתר נפתח רק במכשיר שפתח את קישור הבעלים שלו. השתמשו קודם ב-Visit באותו מכשיר.',
+  'Until the project is claimed, the site opens on any device under a Powered by Appwrite Zero banner.':
+    'עד שתתבעו בעלות על הפרויקט, האתר נפתח בכל מכשיר עם באנר Powered by Appwrite Zero.',
+  // Single sign-on (/sso)
+  'Sign in with SSO': 'התחברות עם SSO',
+  'This organization requires single sign-on. Sign in with SSO to continue.':
+    'הארגון הזה מחייב התחברות יחידה (SSO). כדי להמשיך, התחברו עם SSO.',
+  'Taking you to your identity provider...':
+    'מעבירים אתכם לספק הזהויות שלכם...',
+  'Taking you to {provider}...': 'מעבירים אתכם אל {provider}...',
+  'Finish signing in with your identity provider.':
+    'השלימו את ההתחברות אצל ספק הזהויות שלכם.',
+  'Choose how to sign in': 'בחרו איך להתחבר',
+  'Use a different email': 'שימוש באימייל אחר',
+  'Work email': 'אימייל בעבודה',
+  'Continuing...': 'ממשיכים...',
+  "Single sign-on isn't set up for {domain}.":
+    'התחברות יחידה (SSO) לא מוגדרת עבור {domain}.',
+  'Sign in with email and password': 'התחברות עם אימייל וסיסמה',
+  'Failed to look up single sign-on for this email':
+    'לא הצלחנו לבדוק התחברות יחידה (SSO) עבור האימייל הזה',
+  'Back to the Console': 'חזרה לקונסולה',
+  'Go to your account': 'מעבר לחשבון שלכם',
+  'Signed in as {email}.': 'מחוברים בתור {email}.',
+  "Single sign-on for your organization isn't set up correctly. Contact your administrator.":
+    'ההתחברות היחידה (SSO) של הארגון שלכם לא מוגדרת נכון. פנו למנהל המערכת.',
+  'This sign-in was started in another browser or took too long. Start again.':
+    'ההתחברות הזו התחילה בדפדפן אחר או נמשכה זמן רב מדי. התחילו מחדש.',
+  'Single sign-on could not finish. Start again, or contact your administrator if it keeps happening.':
+    'ההתחברות היחידה (SSO) לא הושלמה. התחילו מחדש, ואם זה חוזר על עצמו, פנו למנהל המערכת.',
+  'This identity provider is not available.': 'ספק הזהויות הזה אינו זמין.',
+  'Single sign-on could not finish. Start again from the sign-in page.':
+    'ההתחברות היחידה (SSO) לא הושלמה. התחילו מחדש מדף ההתחברות.',
+  'Single sign-on for your organization is not working right now. Contact your administrator.':
+    'ההתחברות היחידה (SSO) של הארגון שלכם לא עובדת כרגע. פנו למנהל המערכת.',
+  'Enter your work email to continue with single sign-on.':
+    'הזינו את האימייל שלכם בעבודה כדי להמשיך בהתחברות יחידה (SSO).',
+  "Your identity provider returned an email that isn't on a domain your organization verified. Sign in with your work email account.":
+    'ספק הזהויות שלכם החזיר אימייל שאינו בדומיין שהארגון שלכם אימת. התחברו עם חשבון האימייל שלכם בעבודה.',
+  "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
+    'ספק הזהויות שלכם לא שיתף את כתובת האימייל שלכם. בקשו ממנהל המערכת לאפשר את שיתוף האימייל עם Appwrite.',
+  'Why are you deleting your account?':
+    'למה אתם מוחקים את החשבון?',
+  'This permanently deletes your account. It cannot be undone.':
+    'פעולה זו מוחקת את החשבון שלכם לצמיתות. לא ניתן לבטל אותה.',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'הפרופיל, הסשנים ושיטות ההתחברות שלכם יימחקו.',
+  'You lose access to your organization.':
+    'תאבדו את הגישה לארגון שלכם.',
+  'You lose access to {count} organizations.':
+    'תאבדו את הגישה ל-{count} ארגונים.',
+  'Deleted accounts cannot be recovered.':
+    'לא ניתן לשחזר חשבונות שנמחקו.',
+  'Checking your organizations...':
+    'בודקים את הארגונים שלכם...',
+  'Organizations you\'re the only owner of':
+    'ארגונים שאתם הבעלים היחידים שלהם',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'מחיקת החשבון לא מוחקת אותם. הם יישארו ללא בעלים, ואף אחד לא יוכל לנהל אותם או את החיוב שלהם. מחקו אותם קודם, או הפכו חבר אחר לבעלים.',
+  'Keeps billing after your account is deleted.':
+    'החיוב ימשיך גם אחרי מחיקת החשבון.',
+  'Downgrade':
+    'שנמוך',
+  'Downgrade or delete paid organizations first':
+    'שנמכו או מחקו קודם את הארגונים בתשלום',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'אתם הבעלים היחידים של ארגונים בתוכנית בתשלום. אחרי מחיקת החשבון החיוב שלהם ימשיך, ואף אחד לא יוכל להתחבר ולעצור אותו.',
+  "Couldn't check your organizations":
+    'לא הצלחנו לבדוק את הארגונים שלכם',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
+  // Appwrite Beep header phone
+  'Get alerts on your phone': 'קבלו התראות לטלפון',
+  'The free Appwrite Cloud app for iPhone, iPad and Android.':
+    'האפליקציה החינמית של Appwrite Cloud ל-iPhone, ל-iPad ול-Android.',
+  'A push when a monitor fires': 'התראת push כשמוניטור מופעל',
+  'Usage and budget monitors, plus HTTP, DNS, TCP and SMTP checks. Acknowledge, snooze or mute right from the push.':
+    'מוניטורים של שימוש ותקציב, וגם בדיקות HTTP, DNS, TCP ו-SMTP. אשרו טיפול, השתיקו זמנית או השתיקו לגמרי ישר מההתראה.',
+  'Every project at a glance': 'כל פרויקט במבט אחד',
+  'Requests, bandwidth, storage, executions and compute over 24 hours, 7 or 30 days.':
+    'בקשות, רוחב פס, אחסון, הרצות ומשאבי מחשוב לאורך 24 שעות, 7 ימים או 30 ימים.',
+  'Snooze during an incident': 'השתקה זמנית בזמן תקרית',
+  "Quiet an organization's pushes while you fix things, from a push or the app icon.":
+    'השתיקו את התראות ה-push של ארגון בזמן שאתם מתקנים, מתוך התראה או מאייקון האפליקציה.',
+  'Scan to install': 'סרקו להתקנה',
+  'Sign in with your Console account.': 'התחברו עם חשבון Console שלכם.',
 }

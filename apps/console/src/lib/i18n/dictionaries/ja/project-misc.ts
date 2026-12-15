@@ -53,17 +53,14 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Not counted in overall progress': '全体の進捗には含まれません',
   'Collapse all': 'すべて折りたたむ',
   'Expand all': 'すべて展開',
-  'Register your app platform': 'アプリプラットフォームを登録',
   'Add platform': 'プラットフォームの追加',
   Manage: '管理',
-  'Manage apps': 'アプリの管理',
   'Create a server API key': 'サーバー API キーを作成',
   'Add API key': 'API キーの追加',
   'Manage keys': 'キーの管理',
   'Add your first user': '最初のユーザーを追加',
   'Add user': 'ユーザーの追加',
   'Manage users': 'ユーザーの管理',
-  'Create a team': 'チームを作成',
   'Create team': 'チームの作成',
   'Manage teams': 'チームの管理',
   'Create a database': 'データベースを作成',
@@ -94,6 +91,46 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Manage sites': 'サイトの管理',
   'Run a production deploy': '本番デプロイを実行',
   'View site': 'サイトを表示',
+  // Onboarding: Init 5 products (Videos, Analytics, Monitors, Code review)
+  'Upload video once and stream it everywhere, with adaptive renditions and captions.':
+    '動画を一度アップロードするだけで、アダプティブなレンディションと字幕付きでどこにでも配信できます。',
+  'Upload a video': '動画をアップロード',
+  'Add a video file; Appwrite transcodes it into streaming renditions.':
+    '動画ファイルを追加すると、Appwrite がストリーミング用のレンディションにトランスコードします。',
+  'Upload video': '動画のアップロード',
+  'Manage videos': '動画の管理',
+  'Attach captions in any language so every viewer can follow along.':
+    'どの言語の字幕も追加でき、すべての視聴者が内容を理解できます。',
+  'Open videos': '動画を開く',
+  'Play it in your app': 'アプリで再生',
+  'Point your player at the HLS or DASH manifest to start streaming.':
+    'プレーヤーに HLS または DASH のマニフェストを指定して、ストリーミングを開始します。',
+  'Set up playback': '再生を設定',
+  'See who visits your sites and apps, where they come from, and what they do.':
+    'サイトやアプリの訪問者、流入元、行動を把握できます。',
+  'Add a property': 'プロパティを追加',
+  'Track a website, mobile app, or AI agent as its own property.':
+    'Web サイト、モバイルアプリ、AI エージェントをそれぞれのプロパティとして計測します。',
+  'Add property': 'プロパティの追加',
+  'Manage properties': 'プロパティの管理',
+  'Record your first visit': '最初の訪問を記録',
+  'Turn on analytics for a site, or send page views and events from your app.':
+    'サイトでアナリティクスを有効にするか、アプリからページビューとイベントを送信します。',
+  'Start tracking': '計測を開始',
+  'View traffic': 'トラフィックを表示',
+  'Watch your endpoints and usage, and get alerted the moment something needs you.':
+    'エンドポイントと使用量を監視し、対応が必要になった瞬間にアラートを受け取れます。',
+  'Create a monitor': 'モニターを作成',
+  'Check an endpoint, a domain, or a usage limit on a schedule.':
+    'エンドポイント、ドメイン、使用量の上限をスケジュールに沿ってチェックします。',
+  'Manage monitors': 'モニターの管理',
+  'Get an AI review on every pull request, with findings that learn from your team.':
+    'すべてのプルリクエストに AI レビューが付き、指摘はチームから学習します。',
+  'Turn on code review': 'コードレビューを有効化',
+  'Add a repository, and its next pull request gets a review.':
+    'リポジトリを追加すると、次のプルリクエストからレビューされます。',
+  'Manage repositories': 'リポジトリの管理',
+  Observe: '監視',
   'Nice - you\\u2019re already moving.': '順調です。すでに進んでいます。',
   'You\\u2019re gaining steam - keep going.':
     '勢いが出てきました。このまま続けましょう。',
@@ -187,11 +224,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Applies to': '適用先',
   'Project-wide': 'プロジェクト全体',
   'All requests': 'すべてのリクエスト',
-  more: '件',
   Deny: '拒否',
   Bypass: 'バイパス',
   'Rate limit': 'レート制限',
-  Redirect: 'リダイレクト',
   Denied: '拒否済み',
   Bypassed: 'バイパス済み',
   Passed: '通過',
@@ -213,7 +248,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Lower numbers are evaluated first.': '数値が小さいほど先に評価されます。',
   'A rule with priority 10 is stronger than one with priority 100.':
     '優先度 10 のルールは、優先度 100 のルールより先に適用されます。',
-  'Resource ID': 'リソース ID',
   'Function ID': 'Function ID',
   'Site ID': 'サイト ID',
   'Request limit': 'リクエスト上限',
@@ -235,15 +269,26 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Windows align to human behaviour. Allows accumulated short bursts, and refills for sustained pace.':
     'ウィンドウは人間の行動に揃えられます。蓄積された短いバーストを許可し、持続的なペースに向けて補充されます。',
   'Redirect location': 'リダイレクト先',
-  'Status code': 'ステータスコード',
+  'Wrong guesses allowed': '許可する誤入力回数',
+  '1 to 100 per visitor network.': '訪問者のネットワークごとに 1〜100 回。',
+  'Counted over (seconds)': '集計期間 (秒)',
+  '60 (1 minute) to 86400 (24 hours).': '60 (1 分) 〜 86400 (24 時間)。',
+  '{count} guesses / {window}': '{window} あたり {count} 回',
+  '1 guess / {window}': '{window} あたり 1 回',
+  '{count} min': '{count} 分',
+  '{count} h': '{count} 時間',
+  '{count} sec': '{count} 秒',
+  'Challenge type': 'チャレンジの種類',
+  'Password challenges apply to sites and functions only.':
+    'パスワードチャレンジはサイトと関数にのみ適用されます。',
+  'Use 8 to 256 bytes. Some characters, like emoji or non-Latin letters, take more than one byte.':
+    '8〜256 バイトで入力してください。絵文字や日本語などの文字は 1 文字で複数バイトになります。',
+  'Visitors must enter this password before they can continue.':
+    '訪問者は続行する前にこのパスワードを入力する必要があります。',
   'Match requests when all conditions are true.':
     'すべての条件が真のときにリクエストに一致します。',
   'Add condition': '条件を追加',
-  Attribute: '属性',
-  Operator: '演算子',
-  Value: '値',
   'Remove condition': '条件を削除',
-  'IP address': 'IP アドレス',
   'Select method': 'メソッドを選択',
   'e.g. curl/8.0': '例: curl/8.0',
   'Key, e.g. token': 'キー (例: token)',
@@ -251,7 +296,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'e.g. 203.0.113.10': '例: 203.0.113.10',
   'e.g. 203.0.113.10 or CIDR range 203.0.113.0/24':
     '例: 203.0.113.10 または CIDR 範囲 203.0.113.0/24',
-  'User agent': 'User agent',
   If: 'If',
   Then: 'Then',
   And: 'And',
@@ -333,7 +377,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Path:': 'パス:',
   'Country:': '国:',
   'Rate limit:': 'レート制限:',
-  'Rate limiting': 'レート制限',
   'OTP abuse protection': 'OTP の不正利用対策',
   'Regional compliance': '地域コンプライアンス',
   'Scraping prevention': 'スクレイピング対策',
@@ -353,7 +396,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Deny API requests from hosting provider networks.':
     'ホスティング事業者ネットワークからの API リクエストを拒否します。',
   'Add-on required': 'アドオンが必要',
-  'Premium Geo DB': 'Premium Geo DB',
   'Set a per-IP request quota for matching API traffic. Review the impact preview before tightening limits.':
     '一致する API トラフィックに IP ごとのリクエスト上限を設定します。制限を厳しくする前に影響プレビューを確認してください。',
   'Created from a scraping prevention preset. Review traffic in the impact preview before tightening limits.':
@@ -435,7 +477,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Email OTP send': 'Email OTP 送信',
   'Phone OTP verification': 'Phone OTP 検証',
   'Email OTP verification': 'Email OTP 検証',
-  Countries: '国',
   'Add a country': '国を追加',
   'Country OTP restriction': 'OTP の国別制限',
   'Creates one deny rule per selected flow. Denies traffic when the country is not in your allow list. Unresolved geo is allowed.':
@@ -704,7 +745,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Tracking disabled': '計測を無効にしました',
   'Browser versions': 'ブラウザのバージョン',
   'OS versions': 'OS のバージョン',
-  'Versions': 'バージョン',
+  Versions: 'バージョン',
   'Browser version': 'ブラウザのバージョン',
   'OS version': 'OS のバージョン',
   'Identified users, ranked by visitors': '識別されたユーザー (訪問者数順)',
@@ -816,8 +857,20 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Loading property...': 'プロパティを読み込んでいます...',
   'Do Not Track is respected by default. Pass { respectDoNotTrack: false } to the constructor options to opt out. Automatic events are named pageview, outbound_link, file_download, scroll_depth and engagement_time.':
     'Do Not Track はデフォルトで尊重されます。無効にするにはコンストラクタのオプションに { respectDoNotTrack: false } を渡します。自動イベントの名前は pageview、outbound_link、file_download、scroll_depth、engagement_time です。',
-  'Automatic events are named screen_view, app_backgrounded and app_foregrounded.':
-    '自動イベントの名前は screen_view、app_backgrounded、app_foregrounded です。',
+  'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.':
+    '自動イベントの名前は first_open、app_updated、screen_view、app_backgrounded、app_foregrounded です。',
+  'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.':
+    'react-native-appwrite 3.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、screen_view、app_backgrounded、app_foregrounded です。app_updated には Expo Go ではなく development build が必要です。',
+  'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'Apple SDK 21.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、app_backgrounded、app_foregrounded です。',
+  'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'Android SDK 31.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、app_backgrounded、app_foregrounded です。',
+  'iOS and Android apps built with React Native or Expo.':
+    'React Native または Expo で作る iOS と Android のアプリ。',
+  'Native iOS, macOS and tvOS apps in Swift.':
+    'Swift で作るネイティブの iOS、macOS、tvOS アプリ。',
+  'Native Android apps in Kotlin or Java.':
+    'Kotlin または Java で作るネイティブの Android アプリ。',
   // Analytics dimension panels
   'Top pages': '人気のページ',
   'Entry pages': '入口ページ',
@@ -827,8 +880,24 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   Screens: '画面',
   'Most viewed screens': '最も閲覧された画面',
   'Where visitors are browsing from': '訪問者の閲覧地域',
+  'Where your users are': 'ユーザーの所在地',
+  'Users online now': '現在オンラインのユーザー',
+  'user online': '人のユーザーがオンライン',
+  'users online': '人のユーザーがオンライン',
+  'Unique users active in the last': '直近でアクティブだったユニークユーザー:',
+  'Could not load live users': 'ライブユーザーを読み込めませんでした',
+  'Active screens': 'アクティブな画面',
+  'No one is using the app right now.':
+    '現在アプリを使用しているユーザーはいません。',
+  'Users by country': '国別ユーザー',
+  'Visitors and app users, pages and screens, sources, locations, and bots, plus any custom events you track.':
+    '訪問者とアプリユーザー、ページと画面、参照元、地域、ボット、そしてトラッキングしているカスタムイベント。',
   'What visitors are browsing with': '訪問者の利用環境',
-  'What visitors are using': '訪問者の利用デバイス',
+  'What your users are on': 'ユーザーの利用環境',
+  'Active users': 'アクティブユーザー',
+  'Screen views': '画面表示数',
+  'Signed-in users': 'サインイン済みユーザー',
+  'Screens/session': 'セッションあたりの画面数',
   'Human visitors versus bots': '人間の訪問者とボットの比較',
   'AI agents and crawlers': 'AI エージェントとクローラー',
   Agents: 'エージェント',
@@ -863,12 +932,12 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'ダッシュボードに表示するパネルが決まります。後から設定で変更できます。',
   'The site you are tracking. Page paths in reports link to it.':
     '計測するサイトです。レポートのページパスはこのサイトにリンクします。',
-  'Install the SDK': 'SDK をインストール',
   'Initialize tracking': '計測を初期化',
   'Turn on automatic tracking': '自動計測を有効化',
   'Send your own events': '独自のイベントを送信',
   'Add the package': 'パッケージを追加',
   'Track route changes': 'ルート変更を計測',
+  'Track screens': '画面を計測',
   'Send an event': 'イベントを送信',
   'Send a custom event with properties':
     'プロパティ付きのカスタムイベントを送信',
@@ -904,7 +973,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Remove subscription': 'サブスクリプションを削除',
   'Remove query': 'クエリを削除',
   'Remove filter': 'フィルターを削除',
-  'Search messages...': 'メッセージを検索…',
   'Clear search': '検索をクリア',
   'Message direction': 'メッセージ方向',
   'Message filters': 'メッセージフィルター',
@@ -1141,8 +1209,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Then the CLI will ask:': 'その後、CLI が次を尋ねます:',
   'which SDKs to install (e.g. TypeScript, Go).':
     'インストールする SDK (例: TypeScript、Go)。',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'それらを使用する AI ツール (Cursor、Claude など)。',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'それらを使用する AI ツール (Claude、Grok Build など)。',
   'project (this repo) or global.':
     'プロジェクト (このリポジトリ) またはグローバル。',
   'prefer symlink so skills stay up to date.':
@@ -1194,16 +1262,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Select branch': 'ブランチを選択',
   'Activate deployment after build': 'ビルド後にデプロイを有効化',
   'Deployment docs': 'デプロイドキュメント',
-  'Only .tar.gz files are allowed.': '.tar.gz ファイルのみ許可されています。',
+  'Only .tar and .tar.gz files are allowed.':
+    '.tar と .tar.gz ファイルのみ許可されています。',
   'Deployment created successfully': 'デプロイを作成しました',
-  'Please select a .tar.gz file.': '.tar.gz ファイルを選択してください。',
+  'Please select a .tar or .tar.gz file.':
+    '.tar または .tar.gz ファイルを選択してください。',
   'Create manual deployment': '手動デプロイの作成',
-  'Upload a .tar.gz archive of your code. Maximum file size is':
-    'コードの .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
-  'Upload a .tar.gz archive of your code.':
-    'コードの .tar.gz アーカイブをアップロードしてください。',
-  'Drop a .tar.gz file here or click to browse':
-    '.tar.gz ファイルをここにドロップするか、クリックして参照',
+  'Upload a .tar or .tar.gz archive of your code. Maximum file size is':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
+  'Upload a .tar or .tar.gz archive of your code.':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。',
+  'Drop a .tar or .tar.gz file here or click to browse':
+    '.tar または .tar.gz ファイルをここにドロップするか、クリックして参照',
   'Uploading…': 'アップロード中…',
   'Control how long inactive deployments are kept before they are automatically deleted. Active deployments are always retained.':
     '非アクティブなデプロイが自動削除されるまでの保持期間を制御します。アクティブなデプロイは常に保持されます。',
@@ -1245,7 +1315,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Appwrite MCP を uvx とプロジェクト API キーでローカル実行します。YOUR_API_KEY を置き換えてから、次をご覧ください',
   'for instructions.': '手順について。',
   'MCP server': 'MCP サーバー',
-  Install: 'インストール',
   'MCP servers': 'MCP サーバー',
   '1. Install': '1. インストール',
   'More tools in the docs': 'その他のツールはドキュメントで',
@@ -1254,8 +1323,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Open your coding agent and ask one of these prompts to confirm Appwrite MCP is working.':
     'コーディングエージェントを開き、次のプロンプトのいずれかを試して Appwrite MCP が動作していることを確認してください。',
   'Explore Appwrite': 'Appwrite を探索',
-  'Open a product in this project and keep building with your agent.':
-    'このプロジェクトのプロダクトを開き、エージェントと一緒に構築を続けましょう。',
   'Use Appwrite MCP to list the databases in project {projectName}':
     'Appwrite MCP でプロジェクト {projectName} のデータベースを一覧表示して',
   'Use Appwrite MCP to list the storage buckets in project {projectName}':
@@ -1268,7 +1335,111 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Install Appwrite MCP': 'Appwrite MCP をインストール',
   'Build with an agent': 'エージェントで構築',
   'Connect your coding agent': 'コーディングエージェントを接続',
-  'Connect Appwrite with your agents': 'Appwrite をエージェントに接続',
+  'Run this in your terminal.': 'ターミナルで次のコマンドを実行してください。',
+  'Install it with one click.': 'ワンクリックでインストールできます。',
+  'Then run `/mcp` in Claude Code, select `appwrite` and choose Authenticate.':
+    '続いて Claude Code で `/mcp` を実行し、`appwrite` を選択して Authenticate を選んでください。',
+  'Or install the Appwrite plugin, which adds deploy commands too:':
+    'または、デプロイ用のコマンドも追加される Appwrite プラグインをインストールします:',
+  'To share it with everyone working in a repository, add it to the project:':
+    'リポジトリで作業する全員と共有するには、プロジェクトに追加します:',
+  'It adds Appwrite MCP and opens the sign-in in your browser. Start a new Codex session to use it.':
+    'Appwrite MCP が追加され、ブラウザでサインイン画面が開きます。使用するには Codex の新しいセッションを開始してください。',
+  'Or install the Appwrite plugin from the OpenAI catalog, then connect it in ChatGPT:':
+    'または、OpenAI のカタログから Appwrite プラグインをインストールし、ChatGPT で接続します:',
+  'Add this to your global OpenCode config, `~/.config/opencode/opencode.json`.':
+    'OpenCode のグローバル設定 `~/.config/opencode/opencode.json` に次を追加してください。',
+  'Then run `opencode mcp auth appwrite` and approve the sign-in in your browser.':
+    '続いて `opencode mcp auth appwrite` を実行し、ブラウザでサインインを承認してください。',
+  'Then start a new Grok session, run `/mcps`, select `appwrite` and press `i` to sign in.':
+    '続いて Grok の新しいセッションを開始し、`/mcps` を実行して `appwrite` を選択し、`i` を押してサインインしてください。',
+  'Cursor opens and asks to install it. Then open Cursor Settings, go to MCP and choose Needs login next to `appwrite`.':
+    'Cursor が開き、インストールの確認が表示されます。続いて Cursor Settings を開き、MCP で `appwrite` の横にある Needs login を選んでください。',
+  'Or add it to `~/.cursor/mcp.json`:':
+    'または `~/.cursor/mcp.json` に追加します:',
+  'VS Code asks you to trust the server and sign in when it starts.':
+    'サーバーの起動時に、VS Code からサーバーの信頼とサインインを求められます。',
+  'Or add it from a terminal:': 'またはターミナルから追加します:',
+  'Run this in your terminal. Windsurf is now Devin Desktop, and the `devin` command comes with it.':
+    'ターミナルで次のコマンドを実行してください。Windsurf は現在 Devin Desktop となり、`devin` コマンドが付属しています。',
+  'Then run `devin mcp login appwrite`, or sign in from the MCP list in the agent panel.':
+    '続いて `devin mcp login appwrite` を実行するか、エージェントパネルの MCP 一覧からサインインしてください。',
+  'On an older Windsurf, add this to `~/.codeium/windsurf/mcp_config.json` instead:':
+    '旧バージョンの Windsurf では、代わりに `~/.codeium/windsurf/mcp_config.json` に次を追加します:',
+  'Add this to your Zed settings, `~/.config/zed/settings.json`.':
+    'Zed の設定 `~/.config/zed/settings.json` に次を追加してください。',
+  'Zed reloads its settings and asks you to sign in to Appwrite.':
+    'Zed が設定を再読み込みし、Appwrite へのサインインを求めます。',
+  'Add this to `~/.gemini/config/mcp_config.json`.':
+    '`~/.gemini/config/mcp_config.json` に次を追加してください。',
+  'Then open the MCP manager, reload the servers and sign in to `appwrite`.':
+    '続いて MCP マネージャーを開き、サーバーを再読み込みして `appwrite` にサインインしてください。',
+  'Add it as a custom connector in the Claude app or on claude.ai.':
+    'Claude アプリまたは claude.ai でカスタムコネクタとして追加します。',
+  'In Claude, open Settings, go to Connectors and choose Add custom connector. Name it `appwrite`, paste the URL and choose Connect.':
+    'Claude で Settings を開き、Connectors で Add custom connector を選びます。名前を `appwrite` にして URL を貼り付け、Connect を選んでください。',
+  'Connect the Appwrite app in ChatGPT.':
+    'ChatGPT で Appwrite アプリを接続します。',
+  'Open in ChatGPT': 'ChatGPT で開く',
+  'Choose Connect and sign in with your Appwrite account. The same app works in Codex.':
+    'Connect を選び、Appwrite アカウントでサインインしてください。同じアプリを Codex でも使えます。',
+  'Or create a connector in developer mode with this URL:':
+    'または、開発者モードでこの URL を使ってコネクタを作成します:',
+  'Point your MCP client at this URL.':
+    'MCP クライアントにこの URL を設定してください。',
+  'Clients that support remote MCP servers sign in with your Appwrite account.':
+    'リモート MCP サーバーに対応したクライアントは、Appwrite アカウントでサインインします。',
+  'Clients that only support local servers can reach it through mcp-remote:':
+    'ローカルサーバーにのみ対応したクライアントは、mcp-remote 経由で接続できます:',
+  'Replace `YOUR_API_KEY` with an API key from this project. The server runs with uv, so install it first if you do not have it.':
+    '`YOUR_API_KEY` をこのプロジェクトの API キーに置き換えてください。サーバーは uv で動作するため、未インストールの場合は先にインストールしてください。',
+  'Add this to `~/.codex/config.toml`.':
+    '`~/.codex/config.toml` に次を追加してください。',
+  'Add this to `~/.cursor/mcp.json`.':
+    '`~/.cursor/mcp.json` に次を追加してください。',
+  'Add this to `claude_desktop_config.json`.':
+    '`claude_desktop_config.json` に次を追加してください。',
+  'Add this to your MCP client configuration.':
+    'MCP クライアントの設定に次を追加してください。',
+  'More ways and details': 'その他の方法と詳細',
+  'Server URL': 'サーバー URL',
+  'Your Appwrite account, through your browser. No API key needed.':
+    'ブラウザ経由で Appwrite アカウントを使用します。API キーは不要です。',
+  'Read the self-hosted MCP guide': 'セルフホスト版 MCP のガイドを読む',
+  'Read the MCP server docs': 'MCP サーバーのドキュメントを読む',
+  'Read the {agent} guide': '{agent} のガイドを読む',
+  'Or let your agent set it up: copy a prompt that installs Appwrite MCP, the CLI and the SDK for this project.':
+    'エージェントにセットアップを任せることもできます。このプロジェクト向けに Appwrite MCP、CLI、SDK をインストールするプロンプトをコピーしてください。',
+  'Copy setup prompt': 'セットアップ用プロンプトをコピー',
+  'Connect your agent': 'エージェントを接続',
+  'Manage connection': '接続を管理',
+  'Run Appwrite MCP on your machine with an API key from this project, and your agent can work with it.':
+    'このプロジェクトの API キーを使ってお使いのマシンで Appwrite MCP を実行すると、エージェントがこのプロジェクトを操作できるようになります。',
+  'Add Appwrite MCP to your agent. It signs in with your Appwrite account, no API key needed.':
+    'お使いのエージェントに Appwrite MCP を追加します。Appwrite アカウントでサインインするため、API キーは不要です。',
+  'Once your agent is connected, paste a prompt to see what it can do with Appwrite in this project.':
+    'エージェントを接続したら、プロンプトを貼り付けて、このプロジェクトで Appwrite を使って何ができるかを試してみましょう。',
+  'Code editors': 'コードエディター',
+  'Chat apps': 'チャットアプリ',
+  'Any MCP client': '任意の MCP クライアント',
+  'Use Appwrite MCP to summarize my Appwrite project "{projectName}": its databases, storage buckets, functions, sites, and users.':
+    'Appwrite MCP を使って、Appwrite プロジェクト「{projectName}」のデータベース、ストレージバケット、関数、サイト、ユーザーの概要をまとめてください。',
+  'In my Appwrite project "{projectName}", create a database with a tasks table that has title, status, and due date columns, then add five sample rows.':
+    'Appwrite プロジェクト「{projectName}」に、タイトル、ステータス、期限日の列を持つ tasks テーブルを含むデータベースを作成し、サンプル行を 5 件追加してください。',
+  'In my Appwrite project "{projectName}", create three test users with verified emails, then list every user with the date they signed up.':
+    'Appwrite プロジェクト「{projectName}」で、メールアドレス確認済みのテストユーザーを 3 人作成し、全ユーザーを登録日とともに一覧表示してください。',
+  'In my Appwrite project "{projectName}", create a storage bucket named avatars that only accepts images up to 5 MB.':
+    'Appwrite プロジェクト「{projectName}」に、5 MB までの画像のみを受け付ける avatars という名前のストレージバケットを作成してください。',
+  'In my Appwrite project "{projectName}", create a Node.js function that returns the current time as JSON, deploy it, and run it once to show me the response.':
+    'Appwrite プロジェクト「{projectName}」に、現在時刻を JSON で返す Node.js の関数を作成してデプロイし、一度実行してレスポンスを見せてください。',
+  'Build a one-page landing site for my Appwrite project "{projectName}", deploy it to Appwrite Sites, and send me the live URL.':
+    'Appwrite プロジェクト「{projectName}」用に 1 ページのランディングサイトを作成して Appwrite Sites にデプロイし、公開 URL を教えてください。',
+  'Check the messaging providers in my Appwrite project "{projectName}" and tell me what I need to send a welcome email to new users.':
+    'Appwrite プロジェクト「{projectName}」のメッセージングプロバイダーを確認し、新規ユーザーにウェルカムメールを送るために必要なことを教えてください。',
+  'Review the permissions on every table and storage bucket in my Appwrite project "{projectName}" and flag anything anyone can read or write.':
+    'Appwrite プロジェクト「{projectName}」のすべてのテーブルとストレージバケットの権限を確認し、誰でも読み書きできるものがあれば指摘してください。',
+  'Search the Appwrite docs and explain how to add Google sign-in to my app, then check whether my Appwrite project "{projectName}" is ready for it.':
+    'Appwrite のドキュメントを検索して、アプリに Google サインインを追加する方法を説明し、Appwrite プロジェクト「{projectName}」の準備ができているか確認してください。',
   'Choose your agent': 'エージェントを選択',
   'List databases, buckets, and users from your editor.':
     'エディターからデータベース、バケット、ユーザーを一覧表示できます。',
@@ -1283,8 +1454,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Show details': '詳細を表示',
   'Hide details': '詳細を非表示',
   'Next: install MCP in your editor': '次へ: エディターに MCP をインストール',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'Cursor、Claude Code、Codex、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'Claude Code、Codex、Grok Build、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
   'What you get': 'できること',
   'Why connect': '接続する理由',
   'Without MCP': 'MCP なし',
@@ -1300,18 +1471,13 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'エディターを選び、Appwrite MCP をインストールしてから OAuth で承認します。',
   'MCP is authorized. Finish install in your editor if you still need to.':
     'MCP は承認済みです。まだならエディター側のインストールを完了してください。',
-  'Paste this prompt into any coding agent. It follows a public setup page to install Appwrite MCP for this project.':
-    'このプロンプトをコーディングエージェントに貼り付けてください。公開セットアップページに従って、このプロジェクト向けに Appwrite MCP をインストールします。',
-  'Or install Appwrite MCP manually': 'または Appwrite MCP を手動インストール',
-  'Skip for this project': 'このプロジェクトではスキップ',
-  'Preferences are unavailable.': '設定を保存できません。',
   'Failed to update preferences': '設定の更新に失敗しました',
   'Install MCP': 'MCP をインストール',
   'Open MCP': 'MCP を開く',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'アプリの実行環境を登録し、API 認証情報を追加して、MCP でコーディングエージェントを接続します。',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'アプリの実行環境を登録し、API 認証情報を追加します。準備ができたら CLI または MCP をインストールしてください。',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'MCP でコーディングエージェントを接続し、API 認証情報を追加します。準備ができたら CLI をインストールしてください。',
   'Install the Appwrite CLI': 'Appwrite CLI をインストール',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'ターミナルから CLI を使い、このプロジェクトの管理、Functions のデプロイ、ワークフローの自動化を行います。',
@@ -1356,6 +1522,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'apply に必要です。シークレットを Git にコミットしないでください。',
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'TF_VAR_ の後ろの名前は変数と一致させる必要があります (通常は小文字)。.env ファイルは読み込まれません。',
+  // Terraform provider promo under the header's Connect button
+  'Manage Appwrite with Terraform':
+    'Terraform で Appwrite を管理',
+  'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
+    'Terraform プロバイダーで、このプロジェクトをコードとして管理できるようになりました。データベース、ストレージ、Functions、サイトを .tf ファイルで定義できます。',
+  'Set up Terraform':
+    'Terraform をセットアップ',
+  'Read docs':
+    'ドキュメントを読む',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform は .tf ファイルの隣の terraform.tfvars を自動で読み込みます。*.tfvars を .gitignore に追加してください。',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -1387,8 +1562,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Functions の例: 基本的な関数、イベント駆動関数、環境変数。',
   'Auth example: a team and a user. Pass passwords through variables (see terraform.tfvars), not hard-coded strings.':
     'Auth の例: チームとユーザー。パスワードはハードコードせず、変数 (terraform.tfvars を参照) で渡してください。',
-  'Example database, table, columns, and index. Add alongside your provider configuration.':
-    'データベース、テーブル、列、インデックスの例。プロバイダー設定と一緒に追加してください。',
   'Provider docs on Terraform Registry':
     'Terraform Registry のプロバイダードキュメント',
   "Provider uses this project's endpoint and project ID. Run":
@@ -1501,6 +1674,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   requests: 'リクエスト',
   used: '使用済み',
   'vs previous period': '前期比',
+  'since start of range': '期間の開始から',
   'Monthly active users': '月間アクティブユーザー',
   'OTP attempts': 'OTP 試行',
   'Sign-ups': 'サインアップ',
@@ -1519,6 +1693,28 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'SMS messages': 'SMS メッセージ',
   'Events sent': '送信イベント',
   'Events failed': '失敗イベント',
+  'Streaming bandwidth': 'ストリーミング帯域幅',
+  'Renditions encoded': 'エンコード済みレンディション',
+  'Failed renditions': '失敗したレンディション',
+  'Encoding GB-hours': 'エンコード GB 時間',
+  'Video storage': '動画ストレージ',
+  Endpoints: 'エンドポイント',
+  'Video ID': '動画ID',
+  'By status': 'ステータス別',
+  'By model': 'モデル別',
+  "Couldn't load AI usage": 'AI 使用量を読み込めませんでした',
+  'AI requests and the tokens they used, with breakdowns by status and by model.':
+    'AI リクエストと使用されたトークン、およびステータス別とモデル別の内訳。',
+  'AI requests made during the selected period. Every request counts, including the ones that failed.':
+    '選択期間中に行われた AI リクエスト。失敗したものも含め、すべてのリクエストがカウントされます。',
+  'AI requests during the selected period, by the HTTP status they ended with.':
+    '選択期間中の AI リクエスト (終了時の HTTP ステータス別)。',
+  'AI requests during the selected period, by the model they asked for.':
+    '選択期間中の AI リクエスト (リクエストされたモデル別)。',
+  'Input tokens consumed by AI requests during the selected period. Only answered requests count.':
+    '選択期間中に AI リクエストが消費した入力トークン。応答があったリクエストのみカウントされます。',
+  'Output tokens generated by AI requests during the selected period. Only answered requests count.':
+    '選択期間中に AI リクエストが生成した出力トークン。応答があったリクエストのみカウントされます。',
   Webhooks: 'Webhook',
   'Function executions': '関数の実行',
   'Site executions': 'サイトの実行',
@@ -1549,6 +1745,19 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'Realtime 使用量を読み込めませんでした',
   "Couldn't load storage usage": 'ストレージ使用量を読み込めませんでした',
   "Couldn't load webhooks usage": 'Webhook 使用量を読み込めませんでした',
+  installs: 'インストール',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load installs": 'インストール数を読み込めませんでした',
+  'Organizations that installed this app plus users who authorized it.':
+    'このアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  'OAuth2 apps registered in your project.':
+    'プロジェクトに登録されている OAuth2 アプリです。',
+  'Installs and registered apps for your OAuth2 server.':
+    'OAuth2 サーバーのインストール数と登録済みアプリです。',
   "Couldn't load agent usage": 'Agent 使用量を読み込めませんでした',
   Conversations: '会話',
   'Tool calls': 'ツール呼び出し',
@@ -1592,6 +1801,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Input and output tokens': '入力と出力のトークン',
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     '経時的な月間アクティブユーザー数。各ポイントはその時点の MAU スナップショットであり、その間隔の新規ユーザーではありません。プラン上限を超える MAU には追加料金が発生する場合があります。',
+  'Active users period': 'アクティブユーザーの期間',
+  'Daily active': '日間',
+  'Weekly active': '週間',
+  'Monthly active': '月間',
+  'Daily active users': '日間アクティブユーザー',
+  'Weekly active users': '週間アクティブユーザー',
+  'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':
+    '経時的な週間アクティブユーザー数。各ポイントは 7 日前の日の始まり以降にアクティブだったユーザー数であり、その間隔の新規ユーザーではありません。',
+  'Daily active user count over time. Each point is the count of users active since the start of the previous day, not new users in that interval.':
+    '経時的な日間アクティブユーザー数。各ポイントは前日の始まり以降にアクティブだったユーザー数であり、その間隔の新規ユーザーではありません。',
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.':
     '選択期間中の電話 OTP 検証試行。送信された各 SMS または音声 OTP がプラン上限にカウントされます。',
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).':
@@ -1626,6 +1845,84 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'プロジェクト内のメッセージングトピック。トピックはブロードキャストとターゲット通知用にサブスクライバーをグループ化します。',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     '選択期間中に送信された SMS メッセージ。電話ターゲットに配信された各 SMS セグメントが 1 メッセージとしてカウントされます。',
+  '24h': '24時間',
+  '30d': '30日',
+  '90d': '90日',
+  'Delivery rate': '配信率',
+  Deliveries: '配信',
+  'No messages sent yet': '送信されたメッセージはまだありません',
+  "Couldn't load sent messages": '送信メッセージを読み込めませんでした',
+  'No failed deliveries': '配信の失敗はありません',
+  "Couldn't load failed deliveries": '失敗した配信を読み込めませんでした',
+  "Couldn't load deliveries": '配信を読み込めませんでした',
+  'View providers': 'プロバイダーを表示',
+  'No provider sent anything in the last 24 hours':
+    '過去 24 時間に送信したプロバイダーはありません',
+  'Recent messages': '最近のメッセージ',
+  'Last 24 hours, all {service} providers':
+    '過去 24 時間、すべての {service} プロバイダー',
+  'Failed messages': '失敗したメッセージ',
+  'Top messages': '上位のメッセージ',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    '選択した期間にターゲットへ届かなかった配信です。プロバイダーのエラー、無効なアドレス、期限切れのプッシュトークンなどが含まれます。',
+  Sending: '送信中',
+  'so far': 'これまで',
+  'Scheduled delivery': '予約配信',
+  'This message goes out on {date}.':
+    'このメッセージは {date} に送信されます。',
+  'This message is scheduled.': 'このメッセージは予約済みです。',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    '日時を変更するか、予約をキャンセルして下書きに戻せます。',
+  'What the providers returned for the deliveries that failed.':
+    '失敗した配信についてプロバイダーが返したエラーです。',
+  'Waiting for the first deliveries': '最初の配信を待っています',
+  'No deliveries recorded for this message':
+    'このメッセージの配信は記録されていません',
+  'Past usage retention': '使用状況の保持期間外',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'このメッセージは {days} 日以上前に送信されました。ご利用のプランが使用状況を保持する期間を過ぎています。',
+  '{from} to {to}': '{from} 〜 {to}',
+  'Per minute': '1 分ごと',
+  'Per 15 minutes': '15 分ごと',
+  'Per hour': '1 時間ごと',
+  'Per day': '1 日ごと',
+  'Push notification': 'プッシュ通知',
+  'No subject': '件名なし',
+  'No title': 'タイトルなし',
+  CC: 'CC',
+  BCC: 'BCC',
+  HTML: 'HTML',
+  'Plain text': 'プレーンテキスト',
+  'Custom data': 'カスタムデータ',
+  'Data only': 'データのみ',
+  'Data-only push': 'データのみのプッシュ',
+  "Devices don't show a notification for this push. Your app receives the custom data below and handles it.":
+    'このプッシュではデバイスに通知が表示されません。アプリが下のカスタムデータを受け取って処理します。',
+  'Content available': 'Content available',
+  '1 character': '1 文字',
+  '{count} characters': '{count} 文字',
+  'No recipients': '受信者なし',
+  'This message has no topics, users or targets.':
+    'このメッセージにはトピック、ユーザー、ターゲットがありません。',
+  '1 topic': '1 件のトピック',
+  '{count} topics': '{count} 件のトピック',
+  '1 user': '1 人のユーザー',
+  '{count} users': '{count} 人のユーザー',
+  '1 target': '1 件のターゲット',
+  '{count} targets': '{count} 件のターゲット',
+  '1 subscriber': '1 件の購読者',
+  '{count} subscribers': '{count} 件の購読者',
+  'No provider data': 'プロバイダーのデータはありません',
+  'Push device': 'プッシュデバイス',
+  Subscribed: '登録日時',
+  'Messages that reached the most targets during the selected period.':
+    '選択した期間に最も多くのターゲットへ届いたメッセージです。',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    '選択した期間のチャネル別の配信と、ターゲットに届いた割合です。',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    '選択した期間のプロバイダーサービス別の配信です。同じサービスのプロバイダーはまとめてカウントされます。',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'ユーザーがメッセージングのターゲットとして登録したメールアドレス、電話番号、プッシュデバイスです。',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     '選択期間中に正常に配信された Webhook イベント。エンドポイントに送信された各 HTTP リクエストが 1 イベントとしてカウントされます。',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
@@ -1644,6 +1941,11 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '選択期間中の関数コンピュート時間 (ギガバイト時間 GBH で計測)。Functions に割り当てられたメモリに実行時間とビルド時間を掛けた値。',
   'Site compute time during the selected period, measured in gigabyte-hours (GBH). Memory allocated to sites multiplied by request handling and build duration.':
     '選択期間中のサイトコンピュート時間 (ギガバイト時間 GBH で計測)。サイトに割り当てられたメモリにリクエスト処理時間とビルド時間を掛けた値。',
+  'Video encoding GB-hours': '動画エンコード GB 時間',
+  'Video encoding compute during the selected period, measured in gigabyte-hours (GBH). Encoder memory multiplied by encode duration. Included in GB-hours.':
+    '選択期間中の動画エンコードのコンピュート時間 (ギガバイト時間 GBH で計測)。エンコーダーのメモリにエンコード時間を掛けた値。GB 時間に含まれます。',
+  'Storage used by video renditions, captions, and thumbnail timelines. Counts toward your plan storage limit.':
+    '動画のレンディション、字幕、サムネイルタイムラインが使用するストレージ。プランのストレージ上限に含まれます。',
   'Top storage buckets': 'ストレージバケット上位',
   'Top buckets by origin images': 'オリジン画像別バケット上位',
   'Top executed functions': '実行数上位の関数',
@@ -1813,8 +2115,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '読み取り、書き込み、リソース数を含むデータベース操作。',
   'WebSocket connections, messages sent, and bandwidth for live data synchronization.':
     'ライブデータ同期のための WebSocket 接続、送信メッセージ、帯域幅。',
-  'Authentication metrics including monthly active users, phone OTP usage, and sign-up activity.':
-    '月間アクティブユーザー、電話 OTP 使用量、サインアップアクティビティを含む認証メトリクス。',
+  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.':
+    '日間・週間・月間アクティブユーザー、電話 OTP 使用量、サインアップアクティビティを含む認証メトリクス。',
   'Combined function and site executions plus compute time across your project.':
     'プロジェクト全体の関数とサイトの実行とコンピュート時間の合計。',
   'Function executions and compute time during the selected period.':
@@ -2192,7 +2494,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Shared with all Functions and Sites in this project.':
     'このプロジェクト内のすべての Functions とサイトで共有されます。',
   'Showing first': '最初の',
-  Since: '開始',
   'Some PostgreSQL features are not migrated. OAuth users and functions are not migrated automatically.':
     '一部の PostgreSQL 機能は移行されません。OAuth ユーザーと Functions は自動的に移行されません。',
   'Some entities failed to migrate. Check status counts above.':
@@ -2245,7 +2546,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'インポート中に既存の ID を持つ行に遭遇した場合。',
   'When enabled, all emails will be sent through your configured SMTP server.':
     '有効にすると、すべてのメールは設定した SMTP サーバー経由で送信されます。',
-  'an A or AAAA record': 'A または AAAA レコード',
   'and all its databases, functions, and files? This action cannot be undone.':
     'とそのすべてのデータベース、Functions、ファイル? この操作は元に戻せません。',
   characters: '文字',
@@ -2263,14 +2563,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'have been enabled.': 'を有効にしました。',
   here: 'こちら',
   installations: 'インストール',
-  // pragma: allowlist secret
-  "instead. If you're using Cloudflare or another CDN, make sure the proxy is disabled (set to DNS only) for this record, since Appwrite serves your domain through its own CDN.":
-    'を使用してください。Cloudflare やその他の CDN を使用している場合は、Appwrite が独自の CDN 経由でドメインを配信するため、このレコードのプロキシを無効 (DNS only) にしてください。', // pragma: allowlist secret
-  "is an apex domain, CNAME record is only supported by certain providers. If yours doesn't, please verify using":
-    'はエイペックスドメインです。CNAME レコードは一部のプロバイダーでのみサポートされています。サポートされていない場合は、次で検証してください',
   item: '項目',
   'key for the API key.': 'API キーのキー。',
-  nameservers: 'ネームサーバー',
   'protocol has been disabled': 'プロトコルを無効にしました',
   'protocol has been enabled': 'プロトコルを有効にしました',
   recipient: '受信者',
@@ -2294,8 +2588,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     '選択したトピックに加えて、プロジェクトユーザーを追加し、アカウント上の一致するすべてのチャンネルターゲット (メール、SMS、プッシュ) に配信します。',
   'Add subscriber': 'サブスクライバーの追加',
-  'Add subscriber functionality coming soon':
-    'サブスクライバー追加機能は近日公開予定です',
   'Add subscribers': 'サブスクライバーの追加',
   'Add subscribers to this topic': 'このトピックにサブスクライバーを追加',
   'Add subscribers to this topic to start sending messages':
@@ -2546,9 +2838,29 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Mailgun 経由でトランザクションメールを送信します。',
   'Send transactional email through Resend.':
     'Resend 経由でトランザクションメールを送信します。',
+  'Send SMS through Bird.': 'Bird 経由で SMS を送信します。',
+  'A Bird API key with the sms:write scope.':
+    'sms:write スコープを持つ Bird の API キー。',
+  'A sender your Bird workspace owns: a number with its country code, or an alphanumeric sender ID.':
+    'Bird ワークスペースが所有する送信元: 国番号付きの電話番号、または英数字の送信者 ID。',
+  'One-click Bird SMS': 'ワンクリック Bird SMS',
+  'Let Appwrite create the API key and fill in one of your senders.':
+    'Appwrite が API キーを作成し、送信元を入力します。',
+  'Loading senders…': '送信元を読み込み中…',
+  'Add a sender, then check again.':
+    '送信元を追加して、もう一度確認してください。',
+  'Manage senders': '送信元を管理',
+  'Failed to load senders from the SMS provider':
+    'SMS プロバイダーから送信元を読み込めませんでした',
+  'Failed to create the API key with the SMS provider':
+    'SMS プロバイダーでの API キーの作成に失敗しました',
+  'Send email through Bird.': 'Bird 経由でメールを送信します。',
+  'A Bird API key with the emails:write scope.':
+    'emails:write スコープを持つ Bird の API キー。',
+  'Bird API keys start with bk_ and their region, for example bk_eu1_.':
+    'Bird の API キーは bk_ とリージョンで始まります（例: bk_eu1_）。',
   'Send transactional email through SendGrid.':
     'SendGrid 経由でトランザクションメールを送信します。',
-  Sender: '送信元',
   'Sender ID': 'Sender ID',
   'Sender Name': '送信者名',
   'Sender phone': '送信元電話番号',
@@ -2556,8 +2868,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'Service Account JSON',
   'Service account JSON must be valid JSON':
     'サービスアカウント JSON は有効な JSON である必要があります',
-  'Settings tab coming soon': '設定タブは近日公開予定です',
-  'Settings update functionality coming soon': '設定更新機能は近日公開予定です',
   Sound: 'サウンド',
   'Subscriber ID': 'サブスクライバー ID',
   'Subscriber actions': 'サブスクライバーアクション',
@@ -2682,8 +2992,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '私たちは Appwriters に愛されるプロダクトづくりに集中しています。成長の最善の道は、コミュニティが口コミで広めてくれることです。',
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'アプリの実行場所を登録し、コードから Appwrite を呼び出せるように API 認証情報を追加します。',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'SDK がこのプロジェクトに到達できるように、アプリのホスト名またはバンドル ID を紐付けます。',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'サーバーと CI 用にスコープ付きシークレットを追加します。クライアントアプリでは代わりにセッションを使用します。',
   'Sign users in, organize teams, and control who can access each part of your product.':
@@ -3013,7 +3321,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   Canceled: 'キャンセル済み',
   Queued: 'キュー済み',
   Processing: '処理中',
-  Approved: '承認済み',
   Published: '公開済み',
   Rejected: '拒否済み',
   Framework: 'Framework',
@@ -3202,6 +3509,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   domains: 'ドメイン',
   functions: '関数',
   sites: 'サイト',
+  'firewall rule': 'ファイアウォールルール',
   'firewall rules': 'ファイアウォールルール',
   'Firewall rules': 'ファイアウォールルール',
   Downgraded: 'ダウングレード済み',
@@ -3214,16 +3522,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   avatars: 'アバター',
   Organizations: '組織',
   Install: 'インストール',
-  // SMTP quick setup (universal card: Resend today, Mailgun and SendGrid next)
+  // SMTP quick setup (universal card: Resend and Bird today, Mailgun next)
   'Connect an email provider and Appwrite fills in your SMTP settings automatically.':
     'メールプロバイダーを接続すると、Appwrite が SMTP 設定を自動で入力します。',
   'Set up': 'セットアップ',
   'Creates a sending-only API key for a verified domain.':
     '検証済みドメイン用の送信専用 API キーを作成します。',
+  'Creates an API key that can only send email.':
+    'メール送信のみ行える API キーを作成します。',
   'Creates a domain sending key for a verified domain.':
     '検証済みドメイン用のドメイン送信キーを作成します。',
-  'Creates a restricted API key with mail send access.':
-    'メール送信権限を持つ制限付き API キーを作成します。',
   'Failed to connect the email provider':
     'メールプロバイダーへの接続に失敗しました',
   'The provider was authorized for a different Appwrite account. Try again while signed in to this account.':
@@ -3238,6 +3546,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Check again': '再確認',
   'The credential is restricted to this domain and can only send email.':
     'この認証情報はこのドメインに制限され、メール送信のみ行えます。',
+  'The credential can only send email. It is not tied to a domain, so pick the one your sender address uses.':
+    'この認証情報はメール送信のみ行えます。特定のドメインには紐づかないため、送信者アドレスのドメインを選択してください。',
   'Must use the selected domain.': '選択したドメインを使用する必要があります。',
   'Enter a sender name.': '送信者名を入力してください。',
   'Enter a sender email on the selected domain.':
@@ -3251,6 +3561,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Appwrite が検証済みドメイン用の API キーを作成し、これらの項目を入力します。',
   'Generate API key': 'API キーを生成',
   'One-click Resend sender': 'ワンクリック Resend 送信者',
+  'One-click Bird sender': 'ワンクリック Bird 送信者',
   'Creating the sending credential…': '送信用の認証情報を作成中…',
   'Failed to create the API key with the email provider':
     'メールプロバイダーでの API キーの作成に失敗しました',
@@ -3267,19 +3578,19 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Sending domain': '送信ドメイン',
   Sender: '送信者',
   'Disconnect Resend': 'Resend を切断',
+  'Disconnect Bird': 'Bird を切断',
   'Disconnect Mailgun': 'Mailgun を切断',
-  'Disconnect SendGrid': 'SendGrid を切断',
   'Provider actions': 'プロバイダーの操作',
   'Set up SMTP with Resend': 'Resend で SMTP をセットアップ',
+  'Set up SMTP with Bird': 'Bird で SMTP をセットアップ',
   'Set up SMTP with Mailgun': 'Mailgun で SMTP をセットアップ',
-  'Set up SMTP with SendGrid': 'SendGrid で SMTP をセットアップ',
   'Creating credential and saving SMTP settings…':
     '認証情報を作成して SMTP 設定を保存中…',
   'Custom SMTP is enabled and your project now sends emails through this provider.':
     'カスタム SMTP が有効になり、プロジェクトはこのプロバイダー経由でメールを送信するようになりました。',
   'Connect with Resend': 'Resend に接続',
+  'Connect with Bird': 'Bird に接続',
   'Connect with Mailgun': 'Mailgun に接続',
-  'Connect with SendGrid': 'SendGrid に接続',
   'Appwrite will no longer be able to create sending credentials for this provider. Credentials already saved in your SMTP settings keep working.':
     'Appwrite はこのプロバイダーの送信用認証情報を作成できなくなります。SMTP 設定に保存済みの認証情報は引き続き動作します。',
   'Provider disconnected': 'プロバイダーを切断しました',
@@ -3303,6 +3614,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'ご利用中のプランには',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     '日分の利用履歴が含まれます。短い期間を選択するか、プランをアップグレードしてより長い保持期間をご利用ください。',
+  'Too much data for this interval': 'この間隔ではデータが多すぎます',
+  'Choose a coarser interval or a shorter date range.':
+    'より粗い間隔か、より短い期間を選択してください。',
+  'Too many resources to chart': 'グラフにするリソースが多すぎます',
+  'This chart sums more resources per interval than one usage read returns.':
+    'このグラフは、1 回の使用状況の読み取りで返される数より多いリソースを間隔ごとに合計します。',
+  'Too many usage requests': '使用状況のリクエストが多すぎます',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'このプロジェクトの使用状況の読み取りはレート制限されています。1 分後にもう一度お試しください。',
   'days of usage history. Use a shorter range or upgrade for more.':
     '日分の利用履歴が含まれます。短い期間を選ぶか、アップグレードで延長できます。',
   'Use shorter range': '期間を短くする',
@@ -3376,6 +3696,90 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Premium Geo DB アドオンは現在の請求サイクル終了時に削除されます',
   'Unable to verify Premium Geo DB addon status. Please retry.':
     'Premium Geo DB アドオンの状態を確認できませんでした。再試行してください。',
+  "With this add-on, your app's users sign in through their company's identity provider. Each team in this project can verify domains, connect identity providers and turn on Require SSO.":
+    'このアドオンを使うと、アプリのユーザーは会社の ID プロバイダー経由でサインインできます。このプロジェクトの各チームは、ドメインの検証、ID プロバイダーの接続、SSO の必須化を行えます。',
+  'Starts next cycle': '次のサイクルから開始',
+  'The add-on starts with your next billing cycle. Single sign-on can be set up from then.':
+    'アドオンは次の請求サイクルから開始されます。それ以降、シングルサインオンを設定できます。',
+  '{price}/month, prorated for the current billing cycle.':
+    '{price}/月、現在の請求サイクルに按分されます。',
+  'Billed monthly, prorated for the current billing cycle.':
+    '月額で請求され、現在の請求サイクルに按分されます。',
+  'This add-on is not available on your current plan. Upgrade your plan to enable it.':
+    'このアドオンは現在のプランでは利用できません。有効にするにはプランをアップグレードしてください。',
+  'This add-on is not available on your current plan.':
+    'このアドオンは現在のプランでは利用できません。',
+  'The add-on will be removed at the end of your current billing cycle.':
+    'このアドオンは現在の請求サイクルの終了時に削除されます。',
+  "This environment has the add-on of its project. Change it in the project's settings.":
+    'この環境ではプロジェクトのアドオンが使われます。変更はプロジェクトの設定で行ってください。',
+  "You don't have permission to manage this project's add-ons.":
+    'このプロジェクトのアドオンを管理する権限がありません。',
+  "Couldn't load the add-on's status.":
+    'アドオンの状態を読み込めませんでした。',
+  'Keep add-on': 'アドオンを維持',
+  'Disable add-on': 'アドオンを無効にする',
+  'Enable the Single sign-on add-on': 'シングルサインオンアドオンを有効にする',
+  'Disable the Single sign-on add-on': 'シングルサインオンアドオンを無効にする',
+  'Single sign-on add-on has been enabled':
+    'シングルサインオンアドオンが有効になりました',
+  'Single sign-on add-on has been re-enabled':
+    'シングルサインオンアドオンが再度有効になりました',
+  'Single sign-on add-on is already active for this project':
+    'シングルサインオンアドオンはこのプロジェクトですでに有効です',
+  'Single sign-on add-on will be removed at the end of your current billing cycle':
+    'シングルサインオンアドオンは現在の請求サイクルの終了時に削除されます',
+  "Are you sure you want to disable the Single sign-on add-on? It stays active until the end of your current billing cycle and is not renewed. Then nobody signs in to your app through the identity providers of this project's teams, and the teams can no longer verify domains, connect identity providers or turn on Require SSO.":
+    'シングルサインオンアドオンを無効にしますか? 現在の請求サイクル終了まで有効のままで、更新されません。その後、このプロジェクトのチームの ID プロバイダー経由でアプリにサインインできなくなり、チームはドメインの検証、ID プロバイダーの接続、SSO の必須化を行えなくなります。',
+  'Sign in to Appwrite with your company login':
+    '会社のログインで Appwrite にサインイン',
+  'People on your verified domains sign in to the Console through your identity provider, and join this organization with the roles you choose.':
+    '検証済みドメインのユーザーは ID プロバイダー経由でコンソールにサインインし、選択したロールでこの組織に参加します。',
+  'Teammates join on their first sign-in': 'チームメイトは初回サインインで参加',
+  'No invites to send. Anyone on your domains gets in with the roles you set.':
+    '招待を送る必要はありません。ドメインのユーザーは、設定したロールで参加できます。',
+  'Make it the only way in': '唯一のサインイン方法にする',
+  'Require SSO, so people on your domains reach the organization only through your identity provider. Owners always keep access.':
+    'SSO を必須にすると、ドメインのユーザーは ID プロバイダー経由でのみ組織にアクセスできます。オーナーは常にアクセスできます。',
+  'Bring your identity provider': 'お使いの ID プロバイダーをそのまま利用',
+  'Okta, Microsoft Entra ID, Google Workspace, Keycloak, or anything that speaks OpenID Connect.':
+    'Okta、Microsoft Entra ID、Google Workspace、Keycloak など、OpenID Connect 対応のプロバイダーを利用できます。',
+  'Let your customers sign in with their company login':
+    '顧客が会社のログインでサインインできるようにする',
+  "Users on a team's verified domains sign in to your app through that team's identity provider, and join the team with its roles.":
+    'チームの検証済みドメインのユーザーは、そのチームの ID プロバイダー経由でアプリにサインインし、チームのロールで参加します。',
+  'An identity provider for each customer': '顧客ごとに ID プロバイダー',
+  'Give every customer a team with its own domains and its own identity provider.':
+    '顧客ごとに、独自のドメインと ID プロバイダーを持つチームを用意できます。',
+  'Users join on their first sign-in': 'ユーザーは初回サインインで参加',
+  'No invites to send. They land in the team with the roles you chose.':
+    '招待を送る必要はありません。選択したロールでチームに参加します。',
+  'Require SSO, team by team': 'チームごとに SSO を必須化',
+  "Members on a team's domains get its roles only after signing in through its identity provider.":
+    'チームのドメインのメンバーは、そのチームの ID プロバイダー経由でサインインした後にのみロールを取得します。',
+  'One add-on covers every team in this project, in each of its environments.':
+    '1 つのアドオンで、このプロジェクトのすべてのチームと各環境をカバーします。',
+  'Prorated for the current billing cycle.':
+    '現在の請求サイクルに合わせて日割り計算されます。',
+  'Your company': 'あなたの会社',
+  'Your customer': 'あなたの顧客',
+  "With this add-on, people on your organization's verified domains sign in to the Console through its identity providers.":
+    'このアドオンを使うと、組織の検証済みドメインのユーザーは組織の ID プロバイダー経由でコンソールにサインインします。',
+  'This add-on is available on {plans}. Upgrade your plan to enable it.':
+    'このアドオンは {plans} で利用できます。有効にするにはプランをアップグレードしてください。',
+  "You don't have permission to manage this organization's add-ons.":
+    'この組織のアドオンを管理する権限がありません。',
+  'Single sign-on add-on is already active for this organization':
+    'シングルサインオンアドオンはこの組織ですでに有効です',
+  'Set it up for each team on its Single sign-on tab, under Auth.':
+    '認証の各チームにある「シングルサインオン」タブで、チームごとに設定します。',
+  'Go to teams': 'チームへ移動',
+  "Until the add-on is active, nobody signs in through the identity providers of this project's teams and Require SSO has no effect. You can still delete domains and identity providers, and turn Require SSO off.":
+    'アドオンが有効になるまで、このプロジェクトのチームの ID プロバイダー経由でサインインするユーザーはおらず、SSO の必須化も適用されません。ドメインと ID プロバイダーの削除、および SSO の必須化をオフにすることは引き続き可能です。',
+  "Single sign-on in a project needs the Single sign-on add-on. Enable it in the project's settings.":
+    'プロジェクトのシングルサインオンにはシングルサインオンアドオンが必要です。プロジェクトの設定で有効にしてください。',
+  'Are you sure you want to disable the Single sign-on add-on? It stays active until the end of your current billing cycle and is not renewed. Then single sign-on for the organization stops, and people who can only sign in through your identity providers can no longer sign in.':
+    'シングルサインオンアドオンを無効にしますか? 現在の請求サイクル終了まで有効のままで、更新されません。その後、組織のシングルサインオンは停止し、ID プロバイダー経由でしかサインインできないユーザーはサインインできなくなります。',
   'Payment could not be authorized. Please try enabling the addon again.':
     '支払いを承認できませんでした。アドオンの有効化を再試行してください。',
   'Add a payment method to your organization before enabling this addon.':
@@ -3465,6 +3869,26 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'environments per project.': '個の環境をプロジェクトごとに作成できます。',
   'Delete an environment to create another.':
     '別の環境を作成するには、環境を 1 つ削除してください。',
+  // Environments for a plan without them: examples in the switcher and the upgrade they open
+  'Add an environment': '環境を追加',
+  'Test before you release': 'リリース前にテスト',
+  'Share work in progress': '作業中の内容を共有',
+  'Break things freely': '気兼ねなく試せる',
+  'Try changes before your users do': 'ユーザーより先に変更を試す',
+  'An environment is a separate copy of your project, with its own resources and users.':
+    '環境はプロジェクトの独立したコピーで、独自のリソースとユーザーを持ちます。',
+  '{plan} includes up to {limit} environments per project.':
+    '{plan} プランでは、プロジェクトごとに最大 {limit} 個の環境を作成できます。',
+  'Start from a copy of production': '本番のコピーから始める',
+  'Copy databases, functions and settings. Bringing data is optional.':
+    'データベース、Functions、設定をコピーできます。データのコピーは任意です。',
+  'Keep production untouched': '本番には影響しません',
+  'Each environment has its own data, files and users.':
+    '環境ごとにデータ、ファイル、ユーザーが分かれています。',
+  'Switch with one line': '1 行で切り替え',
+  'Same project ID and endpoint. Set the environment ID in your SDK.':
+    'プロジェクト ID とエンドポイントはそのままです。SDK に環境 ID を設定するだけです。',
+  'Upgrade to {plan}': '{plan} にアップグレード',
   // Settings of an environment: its name, its ID, and deleting it
   'Environment name has been updated': '環境名を更新しました',
   'Failed to update environment name': '環境名の更新に失敗しました',
@@ -3476,7 +3900,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Project:': 'プロジェクト:',
   'Failed to load migrations': 'マイグレーションの読み込みに失敗しました',
   'Failed to refresh migrations': 'マイグレーションの更新に失敗しました',
-  'The list below may be out of date.': '以下の一覧は最新でない可能性があります。',
+  'The list below may be out of date.':
+    '以下の一覧は最新でない可能性があります。',
   'An environment with this ID already exists in this project.':
     'この ID の環境はこのプロジェクトに既に存在します。',
   'Use lowercase letters, numbers and hyphens, starting with a letter or a number.':
@@ -3689,6 +4114,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'to the organization you choose.': '移動先は選択した組織です。',
   'Only this organization can claim this link.':
     'このリンクを受け取れるのはこの組織だけです。',
+  'You can rename it anytime.': '名前はいつでも変更できます。',
+  'Already claimed': 'すでに受け取り済みです',
+  'was claimed into': 'は次の組織に受け取られました:',
+  'Claim links work once.': '転送リンクは 1 回しか使用できません。',
+  'Open project': 'プロジェクトを開く',
+  'This project was already claimed':
+    'このプロジェクトはすでに受け取られています',
+  'The link was used': 'このリンクは使用済みです。使用日時:',
+  "and won't work again. If you claimed it with another account, sign in with that one.":
+    'もう一度使用することはできません。別のアカウントで受け取った場合は、そのアカウントでサインインしてください。',
   'This transfer is reserved for an organization you are not part of:':
     'この転送は、あなたが所属していない組織専用です:',
   "Resolve this organization's billing issues before transferring.":
@@ -3798,7 +4233,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Greater than': 'より大きい',
   'Greater than or equal': '以上',
   'Inbound bandwidth': '受信帯域幅',
-  'Know when usage crosses a line': '使用量がしきい値を超えたら把握する',
+  'Know when something needs attention': '対応が必要なときに把握する',
   'Last value': '最新の値',
   'Less than': 'より小さい',
   'Less than or equal': '以下',
@@ -3898,14 +4333,42 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   '{percent}% of {budget}': '{budget} の {percent}%',
   'Managed by budget': '予算で管理',
   'Last sent': '最終送信',
-  'A monitor raises an alert when its rules hold, and resolves it when usage recovers.':
-    'モニターはルールが成立するとアラートを発生させ、使用量が回復すると解決します。',
   Alert: 'アラート',
   'Alert not found': 'アラートが見つかりません',
   'Budget monitors': '予算モニター',
   'Checks run every few minutes, so this monitor is not being evaluated.':
     'チェックは数分ごとに実行されるため、このモニターは評価されていません。',
   'Create monitor': 'モニターを作成',
+  'Create monitor above {value}': '{value} を超えたら通知するモニターを作成',
+  'Add monitor threshold': 'モニターのしきい値を追加',
+  'Alert above {value}': '{value} を超えたら通知',
+  'per minute': '（1分あたり）',
+  'per 15 minutes': '（15分あたり）',
+  'per hour': '（1時間あたり）',
+  'per day': '（1日あたり）',
+  'New monitor': '新しいモニター',
+  'Realtime messages sent': 'Realtime 送信メッセージ',
+  'Block this country': 'この国をブロック',
+  'Allow only this country': 'この国のみ許可',
+  'Block this IP': 'この IP をブロック',
+  'Add threshold here': 'ここにしきい値を追加',
+  'Custom monitor': 'カスタムモニター',
+  'Create a monitor for this site': 'このサイトのモニターを作成',
+  'Create a monitor for this function': 'この関数のモニターを作成',
+  'Monitor uptime': '稼働状況を監視',
+  'Verify the domain to monitor its uptime.':
+    '稼働状況を監視するにはドメインを検証してください。',
+  'Add a domain to check its uptime.':
+    '稼働状況を確認するにはドメインを追加してください。',
+  Uptime: '稼働状況',
+  'Execution spike': '実行数の急増',
+  'Compute usage': 'コンピュート使用量',
+  'Executions in an hour pass a limit.': '1時間の実行数が上限を超えたとき。',
+  'GB-hours in a day pass a limit.': '1日の GB 時間が上限を超えたとき。',
+  'Deployments and builds grow past a size.':
+    'デプロイとビルドが一定のサイズを超えたとき。',
+  'Checks the site responds every minute.':
+    'サイトが応答するかを1分ごとに確認します。',
   'Delete monitor': 'モニターを削除',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':
     'モニターが発生したすべての記録: 発生時刻、しきい値をどれだけ超えたか、回復した時刻。',
@@ -3924,8 +4387,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Monitor has been updated': 'モニターを更新しました',
   'Monitor not found': 'モニターが見つかりません',
   Monitors: 'モニター',
-  'Monitors watch your project usage and notify you when a metric crosses the threshold you set.':
-    'モニターはプロジェクトの使用量を監視し、メトリクスが設定したしきい値を超えると通知します。',
+  'Monitors watch your project usage and your endpoints, and notify you when a metric crosses your threshold or a check fails.':
+    'モニターはプロジェクトの使用量とエンドポイントを監視し、メトリクスがしきい値を超えたときやチェックが失敗したときに通知します。',
   'No alerts yet': 'まだアラートはありません',
   Ongoing: '継続中',
   Peak: 'ピーク',
@@ -3945,10 +4408,19 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Acknowledged with an API key': 'API キーで確認済み',
   'Failed to acknowledge the alert': 'アラートを確認済みにできませんでした',
   'Failed to undo the acknowledgement': '確認済みを取り消せませんでした',
-  'Let your team know someone is on it. It keeps firing until usage recovers.':
-    '誰かが対応中であることをチームに知らせます。使用量が回復するまでアラートは発生し続けます。',
+  'Let your team know someone is on it. It keeps firing until its monitor recovers.':
+    '誰かが対応中であることをチームに知らせます。モニターが回復するまでアラートは発生し続けます。',
   'Nobody has acknowledged this alert':
     'このアラートはまだ誰も確認していません',
+  Acknowledged: '確認済み',
+  'Alert acknowledged': 'アラートを確認済みにしました',
+  "Your team sees that you're on it. It keeps firing until its monitor recovers.":
+    'あなたが対応中であることがチームに表示されます。モニターが回復するまでアラートは発生し続けます。',
+  'This alert has already resolved': 'このアラートはすでに解決しています',
+  'Only a firing alert can be acknowledged.':
+    '確認済みにできるのは発生中のアラートだけです。',
+  "Your role can't change alerts. Ask an owner or a developer.":
+    'あなたのロールではアラートを変更できません。オーナーまたは開発者に依頼してください。',
   "You don't have permission to manage monitors.":
     'モニターを管理する権限がありません。',
   'between two alerts from this monitor.':
@@ -3958,6 +4430,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '{count} 件の通知を送信 (クールダウンごとに 1 件)',
   'Its alerts stay in the history.': 'アラートは履歴に残ります。',
   'Send alerts to a webhook': 'アラートを Webhook に送信',
+  'Deploy an alert function': 'アラート用の関数をデプロイ',
   Owners: 'オーナー',
   Editors: '編集者',
   Analysts: 'アナリスト',
@@ -3973,8 +4446,10 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'スマートフォンがサイレントやおやすみモードでも鳴ります。',
   Severity: '重大度',
   Warning: '警告',
-  'Worth knowing about. Nothing needs doing yet.': '知っておくべき情報です。まだ対応は不要です。',
-  'Look into it soon, before it becomes a problem.': '問題になる前に、早めに確認してください。',
+  'Worth knowing about. Nothing needs doing yet.':
+    '知っておくべき情報です。まだ対応は不要です。',
+  'Look into it soon, before it becomes a problem.':
+    '問題になる前に、早めに確認してください。',
   'Something is broken and needs fixing.': '何かが壊れていて、修正が必要です。',
   'Critical. Rings on phones even on silent.':
     '重要。サイレントでもスマートフォンが鳴ります。',
@@ -4010,7 +4485,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'This rule has a schedule this version of the Console cannot show. It is kept unless you remove it or set a new one.':
     'このルールには、このバージョンのコンソールでは表示できないスケジュールがあります。削除するか新しいスケジュールを設定しない限り、そのまま保持されます。',
   'Remove schedule': 'スケジュールを削除',
-  'The schedule will be removed when you save.': '保存するとスケジュールが削除されます。',
+  'The schedule will be removed when you save.':
+    '保存するとスケジュールが削除されます。',
   'Apply this rule only on certain days or at certain times. When off, the rule is always active.':
     '特定の曜日や時間帯にのみこのルールを適用します。オフの場合、ルールは常に有効です。',
   Repeat: '繰り返し',
@@ -4078,38 +4554,53 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Auto-deploy on every push': 'push のたびに自動デプロイ',
   // Identity servers (LDAP)
   'Identity servers': 'ID サーバー',
+  'Enable LDAP sign-in': 'LDAP サインインを有効化',
+  'When enabled, users can sign in with their directory username and password.':
+    '有効にすると、ユーザーはディレクトリのユーザー名とパスワードでサインインできます。',
+  'Tried in order until one answers, up to 10. Pasting an LDAP URL also fills in encryption, port and base DN.':
+    '応答があるまで順に試します。最大 10 件。LDAP URL を貼り付けると、暗号化、ポート、ベース DN も入力されます。',
+  'Leave empty for 636 with LDAPS, or 389 otherwise.':
+    '空にすると、LDAPS は 636、それ以外は 389 を使用します。',
+  'Use None only on a trusted private network.':
+    '「なし」は信頼できるプライベートネットワークでのみ使用してください。',
+  "Check the directory's certificate before sending any password.":
+    'パスワードを送信する前に、ディレクトリの証明書を検証します。',
+  'The CA or self-signed certificate to trust. Leave empty to use the system trust store.':
+    '信頼する CA 証明書または自己署名証明書。空にするとシステムの信頼ストアを使用します。',
+  'How long to wait for each answer, from 1 to 30.':
+    '各応答を待つ時間。1 から 30 まで。',
+  'Service account for the search, or empty for anonymous.':
+    '検索に使うサービスアカウント。空にすると匿名で検索します。',
+  'Never shown again. Re-enter it when the connection changes.':
+    '再表示されません。接続を変更する際は再入力してください。',
+  'Enter the bind password again to save.':
+    '保存するにはバインドパスワードを再入力してください。',
+  'Only its members can sign in. Leave empty to allow everyone.':
+    'このグループのメンバーだけがサインインできます。空にするとすべてのユーザーを許可します。',
+  'An ID that never changes, such as entryUUID.':
+    '変更されない ID。entryUUID など。',
+  'Attribute holding the display name, usually cn.':
+    '表示名を保持する属性。通常は cn。',
+  'Attribute holding an E.164 phone number. Optional.':
+    'E.164 形式の電話番号を保持する属性。任意。',
+  'Using Active Directory?': 'Active Directory を使用していますか?',
+  'Search identity servers...': 'ID サーバーを検索...',
+  'Identity servers section': 'ID サーバーセクション',
+  'Identity servers navigation': 'ID サーバーナビゲーション',
   LDAP: 'LDAP',
-  'Connect the identity systems your organization already runs so people can sign in with the accounts they have.':
-    '組織がすでに運用している ID システムを接続し、既存のアカウントでサインインできるようにします。',
   'Let users sign in with the credentials of your LDAP directory, such as Active Directory or OpenLDAP.':
     'Active Directory や OpenLDAP などの LDAP ディレクトリの認証情報でユーザーがサインインできるようにします。',
-  'Turn on LDAP sign-in for this project. Enabling connects to the directory to validate the configuration, so add at least one host and a base DN first.':
-    'このプロジェクトで LDAP サインインを有効にします。有効化時にディレクトリへ接続して設定を検証するため、先に少なくとも 1 つのホストとベース DN を追加してください。',
   Directory: 'ディレクトリ',
   Hosts: 'ホスト',
-  'Hostnames or IP addresses of the directory, tried in order until one answers. Press Enter after each host, up to 10. Paste an LDAP URL to also fill in encryption, port and base DN.':
-    'ディレクトリのホスト名または IP アドレス。応答があるまで順に試します。ホストごとに Enter を押してください。最大 10 件。LDAP URL を貼り付けると、暗号化、ポート、ベース DN も入力されます。',
   'Use {dn} as the base DN?': '{dn} をベース DN として使用しますか?',
   Use: '使用',
-  'Leave empty for the default: 636 for LDAPS, 389 otherwise.':
-    '空にするとデフォルトを使用します。LDAPS は 636、それ以外は 389 です。',
-  'LDAPS encrypts from the first byte, StartTLS upgrades a plain connection, None is for a trusted network only.':
-    'LDAPS は最初から暗号化し、StartTLS は平文接続を暗号化に切り替えます。「なし」は信頼できるネットワーク専用です。',
   'Verify certificate': '証明書を検証',
-  "Check the directory's certificate against the certificate below, or the system trust store if it is empty.":
-    'ディレクトリの証明書を下の証明書で検証します。空の場合はシステムの信頼ストアで検証します。',
   'Timeout (seconds)': 'タイムアウト (秒)',
-  'Seconds to wait for the directory to connect and answer each operation, from 1 to 30.':
-    'ディレクトリの接続と各操作の応答を待つ秒数。1 から 30 まで。',
   'Certificate (PEM)': '証明書 (PEM)',
-  "Certificate of the authority that signed the directory's certificate, or the directory's own certificate if it is self-signed. Paste several to trust more than one. Leave empty to use the system trust store.":
-    'ディレクトリの証明書に署名した認証局の証明書。自己署名の場合はディレクトリの証明書そのもの。複数貼り付けると、そのすべてを信頼します。空にするとシステムの信頼ストアを使用します。',
   'Base DN': 'ベース DN',
   'Subtree the user search starts from, for example ou=people,dc=example,dc=com.':
     'ユーザー検索の起点となるサブツリー。例: ou=people,dc=example,dc=com',
   'Bind DN': 'バインド DN',
-  'Service account used to search for users. Leave empty if the directory allows anonymous search.':
-    'ユーザー検索に使うサービスアカウント。ディレクトリが匿名検索を許可している場合は空にします。',
   'Bind password': 'バインドパスワード',
   'User filter': 'ユーザーフィルター',
   'Finds the person signing in. {username} is replaced with what they type.':
@@ -4117,24 +4608,14 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'The user filter must contain {username}.':
     'ユーザーフィルターには {username} を含める必要があります。',
   'Sign-in rules': 'サインインのルール',
-  'Using Active Directory? Set the user filter to (sAMAccountName={username}) and the ID attribute to objectGUID.':
-    'Active Directory を使用していますか? ユーザーフィルターを (sAMAccountName={username})、ID 属性を objectGUID に設定してください。',
   'Attribute mapping': '属性のマッピング',
   'ID attribute': 'ID 属性',
-  'Attribute with the identifier that stays the same when an entry is renamed or moved: entryUUID, or objectGUID on Active Directory.':
-    'エントリの名前変更や移動後も変わらない識別子を保持する属性。entryUUID、Active Directory では objectGUID。',
   'Email attribute': 'メール属性',
   'Attribute holding the email address, usually mail.':
     'メールアドレスを保持する属性。通常は mail。',
   'Name attribute': '名前属性',
-  'Attribute holding the display name: cn, or displayName on Active Directory.':
-    '表示名を保持する属性。cn、Active Directory では displayName。',
   'Phone attribute': '電話番号属性',
-  'Attribute holding the phone number in E.164 format, for example mobile. Leave empty to skip phone numbers.':
-    'E.164 形式の電話番号を保持する属性。例: mobile。空にすると電話番号は取り込みません。',
   'Required group DN': '必須グループ DN',
-  'Group a user must belong to in order to sign in, checked on every sign-in. Leave empty to allow every user the directory authenticates.':
-    'サインインに必要な所属グループ。サインインのたびに確認します。空にするとディレクトリで認証されたすべてのユーザーを許可します。',
   'Port must be between 1 and 65535.':
     'ポートは 1 から 65535 の範囲で指定してください。',
   'LDAP settings have been updated.': 'LDAP 設定を更新しました。',
@@ -4164,12 +4645,458 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'User found, group check passed.':
     'ユーザーが見つかり、グループの確認に合格しました。',
   'Failed to test the LDAP connection': 'LDAP 接続のテストに失敗しました',
-  'Stored securely and never shown again. Required again when hosts, port, encryption, certificate settings or bind DN change.':
-    '安全に保存され、再表示されません。ホスト、ポート、暗号化、証明書の設定、バインド DN を変更する際は再入力が必要です。',
-  'Enter the bind password again to save: the connection or certificate settings changed.':
-    '保存するにはバインドパスワードを再入力してください。接続または証明書の設定が変更されています。',
   'Add at least one host and a base DN to enable LDAP sign-in.':
     'LDAP サインインを有効にするには、少なくとも 1 つのホストとベース DN を追加してください。',
   'Add at least one host and a base DN under Settings > Identity servers to enable LDAP sign-in.':
     'LDAP サインインを有効にするには、[設定] > [ID サーバー] で少なくとも 1 つのホストとベース DN を追加してください。',
+  // Probe monitors
+  'Enter a URL starting with http:// or https://.':
+    'http:// または https:// で始まる URL を入力してください。',
+  'Write each header on its own line as Name: value.':
+    'ヘッダーは 1 行に 1 つずつ Name: value の形式で記述してください。',
+  'Enter status codes between 100 and 599.':
+    '100 から 599 までのステータスコードを入力してください。',
+  'Enter the domain to query.': 'クエリするドメインを入力してください。',
+  'Enter the host to connect to.': '接続先のホストを入力してください。',
+  'Enter a port between 1 and 65535.':
+    '1 から 65535 までのポートを入力してください。',
+  'The timeout must not be longer than the interval.':
+    'タイムアウトはチェック間隔より長くできません。',
+  'Monitor type': 'モニターの種類',
+  'Expected status codes': '想定するステータスコード',
+  'Separate codes with commas.': 'コードはカンマで区切ります。',
+  'Any 2xx status': '任意の 2xx ステータス',
+  'Certificate expiry warning': '証明書の有効期限の警告',
+  'Days before an HTTPS certificate expires to fire. 0 never warns early.':
+    'HTTPS 証明書の有効期限の何日前に発生させるか。0 の場合は事前に警告しません。',
+  'One per line, as Name: value.':
+    '1 行に 1 つ、Name: value の形式で記述します。',
+  'Record type': 'レコードタイプ',
+  'Expected answer': '想定する応答',
+  'Leave empty to accept any answer.': '空欄の場合はどの応答も受け入れます。',
+  Resolver: 'リゾルバー',
+  "Leave empty to use the server's resolver.":
+    '空欄の場合はサーバーのリゾルバーを使用します。',
+  Checks: 'チェック',
+  'The monitor fires when a check fails, and resolves when one passes again.':
+    'チェックが失敗するとモニターが発生し、再び成功すると解決します。',
+  'Check every': 'チェック間隔',
+  'Check interval': 'チェック間隔',
+  'and fail after': 'タイムアウト',
+  'Check timeout': 'チェックのタイムアウト',
+  'Last check': '最新のチェック',
+  'Code {code}': 'コード {code}',
+  'Every {interval}, failing after {timeout}':
+    '{interval}ごと、{timeout}でタイムアウト',
+  Expects: '想定',
+  Certificate: '証明書',
+  'No certificate seen yet': 'まだ証明書は確認されていません',
+  'fires {days} days before it expires': '有効期限の {days} 日前に発生',
+  'Any answer': '任意の応答',
+  "The server's resolver": 'サーバーのリゾルバー',
+  'Checks run on the monitor interval, so this monitor is not being checked.':
+    'チェックはモニターの間隔で実行されるため、このモニターはチェックされていません。',
+  '{type} check': '{type} チェック',
+  'Check that your endpoints respond': 'エンドポイントが応答しているか確認する',
+  '{type} monitor': '{type} モニター',
+  'Latest latency': '最新のレイテンシ',
+  'Peak latency': '最大レイテンシ',
+  Result: '結果',
+  'Resolves when a check passes again.': 'チェックが再び成功すると解決します。',
+  'A monitor raises an alert when its rules hold or its check fails, and resolves it when they recover.':
+    'モニターはルールが成立するかチェックが失敗するとアラートを発生させ、回復すると解決します。',
+  'peak latency': '最大レイテンシ',
+  'Get notified when a URL stops answering with the status you expect, or its certificate is about to expire.':
+    'URL が想定したステータスで応答しなくなったとき、または証明書の有効期限が近づいたときに通知を受け取ります。',
+  'Get notified when a domain stops resolving, or stops answering with the value you expect.':
+    'ドメインが名前解決できなくなったとき、または想定した値で応答しなくなったときに通知を受け取ります。',
+  'Get notified when a host stops accepting connections on a port.':
+    'ホストがポートへの接続を受け付けなくなったときに通知を受け取ります。',
+  'Get notified when a mail server stops accepting sessions or its TLS handshake fails.':
+    'メールサーバーがセッションを受け付けなくなったとき、または TLS ハンドシェイクが失敗したときに通知を受け取ります。',
+  Responding: '応答あり',
+  'Name did not resolve': '名前解決に失敗',
+  'Connection refused': '接続が拒否されました',
+  'Connection timed out': '接続がタイムアウトしました',
+  'TLS handshake failed': 'TLS ハンドシェイクに失敗',
+  'TLS certificate expiring': 'TLS 証明書の有効期限切れ間近',
+  'Unexpected status code': '想定外のステータスコード',
+  'Unexpected answer': '想定外の応答',
+  'Server refused the session': 'サーバーがセッションを拒否しました',
+  'Target is in a denied network': '対象が拒否されたネットワーク内にあります',
+  'Timed out': 'タイムアウトしました',
+  'A rule matched': 'ルールに一致しました',
+  '30 seconds': '30 秒',
+  '1 minute': '1 分',
+  '5 seconds': '5 秒',
+  '10 seconds': '10 秒',
+  'From the port': 'ポートから判断',
+  'Upgrade with STARTTLS': 'STARTTLS でアップグレード',
+  'Implicit TLS': '暗黙的 TLS',
+  'Add note': 'メモを追加',
+  'Edit note': 'メモを編集',
+  'Delete note': 'メモを削除',
+  'Show notes': 'メモを表示',
+  'Note added': 'メモを追加しました',
+  'Note updated': 'メモを更新しました',
+  'Note deleted': 'メモを削除しました',
+  'Note text': 'メモの内容',
+  'Notes mark releases, campaigns or incidents on the chart for everyone in the project.':
+    'メモはリリース、キャンペーン、障害などをグラフ上に記録し、プロジェクトの全員に表示されます。',
+  'Launched the new pricing page': '新しい料金ページを公開',
+  'The note is removed from the chart for everyone.':
+    'このメモは全員のグラフから削除されます。',
+  'Former member': '元メンバー',
+  Notes: 'メモ',
+  Escalations: 'エスカレーション',
+  Escalation: 'エスカレーション',
+  Escalating: 'エスカレーション中',
+  'Alert when the value is': '値が次の条件のときにアラート',
+  'Counted over': '集計期間',
+  'Undo acknowledgement': '確認を取り消す',
+  'Someone needs to act now, even at night.':
+    '夜間でも、今すぐ誰かが対応する必要があります。',
+  'The push plays a siren through silent mode and Do Not Disturb.':
+    'プッシュ通知はサイレントモードやおやすみモードでもサイレンを鳴らします。',
+  'Every level is emailed, shown in the console and pushed to phones, with the level in the title. Webhooks and functions receive it with the alert events. A critical push rings only on phones that allowed critical alerts.':
+    'すべてのレベルはメールで送信され、コンソールに表示され、タイトルにレベルを含めてスマートフォンにプッシュ通知されます。Webhook と関数はアラートイベントとともにレベルを受け取ります。重大なプッシュ通知は、重大な通知を許可したスマートフォンでのみ鳴ります。',
+  'Notify roles once': 'ロールに 1 回通知',
+  'Select an escalation.': 'エスカレーションを選択してください。',
+  'Each step of the escalation is notified in turn until someone acknowledges the alert.':
+    '誰かがアラートを確認するまで、エスカレーションの各ステップに順番に通知します。',
+  'Create an escalation': 'エスカレーションを作成',
+  'Manage escalations': 'エスカレーションを管理',
+  'Could not load escalations.': 'エスカレーションを読み込めませんでした。',
+  'Your organization has no escalations yet.':
+    'この組織にはまだエスカレーションがありません。',
+  'Select an escalation': 'エスカレーションを選択',
+  'repeats {count}×': '{count} 回繰り返し',
+  'Acknowledging stops the escalation. It keeps firing until its monitor recovers.':
+    '確認するとエスカレーションが止まります。アラートはモニターが回復するまで発生し続けます。',
+  'No step notified yet': 'まだ通知されたステップはありません',
+  'Step {step} of {total}': 'ステップ {step}/{total}',
+  Notified: '通知済み',
+  'Step {step}': 'ステップ {step}',
+  'round {round}': '{round} 巡目',
+  'Stopped, acknowledged': '停止済み（確認済み）',
+  'Stopped, resolved': '停止済み（解決済み）',
+  'All steps notified': 'すべてのステップに通知済み',
+  'Escalation has been deleted': 'エスカレーションを削除しました',
+  'Monitors use this escalation. Move them to another escalation or to roles first.':
+    'モニターがこのエスカレーションを使用しています。先に別のエスカレーションまたはロールに切り替えてください。',
+  'Failed to delete escalation': 'エスカレーションを削除できませんでした',
+  'Notify your team step by step until someone acknowledges the alert. Pick an escalation on any monitor.':
+    '誰かがアラートを確認するまで、チームに段階的に通知します。エスカレーションは任意のモニターで選択できます。',
+  'No escalations yet.': 'エスカレーションはまだありません。',
+  'Delete escalation': 'エスカレーションを削除',
+  'Add members': 'メンバーを追加',
+  'Enter a name.': '名前を入力してください。',
+  'Each step needs a role or a member.':
+    '各ステップにはロールまたはメンバーが必要です。',
+  'Escalation has been updated': 'エスカレーションを更新しました',
+  'Escalation has been created': 'エスカレーションを作成しました',
+  'Failed to update escalation': 'エスカレーションを更新できませんでした',
+  'Failed to create escalation': 'エスカレーションを作成できませんでした',
+  'Edit escalation': 'エスカレーションを編集',
+  'Create escalation': 'エスカレーションを作成',
+  'Steps are notified in turn until someone acknowledges the alert.':
+    '誰かがアラートを確認するまで、ステップに順番に通知します。',
+  'On-call': 'オンコール',
+  'Remove step {step}': 'ステップ {step} を削除',
+  'Seconds to wait': '待機する秒数',
+  'seconds after the alert fires': '秒後（アラート発生から）',
+  'seconds after the previous step': '秒後（前のステップから）',
+  'Add step': 'ステップを追加',
+  Once: '1 回',
+  '{count} times': '{count} 回',
+  "Starts again from the first step, a monitor's cooldown after the last one.":
+    '最後のステップからモニターのクールダウン後に、最初のステップから再開します。',
+  now: '今すぐ',
+  'after {delay}': '{delay} 後',
+  'analytics properties': 'アナリティクスプロパティ',
+  'analytics property': 'アナリティクスプロパティ',
+  'per project.': '(プロジェクトごと)。',
+  'to create another.': 'して、さらに作成してください。',
+  'to enable analytics on this site.':
+    'して、このサイトでアナリティクスを有効にしてください。',
+  'Your plan checks at most every {interval}.':
+    'ご利用のプランでは、チェック間隔は最短で{interval}です。',
+  'Synthetic checks: {used} of {limit} allowed on your plan.':
+    'Synthetic チェック: プランの上限 {limit} 件中 {used} 件を使用中です。',
+  'Synthetic checks: {used} of {included} included.':
+    'Synthetic チェック: プランに含まれる {included} 件中 {used} 件を使用中です。',
+  'Each extra check costs {price} per month.':
+    '追加のチェックは 1 件あたり月額 {price} です。',
+  'Upgrade your plan to add more synthetic checks.':
+    'Synthetic チェックを追加するには、プランをアップグレードしてください。',
+  'HTTP, DNS, TCP and SMTP monitors are available on paid plans.':
+    'HTTP、DNS、TCP、SMTP のモニターは有料プランで利用できます。',
+  'Escalations: {used} of {limit} allowed on your plan.':
+    'エスカレーション: プランの上限 {limit} 件中 {used} 件を使用中です。',
+  'On-call responders: {used} of {included} included.':
+    'オンコール対応者: プランに含まれる {included} 人中 {used} 人です。',
+  'Each extra responder costs {price} per month.':
+    '追加の対応者は 1 人あたり月額 {price} です。',
+  'Upgrade your plan to create more escalations.':
+    'エスカレーションをさらに作成するには、プランをアップグレードしてください。',
+  'Your plan allows up to {count} steps per escalation.':
+    'ご利用のプランでは、1 つのエスカレーションに設定できるステップは {count} 個までです。',
+  'Upgrade your plan to repeat escalations.':
+    'エスカレーションを繰り返すには、プランをアップグレードしてください。',
+  'Usage monitors: {used} of {limit} allowed on your plan.':
+    '使用量モニター: プランの上限 {limit} 件中 {used} 件を使用中です。',
+  'Upgrade your plan to add more usage monitors.':
+    '使用量モニターを追加するには、プランをアップグレードしてください。',
+  // Analytics for signed-in users
+  'Signed-in users, ranked by visits': 'サインイン済みユーザー (訪問数順)',
+  'View user': 'ユーザーを表示',
+  'Could not load analytics': 'アナリティクスを読み込めませんでした',
+  'No analytics yet': 'アナリティクスはまだありません',
+  "Add an analytics property and turn on User identification to see each signed-in user's pages and events here.":
+    'アナリティクスプロパティを追加してユーザー識別を有効にすると、サインイン済みユーザーごとのページとイベントがここに表示されます。',
+  'Add analytics': 'アナリティクスを追加',
+  'Link {name} to their analytics': '{name} をアナリティクスにリンク',
+  "Turn on User identification in a property's settings to record the signed-in user on every event, so their pages, events and sessions show here.":
+    'プロパティの設定でユーザー識別を有効にすると、すべてのイベントにサインイン中のユーザーが記録され、そのページ、イベント、セッションがここに表示されます。',
+  'Open property settings': 'プロパティ設定を開く',
+  'Last active': '最終アクティブ',
+  Calls: '呼び出し',
+  'Active days': 'アクティブ日数',
+  'No events from this user in the last 30 days':
+    '過去 30 日間、このユーザーのイベントはありません',
+  '30 days ago': '30 日前',
+  'No custom events': 'カスタムイベントはありません',
+  'No model calls': 'モデル呼び出しはありません',
+  'No screens viewed': '表示された画面はありません',
+  'No pages viewed': '表示されたページはありません',
+  'View in analytics': 'アナリティクスで表示',
+  'New installs and updates of your app':
+    'アプリの新規インストールとアップデート',
+  'Add the latest tracking SDK to your app to count installs and updates.':
+    '最新のトラッキング SDK をアプリに追加すると、インストールとアップデートを計測できます。',
+  'Pushes received on devices, and how many were opened':
+    'デバイスで受信したプッシュ通知と開封数',
+  'No push notifications tracked yet': 'プッシュ通知はまだ計測されていません',
+  'Pushes sent with Messaging show their reach and opens here once the tracking SDK is in your app.':
+    'トラッキング SDK をアプリに追加すると、Messaging で送信したプッシュ通知の到達数と開封数がここに表示されます。',
+  'Open Messaging': 'Messaging を開く',
+  Received: '受信',
+  Opened: '開封',
+  'Open rate': '開封率',
+  Rate: '率',
+  'No pushes with a message ID in this range':
+    'この期間にメッセージ ID 付きのプッシュはありません',
+  '{count} delivered': '{count} 件配信',
+  Newest: '新しい順',
+  'Most opened': '開封数順',
+  'Sort messages': 'メッセージの並べ替え',
+  'Filter messages...': 'メッセージを絞り込み...',
+  'No messages match this filter':
+    'このフィルターに一致するメッセージはありません',
+  '1 message': '1 件のメッセージ',
+  '{count} messages': '{count} 件のメッセージ',
+  'Messages with pushes in this range': 'この期間にプッシュがあったメッセージ',
+  'View message': 'メッセージを表示',
+  Views: '表示',
+  'Last seen': '最終確認',
+  'Not in this period': 'この期間はなし',
+  'of {count}': '/ {count}',
+  'Events per day, last 30 days': '1 日あたりのイベント (過去 30 日間)',
+  Properties: 'プロパティ',
+  'Where this user was active, last 30 days':
+    'このユーザーがアクティブだった場所 (過去 30 日間)',
+  'No activity': 'アクティビティなし',
+  'No locations': '場所はありません',
+  'No sources': 'ソースはありません',
+  'No browsers': 'ブラウザはありません',
+  'No operating systems': 'OS はありません',
+  'No devices': 'デバイスはありません',
+  'No OS versions': 'OS バージョンはありません',
+  views: '表示',
+  'signed in': '人がサインイン中',
+  'Signed in now': '現在サインイン中',
+  'and {count} more': 'ほか {count} 人',
+  // Runtime logs
+  '1 line': '1 行',
+  '1 line loaded': '1 行を読み込み済み',
+  'All levels': 'すべてのレベル',
+  'All resources': 'すべてのリソース',
+  'All sites': 'すべてのサイト',
+  'All streams': 'すべてのストリーム',
+  'Copy line': '行をコピー',
+  'Could not copy to the clipboard': 'クリップボードにコピーできませんでした',
+  'Could not load logs': 'ログを読み込めませんでした',
+  Debug: 'デバッグ',
+  'Details for log line': 'ログ行の詳細',
+  'Drag across the bars to zoom in':
+    'バーをドラッグすると、その範囲を拡大できます',
+  'Every line in this time range is loaded':
+    'この時間範囲の行はすべて読み込み済みです',
+  Fields: 'フィールド',
+  'ID copied': 'ID をコピーしました',
+  'JSON copied': 'JSON をコピーしました',
+  'Last 15 minutes': '過去 15 分',
+  'Line copied': '行をコピーしました',
+  'Live tail paused on an error and will retry:':
+    'ライブ表示はエラーで一時停止しました。自動で再試行します:',
+  'Load older': '古い行を読み込む',
+  'Log ID': 'ログ ID',
+  'Log line': 'ログ行',
+  'Log volume': 'ログ量',
+  'Message copied': 'メッセージをコピーしました',
+  'Newer line': '新しい行',
+  'No deployment selected': 'デプロイが選択されていません',
+  'No lines in this time range': 'この時間範囲に行はありません',
+  'No matching lines': '一致する行はありません',
+  'No resources found': 'リソースが見つかりません',
+  'Older line': '古い行',
+  'Only the lines loaded so far are searched and filtered. Load older lines or widen the time range to search further back.':
+    '検索と絞り込みの対象は、読み込み済みの行だけです。さらに過去を検索するには、古い行を読み込むか、時間範囲を広げてください。',
+  'Only this resource': 'このリソースのみ',
+  'Open function': '関数を開く',
+  'Open site': 'サイトを開く',
+  'Pick a deployment to see its logs.':
+    'ログを表示するデプロイを選択してください。',
+  'Reset zoom': 'ズームをリセット',
+  'Search logs': 'ログを検索',
+  'Search resources': 'リソースを検索',
+  'The line names no level, so stderr counts as an error.':
+    'この行にはレベルがないため、stderr はエラーとして扱われます。',
+  'The line names no level, so stdout counts as info.':
+    'この行にはレベルがないため、stdout は情報として扱われます。',
+  'Wrap lines': '行を折り返す',
+  'is any of': 'が次のいずれか',
+  '{count} lines': '{count} 行',
+  '{count} lines loaded': '{count} 行を読み込み済み',
+  '{count} on stderr': 'stderr に {count} 行',
+  '{shown} of {loaded} loaded lines': '読み込み済み {loaded} 行中 {shown} 行',
+  'Older than your plan keeps logs': 'プランのログ保持期間より前の範囲です',
+  'Your plan keeps logs for a limited time. Pick a more recent range, or upgrade your plan for longer retention.':
+    'ご利用のプランでは、ログを一定期間だけ保持します。より新しい範囲を選択するか、プランをアップグレードして保持期間を延ばしてください。',
+  'Show the last 24 hours': '過去 24 時間を表示',
+  "Your project's runtime logs": 'プロジェクトのランタイムログ',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
+    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。この時間範囲にはまだ何も出力されていません。',
+  "Logs may not be collected in this project's region yet.":
+    'このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
+  'Every line, as it is written': '出力されたすべての行をすぐに',
+  'What your functions, sites and dedicated databases write to stdout and stderr lands here, newest first. Turn on Live to follow along.':
+    '関数、サイト、専用データベースが stdout と stderr に出力した内容が、新しい順にここに届きます。ライブをオンにすると、リアルタイムで追えます。',
+  'Narrow it down': '絞り込む',
+  'Filter by resource, level, stream and time, or search the lines you have loaded.':
+    'リソース、レベル、ストリーム、時間で絞り込むか、読み込み済みの行を検索できます。',
+  'Inspect any line': '行の詳細を確認',
+  'Open a line to read its fields, where it ran, and the line exactly as it was written.':
+    '行を開くと、フィールド、実行場所、出力されたままの行を確認できます。',
+  'No logs in this time range': 'この時間範囲にログはありません',
+  'Lines your functions, sites and databases write to stdout and stderr show up here.':
+    '関数、サイト、データベースが stdout と stderr に出力した行がここに表示されます。',
+  'Lines your function writes to stdout and stderr show up here.':
+    '関数が stdout と stderr に出力した行がここに表示されます。',
+  'Lines your site writes to stdout and stderr show up here.':
+    'サイトが stdout と stderr に出力した行がここに表示されます。',
+  'Lines your database writes show up here.':
+    'データベースが出力した行がここに表示されます。',
+  'App version': 'アプリのバージョン',
+  'All versions': 'すべてのバージョン',
+  Releases: 'リリース',
+  'Share of active users': 'アクティブユーザーに占める割合',
+  'First seen': '初回確認',
+  'Sessions per user': 'ユーザーあたりのセッション数',
+  'Events per session': 'セッションあたりのイベント数',
+  'No events with an appVersion prop in this range':
+    'この期間に appVersion プロパティを持つイベントはありません',
+  'Order unknown: some versions have no first-seen date':
+    '順序不明: 初回確認日のないバージョンがあります',
+  'Newest first. Red cells are worse than the release before.':
+    '新しい順です。赤いセルは直前のリリースより悪化しています。',
+  'Version adoption': 'バージョンの普及',
+  'share of daily active users': '1 日ごとのアクティブユーザーに占める割合',
+  'share of daily active users since {date}':
+    '{date} 以降の 1 日ごとのアクティブユーザーに占める割合',
+  'share of hourly active users': '1 時間ごとのアクティブユーザーに占める割合',
+  'Older versions': '以前のバージョン',
+  'No active users': 'アクティブユーザーはいません',
+  Stage: 'ステージ',
+  Adopted: '普及済み',
+  'Rolling out': '展開中',
+  Superseded: '置き換え済み',
+  'Low adoption': '普及率が低い',
+  'Show only this version': 'このバージョンのみ表示',
+  '{shown} of {total} releases': '{total} 件中 {shown} 件のリリース',
+  'Show this version in Overview': 'このバージョンを概要で表示',
+  '{version} reached {share} of active users in {duration}.':
+    '{version} は {duration} でアクティブユーザーの {share} に到達しました。',
+  '{version} is on {share} of active users.':
+    '{version} はアクティブユーザーの {share} が使用しています。',
+  '{metric} went from {before} to {after} compared with {version}.':
+    '{metric} は {version} と比べて {before} から {after} に変化しました。',
+  '{count} hours': '{count} 時間',
+  '{count} days': '{count} 日',
+  '{count} releases': '{count} 件のリリース',
+  'Release {version}': 'リリース {version}',
+  'Show releases': 'リリースを表示',
+  'Hide releases': 'リリースを非表示',
+  // Project activation bar (project header)
+  'Project activation': 'プロジェクトの有効化',
+  'Project created': 'プロジェクト作成:',
+  'Hide for 24 hours': '24時間非表示',
+  'First request received.': '最初のリクエストを受信しました。',
+  'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
+  'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
+  'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  '{amount} in credits pending.': '{amount} のクレジットが保留中です。',
+  '{amount} in credits added to your organization.':
+    '{amount} のクレジットが組織に追加されました。',
+  'Your project is live.': 'プロジェクトが稼働しています。',
+  'Waiting for your first request.': '最初のリクエストを待っています。',
+  'Connect with an SDK': 'SDK で接続',
+  'Connect with MCP': 'MCP で接続',
+  'Copy MCP prompt': 'MCP 用プロンプトをコピー',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
+  // Monitors: Uptime
+  'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
+    'エンドポイントの信頼性: 目標に対する稼働率、残りの許容ダウンタイム、インシデントが解決されるまでの速さ。',
+  'See how reliable your endpoints are': 'エンドポイントの信頼性を確認しましょう',
+  'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
+    'HTTP、DNS、TCP、SMTP のチェックを追加してください。実行が始まると、稼働率、インシデント、エラーバジェットがここに表示されます。',
+  'Create endpoint check': 'エンドポイントチェックを作成',
+  "Couldn't load uptime": '稼働状況を読み込めませんでした',
+  "We couldn't fetch the alert history. Check your connection and try again.":
+    'アラート履歴を取得できませんでした。接続を確認して、もう一度お試しください。',
+  'All endpoints are up': 'すべてのエンドポイントが稼働中です',
+  '{name} is down': '{name} がダウンしています',
+  '{count} of {total} endpoints are down':
+    '{total} 件中 {count} 件のエンドポイントがダウンしています',
+  'Waiting for the first checks': '最初のチェックを待っています',
+  'All endpoint checks are paused':
+    'すべてのエンドポイントチェックが一時停止中です',
+  '1 endpoint': '1 件のエンドポイント',
+  '{count} endpoints': '{count} 件のエンドポイント',
+  '{count} paused': '{count} 件一時停止中',
+  'Uptime target': '稼働率の目標',
+  'Meets {target} target': '目標 {target} を達成',
+  'Below {target} target': '目標 {target} を下回っています',
+  'Error budget': 'エラーバジェット',
+  '{target} target': '目標 {target}',
+  '{duration} left': '残り {duration}',
+  '{duration} over': '{duration} 超過',
+  '{used} of {allowed} allowed downtime used':
+    '許容ダウンタイム {allowed} のうち {used} を使用',
+  'No checks ran in this period': 'この期間にチェックは実行されていません',
+  Incidents: 'インシデント',
+  Downtime: 'ダウンタイム',
+  'Mean time to recover': '平均復旧時間',
+  'Longest incident': '最長のインシデント',
+  'Last incident': '直近のインシデント',
+  'Uptime of each endpoint check over the selected period. Select one to see its alerts.':
+    '選択した期間における各エンドポイントチェックの稼働率です。選択するとアラートを表示します。',
+  'Certificate expires in {count} days': '証明書の有効期限まであと {count} 日',
+  'An endpoint counts as down from the check that fired its alert until the check that resolved it. Time before a check was created is not counted, and paused checks are left out of the totals.':
+    'エンドポイントは、アラートを発生させたチェックから、それを解決したチェックまでの間ダウンとみなされます。チェック作成前の時間は含まれず、一時停止中のチェックは合計から除外されます。',
+  Up: '稼働中',
+  Degraded: '低下',
+  Outage: '障害',
+  'Down for': 'ダウン時間',
+  'Endpoints affected': '影響を受けたエンドポイント',
 }

@@ -561,6 +561,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
     $register->set('telemetry.connectionCounter', fn () => $telemetry->createUpDownCounter('realtime.server.open_connections'));
     $register->set('telemetry.connectionCreatedCounter', fn () => $telemetry->createCounter('realtime.server.connection.created'));
     $register->set('telemetry.messageSentCounter', fn () => $telemetry->createCounter('realtime.server.message.sent'));
+    $register->set('telemetry.pubsubReconnectionCounter', fn () => $telemetry->createCounter('realtime.server.pubsub.reconnection'));
     // Fan-out cost is driven by bytes, not message count: one large document to many
     // subscribers allocates far more than many small ones. Without this, a burst that
     // moves hundreds of MB is invisible next to a flat message rate.
@@ -602,6 +603,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
         foreach ($eventTailRegistry->getConnections() as $connection) {
             if ($realtime->isExpired($connection, $now)) {
                 $eventTailRegistry->removeConnection($connection);
+                $realtime->markClosing($connection);
                 $server->send([$connection], $unauthorizedPayloadJson);
                 $server->close($connection, $unauthorized->getCode());
             }
@@ -664,6 +666,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
                     $receivers = [];
                     foreach (\array_keys($realtime->getSubscribers($event)) as $id) {
                         if ($realtime->isExpired($id, $now)) {
+                            $realtime->markClosing($id);
                             $server->send([$id], $unauthorizedPayloadJson);
                             $server->close($id, $unauthorized->getCode());
                             continue;
@@ -783,6 +786,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
 
             Console::error('Pub/sub error: ' . $th->getMessage());
             $attempts++;
+            $register->get('telemetry.pubsubReconnectionCounter')->add(1, $register->get('telemetry.workerAttributes'));
             sleep(DATABASE_RECONNECT_SLEEP);
             continue;
         } finally {
@@ -1010,7 +1014,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         $owner = $isGuest ? Realtime::getGuestOwner($request->getIP()) : $targetUser->getId();
         $limit = $isGuest ? APP_LIMIT_REALTIME_GUEST_CONNECTIONS : APP_LIMIT_REALTIME_CONNECTIONS;
         if (!$realtime->addConnection($connection, $project->getId(), $owner, $limit)) {
-            throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'Too many open connections. Close an existing connection and try again.');
+            throw new Exception(Exception::REALTIME_TOO_MANY_CONNECTIONS, 'Too many open connections. Close an existing connection and try again.');
         }
 
         $plan = $connectionContainer->get('plan');
@@ -1021,8 +1025,16 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         ];
 
         $requestedChannels = $request->getQuery('channels', []);
-        if (\is_array($requestedChannels) && \count($requestedChannels) > $limits['channels']) {
+        if (!\is_array($requestedChannels)) {
+            throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'channels is not a valid array.');
+        }
+        if (\count($requestedChannels) > $limits['channels']) {
             throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'channels must contain at most ' . $limits['channels'] . ' channels.');
+        }
+        foreach ($requestedChannels as $channel) {
+            if (!\is_string($channel)) {
+                throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'channels must contain only strings.');
+            }
         }
 
         $channels = Realtime::convertChannels($requestedChannels, $subscriberId);
@@ -1184,9 +1196,14 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
 
         $message = $th->getMessage();
 
-        // sanitize 0 && 5xx errors
-        $realtimeViolation = $th instanceof AppwriteException && $th->getType() === AppwriteException::REALTIME_POLICY_VIOLATION;
-        if (($code === 0 || $code >= 500) && !$realtimeViolation && System::getEnv('_APP_ENV', 'production') !== 'development') {
+        // sanitize 0 && 5xx errors; realtime errors carry WebSocket close codes (1003, 1008, 1013) meant for the client
+        $realtimeError = $th instanceof AppwriteException && \in_array($th->getType(), [
+            AppwriteException::REALTIME_MESSAGE_FORMAT_INVALID,
+            AppwriteException::REALTIME_POLICY_VIOLATION,
+            AppwriteException::REALTIME_TOO_MANY_MESSAGES,
+            AppwriteException::REALTIME_TOO_MANY_CONNECTIONS,
+        ], true);
+        if (($code === 0 || $code >= 500) && !$realtimeError && System::getEnv('_APP_ENV', 'production') !== 'development') {
             $message = 'Error: Server Error';
         }
 
@@ -1201,6 +1218,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         $responsePayloadJson = json_encode($response);
         $server->send([$connection], $responsePayloadJson);
         $outboundBytes += \strlen($responsePayloadJson);
+        $realtime->markClosing($connection);
         $server->close($connection, $code);
 
         if (System::getEnv('_APP_ENV', 'production') === 'development') {
@@ -1242,6 +1260,26 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
 
     $error = null;
     try {
+        if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'enabled') {
+            $isRateLimited = $container->get('timelimit')(
+                'project:{project},container:{container},connection:{connection}',
+                APP_LIMIT_REALTIME_MESSAGES,
+                60,
+                fn (TimeLimit $timeLimit): bool => $timeLimit
+                    ->withParams([
+                        '{project}' => (string) $projectId,
+                        '{container}' => (string) $containerId,
+                        '{connection}' => (string) $connection,
+                    ])
+                    ->check()
+                    ->limited,
+            );
+
+            if ($isRateLimited) {
+                throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES);
+            }
+        }
+
         $response = new Response(new SwooleResponse());
 
         // Build a fresh Authorization per message. The connection-scoped instance is shared
@@ -1301,20 +1339,6 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
             checkForProjectUsage($project);
         }
 
-        /*
-         * Abuse Check
-         *
-         * Abuse limits are sending 32 times per minute and connection.
-         */
-        // Connection ids are only unique within a container, so the key carries the container too.
-        $isRateLimited = $container->get('timelimit')('project:{project},container:{container},connection:{connection}', 32, 60, function (TimeLimit $timeLimit) use ($connection, $containerId, $projectId): bool {
-            return $timeLimit->withParams(['{project}' => (string) $projectId, '{connection}' => (string) $connection, '{container}' => (string) $containerId])->check()->limited && System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'enabled';
-        });
-
-        if ($isRateLimited) {
-            throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES, 'Too many messages.');
-        }
-
         // Record realtime inbound bytes for this project
         // not making this a part of the dispatcher as we need to get the inbound bytes as well even if we dont enter the dispatcher
         if ($project !== null && !$project->isEmpty()) {
@@ -1340,6 +1364,7 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
         // expired credentials with a session's.
         if ($messageType !== 'authentication' && $realtime->isExpired($connection, \time())) {
             $responseCode = $unauthorized->getCode();
+            $realtime->markClosing($connection);
             $server->send([$connection], $unauthorizedPayloadJson);
             $server->close($connection, $unauthorized->getCode());
             $outboundBytes += \strlen($unauthorizedPayloadJson);
@@ -1410,8 +1435,14 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
 
         $message = $th->getMessage();
 
-        // sanitize 0 && 5xx errors
-        if (($code === 0 || $code >= 500) && System::getEnv('_APP_ENV', 'production') !== 'development') {
+        // sanitize 0 && 5xx errors; realtime errors carry WebSocket close codes (1003, 1008, 1013) meant for the client
+        $realtimeError = $th instanceof AppwriteException && \in_array($th->getType(), [
+            AppwriteException::REALTIME_MESSAGE_FORMAT_INVALID,
+            AppwriteException::REALTIME_POLICY_VIOLATION,
+            AppwriteException::REALTIME_TOO_MANY_MESSAGES,
+            AppwriteException::REALTIME_TOO_MANY_CONNECTIONS,
+        ], true);
+        if (($code === 0 || $code >= 500) && !$realtimeError && System::getEnv('_APP_ENV', 'production') !== 'development') {
             $message = 'Error: Server Error';
         }
 
@@ -1427,7 +1458,8 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
         $server->send([$connection], $responsePayloadJson);
         $outboundBytes += \strlen($responsePayloadJson);
 
-        if ($th->getCode() === 1008) {
+        if (\in_array($th->getCode(), [1008, 1013], true)) {
+            $realtime->markClosing($connection);
             $server->close($connection, $th->getCode());
         }
     } finally {

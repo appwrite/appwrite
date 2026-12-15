@@ -109,7 +109,9 @@ function formatRuntimeImageLabel(runtime: string | undefined) {
 
 export function View() {
   const t = useT()
-  const { projectId } = useParams({ strict: false })
+  const { projectId } = useParams({
+    from: '/_public/projects/$projectId/sites/',
+  })
   const navigate = useNavigate()
   const location = useLocation()
   const search = useSearch({ strict: false })
@@ -270,7 +272,7 @@ export function View() {
     const hasSortKey = 'sort' in params
     navigate({
       to: '/projects/$projectId/sites',
-      params: { projectId: projectId! },
+      params: { projectId },
       search: (prev: Record<string, unknown>) => {
         const built = buildListSearchParams({
           search: hasSearchKey ? params.search : (urlSearch ?? undefined),
@@ -382,8 +384,8 @@ export function View() {
     size: 'thumb' | 'card',
   ) => {
     const screenshotId = isDark
-      ? (site as unknown).deploymentScreenshotDark
-      : (site as unknown).deploymentScreenshotLight
+      ? site.deploymentScreenshotDark
+      : site.deploymentScreenshotLight
     if (!screenshotId || !projectId) return null
     const width =
       size === 'thumb' ? SITE_SCREENSHOT_THUMB_WIDTH : SITE_SCREENSHOT_CARD_WIDTH
@@ -479,7 +481,7 @@ export function View() {
     ],
     queryFn: () =>
       fetchProjectSites(
-        projectId!,
+        projectId,
         0,
         urlLimit,
         undefined,
@@ -640,11 +642,11 @@ export function View() {
     <EmptyState icon={Globe} isEmpty={false} hasFilters variant="card" />
   ) : (
     <SitesEmptyState
-      projectId={projectId!}
+      projectId={projectId}
       onCreate={() => {
         navigate({
           to: '/projects/$projectId/sites/create',
-          params: { projectId: projectId! },
+          params: { projectId },
         })
       }}
       createDisabled={isCreateDisabled}
@@ -672,7 +674,7 @@ export function View() {
         onCreate={() => {
           navigate({
             to: '/projects/$projectId/sites/create',
-            params: { projectId: projectId! },
+            params: { projectId },
           })
         }}
         createDisabled={isCreateDisabled}
@@ -712,7 +714,7 @@ export function View() {
             onReset={() => {
               navigate({
                 to: '/projects/$projectId/sites',
-                params: { projectId: projectId! },
+                params: { projectId },
                 search: { page: 1, limit: urlLimit },
                 replace: true,
               })
@@ -733,6 +735,7 @@ export function View() {
                 planId: organizationPlan?.$id,
               })}
               resourceName={t('sites')}
+              resourceNameSingular="site"
               orgId={project?.teamId}
               fullWidth={false}
             />
@@ -793,7 +796,7 @@ export function View() {
                       return (
                         <SiteContextMenu
                           key={siteData.$id}
-                          projectId={projectId!}
+                          projectId={projectId}
                           site={{ $id: siteData.$id, name: siteData.name }}
                         >
                           <TableRow
@@ -813,9 +816,9 @@ export function View() {
                                 return
                               }
                               navigate({
-                                to: '/projects/$projectId/sites/$siteId/',
+                                to: '/projects/$projectId/sites/$siteId',
                                 params: {
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 },
                               })
@@ -849,9 +852,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block group"
@@ -859,12 +862,7 @@ export function View() {
                                 <div className="flex items-center gap-3 min-w-0">
                                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                                     <FrameworkIcon
-                                      framework={
-                                        (siteData as unknown).buildFramework ||
-                                        (siteData as unknown)
-                                          .buildFrameworkId ||
-                                        (siteData as unknown).framework
-                                      }
+                                      framework={siteData.framework}
                                       size="sm"
                                     />
                                   </div>
@@ -886,9 +884,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block"
@@ -912,9 +910,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block text-end"
@@ -933,9 +931,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block text-end"
@@ -991,10 +989,7 @@ export function View() {
                   const runtimeImageLabel = formatRuntimeImageLabel(
                     siteData.buildRuntime,
                   )
-                  const siteFramework =
-                    (siteData as unknown).buildFramework ||
-                    (siteData as unknown).buildFrameworkId ||
-                    (siteData as unknown).framework
+                  const siteFramework = siteData.framework
                   const frameworkPreviewBadge = (
                     <div className="absolute bottom-1.5 start-1.5 z-10">
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/50 bg-background/95 shadow-sm backdrop-blur-sm">
@@ -1031,11 +1026,11 @@ export function View() {
                   return (
                     <SiteContextMenu
                       key={siteData.$id}
-                      projectId={projectId!}
+                      projectId={projectId}
                       site={{ $id: siteData.$id, name: siteData.name }}
                     >
                       <Link
-                        to="/projects/$projectId/sites/$siteId/"
+                        to="/projects/$projectId/sites/$siteId"
                         params={{ projectId, siteId: siteData.$id }}
                         className="block min-w-0 group"
                       >
@@ -1112,7 +1107,7 @@ export function View() {
                               <div className="flex min-w-0 flex-nowrap items-center gap-x-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                 {metadataItems.map((item, index) => (
                                   <Fragment key={index}>
-                                    {index > 0 && item.align !== 'right' ? (
+                                    {index > 0 ? (
                                       <span
                                         className="shrink-0 text-[10px] text-muted-foreground/40"
                                         aria-hidden
@@ -1120,12 +1115,7 @@ export function View() {
                                         ·
                                       </span>
                                     ) : null}
-                                    <div
-                                      className={cn(
-                                        'flex shrink-0 items-center gap-0.5',
-                                        item.align === 'right' && 'ms-auto',
-                                      )}
-                                    >
+                                    <div className="flex shrink-0 items-center gap-0.5">
                                       {item.label ? (
                                         <span className="text-[12px] text-muted-foreground/70">
                                           {item.label}

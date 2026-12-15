@@ -6,6 +6,7 @@
  */
 
 import { useState, useEffect, useMemo } from 'react'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,10 +27,12 @@ import { Loader2, Key, Tag, GitBranch } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { z } from 'zod'
 import {
   ID,
+  ProjectKeyScopes,
+  Runtime,
   TemplateReferenceType,
-  type Runtime,
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
@@ -59,6 +62,10 @@ import type { FunctionWizardVariable } from './RepositoryConfigView'
 import { useT } from '@/lib/i18n/translate'
 import { buildVcsAuthUrl, type VcsProviderId } from '@/lib/vcs/providers'
 import { validateVariables } from '@/lib/variables'
+import {
+  CreateReviewSwitch,
+  useCreateReview,
+} from '../../reviews/_components/CreateReviewSwitch'
 
 interface TemplateConfigViewProps {
   templateId: string
@@ -71,6 +78,7 @@ export function TemplateConfigView({
 }: TemplateConfigViewProps) {
   const t = useT()
   const { projectId } = useParams({ strict: false })
+  const environmentId = useActiveEnvironmentId(projectId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { formData, updateFormData, installations, generateDomain } =
@@ -100,6 +108,11 @@ export function TemplateConfigView({
   const [specification, setSpecification] = useState('')
   const [isDeploying, setIsDeploying] = useState(false)
   const [gitConnection, setGitConnection] = useState<'now' | 'later'>('later')
+  const review = useCreateReview(
+    projectId,
+    formData.installationId,
+    formData.providerRepositoryId,
+  )
 
   const connectRepoValue: ConnectRepositoryValue = useMemo(
     () => ({
@@ -155,6 +168,12 @@ export function TemplateConfigView({
       if (first?.slug) setSpecification(first.slug)
     }
   }, [specifications, specification])
+
+  // Event-driven templates, such as the alert ones, list no `any` permission and
+  // start private, so nobody can call them over HTTP with a forged payload.
+  useEffect(() => {
+    if (template) setIsPublic(template.permissions?.includes('any') ?? true)
+  }, [template])
 
   useEffect(() => {
     if (template) {
@@ -237,7 +256,8 @@ export function TemplateConfigView({
       toast.error(t('Template not loaded'))
       return
     }
-    if (!functionName || !runtime) {
+    const selectedRuntime = Object.values(Runtime).find((id) => id === runtime)
+    if (!functionName || !selectedRuntime) {
       toast.error(t('Please fill in function name and runtime'))
       return
     }
@@ -270,22 +290,22 @@ export function TemplateConfigView({
       return
     }
 
+    const scopes = z
+      .array(z.enum(ProjectKeyScopes))
+      .safeParse(template.scopes ?? [])
+    if (!scopes.success) {
+      toast.error(t('This template requires unsupported scopes.'))
+      return
+    }
+
     setIsDeploying(true)
     const projectSdk = sdk.forProject(projectId)
     const finalFunctionId = (functionId?.trim() || ID.unique()) as string
     const domainTrimmed = domain.toLowerCase().trim()
 
-    const selectedRuntimeObj = (template.runtimes ?? []).find(
-      (r) =>
-        (r as { name?: string }).name === runtime ||
-        (r as { key?: string }).key === runtime,
-    ) as
-      | {
-          entrypoint?: string
-          commands?: string
-          providerRootDirectory?: string
-        }
-      | undefined
+    const selectedRuntimeObj = template.runtimes.find(
+      (item) => item.name === selectedRuntime,
+    )
 
     const connectNow =
       gitConnection === 'now' &&
@@ -297,7 +317,7 @@ export function TemplateConfigView({
       await projectSdk.functions.create({
         functionId: finalFunctionId,
         name: functionName.trim(),
-        runtime: runtime as Runtime,
+        runtime: selectedRuntime,
         execute: isPublic ? ['any'] : [],
         events: template.events?.length ? template.events : undefined,
         schedule: template.cron || undefined,
@@ -305,7 +325,7 @@ export function TemplateConfigView({
         enabled: true,
         entrypoint: selectedRuntimeObj?.entrypoint,
         commands: selectedRuntimeObj?.commands,
-        scopes: template.scopes?.length ? template.scopes : undefined,
+        scopes: scopes.data.length ? scopes.data : undefined,
         ...(connectNow
           ? {
               installationId: formData.installationId,
@@ -322,6 +342,10 @@ export function TemplateConfigView({
         buildSpecification: specification || undefined,
       })
       created = true
+
+      if (connectNow) {
+        await review.apply()
+      }
 
       await projectSdk.proxy.createFunctionRule({
         domain: domainTrimmed,
@@ -642,7 +666,7 @@ export function TemplateConfigView({
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-template-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}
@@ -659,58 +683,65 @@ export function TemplateConfigView({
       />
 
       {/* Git connection section – same as site template wizard */}
-      <RadioGroup
-        value={gitConnection}
-        onValueChange={(value) => setGitConnection(value as 'now' | 'later')}
-        className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6"
-      >
-        <Label
-          htmlFor="git-now"
-          className={cn(
-            'relative flex items-start cursor-pointer rounded-xl border p-5 transition-all',
-            gitConnection === 'now'
-              ? 'border-foreground bg-card/80'
-              : 'border-border bg-card/50 hover:border-border/80 hover:bg-card/60',
-          )}
+      {/* Git installations cannot be connected from inside an environment */}
+      {!environmentId && (
+        <RadioGroup
+          value={gitConnection}
+          onValueChange={(value) => setGitConnection(value as 'now' | 'later')}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6"
         >
-          <RadioGroupItem value="now" id="git-now" className="mt-1 shrink-0" />
-          <div className="ms-3 flex-1">
-            <span className="text-[14px] font-medium text-foreground">
-              {t('Connect your repository')}
-            </span>
-            <p className="mt-1.5 text-[12px] text-muted-foreground leading-relaxed">
-              {t(
-                'Clone this template into a new Git repository or link it to an existing one.',
-              )}
-            </p>
-          </div>
-        </Label>
-        <Label
-          htmlFor="git-later"
-          className={cn(
-            'relative flex items-start cursor-pointer rounded-xl border p-5 transition-all',
-            gitConnection === 'later'
-              ? 'border-foreground bg-card/80'
-              : 'border-border bg-card/50 hover:border-border/80 hover:bg-card/60',
-          )}
-        >
-          <RadioGroupItem
-            value="later"
-            id="git-later"
-            className="mt-1 shrink-0"
-          />
-          <div className="ms-3 flex-1">
-            <span className="text-[14px] font-medium text-foreground">
-              {t('Connect later')}
-            </span>
-            <p className="mt-1.5 text-[12px] text-muted-foreground leading-relaxed">
-              {t(
-                'Deploy now and connect your version control later via CLI or Git integration in your function settings.',
-              )}
-            </p>
-          </div>
-        </Label>
-      </RadioGroup>
+          <Label
+            htmlFor="git-now"
+            className={cn(
+              'relative flex items-start cursor-pointer rounded-xl border p-5 transition-all',
+              gitConnection === 'now'
+                ? 'border-foreground bg-card/80'
+                : 'border-border bg-card/50 hover:border-border/80 hover:bg-card/60',
+            )}
+          >
+            <RadioGroupItem
+              value="now"
+              id="git-now"
+              className="mt-1 shrink-0"
+            />
+            <div className="ms-3 flex-1">
+              <span className="text-[14px] font-medium text-foreground">
+                {t('Connect your repository')}
+              </span>
+              <p className="mt-1.5 text-[12px] text-muted-foreground leading-relaxed">
+                {t(
+                  'Clone this template into a new Git repository or link it to an existing one.',
+                )}
+              </p>
+            </div>
+          </Label>
+          <Label
+            htmlFor="git-later"
+            className={cn(
+              'relative flex items-start cursor-pointer rounded-xl border p-5 transition-all',
+              gitConnection === 'later'
+                ? 'border-foreground bg-card/80'
+                : 'border-border bg-card/50 hover:border-border/80 hover:bg-card/60',
+            )}
+          >
+            <RadioGroupItem
+              value="later"
+              id="git-later"
+              className="mt-1 shrink-0"
+            />
+            <div className="ms-3 flex-1">
+              <span className="text-[14px] font-medium text-foreground">
+                {t('Connect later')}
+              </span>
+              <p className="mt-1.5 text-[12px] text-muted-foreground leading-relaxed">
+                {t(
+                  'Deploy now and connect your version control later via CLI or Git integration in your function settings.',
+                )}
+              </p>
+            </div>
+          </Label>
+        </RadioGroup>
+      )}
 
       {gitConnection === 'now' && (
         <ConnectRepositorySection
@@ -749,7 +780,9 @@ export function TemplateConfigView({
             'Create and deploy a Function with a connected git repository.',
           )}
           className="mb-6"
-        />
+        >
+          <CreateReviewSwitch review={review} />
+        </ConnectRepositorySection>
       )}
 
       {/* Environment variables – template vars or shared card */}
@@ -805,8 +838,7 @@ export function TemplateConfigView({
                     setVariables(newVars)
                   }}
                   placeholder={
-                    templateVar?.placeholder ||
-                    `${t('Enter')} ${variable.key}`
+                    templateVar?.placeholder || `${t('Enter')} ${variable.key}`
                   }
                   type={variable.secret ? 'password' : 'text'}
                   className="h-9 text-[13px] font-mono"

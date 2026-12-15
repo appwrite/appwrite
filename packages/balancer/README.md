@@ -8,7 +8,7 @@
 
 Utopia Balancer library is simple and lite library for balancing choices between multiple options. This library is aiming to be as simple and easy to learn and use. This library is maintained by the [Appwrite team](https://appwrite.io).
 
-Although this library is part of the [Utopia Framework](https://github.com/utopia-php/framework) project it is dependency free and can be used as standalone with any other PHP project or framework.
+Although this library is part of the [Utopia Framework](https://github.com/utopia-php/framework) project, it can be used as standalone with any other PHP project or framework that loads the `utopia` extension — see [System Requirements](#system-requirements).
 
 ## Getting Started
 
@@ -190,7 +190,11 @@ $option = $group->run() ?? new Option([]);
 
 ## System Requirements
 
-Utopia Framework requires PHP 8.0 or later. We recommend using the latest PHP version whenever possible.
+Utopia Balancer requires PHP 8.5 or later and the `utopia` extension (`ext-utopia`, built from
+[`crates/extension`](https://github.com/appwrite/appwrite/tree/main/crates/extension) in
+appwrite/appwrite). Every class of `Utopia\Balancer` comes from the extension; this package holds
+their signatures for static analysis and editors (`stubs/`) and the tests. 0.4.x is the last
+release with the classes in PHP.
 
 ## Copyright and license
 

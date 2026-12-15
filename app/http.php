@@ -6,7 +6,6 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Geo\Geo;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Constant;
@@ -51,13 +50,8 @@ $certifiedDomains = new Table(100_000);
 $certifiedDomains->column('value', Table::TYPE_INT, 1);
 $certifiedDomains->create();
 
-$geoRecords = new Table(Geo::CACHE_SIZE);
-$geoRecords->column('value', Table::TYPE_STRING, Geo::CACHE_VALUE_SIZE);
-$geoRecords->create();
-
 global $container;
 $container->set('certifiedDomains', fn () => $certifiedDomains);
-$container->set('geoRecords', fn () => $geoRecords);
 $container->set('pools', function ($register) {
     return $register->get('pools');
 }, ['register']);
@@ -402,6 +396,35 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
                 }
 
                 Console::warning("  └── Execution schema setup failed. Retrying ({$attempts})...");
+                sleep($sleep);
+            }
+        }
+
+        Span::current()?->finish();
+
+        /** @var \Appwrite\Logs\Logs $logs */
+        $logs = $container->get('logs');
+
+        Span::init('logs.setup');
+
+        $max = 15;
+        $sleep = 2;
+        $attempts = 0;
+
+        while (true) {
+            try {
+                $attempts++;
+                $logs->getAdapter()->setup();
+                Console::success('[Setup] - Log schema is ready');
+                break;
+            } catch (\Throwable $e) {
+                if ($attempts >= $max) {
+                    Span::add('logs.ready', false);
+                    Console::warning('[Setup] - Skip: log schema is not ready: ' . $e->getMessage());
+                    break;
+                }
+
+                Console::warning("  └── Log schema setup failed. Retrying ({$attempts})...");
                 sleep($sleep);
             }
         }

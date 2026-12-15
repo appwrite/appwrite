@@ -6,6 +6,7 @@ use Ahc\Jwt\JWT;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\MFA\Type;
+use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Event;
@@ -15,9 +16,11 @@ use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Utopia\Auth\Proof;
 use Utopia\Auth\Proofs\Code as ProofsCode;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
 use Utopia\Auth\Proofs\Token as ProofsToken;
@@ -36,16 +39,166 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Emails\Email;
 use Utopia\Locale\Locale;
+use Utopia\System\System;
 
 abstract class Base extends Action
 {
+    /**
+     * Where an OAuth2 provider sends the person back once they signed in there:
+     * getOAuth2CallbackPath() on the host the request came to. The start of a flow
+     * and its end must hand the provider the same URL, or it refuses the token
+     * exchange, so both read it from here.
+     */
+    protected function getOAuth2Callback(string $provider, Document $project, Request $request): string
+    {
+        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $port = $request->getPort();
+        $callbackBase = $protocol . '://' . $request->getHostname();
+        // An empty port means the host named none, so the scheme's default applies
+        if ($port !== '' && $port !== ($protocol === 'https' ? '443' : '80')) {
+            $callbackBase .= ':' . $port;
+        }
+
+        return $callbackBase . $this->getOAuth2CallbackPath($provider, $project);
+    }
+
+    /**
+     * The route an OAuth2 provider sends the person back to. A flow that lands on
+     * a route of its own overrides it, in the actions that route runs.
+     */
+    protected function getOAuth2CallbackPath(string $provider, Document $project): string
+    {
+        if ($project instanceof Project) {
+            return $project->getOAuth2CallbackPath($provider);
+        }
+
+        return '/v1/account/sessions/oauth2/callback/' . $provider . '/' . $project->getId();
+    }
+
+    /**
+     * What is known about the OAuth2 provider $provider: the `class` that talks to
+     * it and its `name`, as the `oAuthProviders` config lists them. Empty for a
+     * provider the config does not list. A flow whose provider is not in that
+     * config overrides it and brings routes of its own: the stock routes accept
+     * only the providers the config lists.
+     *
+     * @return array<string, mixed>
+     */
+    protected function getOAuth2Provider(string $provider): array
+    {
+        return Config::getParam('oAuthProviders', [])[$provider] ?? [];
+    }
+
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
     protected const OAUTH_DEFAULT_FAILURE = '/auth/oauth2/failure';
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
+    /**
+     * The account behind the token stored under $tokenId, when $secret matches that token. Only that token counts, so
+     * an ID is worth one code and the route's per-ID limit caps guesses per code, as it did per account before.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyFiledToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        $token = $authorization->skip(fn () => $dbForProject->getDocument('tokens', $tokenId));
+        // An account is read even for an unknown ID, so a dead ID answers in the time a live one takes
+        /** @var User $owner */
+        $owner = $authorization->skip(fn () => $dbForProject->getDocument('users', $token->getAttribute('userId', $tokenId)));
+
+        foreach ($proofs as $proof) {
+            $verified = $owner->isEmpty() ? false : $owner->tokenVerify($type, $secret, $proof);
+            if ($verified && $verified->getId() === $token->getId()) {
+                return [$owner, $verified];
+            }
+        }
+
+        return [$owner, false];
+    }
+
+    /**
+     * The token $tokenId names, or a token of the account it names: clients that predate tokenId send the account's ID
+     * that magic URL and OAuth2 redirects and server-created tokens gave them.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        [$owner, $verified] = $this->verifyFiledToken($tokenId, $secret, $type, $proofs, $dbForProject, $authorization);
+        if ($verified) {
+            return [$owner, $verified];
+        }
+
+        /** @var User $account */
+        $account = $authorization->skip(fn () => $dbForProject->getDocument('users', $tokenId));
+
+        foreach ($proofs as $proof) {
+            $verified = $account->isEmpty() ? false : $account->tokenVerify($type, $secret, $proof);
+            if ($verified) {
+                return [$account, $verified];
+            }
+        }
+
+        return [$account, false];
+    }
+
+    /**
+     * The challenge a QR token is stored as, empty when $tokenId names none. The ID may name any other challenge, which
+     * is no QR token. It belongs to no user until it is approved, so it is read past its permissions.
+     */
+    protected function getQRToken(string $tokenId, Database $dbForProject, Authorization $authorization, bool $forUpdate = false): Document
+    {
+        $challenge = $authorization->skip(fn () => $dbForProject->getDocument('challenges', $tokenId, forUpdate: $forUpdate));
+
+        return $challenge->getAttribute('type') === CHALLENGE_TYPE_QR ? $challenge : new Document();
+    }
+
+    /**
+     * What the API shows of a QR token: never its secret, and the device asking to be signed in by name.
+     */
+    protected function getQRTokenOutput(Document $token, Locale $locale): Document
+    {
+        $qr = $token->getAttribute('qr', []);
+        $detector = new Detector($qr['userAgent'] ?? '');
+
+        return new Document(\array_merge(
+            [
+                '$id' => $token->getId(),
+                '$createdAt' => $token->getCreatedAt(),
+                'url' => $qr['url'] ?? '',
+                'phrase' => $qr['phrase'] ?? '',
+                'status' => $this->getQRTokenStatus($token),
+                'expire' => $token->getAttribute('expire'),
+                'ip' => $qr['ip'] ?? '',
+                'countryCode' => $qr['countryCode'] ?? '',
+                'countryName' => $locale->getText('countries.' . ($qr['countryCode'] ?? ''), $locale->getText('locale.country.unknown')),
+            ],
+            $detector->getOS(),
+            $detector->getClient(),
+            $detector->getDevice()
+        ));
+    }
+
+    /**
+     * The status a QR token reads as. Nothing stores `expired`: a token still pending past its expiry reads as expired,
+     * and a decision made in time stays the decision.
+     */
+    protected function getQRTokenStatus(Document $token): string
+    {
+        $status = $token->getAttribute('qr', [])['status'] ?? QR_TOKEN_STATUS_PENDING;
+        if ($status === QR_TOKEN_STATUS_PENDING && DateTime::formatTz($token->getAttribute('expire')) < DateTime::formatTz(DateTime::now())) {
+            return QR_TOKEN_STATUS_EXPIRED;
+        }
+
+        return $status;
+    }
+
+    protected function createSession(string $tokenId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
+        $oauthIdentity = null;
         try {
             $payload = EncryptionKey::decode($secret, maxAge: 60);
 
@@ -54,20 +207,13 @@ abstract class Base extends Action
             }
 
             $oauthProvider = $payload['provider'];
+            $oauthIdentity = $payload['identity'] ?? null;
             $secret = $payload['secret'];
         } catch (\Ahc\Jwt\JWTException) {
             // Not a JWT — use secret as-is (non-OAuth flows)
         }
 
-        /** @var User $userFromRequest */
-        $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
-
-        if ($userFromRequest->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
-        }
-
-        $verifiedToken = $userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode);
+        [$userFromRequest, $verifiedToken] = $this->verifyToken($tokenId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
 
         if (!$verifiedToken) {
             // Could mean invalid/expired JWT, or expired secret
@@ -92,6 +238,7 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => Type::PHONE,
             TOKEN_TYPE_GENERIC => 'token',
             TOKEN_TYPE_PASSKEY => Type::PASSKEY,
+            TOKEN_TYPE_QR => 'qr',
             default => throw new Exception(Exception::USER_INVALID_TOKEN)
         });
 
@@ -100,17 +247,25 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => SESSION_PROVIDER_PHONE,
             TOKEN_TYPE_OAUTH2 => $oauthProvider,
             TOKEN_TYPE_PASSKEY => SESSION_PROVIDER_PASSKEY,
+            TOKEN_TYPE_QR => SESSION_PROVIDER_QR,
             default => SESSION_PROVIDER_TOKEN,
         };
+
+        // An account can hold several identities with one provider, and the token names the one that signed in:
+        // the session is that identity's and no other's. A token issued before it named one falls back to any of them
+        $identityQueries = [
+            Query::equal('userInternalId', [$user->getSequence()]),
+            Query::equal('provider', [$oauthProvider]),
+        ];
+        if (\is_string($oauthIdentity) && $oauthIdentity !== '') {
+            $identityQueries[] = Query::equal('$id', [$oauthIdentity]);
+        }
 
         // For OAuth2 tokens, carry the provider credentials from the identity onto the session,
         // mirroring the cookie-based createOAuth2Session flow.
         $providerCredentials = [];
         if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_OAUTH2) {
-            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', [
-                Query::equal('userInternalId', [$user->getSequence()]),
-                Query::equal('provider', [$oauthProvider]),
-            ]));
+            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', $identityQueries));
 
             if (!$identity->isEmpty()) {
                 $providerCredentials = [
@@ -122,7 +277,7 @@ abstract class Base extends Action
             }
         }
 
-        $geoRecord = $geo->get($request->getIP());
+        $geoRecord = $geo->get($request->getClientIP());
         $session = new Document(array_merge(
             [
                 '$id' => Id::unique(),
@@ -134,7 +289,7 @@ abstract class Base extends Action
                 'provider' => $provider,
                 'secret' => $proofForToken->hash($sessionSecret), // One way hash encryption to protect DB leak
                 'userAgent' => $request->getUserAgent('UNKNOWN'),
-                'ip' => $request->getIP(),
+                'ip' => $request->getClientIP(),
                 'factors' => [$factor],
                 'countryCode' => \strtolower($geoRecord->getCountryCode()),
                 'continentCode' => $geoRecord->getContinentCode() === '--' ? null : $geoRecord->getContinentCode(),
@@ -158,10 +313,7 @@ abstract class Base extends Action
         ));
 
         if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_OAUTH2) {
-            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', [
-                Query::equal('provider', [$oauthProvider]),
-                Query::equal('userInternalId', [$user->getSequence()]),
-            ]));
+            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', $identityQueries));
 
             if ($identity->isEmpty()) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);
@@ -182,6 +334,16 @@ abstract class Base extends Action
                 ->setAttribute('mfaUpdatedAt', DateTime::now());
         }
 
+        // The device that approved holds the second factor already, so the user is not asked for it again. Nothing was
+        // verified on this device, so mfaUpdatedAt stays empty and changing MFA settings here still needs a challenge
+        if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_QR) {
+            $qrToken = $this->getQRToken($verifiedToken->getId(), $dbForProject, $authorization);
+
+            if ($qrToken->getAttribute('qr', [])['mfa'] ?? false) {
+                $session->setAttribute('factors', [$factor, 'mfa']);
+            }
+        }
+
         $authorization->addRole(Role::user($user->getId())->toString());
 
         // Magic URL and email OTP prove the email, a phone OTP proves the phone
@@ -195,8 +357,10 @@ abstract class Base extends Action
         // gets a session, and a failed insert rolls the claim back so the token can be retried. The user row lock
         // orders this against an address change, which deletes the token and resets the verification it proves
         $claimed = false;
-        $session = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $session, $user, $verification, $project, &$claimed, $mqtt) {
+        $emailVerified = false;
+        $session = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $session, $user, $verification, $project, &$claimed, &$emailVerified, $mqtt) {
             $claimed = false; // A retried attempt starts over
+            $emailVerified = false;
             /** @var User $locked */
             $locked = $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
 
@@ -222,6 +386,7 @@ abstract class Base extends Action
                 ]));
 
             if ($verification !== null && !$guarded) {
+                $emailVerified = $verification === 'emailVerification' && !$locked->getAttribute('emailVerification', false);
                 $dbForProject->updateDocument('users', $user->getId(), new Document([$verification => true]));
                 $user->setAttribute($verification, true);
             }
@@ -245,6 +410,10 @@ abstract class Base extends Action
                 ->setEvent('users.[userId].sessions.delete')
                 ->setParam('userId', $user->getId())
                 ->trigger();
+        }
+
+        if ($emailVerified) {
+            $bus->dispatch(new EmailVerified(user: $user->getArrayCopy(), project: $project->getArrayCopy()));
         }
 
         $bus->dispatch(new SessionCreated(
@@ -296,24 +465,40 @@ abstract class Base extends Action
         $response->dynamic($session, Response::MODEL_SESSION);
     }
 
+    /**
+     * An external sign-in that reaches an account only through its email address, rather than through an identity
+     * already linked to it, proves control of that mailbox and nothing more. The session it creates carries the oauth2
+     * factor, which stands in for a second factor, and the identity it links keeps signing in the same way, so an
+     * account that requires a second factor is not adopted like this. Its owner signs in with that factor and connects
+     * the provider from the signed-in session. An edition whose sign-in issues only a first factor, and so still goes
+     * through the MFA challenge, can override this to allow adoption for that provider.
+     */
+    protected function canAdoptByEmail(User $user, string $provider): bool
+    {
+        return $user->getMinimumFactors() < 2;
+    }
+
 
     /**
      * Resolve the ID token to a user: an existing identity wins, then a
      * verified-email match adopts the account, otherwise a new user is
      * created. Mutates `$user` in place. Shared by every external identity sign-in; mirrors the browser OAuth2 flow.
      *
-     * @return array{?Document, ?Document} the user and email target created by
-     *     this request, if any, so they can be rolled back later
+     * @return array{?Document, ?Document, ?Document} the user and email target created by
+     *     this request, if any, so they can be rolled back later, and the identity an existing
+     *     user was resolved through, which must still exist when the sign-in is persisted
      */
-    protected function resolveUser(User $user, string $provider, string $sub, string $providerEmail, bool $isVerified, string $name, Database $dbForProject, Document $project, array $plan, ProofsPassword $proofForPassword, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime): array
+    protected function resolveUser(User $user, string $provider, string $sub, string $providerEmail, bool $isVerified, string $name, Database $dbForProject, Document $project, array $plan, ProofsPassword $proofForPassword, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, Bus $bus): array
     {
         $identity = $dbForProject->findOne('identities', [
             Query::equal('provider', [$provider]),
             Query::equal('providerUid', [$sub]),
         ]);
 
+        $ground = null;
         if (!$identity->isEmpty()) {
             $user->setAttributes($dbForProject->getDocument('users', $identity->getAttribute('userId'))->getArrayCopy());
+            $ground = $identity;
         }
 
         $email = $providerEmail;
@@ -340,27 +525,43 @@ abstract class Base extends Action
                     throw new Exception(Exception::GENERAL_BAD_REQUEST);
                 }
                 $user->setAttributes($userWithEmail->getArrayCopy());
-                if (!$user->getAttribute('emailVerification', false)) {
-                    $authorization->skip(fn () => User::revokeCredentials($dbForProject, $user, $project, mqtt: $mqtt));
-                    $dbForProject->purgeCachedDocument('users', $user->getId());
-
-                    try {
-                        $mqtt->revoke($project->getId(), $user->getId());
-                    } catch (\Throwable $error) {
-                        Console::error('Failed to revoke MQTT connections: ' . $error->getMessage());
-                    }
-
-                    // Sent before the request's own event, which would otherwise reach the registrant with the claimant's data
-                    (clone $queueForRealtime)
-                        ->reset()
-                        ->setProject($project)
-                        ->setEvent('users.[userId].sessions.delete')
-                        ->setParam('userId', $user->getId())
-                        ->trigger();
-                }
                 // The provider verified this address, or its canonical form on the same domain
                 if ((new Email($user->getAttribute('email')))->getDomain() === (new Email($providerEmail))->getDomain()) {
-                    $user->setAttribute('emailVerification', true);
+                    // Proving an unverified address claims the account, so whoever registered it keeps no other way in.
+                    // The claim takes the user row lock, so of two concurrent claims only the first revokes, and a
+                    // request that re-checks the account under the same lock finds it already claimed
+                    $address = $user->getAttribute('email');
+                    $claimed = $authorization->skip(fn () => User::claim($dbForProject, $user, $project, mqtt: $mqtt));
+
+                    if ($user->getAttribute('email') !== $address) {
+                        throw new Exception(Exception::GENERAL_BAD_REQUEST);
+                    }
+
+                    if ($claimed) {
+                        $dbForProject->purgeCachedDocument('users', $user->getId());
+
+                        // The claim is what verified the address, before the caller reads the stored row
+                        $bus->dispatch(new EmailVerified(user: $user->getArrayCopy(), project: $project->getArrayCopy()));
+
+                        try {
+                            $mqtt->revoke($project->getId(), $user->getId());
+                        } catch (\Throwable $error) {
+                            Console::error('Failed to revoke MQTT connections: ' . $error->getMessage());
+                        }
+
+                        // Sent before the request's own event, which would otherwise reach the registrant with the claimant's data
+                        (clone $queueForRealtime)
+                            ->reset()
+                            ->setProject($project)
+                            ->setEvent('users.[userId].sessions.delete')
+                            ->setParam('userId', $user->getId())
+                            ->trigger();
+                    }
+                }
+                // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                // revoked, so only an account whose address was already proven is refused here
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
                 }
             }
         }
@@ -375,11 +576,15 @@ abstract class Base extends Action
                     throw new Exception(Exception::GENERAL_BAD_REQUEST);
                 }
                 $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
+                $ground = $identityWithMatchingEmail;
             }
         }
 
         if (!$user->isEmpty()) {
-            return [null, null];
+            return [null, null, $ground];
         }
 
         // Last option -> create the user
@@ -444,7 +649,7 @@ abstract class Base extends Action
                 ]));
             }
 
-            return [$userDoc, $newTarget];
+            return [$userDoc, $newTarget, null];
         } catch (Duplicate) {
             throw new Exception(Exception::USER_ALREADY_EXISTS);
         }
@@ -460,58 +665,88 @@ abstract class Base extends Action
      */
     protected function upsertIdentity(User $user, string $provider, string $sub, string $providerEmail, array $attributes, array $changes, Database $dbForProject, Authorization $authorization, ?Document $newUser, ?Document $newTarget): void
     {
+        $conflict = null;
+
+        try {
+            $this->writeIdentity($user, $provider, $sub, $providerEmail, $attributes, $changes, $dbForProject, $conflict);
+        } catch (Duplicate) {
+            // The (provider, providerUid) unique index guards the same identity being connected to two users
+            $conflict = Exception::USER_ALREADY_EXISTS;
+        }
+
+        if ($conflict !== null) {
+            $this->dropNewUser($dbForProject, $authorization, $newUser, $newTarget);
+            throw new Exception($conflict);
+        }
+    }
+
+    /**
+     * The write behind upsertIdentity(), for a caller that persists the sign-in in a transaction of its own and
+     * cleans up after a conflict once that has rolled back. Returns the identity it linked, or null when it
+     * refreshed the one that exists or the link did not hold, in which case `$conflict` names the error to fail
+     * with. A link made inside a transaction is confirmed with User::confirmIdentity() after the commit.
+     *
+     * @param array<string, mixed> $attributes Provider-specific attributes stored with a new identity
+     * @param array<string, mixed> $changes Attributes refreshed on an existing identity
+     * @throws Duplicate when (provider, sub) is already linked to another user
+     */
+    protected function writeIdentity(Document $user, string $provider, string $sub, string $providerEmail, array $attributes, array $changes, Database $dbForProject, ?string &$conflict): ?Document
+    {
+        $conflict = null;
+
         $identity = $dbForProject->findOne('identities', [
             Query::equal('userInternalId', [$user->getSequence()]),
             Query::equal('provider', [$provider]),
             Query::equal('providerUid', [$sub]),
         ]);
 
-        if ($identity->isEmpty()) {
-            // Before creating the identity, check if the email is already associated with another user
-            if (!empty($providerEmail)) {
-                $identitiesWithMatchingEmail = $dbForProject->find('identities', [
-                    Query::equal('providerEmail', [$providerEmail]),
-                    Query::notEqual('userInternalId', $user->getSequence()),
-                ]);
-                if (!empty($identitiesWithMatchingEmail)) {
-                    throw new Exception(Exception::GENERAL_BAD_REQUEST);
-                    /** Return a generic bad request to prevent exposing existing accounts */
-                }
+        if (!$identity->isEmpty()) {
+            if ($changes !== []) {
+                $dbForProject->updateDocument('identities', $identity->getId(), new Document($changes));
             }
 
-            try {
-                $dbForProject->createDocument('identities', new Document(\array_merge([
-                    '$id' => Id::unique(),
-                    '$permissions' => [
-                        Permission::read(Role::any()),
-                        Permission::update(Role::user($user->getId())),
-                        Permission::delete(Role::user($user->getId())),
-                    ],
-                    'userInternalId' => $user->getSequence(),
-                    'userId' => $user->getId(),
-                    'provider' => $provider,
-                    'providerUid' => $sub,
-                    'providerEmail' => $providerEmail,
-                ], $attributes)));
-            } catch (Duplicate) {
-                // The (provider, providerUid) unique index guards the same identity being connected to two users.
-                // A request that lost the race must not leave behind the user it just created.
-                if ($newUser !== null) {
-                    $authorization->skip(function () use ($dbForProject, $newUser, $newTarget) {
-                        if ($newTarget !== null) {
-                            $dbForProject->deleteDocument('targets', $newTarget->getId());
-                        }
-                        $dbForProject->deleteDocument('users', $newUser->getId());
-                    });
-                }
-                throw new Exception(Exception::USER_ALREADY_EXISTS);
-            }
+            return null;
+        }
+
+        $identity = new Document(\array_merge([
+            '$id' => Id::unique(),
+            '$permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::user($user->getId())),
+                Permission::delete(Role::user($user->getId())),
+            ],
+            'userInternalId' => $user->getSequence(),
+            'userId' => $user->getId(),
+            'provider' => $provider,
+            'providerUid' => $sub,
+            'providerEmail' => $providerEmail,
+        ], $attributes));
+
+        if (!User::linkIdentity($dbForProject, $identity)) {
+            /** Return a generic bad request to prevent exposing existing accounts */
+            $conflict = Exception::GENERAL_BAD_REQUEST;
+
+            return null;
+        }
+
+        return $identity;
+    }
+
+    /**
+     * Delete the user and email target a sign-in created, when what it went on to link did not hold.
+     */
+    protected function dropNewUser(Database $dbForProject, Authorization $authorization, ?Document $newUser, ?Document $newTarget): void
+    {
+        if ($newUser === null) {
             return;
         }
 
-        if ($changes !== []) {
-            $dbForProject->updateDocument('identities', $identity->getId(), new Document($changes));
-        }
+        $authorization->skip(function () use ($dbForProject, $newUser, $newTarget) {
+            if ($newTarget !== null) {
+                $dbForProject->deleteDocument('targets', $newTarget->getId());
+            }
+            $dbForProject->deleteDocument('users', $newUser->getId());
+        });
     }
 
     /**

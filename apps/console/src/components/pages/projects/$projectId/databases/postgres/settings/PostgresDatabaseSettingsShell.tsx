@@ -4,6 +4,10 @@ import { SettingsLayoutShell } from '@/components/global/shared/settings-search/
 import { POSTGRES_DATABASE_SETTINGS_CARD_INDEX } from '@/lib/settings-search/postgres-database-settings-cards'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
+import { DEDICATED_DB_SAFEGUARD_SETTINGS_SECTION } from '@/lib/databases/dedicated-database-safeguards'
+import { usePostgresDatabase } from '@/lib/react-query/hooks'
+import { DedicatedDatabaseSafeguardWarningIcon } from '../../_components/DedicatedDatabaseSafeguardWarningIcon'
+import { useDedicatedDatabaseSafeguards } from '../../_components/useDedicatedDatabaseSafeguards'
 import {
   POSTGRES_DATABASE_SETTINGS_NAV,
   type PostgresDatabaseSettingsNavItem,
@@ -76,6 +80,13 @@ export function PostgresDatabaseSettingsShell() {
   const { projectId, databaseId } = useParams({ strict: false })
   const { features } = useConsoleProfile()
   const activeSection = useActiveSettingsSection(location.pathname)
+  const { database } = usePostgresDatabase(projectId!, databaseId!)
+  const { gaps } = useDedicatedDatabaseSafeguards({
+    projectId: projectId!,
+    databaseId: databaseId!,
+    database,
+    engine: 'postgresql',
+  })
 
   const navItems = useMemo(
     () =>
@@ -97,8 +108,16 @@ export function PostgresDatabaseSettingsShell() {
         keywords: item.keywords,
         to: toForItem(item.pathSuffix),
         params,
+        // Replication and PITR carry the banner's warning while they are off.
+        endAdornment: (
+          <DedicatedDatabaseSafeguardWarningIcon
+            gaps={gaps.filter(
+              (gap) => DEDICATED_DB_SAFEGUARD_SETTINGS_SECTION[gap] === item.id,
+            )}
+          />
+        ),
       })),
-    [navItems, projectId, databaseId, t],
+    [navItems, projectId, databaseId, t, gaps],
   )
 
   return (

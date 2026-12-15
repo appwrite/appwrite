@@ -1,3 +1,7 @@
+import {
+  getMessageData,
+  getMessagePreview,
+} from '@/lib/messaging/message-preview'
 import { useState, useMemo, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { useParams, useNavigate, useLocation } from '@tanstack/react-router'
@@ -80,6 +84,18 @@ function parseIdArray(value: unknown): string[] {
   )
 }
 
+/** Push image: API returns `{ bucketId, fileId, url }`; older messages may hold a `bucketId:fileId` string. */
+function parseMessagingPushImage(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object') {
+    const { bucketId, fileId } = value as Record<string, unknown>
+    if (typeof bucketId === 'string' && typeof fileId === 'string') {
+      return `${bucketId}:${fileId}`
+    }
+  }
+  return ''
+}
+
 /** Email attachments: API may return `bucketId:fileId` strings or `{ bucketId, fileId }` objects. */
 function parseMessagingEmailAttachments(value: unknown): string[] {
   if (value == null) return []
@@ -120,6 +136,7 @@ import {
 import { MessagingTargetsModal } from '../_components/MessagingTargetsModal'
 import { MessagingRecipientUsersModal } from '../_components/MessagingRecipientUsersModal'
 import { EmailAttachmentRow } from '../_components/EmailAttachmentRow'
+import { MessageOverview } from '../_components/MessageOverview'
 import {
   Select,
   SelectContent,
@@ -228,6 +245,8 @@ export function View({
     isLoading: messageLoading,
     refetch: refetchMessage,
   } = useMessage(projectId, messageId, initialMessage)
+
+  const payload = useMemo(() => message && getMessageData(message), [message])
 
   const { buckets } = useProjectBuckets(projectId ?? null, 0, 100, '')
 
@@ -393,54 +412,38 @@ export function View({
 
   // Initialize form state when opening a different message or when server payload changes
   useEffect(() => {
-    if (!message) return
+    if (!message || !payload) return
 
     if (message.providerType === 'email') {
-      setEmailSubject(message.data?.subject || '')
-      setEmailContent(message.data?.content || '')
-      setEmailHtml(message.data?.html || false)
-      const raw = message.data as Record<string, unknown>
-      setCcTargetIds(new Set(parseIdArray(raw?.cc)))
-      setBccTargetIds(new Set(parseIdArray(raw?.bcc)))
-      setAttachmentCompoundIds(parseMessagingEmailAttachments(raw?.attachments))
+      setEmailSubject(payload.subject)
+      setEmailContent(payload.content)
+      setEmailHtml(payload.html)
+      setCcTargetIds(new Set(parseIdArray(payload.cc)))
+      setBccTargetIds(new Set(parseIdArray(payload.bcc)))
+      setAttachmentCompoundIds(
+        parseMessagingEmailAttachments(payload.attachments),
+      )
     } else if (message.providerType === 'sms') {
-      setSmsContent(message.data?.content || '')
+      setSmsContent(payload.content)
     } else if (message.providerType === 'push') {
-      setPushTitle(message.data?.title || '')
-      setPushBody(message.data?.body || '')
-      const d = message.data as Record<string, unknown>
-      setPushAction(typeof d?.action === 'string' ? d.action : '')
-      setPushIcon(typeof d?.icon === 'string' ? d.icon : '')
-      setPushSound(typeof d?.sound === 'string' ? d.sound : '')
-      setPushColor(typeof d?.color === 'string' ? d.color : '')
-      setPushTag(typeof d?.tag === 'string' ? d.tag : '')
-      setPushBadge(
-        typeof d?.badge === 'number'
-          ? String(d.badge)
-          : typeof d?.badge === 'string'
-            ? d.badge
-            : '',
+      setPushTitle(payload.title)
+      setPushBody(payload.body)
+      setPushAction(payload.action)
+      setPushIcon(payload.icon)
+      setPushSound(payload.sound)
+      setPushColor(payload.color)
+      setPushTag(payload.tag)
+      setPushBadge(payload.badge)
+      setPushPriority(payload.priority)
+      setPushContentAvailable(payload.contentAvailable)
+      setPushCritical(payload.critical)
+      const dataPairs = Object.entries(payload.data).map(([key, value]) => ({
+        key,
+        value: String(value),
+      }))
+      setPushCustomData(
+        dataPairs.length > 0 ? dataPairs : [{ key: '', value: '' }],
       )
-      setPushPriority(
-        d?.priority === MessagePriority.High
-          ? MessagePriority.High
-          : MessagePriority.Normal,
-      )
-      setPushContentAvailable(Boolean(d?.contentAvailable))
-      setPushCritical(Boolean(d?.critical))
-      if (message.data?.data && typeof message.data.data === 'object') {
-        const dataPairs = Object.entries(message.data.data).map(
-          ([key, value]) => ({
-            key,
-            value: String(value),
-          }),
-        )
-        setPushCustomData(
-          dataPairs.length > 0 ? dataPairs : [{ key: '', value: '' }],
-        )
-      } else {
-        setPushCustomData([{ key: '', value: '' }])
-      }
     }
     setPushImage(null)
     // Intentionally not depending on `message` - same keys as before avoid re-hydrating from every refetch.
@@ -552,9 +555,7 @@ export function View({
       })
 
       let image: string | undefined =
-        typeof message?.data?.image === 'string'
-          ? (message.data.image as string)
-          : undefined
+        typeof payload?.image === 'string' ? payload.image : undefined
       if (pushImage) {
         if (!pushBucketId) {
           throw new Error('Select a storage bucket before uploading an image')
@@ -630,7 +631,7 @@ export function View({
             : t('The message has been deleted')
       toast.success(statusMessage)
       navigate({
-        to: '/projects/$projectId/messaging/',
+        to: '/projects/$projectId/messaging/messages',
         params: { projectId: projectId! },
       })
     },
@@ -670,47 +671,39 @@ export function View({
     )
   }, [message, selectedUserIds])
 
-  const parseDataStringIds = (key: string) => {
-    if (!message || message.providerType !== 'email') return new Set<string>()
-    const raw = message.data as Record<string, unknown>
-    return new Set(parseIdArray(raw?.[key]))
-  }
-
   const hasCcChanged = useMemo(() => {
     if (!message || message.providerType !== 'email') return false
-    const cur = parseDataStringIds('cc')
+    const cur = new Set(parseIdArray(payload?.cc))
     return (
       ccTargetIds.size !== cur.size ||
       Array.from(ccTargetIds).some((id) => !cur.has(id)) ||
       Array.from(cur).some((id) => !ccTargetIds.has(id))
     )
-  }, [message, ccTargetIds])
+  }, [message, payload?.cc, ccTargetIds])
 
   const hasBccChanged = useMemo(() => {
     if (!message || message.providerType !== 'email') return false
-    const cur = parseDataStringIds('bcc')
+    const cur = new Set(parseIdArray(payload?.bcc))
     return (
       bccTargetIds.size !== cur.size ||
       Array.from(bccTargetIds).some((id) => !cur.has(id)) ||
       Array.from(cur).some((id) => !bccTargetIds.has(id))
     )
-  }, [message, bccTargetIds])
+  }, [message, payload?.bcc, bccTargetIds])
 
   const hasAttachmentsChanged = useMemo(() => {
     if (!message || message.providerType !== 'email') return false
-    const cur = parseMessagingEmailAttachments(
-      (message.data as Record<string, unknown>)?.attachments,
-    )
+    const cur = parseMessagingEmailAttachments(payload?.attachments)
     if (cur.length !== attachmentCompoundIds.length) return true
     return cur.some((id, i) => id !== attachmentCompoundIds[i])
-  }, [message, attachmentCompoundIds])
+  }, [message, payload?.attachments, attachmentCompoundIds])
 
   const hasEmailChanges = useMemo(() => {
-    if (!message || message.providerType !== 'email') return false
+    if (!message || !payload || message.providerType !== 'email') return false
     return (
-      emailSubject !== (message.data?.subject || '') ||
-      emailContent !== (message.data?.content || '') ||
-      emailHtml !== (message.data?.html || false) ||
+      emailSubject !== payload.subject ||
+      emailContent !== payload.content ||
+      emailHtml !== payload.html ||
       hasUsersChanged ||
       hasCcChanged ||
       hasBccChanged ||
@@ -718,6 +711,7 @@ export function View({
     )
   }, [
     message,
+    payload,
     emailSubject,
     emailContent,
     emailHtml,
@@ -728,18 +722,16 @@ export function View({
   ])
 
   const hasSMSChanges = useMemo(() => {
-    if (!message || message.providerType !== 'sms') return false
-    return (
-      smsContent !== (message.data?.content || '') || hasUsersChanged
-    )
-  }, [message, smsContent, hasUsersChanged])
+    if (!message || !payload || message.providerType !== 'sms') return false
+    return smsContent !== payload.content || hasUsersChanged
+  }, [message, payload, smsContent, hasUsersChanged])
 
   const hasPushChanges = useMemo(() => {
-    if (!message || message.providerType !== 'push') return false
-    const titleChanged = pushTitle !== (message.data?.title || '')
-    const bodyChanged = pushBody !== (message.data?.body || '')
+    if (!message || !payload || message.providerType !== 'push') return false
+    const titleChanged = pushTitle !== payload.title
+    const bodyChanged = pushBody !== payload.body
     const imageChanged = pushImage !== null
-    const currentData = message.data?.data || {}
+    const currentData = payload.data
     const newData: Record<string, string> = {}
     pushCustomData.forEach(({ key, value }) => {
       if (key.trim()) {
@@ -747,25 +739,16 @@ export function View({
       }
     })
     const dataChanged = JSON.stringify(currentData) !== JSON.stringify(newData)
-    const d = message.data as Record<string, unknown>
     const advChanged =
-      pushAction !== (typeof d?.action === 'string' ? d.action : '') ||
-      pushIcon !== (typeof d?.icon === 'string' ? d.icon : '') ||
-      pushSound !== (typeof d?.sound === 'string' ? d.sound : '') ||
-      pushColor !== (typeof d?.color === 'string' ? d.color : '') ||
-      pushTag !== (typeof d?.tag === 'string' ? d.tag : '') ||
-      pushBadge !==
-        (typeof d?.badge === 'number'
-          ? String(d.badge)
-          : typeof d?.badge === 'string'
-            ? d.badge
-            : '') ||
-      pushPriority !==
-        (d?.priority === MessagePriority.High
-          ? MessagePriority.High
-          : MessagePriority.Normal) ||
-      pushContentAvailable !== Boolean(d?.contentAvailable) ||
-      pushCritical !== Boolean(d?.critical)
+      pushAction !== payload.action ||
+      pushIcon !== payload.icon ||
+      pushSound !== payload.sound ||
+      pushColor !== payload.color ||
+      pushTag !== payload.tag ||
+      pushBadge !== payload.badge ||
+      pushPriority !== payload.priority ||
+      pushContentAvailable !== payload.contentAvailable ||
+      pushCritical !== payload.critical
     return (
       titleChanged ||
       bodyChanged ||
@@ -776,6 +759,7 @@ export function View({
     )
   }, [
     message,
+    payload,
     pushTitle,
     pushBody,
     pushImage,
@@ -794,7 +778,7 @@ export function View({
 
   const handleBack = () => {
     navigate({
-      to: '/projects/$projectId/messaging/',
+      to: '/projects/$projectId/messaging/messages',
       params: { projectId: projectId! },
     })
   }
@@ -829,19 +813,10 @@ export function View({
 
   // Get message description for delete dialog
   const getMessageDescription = () => {
-    if (message?.providerType === 'email' && message.data?.subject) {
-      return message.data.subject
-    }
-    if (message?.providerType === 'sms' && message.data?.content) {
-      return (
-        message.data.content.substring(0, 50) +
-        (message.data.content.length > 50 ? '...' : '')
-      )
-    }
-    if (message?.providerType === 'push' && message.data?.title) {
-      return message.data.title
-    }
-    return null
+    const preview = message && getMessagePreview(message)
+    return message?.providerType === 'sms' && preview && preview.length > 50
+      ? preview.slice(0, 50) + '...'
+      : (preview ?? null)
   }
 
   const isMessageSettingsPath = useMemo(
@@ -861,7 +836,8 @@ export function View({
     return [
       {
         id: 'compose',
-        label: t('Compose'),
+        // Only a draft can still change; a message that left reads as its overview.
+        label: isDraft ? t('Compose') : t('Overview'),
         to: '/projects/$projectId/messaging/$messageId',
         params: { projectId, messageId },
       },
@@ -872,7 +848,7 @@ export function View({
         params: { projectId, messageId },
       },
     ]
-  }, [hasComposeSettingsTabs, projectId, messageId, t])
+  }, [hasComposeSettingsTabs, projectId, messageId, isDraft, t])
 
   const messageDetailActiveTab = isMessageSettingsPath ? 'settings' : 'compose'
 
@@ -880,6 +856,8 @@ export function View({
     !!message && (!hasComposeSettingsTabs || !isMessageSettingsPath)
   const showMessageSettings =
     !!message && hasComposeSettingsTabs && isMessageSettingsPath
+  const showCompose = showMessageMain && isDraft
+  const showOverview = showMessageMain && !isDraft
 
   const messageServiceHeaderTitle = useMemo(() => {
     if (message?.providerType === 'email') {
@@ -1062,7 +1040,7 @@ export function View({
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6 pt-4 sm:pt-6">
         <div className="space-y-6">
           {/* Email: compose (metadata and delete live under Settings) */}
-          {message.providerType === 'email' && showMessageMain && (
+          {message.providerType === 'email' && showCompose && (
             <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
               <div className="px-6 py-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1369,7 +1347,7 @@ export function View({
             </div>
           )}
 
-          {message.providerType === 'sms' && showMessageMain && (
+          {message.providerType === 'sms' && showCompose && (
             <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
               <div className="px-6 py-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1424,7 +1402,7 @@ export function View({
             </div>
           )}
 
-          {message.providerType === 'push' && showMessageMain && (
+          {message.providerType === 'push' && showCompose && (
             <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
               <div className="px-6 py-4">
                 <div className="flex items-center justify-between gap-4">
@@ -1500,9 +1478,10 @@ export function View({
                             {t('Selected:')} {pushImage.name}
                           </p>
                         )}
-                        {!pushImage && message.data?.image && (
+                        {!pushImage && parseMessagingPushImage(payload?.image) && (
                           <p className="mt-1.5 text-[12px] text-muted-foreground">
-                            {t('Current image:')} {message.data.image}
+                            {t('Current image:')}{' '}
+                            {parseMessagingPushImage(payload?.image)}
                           </p>
                         )}
                       </div>
@@ -1683,7 +1662,7 @@ export function View({
                         <Select
                           value={pushPriority}
                           onValueChange={(v) =>
-                            setPushPriority(v as MessagePriority)
+                            setPushPriority(v === MessagePriority.High ? MessagePriority.High : MessagePriority.Normal)
                           }
                           disabled={!isDraft}
                         >
@@ -1758,7 +1737,18 @@ export function View({
             </div>
           )}
 
-          {showMessageMain && (
+          {showOverview && projectId && (
+            <MessageOverview
+              projectId={projectId}
+              message={message}
+              targetsById={displayTargetById}
+              buckets={buckets}
+              onReschedule={() => setScheduleDialogOpen(true)}
+              onCancelSchedule={() => setCancelScheduleOpen(true)}
+            />
+          )}
+
+          {showCompose && (
           <>
           {/* Update Topics Card */}
           <div className="rounded-xl border border-border bg-card/50 overflow-hidden">

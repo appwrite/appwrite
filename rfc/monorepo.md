@@ -147,6 +147,17 @@ RUN composer dump-autoload --optimize --no-dev --no-scripts --no-plugins
 - `split-dev.yml` (publish a feature branch's split to the mirror so an external consumer can `require dev-<branch>`) and `mirror-redirect.yml` (close PRs and issues opened on a mirror with a pointer here) move as-is.
 - `bin/monorepo release <name> <version>` is the only way to release a package. `CHANGELOG.md` is never edited to "release".
 
+### Rust crates
+
+The crates in `crates/utopia/<name>` are published to crates.io, not split. Inside the workspace they inherit their version, edition and dependencies from the root `Cargo.toml`; `cargo publish` writes the standalone manifest a published crate needs, so nothing here does.
+
+```bash
+bin/monorepo list                      # packages and crates (rs/<name>), with their latest release tag
+bin/monorepo release rs/query 0.2.0    # tag rs/query/0.2.0, once crates/utopia/query/Cargo.toml says 0.2.0
+```
+
+`crates.yml` runs on the tag. It publishes the crate to crates.io, then commits the same `.crate` Cargo built to the read-only mirror at `utopia-rs/<name>` and tags it there, so a mirror holds one commit per release and exactly what crates.io serves. A crate that depends on another (all of them on `php-std`) needs that version on crates.io first.
+
 ### History
 
 Every absorb uses `git subtree add` from the library's **mirror** repository (not from `utopia-php/monorepo`'s subdirectory), so the package arrives with its full linear history and the split algorithm can continue from its `git-subtree-*` annotation. Consequences:
@@ -275,6 +286,7 @@ Done: `console` in #14261 and `validators` in #14263. The root autoload no longe
 - Delete duplicated test helpers (`tests/extensions/Queue/InMemoryConnection.php` versus the queue package's own fakes) and every Appwrite-side workaround that existed only because a library fix was waiting on a release.
 - Burn down every `packages/*/phpstan-baseline.neon` a package arrives with.
   - `abuse`: burned down to zero in the 3.0 immutable rewrite; the baseline is deleted.
+  - `analytics`: 88 findings (its standalone repository had no PHPStan config, only Psalm): 63 in `src`, unvalued `array` types and offset access, concatenation and returns on the `mixed` responses `Adapter::call()` decodes, across `GoogleAnalytics` (15), `Orbit` (13), `HubSpot` (13), `Adapter` (12) and `Mixpanel` (5); 25 in its tests, the untyped `@depends` chain of HubSpot results in its e2e test.
   - `audit`: 5 findings: `Log::getData()` returning the decoded `mixed` array against its `array<string, mixed>` docblock, Pint's `simplified_null_return` turning the untyped `SQL::getAttribute()`'s `return null;` into `return;`, and the batch fixtures in its e2e tests typed as plain arrays against `logBatch()`'s event shape.
   - `auth`: 33 findings (it had no PHPStan config of its own): `mixed` out-parameters and results from `openssl_pkey_export()`, `openssl_pkey_get_details()` and `openssl_sign()` in the asymmetric issuer and verifier, integer arithmetic in the PHPass encoder, and array shapes in `AuthorizationDetails` and `ResourceIndicators`, plus decoded-claim arithmetic in its tests.
   - `cache`: 25 findings (level 5 in the monorepo): `mixed` from the Memcached and Hazelcast server stats and the `RedisCluster` node addresses, values passed to `Envelope::encode()` untyped, and casts of Redis replies in its multiplexing and leasable e2e tests.

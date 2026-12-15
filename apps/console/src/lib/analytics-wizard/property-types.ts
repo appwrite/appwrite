@@ -29,7 +29,7 @@ export const ANALYTICS_PROPERTY_TYPE_META: Record<
     id: AnalyticsPropertyType.Mobile,
     label: 'Mobile',
     description: 'iOS and Android apps.',
-    platforms: ['flutter', 'rest'],
+    platforms: ['flutter', 'react-native', 'apple', 'android', 'rest'],
   },
   [AnalyticsPropertyType.Agent]: {
     id: AnalyticsPropertyType.Agent,

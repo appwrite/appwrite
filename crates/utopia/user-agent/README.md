@@ -162,7 +162,7 @@ assert_eq!(label(""), "Unknown client");
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/user-agent`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/user-agent). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/user-agent`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/user-agent). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 
@@ -174,11 +174,7 @@ cargo fmt --all --check
 
 ### Compare with PHP
 
-The utopia PHP extension serves this crate as `Utopia\UserAgent\UserAgent`. Its parity corpus, `crates/extension/tests/user-agent.php`, must print the same on PHP's class and on the extension; `crates/extension/tests/run.sh` checks it in the development image. To time both implementations:
-
-```bash
-python3 crates/extension/bench/run.py crates/extension/bench/user-agent.php . target/release/libutopia.so 5
-```
+The utopia PHP extension serves this crate as `Utopia\UserAgent\UserAgent`, which no longer has a PHP implementation. `crates/extension/tests/run.sh` runs `packages/user-agent/tests` on it in the development image.
 
 ## License
 

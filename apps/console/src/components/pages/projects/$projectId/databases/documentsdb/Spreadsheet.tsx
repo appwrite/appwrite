@@ -1,3 +1,4 @@
+import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
 import { resolveRowSaveTarget } from '@/lib/database-row-save'
@@ -17,7 +18,6 @@ import {
 } from '@/lib/layout/spreadsheet-sticky'
 import { getColumnIcon } from '@/lib/utils/column-icons'
 import { isTextType } from '@/lib/utils/database-columns'
-import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { copyToClipboard, openInNewWindow } from '@/lib/utils/context-menu'
 import {
   closeDialogBeforeOverlayUnmount,
@@ -25,9 +25,7 @@ import {
 } from '@/lib/utils/overlay-lock'
 import {
   Plus,
-  Key,
   Table2,
-  CheckCircle2,
   Trash2,
   ArrowUpDown,
   ArrowUp,
@@ -93,7 +91,6 @@ import {
   updateConsoleTeamPrefs,
 } from '@/lib/react-query/hooks'
 import {
-  COLUMNS_INDEXES_DEFAULT_PAGE_SIZE,
   ROWS_DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks/constants'
 import { RowContextMenu } from '../_components/RowContextMenu'
@@ -115,7 +112,7 @@ import {
 
 
 import { useIsMobile } from '@/hooks/use-mobile'
-import { Query, type Models } from '@appwrite.io/console'
+import { Query } from '@appwrite.io/console'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { parseNumericField } from '@/lib/numeric-field'
 import type { editor } from 'monaco-editor'
@@ -141,7 +138,7 @@ import {
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { EmptyState } from '@/components/global/shared/EmptyState'
-import { MenuItemContent, MenuItemIcon } from '@/components/global/shared/ContextMenuIcon'
+import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { SampleDataModal } from './SampleData'
 import { generateSampleRows, type Column } from '@/lib/utils/sample-data'
@@ -163,8 +160,6 @@ import {
   useSearch,
 } from '@tanstack/react-router'
 import {
-  getPage,
-  getLimit,
   encodeSort,
   queryParamToMap,
 } from '@/lib/table-filters'
@@ -219,88 +214,16 @@ import { translate, useT } from '@/lib/i18n/translate'
 
 const DB_KIND = 'documentsdb' as const satisfies DatabaseRouteKind
 
-/** Database list item: API may return extra backup/createdAt fields */
-type DatabaseWithBackup = Models.Database & {
-  hasBackupPolicy?: boolean
-  backupPolicyCount?: number
-  backupPolicy?: { name?: string }
-  createdAt?: string
-  updatedAt?: string
-}
 
-interface IndexColumnEntry {
-  column: string
-  order: 'ASC' | 'DESC' | null
-  length: number | null
-}
 
-// Helper function for column type colors
-const getColumnTypeColor = (type: string) => {
-  const colors: Record<string, string> = {
-    string:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    varchar:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    text: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    mediumtext:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    longtext:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    integer:
-      'bg-purple-500/10 text-purple-600 dark:text-purple-400',
-    bigint:
-      'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-    float:
-      'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
-    boolean:
-      'bg-green-500/10 text-green-600 dark:text-green-400',
-    datetime:
-      'bg-orange-500/10 text-orange-600 dark:text-orange-400',
-    email: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400',
-    ip: 'bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20',
-    url: 'bg-pink-500/10 text-pink-600 dark:text-pink-400 border-pink-500/20',
-    enum: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    relationship:
-      'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-  }
-  return colors[type] || 'bg-muted text-muted-foreground'
-}
 
-const getColumnDisplayType = (column: Record<string, unknown>) => {
-  const type = typeof column.type === 'string' ? column.type : 'string'
-  const format = typeof column.format === 'string' ? column.format : null
 
-  if (
-    format &&
-    (type === 'string' ||
-      type === 'varchar' ||
-      type === 'datetime' ||
-      type === 'date')
-  ) {
-    return format
-  }
-
-  return type
-}
-
-// Helper function for index type colors
-const getIndexTypeColor = (type: string) => {
-  const colors: Record<string, string> = {
-    key: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    unique:
-      'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    fulltext:
-      'bg-purple-500/10 text-purple-600 dark:text-purple-400',
-  }
-  return colors[type] || 'bg-muted text-muted-foreground'
-}
 
 // Reusable table styles for spreadsheet views
 const stickyTheadClass = 'sticky top-0 z-20 bg-background'
 const headerCellBorderClass =
   'border-e border-border shadow-[inset_0_1px_0_0_var(--border),inset_0_-1px_0_0_var(--border)]'
 const bodyCellBorderClass = 'border-b border-e border-border'
-const lastCellBorderClass = 'border-b border-border'
 
 /** Checkbox + row-actions column width; documents list uses `table-fixed` so edges stay this size. */
 const ROWS_TABLE_EDGE_COL_PX = 40
@@ -309,7 +232,7 @@ const ROWS_TABLE_EDGE_COL_PX = 40
 interface RowData {
   $id: string
   /** Server-provided sequence (stable); fallback to computed rowNumber when absent */
-  $sequence?: number
+  $sequence?: string | number
   rowNumber: number
   data: Record<string, string | number | bigint | boolean | unknown[] | null>
   $createdAt?: string
@@ -342,7 +265,7 @@ function buildInlineDocumentJsonObjectForCreate(
     $createdAt: now,
     $updatedAt: now,
   }
-  columns.forEach((col: unknown) => {
+  columns.forEach((col) => {
     const c = col as {
       key?: string
       name?: string
@@ -436,7 +359,7 @@ interface RowEditDrawerProps {
   focusedField?: string | null
   /** When set, drawer opens with this tab selected (e.g. 'data' for Update row, 'permissions' from context menu) */
   initialTab?: 'data' | 'permissions'
-  columns?: unknown[]
+  columns?: TableColumn[]
   onSave: (
     rowId: string | null,
     data: Record<string, string | number | bigint | boolean | unknown[] | null>,
@@ -448,10 +371,6 @@ interface RowEditDrawerProps {
   presentation?: 'drawer' | 'inline'
 }
 
-function formatDateTimeLocalForInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 /** Parse a comma-separated string into an array, with optional type coercion per element. */
 function parseCommaSeparatedToArray(
@@ -962,7 +881,7 @@ function RowEditDrawer({
         string,
         string | number | bigint | boolean | unknown[] | null
       > = {}
-      columns.forEach((col: unknown) => {
+      columns.forEach((col) => {
         const colKey = getTableColumnKey(col)
         if (!colKey) return
         initialData[colKey] = defaultFormValueForColumn(col)
@@ -1104,7 +1023,7 @@ function RowEditDrawer({
 
   // Get column info for a field
   const getColumnInfo = (key: string) => {
-    return columns.find((col: unknown) => {
+    return columns.find((col) => {
       const colKey = getTableColumnKey(col)
       return colKey === key
     })
@@ -1123,19 +1042,11 @@ function RowEditDrawer({
     )
   }
 
-  // Detect RTL content
-  const isRTL = (text: string | null | undefined): boolean => {
-    if (!text || typeof text !== 'string') return false
-    // Check for RTL characters (Arabic, Hebrew, etc.)
-    const rtlPattern =
-      /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/
-    return rtlPattern.test(text)
-  }
 
   const handleArrayItemChange = (
     key: string,
     index: number,
-    value: string | number | boolean | null,
+    value: string | number | bigint | boolean | null,
   ) => {
     const currentArray = (formData[key] as unknown[]) || []
     const newArray = [...currentArray]
@@ -1372,7 +1283,7 @@ function RowEditDrawer({
     )
     const missingRequiredFields: string[] = []
 
-    columns.forEach((col: unknown) => {
+    columns.forEach((col) => {
       const columnInfo = col as Record<string, unknown>
       const colKey =
         columnInfo.key ||
@@ -1479,7 +1390,7 @@ function RowEditDrawer({
     return 'string'
   }
 
-  const getEnumOptions = (columnInfo?: unknown): string[] => {
+  const getEnumOptions = (columnInfo?: TableColumn): string[] => {
     if (columnInfo?.elements && Array.isArray(columnInfo.elements)) {
       return columnInfo.elements
     }
@@ -1927,12 +1838,12 @@ function RowEditDrawer({
                                   min={
                                     fieldType === 'bigint'
                                       ? undefined
-                                      : columnInfo?.min
+                                      : columnInfo?.min?.toString()
                                   }
                                   max={
                                     fieldType === 'bigint'
                                       ? undefined
-                                      : columnInfo?.max
+                                      : columnInfo?.max?.toString()
                                   }
                                   step={fieldType === 'double' ? 'any' : 1}
                                   placeholder={isRequired ? undefined : 'NULL'}
@@ -1998,13 +1909,11 @@ function RowEditDrawer({
                                         const stringValue = isNull
                                           ? ''
                                           : String(item ?? '')
-                                        const charCount = stringValue.length
                                         const hasLimit =
                                           (colType === 'string' ||
                                             colType === 'varchar') &&
                                           size !== null &&
                                           size > 0
-                                        const isRTLContent = isRTL(stringValue)
                                         const showNullCheckbox = !isRequired
                                         const setRef = (
                                           el:
@@ -2056,10 +1965,6 @@ function RowEditDrawer({
                                         const isDateTimeType =
                                           colType === 'datetime' ||
                                           colType === 'date'
-                                        const showFooter =
-                                          !isBoolType &&
-                                          !isEnumType &&
-                                          (hasLimit || showNullCheckbox)
 
                                             return (
                                               <>
@@ -2796,7 +2701,8 @@ export function DocumentsRowCreateBridge({
     setDrawerInitialTab(null)
     setEditDrawerOpen(true)
     navigate({
-      search: (prev: Record<string, unknown>) => {
+      to: '.',
+      search: (prev) => {
         const next = { ...prev }
         delete next.openRowCreate
         return next
@@ -2861,7 +2767,6 @@ export function RowsSpreadsheet({
   onCreateRowReady,
   onRowsCountChange,
   canWriteRows = true,
-  canWriteTables = true,
   rowsUrlSearch,
   rowsUrlPage = 1,
   rowsUrlLimit = ROWS_DEFAULT_PAGE_SIZE,
@@ -3304,7 +3209,8 @@ export function RowsSpreadsheet({
     setDrawerInitialTab(null)
     setEditDrawerOpen(true)
     navigate({
-      search: (prev: Record<string, unknown>) => {
+      to: '.',
+      search: (prev) => {
         const next = { ...prev }
         delete next.openRowCreate
         return next
@@ -3316,17 +3222,15 @@ export function RowsSpreadsheet({
   // Fetch collection attributes (Documents API), not tables listColumns
   // Check if table has relationship columns
   const hasRelationshipColumns = apiColumns.some(
-    (col: unknown) => col.type === 'relationship',
+    (col) => col.type === 'relationship',
   )
 
   // Map API rows to RowData format (normalize array columns: comma-separated string → array)
-  const rows: RowData[] = apiRows.map((row: unknown, index: number) => {
-    const rowObj = row as Record<string, unknown>
+  const rows: RowData[] = apiRows.map((rowObj, index) => {
     const data: Record<string, string | number | bigint | boolean | unknown[] | null> =
       {}
-    Object.keys(rowObj).forEach((key) => {
+    Object.entries(rowObj).forEach(([key, value]) => {
       if (!key.startsWith('$')) {
-        const value = rowObj[key]
         const col = apiColumns.find(
           (c: Record<string, unknown>) =>
             c.key === key ||
@@ -3360,7 +3264,7 @@ export function RowsSpreadsheet({
   const columns = useInlineDocumentPane
     ? []
     : apiColumns.length > 0
-      ? apiColumns.map((col: unknown) => col.key || col.name || col.$id)
+      ? apiColumns.map((col) => col.key)
       : rows[0]
         ? Object.keys(rows[0].data)
         : []
@@ -3531,9 +3435,6 @@ export function RowsSpreadsheet({
     openRowInDrawer(row, { focusedField: null, initialTab: 'data' })
   }
 
-  const handleOpenPermissionsRow = (row: RowData) => {
-    openRowInDrawer(row, { focusedField: null, initialTab: 'permissions' })
-  }
 
   const handleCellClick = (row: RowData, key: string, event: MouseEvent) => {
     if (handleRowMultiSelectPointer(row.$id, event)) return
@@ -3611,13 +3512,7 @@ export function RowsSpreadsheet({
           Object.keys(rowObj).forEach((key) => {
             if (!key.startsWith('$')) {
               const value = rowObj[key]
-              const col = columnsForNormalize.find(
-                (c: Record<string, unknown>) =>
-                  c.key === key ||
-                  c.name === key ||
-                  c.$id === key ||
-                  c.attribute === key,
-              )
+              const col = columnsForNormalize.find((c) => getTableColumnKey(c) === key)
               data[key] = normalizeValueForColumn(value, col) as
                 | string
                 | number
@@ -3853,17 +3748,17 @@ export function RowsSpreadsheet({
   const sampleDataMutation = useMutation({
     mutationFn: async (rowCount: number) => {
       const columns: Column[] = apiColumns
-        .filter((col: unknown) => {
+        .filter((col) => {
           const colKey =
             (col as Record<string, unknown>).key ||
             (col as Record<string, unknown>).name ||
             (col as Record<string, unknown>).$id
           return colKey && !String(colKey).startsWith('$')
         })
-        .map((col: unknown) => {
+        .map((col) => {
           const c = col as Record<string, unknown>
           return {
-            key: c.key || c.name || c.$id,
+            key: c.key,
             type: c.type || 'string',
             size: c.size ?? null,
             required: c.required || false,
@@ -4023,7 +3918,7 @@ export function RowsSpreadsheet({
   }
 
   // Check if table has custom columns (non-system columns)
-  const hasCustomColumns = apiColumns.some((col: unknown) => {
+  const hasCustomColumns = apiColumns.some((col) => {
     const colKey =
       (col as Record<string, unknown>).key ||
       (col as Record<string, unknown>).name ||
@@ -4035,7 +3930,7 @@ export function RowsSpreadsheet({
   const hasColumns = apiColumns.length > 0
 
   // Sample data requires at least one non-relationship column (API rejects empty row data)
-  const hasDataProducingColumns = apiColumns.some((col: unknown) => {
+  const hasDataProducingColumns = apiColumns.some((col) => {
     const c = col as Record<string, unknown>
     const colKey = c.key || c.name || c.$id
     const type = (c.type as string) || 'string'
@@ -4513,9 +4408,9 @@ export function RowsSpreadsheet({
               </th>
               {columns.map((col: string) => {
                 // Get column info to determine icon
-                const columnInfo = apiColumns.find((c: unknown) => {
+                const columnInfo = apiColumns.find((c) => {
                   const colKey =
-                    c.key || c.name || c.$id || c.attribute || c.attributeId
+                    c.key
                   return colKey === col
                 })
                 const columnType = columnInfo?.type || 'string'
@@ -5461,6 +5356,7 @@ export function TableSettings({
   table,
 }: Pick<SpreadsheetProps, 'table'>) {
   const t = useT()
+  const dbLabels = getLocalizedDatabaseConsoleLabels(t, DB_KIND)
   const params = useParams({
     strict: false,
   })
@@ -5702,18 +5598,18 @@ export function TableSettings({
 
   // Get valid text-type columns for display names (string, varchar, text, mediumtext, longtext; not array)
   const validStringColumns = tableColumns.filter(
-    (col: unknown) => isTextType(col.type) && col.array === false,
+    (col) => isTextType(col.type) && col.array === false,
   )
 
   // Filter display name options (exclude already selected except current)
   const getDisplayNameOptions = (index: number) => {
     return validStringColumns
-      .filter((col: unknown) => {
+      .filter((col) => {
         const key = col.key
         // Include if not selected elsewhere, or if it's the current selection
         return !displayNames.some((name, idx) => name === key && idx !== index)
       })
-      .map((col: unknown) => ({
+      .map((col) => ({
         value: col.key,
         label: col.key,
       }))
@@ -5925,9 +5821,9 @@ export function TableSettings({
               disabled={
                 (() => {
                   try {
-                    const saved = (account?.prefs as unknown)?.displayNames?.[
-                      tableId
-                    ] as string[] | undefined
+                    const saved = account?.prefs?.displayNames?.[tableId] as
+                      | string[]
+                      | undefined
                     const savedNames =
                       saved && saved.length > 0 ? saved : ['$id']
                     const currentNames = displayNames.filter(Boolean)

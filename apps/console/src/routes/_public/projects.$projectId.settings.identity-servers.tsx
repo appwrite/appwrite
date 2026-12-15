@@ -1,27 +1,34 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
-import { View } from '@/components/pages/projects/$projectId/settings/View'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
-import { pageTitle } from '@/lib/utils/page-title'
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
+import { isCloudProfile } from '@/lib/console-profiles'
+
+function isIdentityServersIndexPath(pathname: string): boolean {
+  return /\/settings\/identity-servers\/?$/.test(pathname)
+}
 
 export const Route = createFileRoute(
   '/_public/projects/$projectId/settings/identity-servers',
 )({
-  // Preview behind the identityServers flag (Previews menu or debug menu).
-  beforeLoad: ({ params }) => {
-    if (!getActiveProfileFeatures().identityServers) {
+  beforeLoad: ({ location, params }) => {
+    // Identity servers (LDAP) are an Appwrite Cloud feature.
+    if (!isCloudProfile()) {
       throw redirect({
         to: '/projects/$projectId/settings',
-        params,
+        params: { projectId: params.projectId },
+        replace: true,
+      })
+    }
+    // LDAP is the only identity server so far, so the index opens it.
+    if (isIdentityServersIndexPath(location.pathname)) {
+      throw redirect({
+        to: '/projects/$projectId/settings/identity-servers/ldap',
+        params: { projectId: params.projectId },
         replace: true,
       })
     }
   },
-  head: () => ({
-    meta: [{ title: pageTitle('Identity servers', 'Settings') }],
-  }),
-  component: SettingsIdentityServersPage,
+  component: SettingsIdentityServersLayout,
 })
 
-function SettingsIdentityServersPage() {
-  return <View />
+function SettingsIdentityServersLayout() {
+  return <Outlet />
 }

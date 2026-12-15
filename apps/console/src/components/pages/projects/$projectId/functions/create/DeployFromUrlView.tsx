@@ -435,7 +435,7 @@ export function DeployFromUrlView({
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-url-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}

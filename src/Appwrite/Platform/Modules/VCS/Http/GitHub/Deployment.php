@@ -7,6 +7,7 @@ use Appwrite\Deployment\GitAction;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
 use Appwrite\Vcs\Comment;
+use Appwrite\Vcs\DeliveredCommit;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -55,6 +56,7 @@ trait Deployment
     ) {
         $errors = [];
         $heads = [];
+        $deliveredCommit = new DeliveredCommit($vcs);
         $provider = $vcs->getName();
         foreach ($repositories as $repository) {
             $logBase = "vcs.{$provider}.event.repo.unknown";
@@ -115,10 +117,17 @@ trait Deployment
                 }
                 $resourceInternalId = $resource->getSequence();
 
+                if ($resource->getAttribute('providerDeployments', true) === false) {
+                    Span::add("{$logBase}.build.skipped.reason", 'auto deploy off');
+                    Span::add("{$logBase}.build.skipped", 'true');
+                    continue;
+                }
+
                 $validator = new Contains(VCS_DEPLOYMENT_SKIP_PATTERNS);
                 if ($validator->isValid($providerCommitMessage)) {
                     Span::add("{$logBase}.build.skipped.reason", $validator->getDescription());
                     Span::add("{$logBase}.build.skipped", 'true');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'message', 'the commit message asks to skip deployments');
                     continue;
                 }
 
@@ -127,6 +136,7 @@ trait Deployment
                 if (!$branchTrigger->isValid($providerBranch)) {
                     Span::add("{$logBase}.build.skipped.reason", 'branch');
                     Span::add("{$logBase}.build.skipped", 'true');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'branch', "branch '{$providerBranch}' does not match the deployment branches");
                     continue;
                 }
 
@@ -144,6 +154,7 @@ trait Deployment
                     if (!$pathMatched) {
                         Span::add("{$logBase}.build.skipped.reason", 'path');
                         Span::add("{$logBase}.build.skipped", 'true');
+                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'path', 'no changed file matches the deployment paths');
                         continue;
                     }
                 }
@@ -202,6 +213,41 @@ trait Deployment
                     }
                 }
 
+                // A pull-request delivery from such a provider is held to the same rule: it
+                // comments on the pull request it names and, for an external one, reports a check
+                // on the commit it names, both with this installation's credential. They are only
+                // trusted once the provider reports that pull request in this repository with that
+                // commit at the head of that branch, so a forged delivery can neither pick another
+                // pull request nor mark an arbitrary commit as waiting for authorization.
+                // Compared with '' rather than empty(): '0' names a pull request too, one no provider has.
+                if ($providerPullRequestId !== '' && !$deliveredCommit->isInstallationScoped()) {
+                    try {
+                        $trusted = $deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash);
+                    } catch (\Throwable $e) {
+                        // An unreachable or failing provider is retried: the error reaches the
+                        // webhook response so the provider redelivers. Only a pull request it
+                        // reports missing or unreadable refuses the delivery.
+                        if (DeliveredCommit::isTransient($e)) {
+                            throw $e;
+                        }
+                        Console::warning("Failed to read pull request '{$providerPullRequestId}' of '{$owner}/{$repositoryName}': " . $e->getMessage());
+                        $trusted = false;
+                    }
+
+                    if (!$trusted) {
+                        Span::add("{$logBase}.build.skipped.reason", 'commit is not the pull request head');
+                        Span::add("{$logBase}.build.skipped", 'true');
+                        Console::warning("Skipping repository '{$repositoryId}': commit '{$providerCommitHash}' on branch '{$providerBranch}' is not the head of pull request '{$providerPullRequestId}'");
+                        continue;
+                    }
+
+                    // Whether the pull request comes from a fork is the provider's word too: a
+                    // forged delivery could otherwise hold a same-repository pull request for
+                    // authorization and block its merge, or pass a fork off as internal. When the
+                    // provider does not say (a deleted head repository), it is treated as a fork.
+                    $external = $deliveredCommit->isExternal($owner, $repositoryName, $providerPullRequestId) ?? true;
+                }
+
                 $isAuthorized = !$external;
 
                 if (!$isAuthorized && !empty($providerPullRequestId)) {
@@ -251,8 +297,9 @@ trait Deployment
                 }
 
                 $latestCommentId = '';
+                $comments = $resource->getAttribute('providerSilentMode', false) === false && $resource->getAttribute('providerComments', true) !== false;
 
-                if (!empty($providerPullRequestId) && $resource->getAttribute('providerSilentMode', false) === false) {
+                if ($comments && !empty($providerPullRequestId)) {
                     $latestComment = $authorization->skip(fn () => $dbForPlatform->findOne('vcsComments', [
                         Query::equal('providerRepositoryId', [$providerRepositoryId]),
                         Query::equal('providerPullRequestId', [$providerPullRequestId]),
@@ -288,7 +335,7 @@ trait Deployment
                             try {
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
-                                $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $commentPreviewUrl);
+                                $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $commentPreviewUrl, $providerCommitHash);
 
                                 $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment()));
                             } catch (\Throwable $e) {
@@ -299,7 +346,7 @@ trait Deployment
                         }
                     } else {
                         $comment = new Comment($platform, $vcs->supportsCommentImages());
-                        $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $commentPreviewUrl);
+                        $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $commentPreviewUrl, $providerCommitHash);
                         $latestCommentId = \strval($vcs->createComment($owner, $repositoryName, $providerPullRequestId, $comment->generateComment()));
 
                         if (!empty($latestCommentId)) {
@@ -325,7 +372,7 @@ trait Deployment
                             ])));
                         }
                     }
-                } elseif (!empty($providerBranch)) {
+                } elseif ($comments && !empty($providerBranch)) {
                     $latestComments = $authorization->skip(fn () => $dbForPlatform->find('vcsComments', [
                         Query::equal('providerRepositoryId', [$providerRepositoryId]),
                         Query::equal('providerBranch', [$providerBranch]),
@@ -361,7 +408,7 @@ trait Deployment
                             try {
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
-                                $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, '');
+                                $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, '', $providerCommitHash);
 
                                 $latestCommentId = \strval($vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment()));
                             } catch (\Throwable $e) {
@@ -374,6 +421,10 @@ trait Deployment
                 }
 
                 if (!$isAuthorized) {
+                    if ($resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
+                        continue;
+                    }
+
                     $message = 'Authorization required for external contributor.';
 
                     $providerRepositoryId = $repository->getAttribute('providerRepositoryId');
@@ -389,7 +440,7 @@ trait Deployment
                             $owner,
                             $repositoryName,
                             $providerCommitHash,
-                            'queued',
+                            'action_required',
                             $resource->getAttribute('name'),
                             $message,
                             "Authorize the build: {$authorizeUrl}",
@@ -406,12 +457,16 @@ trait Deployment
 
                 if (!empty($providerPullRequestId)) {
                     // Update comment ID so running build can update comment
-                    $authorization->skip(fn () => $dbForProject->updateDocuments('deployments', new Document([
-                        'providerCommentId' => \strval($latestCommentId)
-                    ]), [
-                        Query::equal('providerCommitHash', [$providerCommitHash]),
-                        Query::equal('providerBranch', [$providerBranch]),
-                    ]));
+                    if (!empty($latestCommentId)) {
+                        $authorization->skip(fn () => $dbForProject->updateDocuments('deployments', new Document([
+                            'providerCommentId' => \strval($latestCommentId)
+                        ]), [
+                            Query::equal('resourceInternalId', [$resource->getSequence()]),
+                            Query::equal('resourceType', [$resourceCollection]),
+                            Query::equal('providerCommitHash', [$providerCommitHash]),
+                            Query::equal('providerBranch', [$providerBranch]),
+                        ]));
+                    }
 
                     // A build that moved on while the comment was written reported before it
                     // could find the comment, so the comment takes the state it is in now
@@ -644,7 +699,7 @@ trait Deployment
                             if (!empty($previewUrl)) {
                                 $comment = new Comment($platform, $vcs->supportsCommentImages());
                                 $comment->parseComment($vcs->getComment($owner, $repositoryName, $latestCommentId));
-                                $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $previewUrl);
+                                $comment->addBuild($project, $resource, $resourceType, $commentStatus, $deploymentId, $action, $previewUrl, $providerCommitHash);
                                 $vcs->updateComment($owner, $repositoryName, $latestCommentId, $comment->generateComment());
                             }
                         } catch (\Throwable $e) {
@@ -655,7 +710,7 @@ trait Deployment
                     }
                 }
 
-                if (!empty($providerCommitHash) && $resource->getAttribute('providerSilentMode', false) === false) {
+                if (!empty($providerCommitHash) && $resource->getAttribute('providerSilentMode', false) === false && $resource->getAttribute('providerStatuses', true) !== false) {
                     // The deployment exists by now, so a refused report is logged like
                     // every later one: failing the push here would make a provider that
                     // retries deliveries deploy the commit again.
@@ -706,4 +761,83 @@ trait Deployment
         return null;
     }
 
+    /**
+     * Reports a push the resource's triggers skipped as a neutral check, keyed
+     * like the build's, so the commit says why nothing was deployed.
+     *
+     * The skip check shares the build's name and key, so it would replace
+     * whatever the build reported. It is only written for a commit the
+     * resource has never deployed, so a push of an already built commit to a
+     * branch or path outside the triggers cannot turn its failed build into a
+     * passing check. On providers whose deliveries are signed with the one
+     * instance-wide secret it is also only written once the provider reports
+     * the commit as the head of the branch or pull request (DeliveredCommit)
+     * and confirms the cause, so a forged delivery cannot mark an arbitrary
+     * commit as passing.
+     *
+     * @param string $cause what skipped the push: 'message', 'branch' or 'path'
+     */
+    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, DeliveredCommit $deliveredCommit, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, string $cause, string $reason): void
+    {
+        if ($providerCommitHash === '' || $resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
+            return;
+        }
+
+        // Set while the provider is asked about the commit: a transient failure there fails the
+        // delivery so it is redelivered, as on the deploy path, rather than losing the check.
+        $lookingUp = false;
+
+        try {
+            $deployed = $authorization->skip(fn () => $dbForProject->findOne('deployments', [
+                Query::equal('resourceInternalId', [$resource->getSequence()]),
+                Query::equal('resourceType', [$resource->getCollection()]),
+                Query::equal('providerCommitHash', [$providerCommitHash]),
+            ]));
+            if (!$deployed->isEmpty()) {
+                return;
+            }
+
+            $providerRepositoryId = $repository->getAttribute('providerRepositoryId');
+            $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
+            $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
+
+            $lookingUp = true;
+            if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
+                return;
+            }
+
+            // Past the commit and branch, the delivery body is the sender's word, so only a
+            // cause the provider confirms is reported: the branch is the one the commit heads,
+            // the message is the commit's own, and changed files are not looked up.
+            if (!$deliveredCommit->isInstallationScoped()) {
+                $confirmed = match ($cause) {
+                    'branch' => true,
+                    'message' => (new Contains(VCS_DEPLOYMENT_SKIP_PATTERNS))->isValid($deliveredCommit->message($owner, $repositoryName, $providerCommitHash)),
+                    default => false,
+                };
+                if (!$confirmed) {
+                    return;
+                }
+            }
+            $lookingUp = false;
+
+            $vcs->updateCheck(
+                $owner,
+                $repositoryName,
+                $providerCommitHash,
+                'neutral',
+                $resource->getAttribute('name'),
+                // The title is all a commit status shows, so it carries the reason
+                "Deployment skipped: {$reason}",
+                suite: $project->getAttribute('name'),
+                key: "{$project->getId()}/{$resource->getCollection()}/{$resource->getId()}",
+                suiteKey: $project->getId(),
+            );
+        } catch (\Throwable $e) {
+            if ($lookingUp && DeliveredCommit::isTransient($e)) {
+                throw $e;
+            }
+            Console::warning("Failed to report skipped deployment for '{$resource->getId()}': " . $e->getMessage());
+        }
+    }
 }

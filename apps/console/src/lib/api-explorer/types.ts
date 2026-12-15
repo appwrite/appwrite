@@ -91,15 +91,23 @@ export type OpenApiDiscriminator = {
   'x-propertyNames'?: string[]
 }
 
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue }
+
 export type OpenApiSchema = {
   type?: string
   title?: string
   description?: string
-  example?: unknown
-  'x-example'?: unknown
-  default?: unknown
-  const?: unknown
-  enum?: unknown[]
+  example?: JsonValue
+  'x-example'?: JsonValue
+  default?: JsonValue
+  const?: JsonValue
+  enum?: JsonValue[]
   properties?: Record<string, OpenApiSchema>
   required?: string[]
   items?: OpenApiSchema
@@ -141,7 +149,7 @@ export type OpenApiOperation = {
   deprecated?: boolean
   parameters?: OpenApiParameter[]
   requestBody?: OpenApiRequestBody
-  responses?: Record<string, unknown>
+  responses?: Record<string, JsonValue>
   security?: Array<Record<string, string[]>>
   'x-appwrite'?: AppwriteOpenApiExtension
 }

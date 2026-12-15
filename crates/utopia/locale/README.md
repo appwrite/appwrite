@@ -171,7 +171,7 @@ assert_eq!(error.to_string(), r#"Key named "missing" not found"#);
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/locale`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/locale). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/locale`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/locale). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 
@@ -183,11 +183,7 @@ cargo fmt --all --check
 
 ### Compare with PHP
 
-The utopia PHP extension serves this crate as `Utopia\Locale\Locale`. Its parity corpus, `crates/extension/tests/locale.php`, must print the same on PHP's class and on the extension; `crates/extension/tests/run.sh` checks it in the development image. To time both implementations:
-
-```bash
-python3 crates/extension/bench/run.py crates/extension/bench/locale.php . target/release/libutopia.so 5
-```
+The utopia PHP extension serves this crate as `Utopia\Locale\Locale`, which no longer has a PHP implementation.
 
 ## License
 

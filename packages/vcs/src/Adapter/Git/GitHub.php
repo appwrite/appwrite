@@ -19,6 +19,8 @@ class GitHub extends Git
 
     public const EVENT_INSTALLATION = 'installation';
 
+    public const EVENT_INSTALLATION_REPOSITORIES = 'installation_repositories';
+
     public const EVENT_ISSUE_COMMENT = 'issue_comment';
 
     public const EVENT_PULL_REQUEST_REVIEW_COMMENT = 'pull_request_review_comment';
@@ -36,8 +38,10 @@ class GitHub extends Git
      */
     public const GITHUB_APP_JWT_EXPIRY = 60 * 9;
 
+    #[\Override]
     protected string $endpoint = 'https://api.github.com';
 
+    #[\Override]
     protected string $accessToken = '';
 
     protected string $jwtToken;
@@ -49,6 +53,7 @@ class GitHub extends Git
      *
      * @var array<string, string>
      */
+    #[\Override]
     protected $headers = ['content-type' => 'application/json'];
 
     public function __construct(protected Cache $cache)
@@ -346,6 +351,29 @@ class GitHub extends Git
             'items' => $repositoriesInRequestedPage,
             'total' => \count($repositories),
         ];
+    }
+
+    /**
+     * How many repositories the installation covers, as its own token lists them.
+     *
+     * @throws Exception
+     */
+    public function getInstallationRepositoryCount(): int
+    {
+        $response = $this->call(self::METHOD_GET, '/installation/repositories', ['Authorization' => "Bearer $this->accessToken"], [
+            'per_page' => 1,
+        ]);
+
+        $responseHeaders = $response['headers'] ?? [];
+        $statusCode = \is_array($responseHeaders) ? ($responseHeaders['status-code'] ?? 0) : 0;
+        $statusCode = \is_int($statusCode) ? $statusCode : 0;
+        $responseBody = $response['body'] ?? [];
+
+        if ($statusCode >= 400 || !\is_array($responseBody) || !\is_int($responseBody['total_count'] ?? null)) {
+            throw new Exception("Failed to count installation repositories: HTTP {$statusCode}", $statusCode);
+        }
+
+        return $responseBody['total_count'];
     }
 
     public function getInstallationRepository(string $repositoryName): array
@@ -1305,6 +1333,8 @@ class GitHub extends Git
             'pending' => ['in_progress', ''],
             'success' => ['completed', 'success'],
             'cancelled' => ['completed', 'cancelled'],
+            'neutral' => ['completed', 'neutral'],
+            'action_required' => ['completed', 'action_required'],
             default => ['completed', 'failure'],
         };
 
@@ -1527,6 +1557,7 @@ class GitHub extends Git
                     'headCommitUrl' => $headCommitUrl,
                     'external' => $external,
                     'pullRequestNumber' => $pullRequestNumber,
+                    'pullRequestAuthor' => \is_array($payloadPullRequestUser) ? ($payloadPullRequestUser['login'] ?? '') : '',
                     'action' => $action,
                 ]];
             case 'issue_comment':
@@ -1548,10 +1579,14 @@ class GitHub extends Git
                         return [];
                     }
                     $pullRequestNumber = $payloadIssue['number'] ?? 0;
+                    $payloadPullRequestUser = $payloadIssue['user'] ?? [];
                 } else {
                     $payloadPullRequest = $payload['pull_request'] ?? [];
-                    $pullRequestNumber = \is_array($payloadPullRequest) ? ($payloadPullRequest['number'] ?? 0) : 0;
+                    $payloadPullRequest = \is_array($payloadPullRequest) ? $payloadPullRequest : [];
+                    $pullRequestNumber = $payloadPullRequest['number'] ?? 0;
+                    $payloadPullRequestUser = $payloadPullRequest['user'] ?? [];
                 }
+                $payloadPullRequestUser = \is_array($payloadPullRequestUser) ? $payloadPullRequestUser : [];
 
                 $repositoryId = $payloadRepository['id'] ?? '';
                 $commentId = $payloadComment['id'] ?? 0;
@@ -1564,6 +1599,8 @@ class GitHub extends Git
                     'owner' => $payloadRepositoryOwner['login'] ?? '',
                     'installationId' => $installationId,
                     'pullRequestNumber' => \is_int($pullRequestNumber) ? $pullRequestNumber : 0,
+                    // Who opened the pull request: the issue's author on a conversation comment.
+                    'pullRequestAuthor' => $payloadPullRequestUser['login'] ?? '',
                     'action' => $payload['action'] ?? '',
                     'commentId' => \is_int($commentId) ? $commentId : 0,
                     'commentKind' => $event === 'issue_comment' ? 'issue' : 'review',
@@ -1582,10 +1619,26 @@ class GitHub extends Git
                 $action = $payload['action'] ?? '';
                 $userName = $payloadInstallationAccount['login'] ?? '';
 
+                // Repositories that joined or left the installation: chosen in its settings, or
+                // created in an account the installation covers in full.
+                $repositoryIds = static function (mixed $repositories): array {
+                    $ids = [];
+                    foreach (\is_array($repositories) ? $repositories : [] as $repository) {
+                        $id = \is_array($repository) ? ($repository['id'] ?? null) : null;
+                        if (\is_int($id) || (\is_string($id) && \ctype_digit($id))) {
+                            $ids[] = \strval($id);
+                        }
+                    }
+
+                    return $ids;
+                };
+
                 return [[
                     'action' => $action,
                     'installationId' => $installationId,
                     'userName' => $userName,
+                    'repositoriesAdded' => $repositoryIds($payload['repositories_added'] ?? []),
+                    'repositoriesRemoved' => $repositoryIds($payload['repositories_removed'] ?? []),
                 ]];
         }
 

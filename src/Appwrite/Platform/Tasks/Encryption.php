@@ -239,7 +239,8 @@ class Encryption extends Action
 
         foreach ($dbForProject->cursor('buckets', batchSize: $batch) as $bucket) {
             $collection = 'bucket_' . $bucket->getSequence();
-            if ($dbForProject->findCollection($collection) === null) {
+            // A bucket's metadata row can outlive its table; querying the table then throws `Collection not found`
+            if ($dbForProject->findCollection($collection) === null || !$dbForProject->collectionExists($collection)) {
                 continue;
             }
 

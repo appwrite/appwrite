@@ -8,6 +8,8 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Utopia\Console\Command;
+use Utopia\Console\Console;
 use Utopia\Database\Query;
 use Utopia\System\System;
 
@@ -66,7 +68,15 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(201, $repository['headers']['status-code']);
         $this->assertSame($installationId, $repository['body']['installationId']);
         $this->assertSame($this->providerRepositoryId, $repository['body']['providerRepositoryId']);
+        $this->assertSame('normal', $repository['body']['strength']);
         $repositoryId = $repository['body']['$id'];
+
+        // Review it at expert
+        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
+            'strength' => 'expert',
+        ]);
+        $this->assertSame(200, $strength['headers']['status-code']);
+        $this->assertSame('expert', $strength['body']['strength']);
 
         $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders());
         $this->assertSame(200, $repositories['headers']['status-code']);
@@ -84,6 +94,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('opened', $review['trigger']);
         $this->assertSame($repositoryId, $review['repositoryId']);
         $this->assertSame($firstHead, $review['providerCommitHash']);
+        $this->assertSame('expert', $review['strength']);
         $firstReviewId = $review['$id'];
 
         // A push while it is still queued supersedes it with a review of the new head
@@ -146,13 +157,20 @@ final class ReviewsConsoleClientTest extends Scope
         ]);
         $this->assertSame(204, $usage['headers']['status-code']);
 
-        // A push while it runs queues a second review and leaves the running one alone
+        // A push while it runs queues a second review and leaves the running one alone. The new
+        // review takes the strength the repository has now; the running one keeps its own.
+        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
+            'strength' => 'basic',
+        ]);
+        $this->assertSame(200, $strength['headers']['status-code']);
         $this->sendPullRequestEvent('synchronize', $pullRequest, \str_repeat('d', 40));
         $queued = $this->listReviews($pullRequest, [Query::equal('status', ['queued'])->toString()]);
         $this->assertSame(1, $queued['body']['total']);
         $this->assertNotSame($reviewId, $queued['body']['reviews'][0]['$id']);
+        $this->assertSame('basic', $queued['body']['reviews'][0]['strength']);
         $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
         $this->assertSame('processing', $review['body']['status']);
+        $this->assertSame('expert', $review['body']['strength']);
 
         $completed = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewId . '/status', [
             'projectId' => $projectId,
@@ -218,7 +236,7 @@ final class ReviewsConsoleClientTest extends Scope
         ];
         $this->assertEventually(function () use ($usageHeaders, $repositoryId) {
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
-                'metrics' => ['reviews', 'reviews.tokens.input', 'reviews.tokens.output', 'reviews.tokens.claude.input'],
+                'metrics' => ['reviews', 'reviews.expert', 'reviews.tokens.input', 'reviews.tokens.output', 'reviews.tokens.claude.input'],
                 'queries' => [Query::equal('resourceId', [$repositoryId])->toString()],
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
@@ -227,6 +245,8 @@ final class ReviewsConsoleClientTest extends Scope
                 $totals[$series['metric']] = \array_sum(\array_column($series['points'], 'value'));
             }
             $this->assertEquals(1, $totals['reviews']);
+            // Billed at the strength it was queued at, not the repository's current one
+            $this->assertEquals(1, $totals['reviews.expert']);
             $this->assertEquals(1200, $totals['reviews.tokens.input']);
             $this->assertEquals(300, $totals['reviews.tokens.output']);
             $this->assertEquals(1200, $totals['reviews.tokens.claude.input']);
@@ -320,6 +340,17 @@ final class ReviewsConsoleClientTest extends Scope
         ]);
         $this->assertSame(404, $pullReviews['headers']['status-code']);
 
+        // A strength the service does not know, and a repository without code review
+        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
+            'strength' => 'max',
+        ]);
+        $this->assertSame(400, $strength['headers']['status-code']);
+
+        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/missing/strength', $this->projectHeaders(), [
+            'strength' => 'expert',
+        ]);
+        $this->assertSame(404, $strength['headers']['status-code']);
+
         // Code review is on for the repository already
         $duplicate = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
             'installationId' => $installationId,
@@ -412,6 +443,92 @@ final class ReviewsConsoleClientTest extends Scope
         $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
     }
 
+    /**
+     * Maintenance fails reviews left queued or processing for 12 hours: the service lost them, as
+     * when its worker dies under a review on every delivery. A review still within the window,
+     * or one that has ended, is left alone.
+     */
+    public function testMaintenanceFailsStaleReviews(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+
+        $stalePull = \random_int(1000, 9_999_999);
+        $queuedPull = $stalePull + 1;
+        $freshPull = $stalePull + 2;
+        $endedPull = $stalePull + 3;
+
+        $reviewIds = [];
+        foreach ([$stalePull, $queuedPull, $freshPull, $endedPull] as $pull) {
+            $this->sendPullRequestEvent('opened', $pull, \str_repeat('a', 40));
+            $reviewIds[$pull] = $this->listReviews($pull)['body']['reviews'][0]['$id'];
+        }
+
+        foreach ([$stalePull, $freshPull] as $pull) {
+            $started = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewIds[$pull] . '/status', [
+                'projectId' => $projectId,
+                'status' => 'processing',
+                'headSha' => \str_repeat('a', 40),
+                'baseSha' => \str_repeat('c', 40),
+            ]);
+            $this->assertSame(204, $started['headers']['status-code']);
+        }
+        $this->completeReview($projectId, $reviewIds[$endedPull], 'approve', 'A');
+
+        $past = '2020-01-01T00:00:00Z';
+        $this->timeTravelReview($projectId, $reviewIds[$stalePull], $past);
+        $this->timeTravelReview($projectId, $reviewIds[$queuedPull], $past);
+        $this->timeTravelReview($projectId, $reviewIds[$endedPull], $past);
+
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))->argument('exec')->argument('appwrite')->argument('maintenance')->argument('--type=trigger'),
+            '',
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "Maintenance command failed with code $code: $stderr ($stdout)");
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertEventually(function () use ($reviewIds, $stalePull, $queuedPull) {
+            foreach ([$stalePull, $queuedPull] as $pull) {
+                $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$pull], $this->projectHeaders());
+                $this->assertSame(200, $review['headers']['status-code']);
+                $this->assertSame('failed', $review['body']['status']);
+                $this->assertSame('The review did not finish within 12 hours.', $review['body']['reason']);
+                $this->assertNotEmpty($review['body']['completedAt']);
+            }
+        }, 30000);
+
+        $fresh = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$freshPull], $this->projectHeaders());
+        $this->assertSame('processing', $fresh['body']['status']);
+
+        $ended = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$endedPull], $this->projectHeaders());
+        $this->assertSame('completed', $ended['body']['status']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        // A report from the service after the sweep finds the review ended
+        $late = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewIds[$stalePull] . '/status', [
+            'projectId' => $projectId,
+            'status' => 'completed',
+            'verdict' => 'approve',
+            'tier' => 'A',
+        ]);
+        $this->assertSame(409, $late['headers']['status-code']);
+    }
+
     public function testCommentChat(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -447,10 +564,21 @@ final class ReviewsConsoleClientTest extends Scope
             $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $question)['headers']['status-code']);
         }
 
-        // Another app may ask, e.g. an agent answering a finding
+        // Another app may ask on a pull request it opened, e.g. an agent answering a finding
         $agent = $reply + 6;
-        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE');
-        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $agent)['headers']['status-code']);
+        $agentPullRequest = $pullRequest + 2;
+        $this->sendCommentEvent('pull_request_review_comment', $agentPullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE', pullRequestAuthor: 'cursor[bot]');
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $agentPullRequest, $agent)['headers']['status-code']);
+
+        // Anyone whose approval would count may ask, not only the pull request's author
+        $approver = $reply + 12;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $approver, 'Is this safe to merge?', replyTo: $reply - 1, pullRequestAuthor: 'appwrite-contributor');
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $approver)['headers']['status-code']);
+
+        // An answer that resolved or dismissed a finding is not counted, so it costs no credit
+        $dismissal = $reply + 11;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $dismissal, 'This is intended.', replyTo: $reply - 1);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $dismissal, settled: true)['headers']['status-code']);
 
         // Each answered comment is counted once, however many usage reports it sends
         $usageHeaders = [
@@ -458,7 +586,7 @@ final class ReviewsConsoleClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['usage.read']),
         ];
-        $answered = $handle !== '' ? 3 : 2;
+        $answered = $handle !== '' ? 4 : 3;
         $this->assertEventually(function () use ($usageHeaders, $repositoryId, $answered) {
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
                 'metrics' => ['reviews.chats'],
@@ -477,15 +605,15 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendCommentEvent('issue_comment', $pullRequest, $plain, 'Looks good to me.');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $plain);
 
-        // Edits, the reviewer itself, people without write association and the first comment
-        // of a thread without a mention queue nothing
+        // Edits, the reviewer itself, another app on a pull request it did not open, anyone
+        // without write access and the first comment of a thread without a mention queue nothing
         $edited = $reply + 3;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $edited, 'Why?', replyTo: $reply - 1, action: 'edited');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $edited);
 
         if ($handle !== '') {
             $itself = $reply + 4;
-            $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $itself, 'Why?', replyTo: $reply - 1, authorType: 'Bot', author: $handle . '[bot]');
+            $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $itself, 'Why?', replyTo: $reply - 1, authorType: 'Bot', author: $handle . '[bot]', pullRequestAuthor: $handle . '[bot]');
             $this->assertChatNotQueued($repositoryId, $pullRequest, $itself);
 
             $quoted = $reply + 7;
@@ -493,9 +621,20 @@ final class ReviewsConsoleClientTest extends Scope
             $this->assertChatNotQueued($repositoryId, $pullRequest, $quoted);
         }
 
+        $agentElsewhere = $reply + 10;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $agentElsewhere, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE');
+        $this->assertChatNotQueued($repositoryId, $pullRequest, $agentElsewhere);
+
+        // The author's permission on the repository is read when the delivery does not settle
+        // it, so the outsider is an account that is no collaborator on it: opening the pull
+        // request (from a fork) does not let them ask, and neither does commenting on another's.
         $outsider = $reply + 8;
-        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $outsider, 'Why?', replyTo: $reply - 1, association: 'CONTRIBUTOR');
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $outsider, 'Why?', replyTo: $reply - 1, author: 'octocat', association: 'CONTRIBUTOR', pullRequestAuthor: 'octocat');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $outsider);
+
+        $bystander = $reply + 9;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $bystander, 'Why?', replyTo: $reply - 1, author: 'octocat', association: 'CONTRIBUTOR');
+        $this->assertChatNotQueued($repositoryId, $pullRequest, $bystander);
 
         $threadStart = $reply + 5;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $threadStart, 'Why?');
@@ -618,6 +757,550 @@ final class ReviewsConsoleClientTest extends Scope
         $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
+    public function testReviewNewRepositories(): void
+    {
+        $installationId = $this->setupInstallation();
+        $otherProjectId = $this->getProject(true)['$id'];
+        $otherInstallationId = $this->setupInstallation($otherProjectId);
+        // Repositories added to the installation are not looked up on GitHub, so any id will do.
+        $added = (string) \random_int(1_000_000_000, 9_999_999_999);
+        $addedLater = (string) \random_int(1_000_000_000, 9_999_999_999);
+
+        /**
+         * Test for SUCCESS
+         */
+
+        // Off until the project asks for it
+        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, $this->projectHeaders());
+        $this->assertSame(200, $installation['headers']['status-code']);
+        $this->assertFalse($installation['body']['reviewNewRepositories']);
+
+        $installation = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
+            'newRepositories' => true,
+        ]);
+        $this->assertSame(200, $installation['headers']['status-code']);
+        $this->assertSame($installationId, $installation['body']['$id']);
+        $this->assertTrue($installation['body']['reviewNewRepositories']);
+
+        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, $this->projectHeaders());
+        $this->assertTrue($installation['body']['reviewNewRepositories']);
+
+        // A repository added to the installation is reviewed at normal strength
+        $event = $this->sendInstallationRepositoriesEvent('added', [$added]);
+        $this->assertSame(200, $event['headers']['status-code']);
+
+        $repositories = $this->listRepositories([$added]);
+        $this->assertSame(1, $repositories['body']['total']);
+        $repository = $repositories['body']['repositories'][0];
+        $this->assertSame($installationId, $repository['installationId']);
+        $this->assertSame('normal', $repository['strength']);
+
+        // Only in the project that asked for it
+        $this->assertSame(0, $this->listRepositories([$added], $otherProjectId)['body']['total']);
+
+        // A second delivery, or a repository already reviewed, keeps the row it has
+        $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repository['$id'] . '/strength', $this->projectHeaders(), [
+            'strength' => 'expert',
+        ]);
+        $this->sendInstallationRepositoriesEvent('added', [$added]);
+        $repositories = $this->listRepositories([$added]);
+        $this->assertSame(1, $repositories['body']['total']);
+        $this->assertSame('expert', $repositories['body']['repositories'][0]['strength']);
+
+        // Removing a repository from the installation does not add it
+        $this->sendInstallationRepositoriesEvent('removed', [$addedLater]);
+        $this->assertSame(0, $this->listRepositories([$addedLater])['body']['total']);
+
+        // Turned off, new repositories are left alone
+        $installation = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
+            'newRepositories' => false,
+        ]);
+        $this->assertSame(200, $installation['headers']['status-code']);
+        $this->assertFalse($installation['body']['reviewNewRepositories']);
+
+        $this->sendInstallationRepositoriesEvent('added', [$addedLater]);
+        $this->assertSame(0, $this->listRepositories([$addedLater])['body']['total']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        // Another project's installation is not found
+        $other = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $otherInstallationId, $this->projectHeaders(), [
+            'newRepositories' => true,
+        ]);
+        $this->assertSame(404, $other['headers']['status-code']);
+        $this->assertSame('installation_not_found', $other['body']['type']);
+
+        $unknown = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/unknown', $this->projectHeaders(), [
+            'newRepositories' => true,
+        ]);
+        $this->assertSame(404, $unknown['headers']['status-code']);
+
+        $invalid = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
+            'newRepositories' => 'maybe',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+
+        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['$id'], $this->projectHeaders());
+    }
+
+    public function testLearnings(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+        $repositoryId = $repository['body']['$id'];
+
+        foreach (['Do not flag TODO comments.', 'Prefer early returns.'] as $body) {
+            $learning = $this->callService(Client::METHOD_POST, '/reviews/repositories/' . $repositoryId . '/learnings', [
+                'projectId' => $projectId,
+                'body' => $body,
+                'author' => 'appwrite-test',
+                'sourceUrl' => 'https://github.com/appwrite-test/svelte-starter/pull/1#issuecomment-1',
+            ]);
+            $this->assertSame(204, $learning['headers']['status-code']);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+
+        // The project lists what its reviews were asked to remember
+        $learnings = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+            'queries' => [
+                Query::equal('repositoryId', [$repositoryId])->toString(),
+                Query::orderAsc('$createdAt')->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $learnings['headers']['status-code']);
+        $this->assertSame(2, $learnings['body']['total']);
+        $first = $learnings['body']['learnings'][0];
+        $this->assertSame('Do not flag TODO comments.', $first['body']);
+        $this->assertSame($repositoryId, $first['repositoryId']);
+        $this->assertSame('appwrite-test', $first['author']);
+        $this->assertSame('https://github.com/appwrite-test/svelte-starter/pull/1#issuecomment-1', $first['sourceUrl']);
+        $this->assertNotEmpty($first['$createdAt']);
+
+        // A deleted learning is no longer given to the review service
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        $learnings = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+            'queries' => [Query::equal('repositoryId', [$repositoryId])->toString()],
+        ]);
+        $this->assertSame(1, $learnings['body']['total']);
+        $this->assertSame('Prefer early returns.', $learnings['body']['learnings'][0]['body']);
+
+        $service = $this->callService(Client::METHOD_GET, '/reviews/repositories/' . $repositoryId . '/learnings', [
+            'projectId' => $projectId,
+        ]);
+        $this->assertSame(['Prefer early returns.'], $service['body']['learnings']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());
+        $this->assertSame(404, $deleted['headers']['status-code']);
+        $this->assertSame('review_learning_not_found', $deleted['body']['type']);
+
+        $invalid = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+            'queries' => [Query::equal('body', ['Prefer early returns.'])->toString()],
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+
+        // Another project sees none of them
+        $learnings = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders($this->getProject(true)['$id']), [
+            'queries' => [Query::equal('repositoryId', [$repositoryId])->toString()],
+        ]);
+        $this->assertSame(200, $learnings['headers']['status-code']);
+        $this->assertSame(0, $learnings['body']['total']);
+
+        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+    }
+
+    public function testAuthors(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+        $repositoryId = $repository['body']['$id'];
+
+        $alicePull = \random_int(1000, 9_999_999);
+        $bobPull = $alicePull + 1;
+
+        // Alice's first review asks for changes; the second, after a push, approves
+        $this->sendPullRequestEvent('opened', $alicePull, \str_repeat('a', 40), 'alice');
+        $first = $this->listReviews($alicePull)['body']['reviews'][0];
+        $this->assertSame('alice', $first['providerPullRequestAuthor']);
+        $this->completeReview($projectId, $first['$id'], 'request_changes', 'C', [
+            ['severity' => 'critical', 'status' => 'posted'],
+            ['severity' => 'major', 'status' => 'posted'],
+            ['severity' => 'minor', 'status' => 'dropped'],
+        ]);
+
+        $findings = $this->callService(Client::METHOD_GET, '/reviews/repositories/' . $repositoryId . '/pulls/' . $alicePull . '/findings', [
+            'projectId' => $projectId,
+        ]);
+        $critical = \array_values(\array_filter($findings['body']['findings'], fn (array $finding) => $finding['severity'] === 'critical'))[0];
+        $resolved = $this->callService(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/pulls/' . $alicePull . '/findings/status', [
+            'projectId' => $projectId,
+            'findingIds' => [$critical['id']],
+            'status' => 'resolved',
+            'from' => 'posted',
+        ]);
+        $this->assertSame(204, $resolved['headers']['status-code']);
+
+        $this->sendPullRequestEvent('synchronize', $alicePull, \str_repeat('b', 40), 'alice');
+        $second = $this->listReviews($alicePull, [Query::equal('status', ['queued'])->toString()])['body']['reviews'][0];
+        $this->completeReview($projectId, $second['$id'], 'approve', 'A');
+
+        // Bob's pull request is approved by its first review
+        $this->sendPullRequestEvent('opened', $bobPull, \str_repeat('c', 40), 'bob');
+        $this->completeReview($projectId, $this->listReviews($bobPull)['body']['reviews'][0]['$id'], 'approve', 'S');
+
+        // A review still running counts for nobody
+        $this->sendPullRequestEvent('opened', $bobPull + 1, \str_repeat('d', 40), 'carol');
+
+        /**
+         * Test for SUCCESS
+         */
+
+        $authors = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
+            'repositoryId' => $repositoryId,
+        ]);
+        $this->assertSame(200, $authors['headers']['status-code']);
+        $this->assertSame(2, $authors['body']['total']);
+        $this->assertSame(['alice', 'bob'], \array_column($authors['body']['authors'], 'author'));
+
+        $alice = $authors['body']['authors'][0];
+        $this->assertSame(1, $alice['pulls']);
+        $this->assertSame(2, $alice['reviews']);
+        $this->assertSame(1, $alice['approved']);
+        $this->assertSame(0, $alice['approvedFirst']);
+        // The dropped finding was never posted
+        $this->assertSame(2, $alice['findings']);
+        $this->assertSame(1, $alice['critical']);
+        $this->assertSame(1, $alice['major']);
+        $this->assertSame(1, $alice['resolved']);
+        $this->assertSame(0, $alice['dismissed']);
+        // The latest review's tier, not the first one's
+        $this->assertSame('A', $alice['tier']);
+        $this->assertNotEmpty($alice['lastReviewAt']);
+
+        $bob = $authors['body']['authors'][1];
+        $this->assertSame(1, $bob['pulls']);
+        $this->assertSame(1, $bob['approvedFirst']);
+        $this->assertSame(0, $bob['findings']);
+        $this->assertSame('S', $bob['tier']);
+
+        $week = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
+            'repositoryId' => $repositoryId,
+            'range' => '7d',
+        ]);
+        $this->assertSame(200, $week['headers']['status-code']);
+        $this->assertSame(2, $week['body']['total']);
+
+        // Reviews can be listed by author
+        $reviews = $this->client->call(Client::METHOD_GET, '/reviews', $this->projectHeaders(), [
+            'queries' => [
+                Query::equal('repositoryId', [$repositoryId])->toString(),
+                Query::equal('providerPullRequestAuthor', ['alice'])->toString(),
+            ],
+        ]);
+        $this->assertSame(2, $reviews['body']['total']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        $invalid = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
+            'range' => '1y',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+
+        // Another project sees none of them
+        $authors = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders($this->getProject(true)['$id']), [
+            'repositoryId' => $repositoryId,
+        ]);
+        $this->assertSame(200, $authors['headers']['status-code']);
+        $this->assertSame(0, $authors['body']['total']);
+
+        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+    }
+
+    public function testListCategories(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+        $repositoryId = $repository['body']['$id'];
+
+        $pull = \random_int(1000, 9_999_999);
+        $other = $pull + 1;
+
+        $this->sendPullRequestEvent('opened', $pull, \str_repeat('a', 40));
+        $reviewId = $this->listReviews($pull)['body']['reviews'][0]['$id'];
+        $this->completeReview($projectId, $reviewId, 'request_changes', 'C', [
+            ['severity' => 'major', 'status' => 'posted', 'category' => 'bug'],
+            ['severity' => 'minor', 'status' => 'posted', 'category' => 'style'],
+            ['severity' => 'minor', 'status' => 'posted', 'category' => 'style'],
+            ['severity' => 'info', 'status' => 'posted', 'category' => 'docs'],
+            ['severity' => 'minor', 'status' => 'dropped', 'category' => 'style'],
+            ['severity' => 'major', 'status' => 'posted', 'category' => 'security'],
+        ]);
+
+        $this->sendPullRequestEvent('opened', $other, \str_repeat('c', 40));
+        $otherReviewId = $this->listReviews($other)['body']['reviews'][0]['$id'];
+        $this->completeReview($projectId, $otherReviewId, 'approve', 'A', [
+            ['severity' => 'minor', 'status' => 'posted', 'category' => 'style'],
+        ]);
+
+        $findingsPath = '/reviews/repositories/' . $repositoryId . '/pulls/' . $pull . '/findings';
+        $ids = \array_column($this->callService(Client::METHOD_GET, $findingsPath, ['projectId' => $projectId])['body']['findings'], 'id');
+
+        $settle = fn (string $id, string $status) => $this->callService(Client::METHOD_PATCH, $findingsPath . '/status', [
+            'projectId' => $projectId,
+            'findingIds' => [$id],
+            'status' => $status,
+            'reason' => 'Settled.',
+            'from' => 'posted',
+        ]);
+        $this->assertSame(204, $settle($ids[0], 'resolved')['headers']['status-code']);
+        $this->assertSame(204, $settle($ids[1], 'dismissed')['headers']['status-code']);
+        $this->assertSame(204, $settle($ids[5], 'dismissed')['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+
+        // Dropped findings were never posted, so they are not counted.
+        $categories = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
+            'repositoryId' => $repositoryId,
+        ]);
+        $this->assertSame(200, $categories['headers']['status-code']);
+        $this->assertSame(4, $categories['body']['total']);
+        // Most dismissed first, then most findings
+        $this->assertSame(['style', 'security'], \array_slice(\array_column($categories['body']['categories'], 'category'), 0, 2));
+        $byCategory = \array_column($categories['body']['categories'], null, 'category');
+        $this->assertSame(['category' => 'style', 'findings' => 3, 'resolved' => 0, 'dismissed' => 1], $byCategory['style']);
+        $this->assertSame(['category' => 'bug', 'findings' => 1, 'resolved' => 1, 'dismissed' => 0], $byCategory['bug']);
+        $this->assertSame(['category' => 'security', 'findings' => 1, 'resolved' => 0, 'dismissed' => 1], $byCategory['security']);
+        $this->assertSame(['category' => 'docs', 'findings' => 1, 'resolved' => 0, 'dismissed' => 0], $byCategory['docs']);
+
+        $week = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
+            'repositoryId' => $repositoryId,
+            'range' => '7d',
+        ]);
+        $this->assertSame(200, $week['headers']['status-code']);
+        $this->assertSame(4, $week['body']['total']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        $invalidRange = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
+            'range' => '1y',
+        ]);
+        $this->assertSame(400, $invalidRange['headers']['status-code']);
+
+        // Another project sees none of them
+        $categories = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders($this->getProject(true)['$id']), [
+            'repositoryId' => $repositoryId,
+        ]);
+        $this->assertSame(200, $categories['headers']['status-code']);
+        $this->assertSame(0, $categories['body']['total']);
+
+        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+    }
+
+    public function testGetSummary(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+        $repositoryId = $repository['body']['$id'];
+
+        $alicePull = \random_int(1000, 9_999_999);
+        $bobPull = $alicePull + 1;
+
+        // Alice's first review asks for changes; the second, after a push, approves
+        $this->sendPullRequestEvent('opened', $alicePull, \str_repeat('a', 40), 'alice');
+        $this->completeReview($projectId, $this->listReviews($alicePull)['body']['reviews'][0]['$id'], 'request_changes', 'C', [
+            ['severity' => 'critical', 'status' => 'posted'],
+            ['severity' => 'major', 'status' => 'posted'],
+            ['severity' => 'minor', 'status' => 'posted'],
+            ['severity' => 'info', 'status' => 'posted'],
+            ['severity' => 'minor', 'status' => 'dropped'],
+        ]);
+        $alicePath = '/reviews/repositories/' . $repositoryId . '/pulls/' . $alicePull . '/findings';
+        $alice = $this->callService(Client::METHOD_GET, $alicePath, ['projectId' => $projectId])['body']['findings'];
+        $critical = \array_values(\array_filter($alice, fn (array $finding) => $finding['severity'] === 'critical'))[0];
+        $resolved = $this->callService(Client::METHOD_PATCH, $alicePath . '/status', [
+            'projectId' => $projectId,
+            'findingIds' => [$critical['id']],
+            'status' => 'resolved',
+            'from' => 'posted',
+        ]);
+        $this->assertSame(204, $resolved['headers']['status-code']);
+
+        $this->sendPullRequestEvent('synchronize', $alicePull, \str_repeat('b', 40), 'alice');
+        $second = $this->listReviews($alicePull, [Query::equal('status', ['queued'])->toString()])['body']['reviews'][0];
+        $this->completeReview($projectId, $second['$id'], 'approve', 'A');
+
+        // Bob's pull request is approved by its first review, whose one finding he dismisses
+        $this->sendPullRequestEvent('opened', $bobPull, \str_repeat('c', 40), 'bob');
+        $this->completeReview($projectId, $this->listReviews($bobPull)['body']['reviews'][0]['$id'], 'approve', 'S', [
+            ['severity' => 'minor', 'status' => 'posted'],
+        ]);
+        $bobPath = '/reviews/repositories/' . $repositoryId . '/pulls/' . $bobPull . '/findings';
+        $bob = $this->callService(Client::METHOD_GET, $bobPath, ['projectId' => $projectId])['body']['findings'];
+        $dismissed = $this->callService(Client::METHOD_PATCH, $bobPath . '/status', [
+            'projectId' => $projectId,
+            'findingIds' => [$bob[0]['id']],
+            'status' => 'dismissed',
+            'reason' => 'Intended.',
+            'from' => 'posted',
+        ]);
+        $this->assertSame(204, $dismissed['headers']['status-code']);
+
+        // A review still running counts for nobody
+        $this->sendPullRequestEvent('opened', $bobPull + 1, \str_repeat('d', 40), 'carol');
+
+        /**
+         * Test for SUCCESS
+         */
+
+        $summary = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
+            'repositoryId' => $repositoryId,
+        ]);
+        $this->assertSame(200, $summary['headers']['status-code']);
+        $this->assertCount(2, $summary['body']['periods']);
+
+        [$current, $previous] = $summary['body']['periods'];
+        $this->assertSame(2, $current['pulls']);
+        $this->assertSame(3, $current['reviews']);
+        // Alice's latest review approved, and Bob's only one
+        $this->assertSame(2, $current['approved']);
+        $this->assertSame(1, $current['approvedFirst']);
+        // The dropped finding was never posted
+        $this->assertSame(5, $current['findings']);
+        $this->assertSame(1, $current['critical']);
+        $this->assertSame(1, $current['major']);
+        $this->assertSame(2, $current['minor']);
+        $this->assertSame(1, $current['info']);
+        $this->assertSame(1, $current['resolved']);
+        $this->assertSame(1, $current['dismissed']);
+        $this->assertIsInt($current['duration']);
+        $this->assertGreaterThanOrEqual(0, $current['duration']);
+
+        // The period before the range follows it back to back
+        $this->assertSame($previous['end'], $current['start']);
+        $this->assertSame(0, $previous['pulls']);
+        $this->assertSame(0, $previous['findings']);
+        $this->assertSame(0, $previous['duration']);
+
+        // One entry per day of the range, adding up to the range. Summed, so a run across
+        // midnight still passes.
+        $days = $summary['body']['days'];
+        $this->assertCount(30, $days);
+        $this->assertSame($current['start'], $days[0]['date']);
+        $sum = fn (string $key) => \array_sum(\array_column($days, $key));
+        $this->assertSame(3, $sum('reviews'));
+        $this->assertSame(2, $sum('approved'));
+        $this->assertSame(1, $sum('changesRequested'));
+        $this->assertSame(0, $sum('commented'));
+        $this->assertSame(5, $sum('findings'));
+        $this->assertSame(1, $sum('critical'));
+        $this->assertSame(2, $sum('minor'));
+        $this->assertSame(1, $sum('resolved'));
+        $this->assertSame(1, $sum('dismissed'));
+
+        // The repository sums up the same pull requests
+        $this->assertCount(1, $summary['body']['repositories']);
+        $byRepository = $summary['body']['repositories'][0];
+        $this->assertSame($repositoryId, $byRepository['repositoryId']);
+        $this->assertNotEmpty($byRepository['providerRepositoryName']);
+        $this->assertSame(2, $byRepository['pulls']);
+        $this->assertSame(3, $byRepository['reviews']);
+        $this->assertSame(2, $byRepository['approved']);
+        $this->assertSame(1, $byRepository['approvedFirst']);
+        $this->assertSame(5, $byRepository['findings']);
+        $this->assertSame(1, $byRepository['critical']);
+        $this->assertSame(1, $byRepository['major']);
+        $this->assertSame(1, $byRepository['resolved']);
+        $this->assertSame(1, $byRepository['dismissed']);
+        $this->assertNotEmpty($byRepository['lastReviewAt']);
+
+        // A listed review says what it posted, as getting it does
+        $aliceReviews = $this->listReviews($alicePull, [Query::equal('verdict', ['request_changes'])->toString()]);
+        $this->assertSame(1, $aliceReviews['body']['total']);
+        $listed = $aliceReviews['body']['reviews'][0];
+        $this->assertSame(4, $listed['findingsTotal']);
+        $this->assertSame('critical', $listed['severity']);
+        $this->assertSame([], $listed['findings']);
+
+        $got = $this->client->call(Client::METHOD_GET, '/reviews/' . $listed['$id'], $this->projectHeaders());
+        $this->assertSame(200, $got['headers']['status-code']);
+        $this->assertSame(4, $got['body']['findingsTotal']);
+        $this->assertSame('critical', $got['body']['severity']);
+        // The dropped finding is still returned, just not counted
+        $this->assertCount(5, $got['body']['findings']);
+
+        $approved = $this->listReviews($alicePull, [Query::equal('verdict', ['approve'])->toString()])['body']['reviews'][0];
+        $this->assertSame(0, $approved['findingsTotal']);
+        $this->assertSame('', $approved['severity']);
+
+        $week = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
+            'repositoryId' => $repositoryId,
+            'range' => '7d',
+        ]);
+        $this->assertSame(200, $week['headers']['status-code']);
+        $this->assertCount(7, $week['body']['days']);
+        $this->assertSame(2, $week['body']['periods'][0]['pulls']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        $invalid = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
+            'range' => '1y',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+
+        // Another project sees none of them
+        $summary = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders($this->getProject(true)['$id']), [
+            'repositoryId' => $repositoryId,
+        ]);
+        $this->assertSame(200, $summary['headers']['status-code']);
+        $this->assertSame(0, $summary['body']['periods'][0]['pulls']);
+        $this->assertSame(0, \array_sum(\array_column($summary['body']['days'], 'reviews')));
+        $this->assertSame([], $summary['body']['repositories']);
+
+        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+    }
+
     public function testServiceNeedsTheSecret(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -717,6 +1400,43 @@ final class ReviewsConsoleClientTest extends Scope
         ], $body);
     }
 
+    /**
+     * Starts and completes a review the way the review service does.
+     *
+     * @param array<array{severity: string, status: string, category?: string}> $findings
+     */
+    private function completeReview(string $projectId, string $reviewId, string $verdict, string $tier, array $findings = []): void
+    {
+        $started = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewId . '/status', [
+            'projectId' => $projectId,
+            'status' => 'processing',
+            'headSha' => \str_repeat('e', 40),
+            'baseSha' => \str_repeat('f', 40),
+        ]);
+        $this->assertSame(204, $started['headers']['status-code']);
+
+        $completed = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewId . '/status', [
+            'projectId' => $projectId,
+            'status' => 'completed',
+            'verdict' => $verdict,
+            'tier' => $tier,
+            'findings' => \array_map(fn (array $finding, int $index) => [
+                'path' => 'src/index.ts',
+                'startLine' => $index + 1,
+                'endLine' => $index + 1,
+                'severity' => $finding['severity'],
+                'category' => $finding['category'] ?? 'bug',
+                'title' => 'Finding ' . $index,
+                'body' => 'Something is off.',
+                'suggestion' => null,
+                'status' => $finding['status'],
+                'dropReason' => $finding['status'] === 'dropped' ? 'Not confirmed by verification.' : null,
+                'providerCommentId' => null,
+            ], $findings, \array_keys($findings)),
+        ]);
+        $this->assertSame(204, $completed['headers']['status-code']);
+    }
+
     private function listReviews(int $pullRequest, array $queries = [], ?string $projectId = null): array
     {
         $reviews = $this->client->call(Client::METHOD_GET, '/reviews', $this->projectHeaders($projectId), [
@@ -730,12 +1450,13 @@ final class ReviewsConsoleClientTest extends Scope
         return $reviews;
     }
 
-    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null): array
+    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null, bool $settled = false): array
     {
         return $this->callService(Client::METHOD_POST, '/reviews/repositories/' . $repositoryId . '/usage', [
             'projectId' => $this->getProject()['$id'],
             'pullNumber' => $pullRequest,
             'commentId' => $commentId,
+            'settled' => $settled,
             'usage' => $usage ?? [
                 ['role' => 'chat', 'provider' => 'anthropic', 'model' => 'claude', 'inputTokens' => 800, 'outputTokens' => 120, 'durationMs' => 2100],
             ],
@@ -749,7 +1470,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('review_chat_not_found', $usage['body']['type']);
     }
 
-    private function sendCommentEvent(string $event, int $pullRequest, int $commentId, string $body, ?int $replyTo = null, string $action = 'created', string $authorType = 'User', string $author = 'appwrite-test', string $association = 'MEMBER'): array
+    private function sendCommentEvent(string $event, int $pullRequest, int $commentId, string $body, ?int $replyTo = null, string $action = 'created', string $authorType = 'User', string $author = 'appwrite-test', string $association = 'MEMBER', string $pullRequestAuthor = 'appwrite-test'): array
     {
         $comment = [
             'id' => $commentId,
@@ -773,9 +1494,9 @@ final class ReviewsConsoleClientTest extends Scope
             'installation' => ['id' => (int) $this->providerInstallationId],
         ];
         if ($event === 'issue_comment') {
-            $payload['issue'] = ['number' => $pullRequest, 'pull_request' => ['url' => 'https://api.github.com/repos/appwrite-test/svelte-starter/pulls/' . $pullRequest]];
+            $payload['issue'] = ['number' => $pullRequest, 'user' => ['login' => $pullRequestAuthor], 'pull_request' => ['url' => 'https://api.github.com/repos/appwrite-test/svelte-starter/pulls/' . $pullRequest]];
         } else {
-            $payload['pull_request'] = ['number' => $pullRequest];
+            $payload['pull_request'] = ['number' => $pullRequest, 'user' => ['login' => $pullRequestAuthor]];
         }
 
         return $this->client->call(Client::METHOD_POST, '/vcs/github/events', [
@@ -789,7 +1510,46 @@ final class ReviewsConsoleClientTest extends Scope
         ], $payload);
     }
 
-    private function sendPullRequestEvent(string $action, int $pullRequest, string $head): array
+    /**
+     * @param array<string> $providerRepositoryIds
+     */
+    private function sendInstallationRepositoriesEvent(string $action, array $providerRepositoryIds): array
+    {
+        $repositories = \array_map(fn (string $id) => ['id' => (int) $id, 'name' => 'repository-' . $id], $providerRepositoryIds);
+
+        $payload = [
+            'action' => $action,
+            'installation' => ['id' => (int) $this->providerInstallationId, 'account' => ['login' => 'appwrite-test']],
+            'repository_selection' => 'selected',
+            'repositories_added' => $action === 'added' ? $repositories : [],
+            'repositories_removed' => $action === 'removed' ? $repositories : [],
+        ];
+
+        return $this->client->call(Client::METHOD_POST, '/vcs/github/events', [
+            'content-type' => 'application/json',
+            'x-github-event' => 'installation_repositories',
+            'x-hub-signature-256' => 'sha256=' . \hash_hmac(
+                'sha256',
+                \json_encode($payload, JSON_THROW_ON_ERROR),
+                System::getEnv('_APP_VCS_GITHUB_WEBHOOK_SECRET', ''),
+            ),
+        ], $payload);
+    }
+
+    /**
+     * @param array<string> $providerRepositoryIds
+     */
+    private function listRepositories(array $providerRepositoryIds, ?string $projectId = null): array
+    {
+        $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders($projectId), [
+            'queries' => [Query::equal('providerRepositoryId', $providerRepositoryIds)->toString()],
+        ]);
+        $this->assertSame(200, $repositories['headers']['status-code']);
+
+        return $repositories;
+    }
+
+    private function sendPullRequestEvent(string $action, int $pullRequest, string $head, string $author = 'appwrite-test'): array
     {
         $payload = [
             'action' => $action,
@@ -797,7 +1557,7 @@ final class ReviewsConsoleClientTest extends Scope
             'pull_request' => [
                 'head' => ['ref' => 'review-e2e', 'sha' => $head, 'user' => ['login' => 'appwrite-test']],
                 'base' => ['ref' => 'main', 'user' => ['login' => 'appwrite-test']],
-                'user' => ['avatar_url' => ''],
+                'user' => ['login' => $author, 'avatar_url' => ''],
             ],
             'repository' => [
                 'id' => (int) $this->providerRepositoryId,
@@ -819,5 +1579,22 @@ final class ReviewsConsoleClientTest extends Scope
                 System::getEnv('_APP_VCS_GITHUB_WEBHOOK_SECRET', ''),
             ),
         ], $payload);
+    }
+
+    private function timeTravelReview(string $projectId, string $reviewId, string $updatedAt): void
+    {
+        $command = (new Command('docker'))
+            ->argument('exec')
+            ->argument('appwrite')
+            ->argument('task-time-travel')
+            ->argument('--projectId=' . $projectId)
+            ->argument('--resourceType=review')
+            ->argument('--resourceId=' . $reviewId)
+            ->argument('--updatedAt=' . $updatedAt);
+
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute($command, '', $stdout, $stderr);
+        $this->assertSame(0, $code, "Time-travel command failed with code $code: $stderr ($stdout)");
     }
 }

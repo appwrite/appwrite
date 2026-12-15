@@ -3,7 +3,6 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\AuthMethods;
 
 use Appwrite\Event\Event;
-use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -77,10 +76,7 @@ class Update extends Action
         $auth = Config::getParam('auth')[$methodId] ?? [];
         $authKey = $auth['key'] ?? '';
 
-        // LDAP needs a directory to sign anyone in; updateLDAP is where one is configured and checked.
-        if ($methodId === 'ldap' && $enabled && (empty($project->getAttribute('ldap', [])['hosts'] ?? []) || empty($project->getAttribute('ldap', [])['baseDn'] ?? ''))) {
-            throw new Exception(Exception::PROJECT_LDAP_CONFIG_INVALID, 'Configure LDAP hosts and base DN before enabling LDAP.');
-        }
+        $this->validate($methodId, $enabled, $project);
 
         $auths = $project->getAttribute('auths', []);
         $auths[$authKey] = $enabled;
@@ -93,5 +89,14 @@ class Update extends Action
         $queueForEvents->setParam('methodId', $methodId);
 
         $response->dynamic($project, Response::MODEL_PROJECT);
+    }
+
+    /**
+     * Refuse a change the method cannot take yet, before anything is saved. Every method
+     * here can be switched freely; an edition that adds a method needing its own
+     * configuration first overrides this to require it.
+     */
+    protected function validate(string $methodId, bool $enabled, Document $project): void
+    {
     }
 }

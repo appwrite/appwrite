@@ -49,12 +49,14 @@ Run with `bun run <command>`. `package.json` has the full list. Generators live 
 | `build:node` | Image build. Sets `FOR_SITES=true`, skips sourcemaps, and prerenders marketing pages |
 | `start` | Production server, `server.ts` on port 3000 |
 | `serve` | Preview a production build |
-| `check` | TypeScript |
-| `lint` | ESLint, connect-snippet width, hidden Unicode, removed blog links, and native dialogs |
+| `check` | Strict TypeScript check |
+| `lint:types` | Reject the old type baseline and require zero TypeScript errors (CI) |
+| `lint` | Type baseline guard, ESLint, connect-snippet width, hidden Unicode, removed blog links, and native dialogs |
 | `format` / `format:check` | Prettier |
 | `test:unit` | `bun test tests/unit` |
 | `test` / `e2e` | Playwright smoke suite |
 | `test:ui` / `e2e:ui` | Playwright UI |
+| `e2e:build` | The build e2e runs against. Then `E2E_SKIP_BUILD=1 bun run e2e` skips rebuilding |
 | `install-browsers` | Chromium for Playwright |
 | `e2e:databases` | MySQL, Postgres, TablesDB, DocumentsDB, and VectorsDB projects |
 | `generate:routes` | TanStack Router route tree |

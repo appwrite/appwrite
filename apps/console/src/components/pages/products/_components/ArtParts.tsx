@@ -1,6 +1,8 @@
 import type { LucideIcon } from 'lucide-react'
+import '@/styles/home.css'
 import type { CSSProperties, ReactNode } from 'react'
 import { syntax } from '@/components/pages/home/product-bento/MockSyntax'
+import { productFeaturePublicIconMaskStyle } from '@/components/pages/products/features/_components/ProductFeaturePublicIcon'
 import { cn } from '@/lib/utils'
 
 /**
@@ -197,9 +199,11 @@ export function ArtConnector({
       <div className="absolute inset-x-0 top-0 -translate-y-1/2 border-t border-dashed border-foreground/20" />
       {travel ? (
         <span
-          className="product-hero-travel absolute start-0 top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tone-ink)] opacity-0 shadow-[0_0_10px_rgb(var(--tone-rgb))]"
+          className="product-hero-travel pointer-events-none absolute inset-0 opacity-0"
           style={{ '--travel-delay': `${travelDelayMs}ms` } as CSSProperties}
-        />
+        >
+          <span className="absolute start-0 top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tone-ink)] shadow-[0_0_10px_rgb(var(--tone-rgb))] rtl:translate-x-1/2" />
+        </span>
       ) : null}
     </div>
   )
@@ -216,5 +220,16 @@ export function ArtLiveDot({ className }: { className?: string }) {
       <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/60 motion-reduce:animate-none" />
       <span className="relative inline-flex size-full rounded-full bg-emerald-500" />
     </span>
+  )
+}
+
+/** The Appwrite logomark in brand pink, masked from the public icon other visuals use. */
+export function ArtAppwriteMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn('shrink-0 bg-[var(--brand-cta)]', className)}
+      style={productFeaturePublicIconMaskStyle('/icons/appwrite.svg')}
+      aria-hidden
+    />
   )
 }

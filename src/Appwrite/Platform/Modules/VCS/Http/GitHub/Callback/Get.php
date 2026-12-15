@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Callback;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2\Github as OAuth2Github;
 use Appwrite\Extend\Exception;
+use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
@@ -26,11 +27,13 @@ use Utopia\Psr7\Method;
 use Utopia\Psr7\Request\Factory as RequestFactory;
 use Utopia\System\System;
 use Utopia\Validator\Text;
+use Utopia\VCS\Adapter\Git\GitHub;
 
 class Get extends Action
 {
     use HTTP;
     use AppwritePermission;
+    use Ownership;
 
     public static function getName()
     {
@@ -120,6 +123,7 @@ class Get extends Action
             return;
         }
 
+
         // Create / Update installation
         if (!empty($providerInstallationId)) {
             if (empty($code)) {
@@ -150,45 +154,62 @@ class Get extends Action
                 ]));
                 $owner = $vcs->getOwnerName($providerInstallationId);
                 $personal = $oauth2->getUserSlug($accessToken) === $owner;
+                $repositoryCount = $vcs instanceof GitHub ? $vcs->getInstallationRepositoryCount() : 0;
             } catch (\Throwable) {
                 $this->failure($response, $redirectFailure, 'Failed to read the installation details from GitHub. Please restart the installation from the Appwrite Console.');
                 return;
             }
 
-            $projectInternalId = $project->getSequence();
+            // The installation token reaches every repository the installation covers, so a user
+            // who does not own the account must administer all of them, as organization owners do.
+            if (!$personal && !$this->administersAll($clientForOAuth2, $accessToken, $providerInstallationId, $repositoryCount)) {
+                $this->failure($response, $redirectFailure, 'Only the owner of this GitHub installation\'s account, or an organization owner, can connect it. Please ask them to connect GitHub from the Appwrite Console.');
+                return;
+            }
 
-            $installation = $dbForPlatform->findOne('installations', [
-                Query::equal('providerInstallationId', [$providerInstallationId]),
-                Query::equal('projectInternalId', [$projectInternalId]),
-                Query::equal('provider', ['github'])
-            ]);
+            $installation = $this->writeInstallationAsMember($dbForPlatform, $authorization, $user, $projectId, function (Document $project) use ($dbForPlatform, $providerInstallationId, $projectId, $owner, $personal, $refreshToken, $accessToken, $accessTokenExpiry): Document {
+                $projectInternalId = $project->getSequence();
 
-            if ($installation->isEmpty()) {
-                $teamId = $project->getAttribute('teamId', '');
-
-                $installation = new Document([
-                    '$id' => Id::unique(),
-                    '$permissions' => $this->getPermissions($teamId, $projectId),
-                    'providerInstallationId' => $providerInstallationId,
-                    'projectId' => $projectId,
-                    'projectInternalId' => $projectInternalId,
-                    'provider' => 'github',
-                    'organization' => $owner,
-                    'personal' => $personal,
-                    'personalRefreshToken' => $refreshToken,
-                    'personalAccessToken' => $accessToken,
-                    'personalAccessTokenExpiry' => $accessTokenExpiry,
+                $installation = $dbForPlatform->findOne('installations', [
+                    Query::equal('providerInstallationId', [$providerInstallationId]),
+                    Query::equal('projectInternalId', [$projectInternalId]),
+                    Query::equal('provider', ['github'])
                 ]);
 
-                $installation = $dbForPlatform->createDocument('installations', $installation);
-            } else {
-                $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
-                    'organization' => $owner,
-                    'personal' => $personal,
-                    'personalRefreshToken' => $refreshToken,
-                    'personalAccessToken' => $accessToken,
-                    'personalAccessTokenExpiry' => $accessTokenExpiry,
-                ]));
+                if ($installation->isEmpty()) {
+                    $teamId = $project->getAttribute('teamId', '');
+
+                    $installation = new Document([
+                        '$id' => Id::unique(),
+                        '$permissions' => $this->getPermissions($teamId, $projectId),
+                        'providerInstallationId' => $providerInstallationId,
+                        'projectId' => $projectId,
+                        'projectInternalId' => $projectInternalId,
+                        'provider' => 'github',
+                        'organization' => $owner,
+                        'personal' => $personal,
+                        'personalRefreshToken' => $refreshToken,
+                        'personalAccessToken' => $accessToken,
+                        'personalAccessTokenExpiry' => $accessTokenExpiry,
+                    ]);
+
+                    $installation = $dbForPlatform->createDocument('installations', $installation);
+                } else {
+                    $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+                        'organization' => $owner,
+                        'personal' => $personal,
+                        'personalRefreshToken' => $refreshToken,
+                        'personalAccessToken' => $accessToken,
+                        'personalAccessTokenExpiry' => $accessTokenExpiry,
+                    ]));
+                }
+
+                return $installation;
+            });
+
+            if ($installation === null) {
+                $this->failure($response, $redirectFailure, 'You are no longer a member of the organization that owns this project. Please restart the installation from the Appwrite Console.', Exception::USER_UNAUTHORIZED);
+                return;
             }
         } else {
             // GitHub sends setup_action=install on a completed installation,
@@ -251,6 +272,59 @@ class Get extends Action
         } while (\count($installations) === 100);
 
         return false;
+    }
+
+    /**
+     * Whether the authorizing GitHub user holds admin on every repository the installation covers.
+     */
+    private function administersAll(Client $client, string $accessToken, string $providerInstallationId, int $repositoryCount): bool
+    {
+        if ($repositoryCount < 1) {
+            return false;
+        }
+
+        $factory = new RequestFactory();
+        $seen = 0;
+        $page = 1;
+
+        do {
+            try {
+                $response = $client->sendRequest($factory->query(Method::GET, 'https://api.github.com/user/installations/' . \rawurlencode($providerInstallationId) . '/repositories', [
+                    'per_page' => 100,
+                    'page' => $page,
+                ], [
+                    Header::ACCEPT => 'application/vnd.github+json',
+                    Header::AUTHORIZATION => 'Bearer ' . $accessToken,
+                    Header::USER_AGENT => 'Appwrite',
+                ]));
+            } catch (ClientExceptionInterface) {
+                return false;
+            }
+
+            if ($response->getStatusCode() !== 200) {
+                return false;
+            }
+
+            $body = \json_decode((string) $response->getBody(), true);
+
+            // The user sees only the repositories they can access, so a smaller total means some are hidden from them
+            if (!\is_array($body) || ($body['total_count'] ?? null) !== $repositoryCount) {
+                return false;
+            }
+
+            $repositories = \is_array($body['repositories'] ?? null) ? $body['repositories'] : [];
+
+            foreach ($repositories as $repository) {
+                if (($repository['permissions']['admin'] ?? false) !== true) {
+                    return false;
+                }
+                $seen++;
+            }
+
+            $page++;
+        } while (\count($repositories) === 100 && $seen < $repositoryCount);
+
+        return $seen === $repositoryCount;
     }
 
     /**

@@ -18,6 +18,7 @@ Config::setParam('platform', include __DIR__ . '/../config/platform.php');
 Config::setParam('console', include __DIR__ . '/../config/console.php');
 Config::setParam('collections', include __DIR__ . '/../config/collections.php');
 Config::setParam('frameworks', include __DIR__ . '/../config/frameworks.php');
+Config::setParam('functionFrameworks', include __DIR__ . '/../config/function-frameworks.php');
 Config::setParam('usage', include __DIR__ . '/../config/usage.php');
 Config::setParam('alerts', include __DIR__ . '/../config/alerts.php'); // Alert rule resources and metrics
 Config::setParam('roles', include __DIR__ . '/../config/roles.php');  // User roles and scopes
@@ -47,6 +48,7 @@ Config::setParam('storage-inputs', include __DIR__ . '/../config/storage/inputs.
 Config::setParam('storage-outputs', include __DIR__ . '/../config/storage/outputs.php');
 Config::setParam('storage-outputs-auto', include __DIR__ . '/../config/storage/outputs-auto.php');
 Config::setParam('storage-formats', include __DIR__ . '/../config/storage/formats.php');
+Config::setParam('videos-codecs', include __DIR__ . '/../config/videos-codecs.php');
 Config::setParam('specifications', include __DIR__ . '/../config/specifications.php');
 Config::setParam('templates-function', include __DIR__ . '/../config/templates/function.php');
 Config::setParam('templates-site', include __DIR__ . '/../config/templates/site.php');

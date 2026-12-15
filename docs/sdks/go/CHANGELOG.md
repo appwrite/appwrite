@@ -1,5 +1,67 @@
 # Change Log
 
+## v7.26.0
+
+* Updated: `CreateSession` and `UpdateRecoveryOTP` take `TokenId` in place of `UserId`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `Id`
+* Migrate: pass the token's `Id` where you passed the user ID; existing calls still compile. Magic URL and OAuth2 redirects add a `tokenId` query parameter
+* Note: the server still accepts `userId`, so older SDK versions keep working
+
+## v7.25.1
+
+* Fixed: examples pass an empty `[]string{}` instead of the invalid `"example"` placeholder
+
+## v7.25.0
+
+* Added: `videos` service to create, list, get, update and delete videos from files in Storage
+* Added: `videos.createRendition`, `listRenditions`, `getRendition` and `deleteRendition` to transcode a video into HLS, DASH or CMAF
+* Added: `videos.createCaption`, `listCaptions`, `updateCaption` and `deleteCaption` for subtitle tracks
+* Added: `getHlsManifest`, `getDashManifest`, `getCmafHlsManifest`, `getCmafDashManifest`, `getCaptionManifest`, `getThumbnail` and `getTimeline` playback URLs, and `listCodecs`
+* Added: `project.listVideoProfiles`, `createVideoProfile`, `getVideoProfile`, `updateVideoProfile` and `deleteVideoProfile`
+* Added: `Video`, `VideoCodec`, `VideoProfile`, `VideoRendition` and `VideoCaption` models and their list models
+
+## v7.24.0
+
+* Added: `password`, `attempts` and `attemptsInterval` options on `waf.CreateChallengeRule` and `waf.UpdateChallengeRule`
+
+## v7.23.0
+
+* Added: `monitors` service to create, list, get, update and delete HTTP, DNS, TCP, SMTP and usage monitors
+* Added: `alerts` service to list and get alerts, and acknowledge them with `alerts.update`
+* Added: `organization.listEscalations`, `createEscalation`, `getEscalation`, `updateEscalation` and `deleteEscalation`
+* Added: `Monitor`, `Alert`, `Escalation` and `EscalationStep` models and their list models
+
+## v7.22.0
+
+* Breaking: `Teams.GetPhoto`, `UpdatePhoto` and `DeletePhoto` moved to `Avatars.GetTeamPhoto`, `UpdateTeamPhoto` and `DeleteTeamPhoto`
+* Added: `Logs` service with `List` and `Get`, and the `RuntimeLog` and `RuntimeLogList` models
+* Added: Bird email and SMS providers on `Messaging`, created and updated with `CreateBirdEmailProvider` and its siblings
+* Added: `MutableContent` option on `Messaging.CreatePush` and `Messaging.UpdatePush`
+* Added: `Project.UpdateOAuth2Bird` and `Project.UpdateOAuth2Supabase`, with the `OAuth2Bird` and `OAuth2Supabase` models
+* Added: `WithForwardedIP` client option to forward the end user's IP address
+* Added: `Records` on `ProxyRule`, `Installs` on `App`, and review credit and monitoring limits on billing models
+
+## v7.21.0
+
+* Added: `ProviderComments`, `ProviderDeployments` and `ProviderStatuses` options on function and site create and update, and fields on `Function` and `Site`
+* Added: `Teams.GetPhoto`, `Teams.UpdatePhoto` and `Teams.DeletePhoto`
+* Added: `Analytics` annotation methods to list, create, get, update and delete annotations
+* Added: `Project` OAuth2 settings for Atlassian, Instagram, LINE, Linear, Netlify, Patreon, Railway, Reddit, Roblox, Strava, Vercel, VK and WorkOS
+
+## v7.20.0
+
+* Added: `Account.CreateLDAPSession` for LDAP sign-in
+* Added: `Project.UpdateLDAP` and `Project.CreateLDAPTest` to configure and test a project's LDAP directory, and `Ldap*` fields on `Project`
+* Added: `Sites.UpdateAnalytics` and `AnalyticsEnabled` and `AnalyticsPropertyId` on `Site`
+* Added: `Reason` on `DomainPrice`, set when a domain was not priced for the requested registration type
+
+## v7.19.0
+
+* Added: `Project.UpdateOAuth2Naver` and the `OAuth2Naver` model
+* Added: `Project.DeletePasswords` to force every user to reset their password
+* Added: `auto` output on `Storage.GetFilePreview` and the avatar endpoints, serving avif or webp when the `Accept` header supports it
+* Fixed: `Avatars.GetScreenshot` sends `Accept: image/*`, so `output` `auto` can return avif or webp
+* Updated: requests send `X-Appwrite-Response-Format: 2.7.2`
+
 ## v7.18.0
 
 * Added: `Account.CreateDevice`, `GetDevice`, `DeleteDevice` and `UpdateDeviceSession`, and the `Device` model

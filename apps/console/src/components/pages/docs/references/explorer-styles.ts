@@ -1,7 +1,6 @@
 import { DOCS_SECTION_HEADER_CLASS } from '@/lib/docs/nav-styles'
 import {
   FORM_FIELD_TYPE_PILL_CLASS,
-  getFormFieldTypeBadgeVariant,
   getOpenApiTypeBadgeVariant,
   API_EXPLORER_PILL_CLASS,
   type FormFieldTypeBadgeVariant,
