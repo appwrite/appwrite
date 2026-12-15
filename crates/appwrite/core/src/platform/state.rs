@@ -758,11 +758,34 @@ mod tests {
         let default = shared_cache(redis_cache(connection.clone(), AnyCodec::Igbinary, 0), &config.cache_namespace);
         let mut pending = Vec::new();
         for (api, accepts_old) in [(&default, true), (guarded.as_ref(), false)] {
-            for (clear, refill) in [(&peer, api), (api, &peer)] {
+            for (clear, refill, php_purge) in [(&peer, api, true), (api, &peer, false)] {
                 for slot in ["movies:m1", "_metadata:movies"] {
                     let key = format!("grace:{}:collection:{slot}", utopia_cache::versioned::fresh());
                     assert!(clear.save(&key, &Value::from("before"), "row", 60).await.unwrap());
-                    assert!(clear.purge(&key, "").await.unwrap());
+                    if php_purge {
+                        // PHP stamps the same deadline but leaves the hash without a TTL.
+                        let removed = redis::cmd("EVAL")
+                            .arg(utopia_cache::versioned::LUA_PURGE)
+                            .arg(1)
+                            .arg(format!("v2:{key}"))
+                            .arg("")
+                            .arg(1000)
+                            .query_async::<i64>(&mut connection)
+                            .await
+                            .unwrap();
+                        assert_eq!(removed, 1);
+                    } else {
+                        assert!(clear.purge(&key, "").await.unwrap());
+                    }
+                    let ttl =
+                        redis::cmd("PTTL").arg(format!("v2:{key}")).query_async::<i64>(&mut connection).await.unwrap();
+                    if php_purge {
+                        assert_eq!(ttl, -1);
+                    } else if accepts_old {
+                        assert_eq!(ttl, -2);
+                    } else {
+                        assert!((1..=1000).contains(&ttl));
+                    }
                     assert_eq!(refill.refill_blocked(&key).await.unwrap(), !accepts_old);
                     let lease = refill.lease(&key).await.unwrap();
                     let old = Value::from("old");
