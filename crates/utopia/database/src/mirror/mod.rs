@@ -67,7 +67,7 @@ use async_trait::async_trait;
 
 use crate::attribute::{self, Attribute, Patch};
 use crate::collection::{self, Collection};
-use crate::database::{Callback, Database, LENGTH_KEY, METADATA};
+use crate::database::{Callback, Database, Given, LENGTH_KEY, METADATA};
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
 use crate::event::{Domain, Event};
@@ -974,12 +974,12 @@ impl Parts {
         collection: &str,
         document: Document,
     ) -> Result<Document> {
-        let mut clone = document.clone();
-        let upserted = self.source.upsert_document_tracked(collection, document, Some(&mut clone)).await?;
+        let given = Given::default();
+        let upserted = self.source.upsert_document_tracked(collection, document, Some(&given)).await?;
 
         if let Some(destination) = self.replicating(mirror, collection).await {
             let write = async {
-                let mut clone = clone;
+                let mut clone = given.documents().into_iter().next().unwrap_or_default();
                 for filter in &self.filters {
                     clone =
                         filter.before_create_or_update_document(&self.source, destination, collection, clone).await?;
@@ -1010,23 +1010,30 @@ impl Parts {
         increase: Option<&str>,
     ) -> Result<i64> {
         let mut clones = documents.clone();
+        let mut track = |_: usize, batch: &[(usize, Document)]| {
+            for (position, document) in batch {
+                if let Some(clone) = clones.get_mut(*position) {
+                    *clone = document.clone();
+                }
+            }
+        };
         let modified = match on_next {
             Some(callback) if mirror.has_decorators() => {
                 let mut decorating = Decorating { mirror, event: Event::DocumentsUpsert, collection, callback };
                 self.source
-                    .upsert_documents_tracked(
+                    .upsert_in_batches(
                         collection,
                         documents,
                         batch_size,
                         Some(&mut decorating),
                         increase,
-                        Some(&mut clones),
+                        Some(&mut track),
                     )
                     .await?
             }
             other => {
                 self.source
-                    .upsert_documents_tracked(collection, documents, batch_size, other, increase, Some(&mut clones))
+                    .upsert_in_batches(collection, documents, batch_size, other, increase, Some(&mut track))
                     .await?
             }
         };

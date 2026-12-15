@@ -530,8 +530,9 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Update, false))).await?;
+            let batch = self
+                .silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Update, false, false)))
+                .await?;
 
             if batch.is_empty() {
                 break;

@@ -2,10 +2,8 @@
 //! `Adapter`): `CreateDocumentLogicTest`, `UpdateDocumentLogicTest`,
 //! `IncreaseDecreaseTest`, `SkipPermissionsTest`, and the parts of
 //! `IncreaseValueTest` and `BatchSizeTest` that fail before the engine is
-//! reached; plus the bulk writes, upserts and deletes over a stub.
-//!
-//! Every write purges the document cache and reads with `find()`, which the
-//! cache and reads areas port: until they land these tests are ignored.
+//! reached; plus the bulk writes, upserts and deletes over a stub, and the
+//! upsert's locked merge and collision retry of `UpsertRaceTest`.
 
 use std::sync::{Arc, Mutex};
 
@@ -13,7 +11,7 @@ use crate::capability::Capability;
 use crate::database::testing::{Call, Reply, StubAdapter, block_on, uncached};
 use crate::database::{Database, METADATA, collection_definition};
 use crate::document::Document;
-use crate::error::Kind;
+use crate::error::{Error, Kind};
 use crate::operator::Operator;
 use crate::permission::Permission;
 use crate::query::Query;
@@ -115,8 +113,6 @@ fn any_read_update() -> Value {
     strings(&[Permission::read(&Role::any()), Permission::update(&Role::any())])
 }
 
-// ---- CreateDocumentLogicTest ----------------------------------------------
-
 fn create_database() -> Database {
     uncached(stub(collection("testCol", Vec::new(), all_permissions()), Vec::new()))
 }
@@ -126,7 +122,6 @@ fn new_note() -> Document {
 }
 
 #[test]
-
 fn create_document_sets_created_at_and_updated_at_and_an_id() {
     block_on(async {
         let db = create_database();
@@ -139,7 +134,6 @@ fn create_document_sets_created_at_and_updated_at_and_an_id() {
 }
 
 #[test]
-
 fn create_document_uses_the_provided_id() {
     block_on(async {
         let db = create_database();
@@ -162,7 +156,6 @@ fn create_document_validates_the_structure_when_enabled() {
 }
 
 #[test]
-
 fn create_document_skips_validation_when_disabled() {
     block_on(async {
         let title = attribute("title", "string", 128, true, true);
@@ -201,7 +194,6 @@ fn create_document_validates_the_permissions_format() {
 }
 
 #[test]
-
 fn create_document_sets_empty_permissions_when_none_are_provided() {
     block_on(async {
         let db = create_database();
@@ -211,7 +203,6 @@ fn create_document_sets_empty_permissions_when_none_are_provided() {
 }
 
 #[test]
-
 fn create_documents_hands_on_next_every_document() {
     block_on(async {
         let db = create_database();
@@ -229,7 +220,6 @@ fn create_documents_hands_on_next_every_document() {
 }
 
 #[test]
-
 fn create_documents_lets_an_on_next_failure_reach_the_caller() {
     block_on(async {
         let db = create_database();
@@ -246,8 +236,6 @@ fn create_documents_returns_zero_for_no_documents() {
         assert_eq!(db.create_documents("testCol", Vec::new(), 1000, None).await.unwrap(), 0);
     });
 }
-
-// ---- UpdateDocumentLogicTest ----------------------------------------------
 
 fn stored(name_key: &str, value: Value, permissions: Value) -> Document {
     note(vec![
@@ -274,7 +262,6 @@ fn change(key: &str, value: Value, permissions: Value) -> Document {
 }
 
 #[test]
-
 fn update_document_sets_updated_at_and_keeps_created_at() {
     block_on(async {
         let (db, adapter) = update_database(stored("name", string("old"), any_read_update()), vec![name()]);
@@ -327,7 +314,6 @@ fn update_document_validates_the_structure() {
 }
 
 #[test]
-
 fn update_document_without_changes_keeps_updated_at() {
     block_on(async {
         let (db, _) = update_database(stored("name", string("same"), any_read_update()), vec![name()]);
@@ -358,7 +344,6 @@ fn update_document_returns_an_empty_document_for_a_missing_one() {
 }
 
 #[test]
-
 fn update_document_rewrites_changed_permissions() {
     block_on(async {
         let (db, adapter) = update_database(stored("name", string("same"), any_read_update()), vec![name()]);
@@ -394,8 +379,6 @@ fn update_document_refuses_a_document_changed_after_the_request() {
     });
 }
 
-// ---- IncreaseDecreaseTest -------------------------------------------------
-
 fn counter_database(value: Value, kind: &str, signed: bool, defined: bool) -> Database {
     let existing = note(vec![
         ("$id", string("doc1")),
@@ -415,7 +398,6 @@ fn counter_database(value: Value, kind: &str, signed: bool, defined: bool) -> Da
 }
 
 #[test]
-
 fn increase_and_decrease_an_integer() {
     block_on(async {
         let db = counter_database(Value::Int(5), "integer", true, true);
@@ -437,7 +419,6 @@ fn increase_and_decrease_an_integer() {
 }
 
 #[test]
-
 fn increase_passes_the_limit_less_the_change_to_the_adapter() {
     block_on(async {
         let existing = note(vec![
@@ -484,7 +465,6 @@ fn increase_and_decrease_refuse_crossing_their_limit() {
 }
 
 #[test]
-
 fn increase_a_float_by_a_custom_value() {
     block_on(async {
         let db = counter_database(Value::Float(10.0), "double", true, true);
@@ -495,7 +475,6 @@ fn increase_a_float_by_a_custom_value() {
 }
 
 #[test]
-
 fn increase_accepts_float_big_integer_and_legacy_metadata() {
     block_on(async {
         // PHP's stub casts in the adapter, so its float stays the integer 5; this
@@ -544,7 +523,6 @@ fn big_integers_refuse_overflow_and_underflow() {
 }
 
 #[test]
-
 fn unsigned_big_integers_cross_the_php_integer_boundary_exactly() {
     block_on(async {
         let db = counter_database(Value::Int(i64::MAX), "biginteger", false, true);
@@ -608,7 +586,6 @@ fn increase_of_a_missing_document_or_attribute_is_not_found() {
 }
 
 #[test]
-
 fn schemaless_increase_defaults_only_a_missing_attribute_to_zero() {
     block_on(async {
         let existing = note(vec![
@@ -654,10 +631,7 @@ fn a_not_a_number_change_of_a_float_is_refused() {
     });
 }
 
-// ---- SkipPermissionsTest --------------------------------------------------
-
 #[test]
-
 fn create_document_with_skipped_permissions() {
     block_on(async {
         let title = attribute("title", "string", 256, false, true);
@@ -674,8 +648,6 @@ fn create_document_with_skipped_permissions() {
         assert_eq!(result.get("title"), Some(&string("Created via skip")));
     });
 }
-
-// ---- BatchSizeTest --------------------------------------------------------
 
 #[test]
 fn a_batch_size_above_the_maximum_is_refused_before_any_write() {
@@ -696,8 +668,6 @@ fn a_batch_size_above_the_maximum_is_refused_before_any_write() {
         assert!(adapter.calls().is_empty(), "nothing was read or written");
     });
 }
-
-// ---- Bulk writes, upserts and deletes -------------------------------------
 
 fn views(id: &str, views: i64) -> Document {
     note(vec![
@@ -733,7 +703,6 @@ fn bulk_writes_refuse_joins() {
 }
 
 #[test]
-
 fn update_documents_hands_on_next_each_document_and_the_stored_one() {
     block_on(async {
         let (db, adapter) = views_database(vec![views("first", 1), views("second", 2)]);
@@ -768,7 +737,6 @@ fn update_documents_hands_on_next_each_document_and_the_stored_one() {
 }
 
 #[test]
-
 fn update_documents_drops_an_increment_rounding_to_nothing() {
     block_on(async {
         let (db, adapter) = views_database(vec![views("first", 1)]);
@@ -779,7 +747,6 @@ fn update_documents_drops_an_increment_rounding_to_nothing() {
 }
 
 #[test]
-
 fn delete_documents_deletes_by_sequence() {
     block_on(async {
         let (db, adapter) = views_database(vec![views("first", 1), views("second", 2)]);
@@ -799,7 +766,6 @@ fn delete_documents_deletes_by_sequence() {
 }
 
 #[test]
-
 fn delete_document_deletes_a_stored_document_only() {
     block_on(async {
         let (db, adapter) = views_database(vec![views("first", 1)]);
@@ -832,7 +798,6 @@ fn upserts_need_the_adapter_feature() {
 }
 
 #[test]
-
 fn upsert_documents_creates_and_updates() {
     block_on(async {
         let (db, adapter) = views_database(vec![views("first", 1)]);
@@ -859,7 +824,6 @@ fn upsert_documents_creates_and_updates() {
 }
 
 #[test]
-
 fn upsert_document_returns_the_stored_one_when_nothing_changed() {
     block_on(async {
         let (db, adapter) = views_database(vec![views("first", 1)]);
@@ -946,7 +910,6 @@ fn upsert_skips_an_unchanged_document_that_omits_a_declared_attribute() {
 }
 
 #[test]
-
 fn upsert_documents_refuses_an_id_given_twice() {
     block_on(async {
         let (db, _) = views_database(Vec::new());
@@ -973,7 +936,358 @@ fn round_operators_rounds_integer_increments() {
     });
 }
 
-// ---- TenantWriteGuardsTest (the refusals) ---------------------------------
+/// A stored document of the race stub, with a title and views.
+fn raced(id: &str, sequence: i64, title: &str, views: i64, updated_at: &str) -> Document {
+    note(vec![
+        ("$id", string(id)),
+        ("$sequence", Value::Int(sequence)),
+        ("$collection", string("testCol")),
+        ("$createdAt", string("2024-01-01 00:00:00.000")),
+        ("$updatedAt", string(updated_at)),
+        ("$permissions", any_read_update()),
+        ("title", string(title)),
+        ("views", Value::Int(views)),
+    ])
+}
+
+/// What the stub's engine holds while upserts race it: its stored
+/// documents, how deep its transactions are open, and how many upserts it
+/// was handed.
+#[derive(Default)]
+struct Engine {
+    stored: Mutex<Vec<Document>>,
+    depth: std::sync::atomic::AtomicI64,
+    upserts: std::sync::atomic::AtomicUsize,
+}
+
+/// A stub of `testCol` (`title`, `views`) over `engine`, comparing ids
+/// without case as MySQL's collation does. A locked find inside a
+/// transaction hands each row through `locked`; each `upsertDocuments()` is
+/// answered by `on_upsert`, given the engine and how many upserts came
+/// before, or as the stub does when it answers `None`.
+fn race_database(
+    engine: Arc<Engine>,
+    locked: impl Fn(Document) -> Document + Send + Sync + 'static,
+    on_upsert: impl Fn(&Engine, usize, &[crate::change::Change]) -> Option<Reply> + Send + Sync + 'static,
+) -> (Database, Arc<StubAdapter>) {
+    use std::sync::atomic::Ordering;
+    let definition = collection(
+        "testCol",
+        vec![attribute("title", "string", 128, false, true), attribute("views", "integer", 0, false, true)],
+        all_permissions(),
+    );
+    let adapter = StubAdapter::new();
+    adapter.support_upserts();
+    adapter.on(move |call| match call {
+        Call::GetDocument { collection: c, id, .. } if c.id() == METADATA => Some(Reply::Document(if id == METADATA {
+            collection_definition().into()
+        } else if id == definition.id() {
+            definition.clone()
+        } else {
+            Document::empty()
+        })),
+        Call::StartTransaction => {
+            engine.depth.fetch_add(1, Ordering::SeqCst);
+            None
+        }
+        Call::CommitTransaction | Call::RollbackTransaction => {
+            engine.depth.fetch_sub(1, Ordering::SeqCst);
+            None
+        }
+        Call::Find { queries, options, .. } => {
+            let ids: Vec<String> = queries
+                .iter()
+                .filter(|q| q.method() == utopia_query::Method::Equal && q.attribute() == "$id")
+                .flat_map(|q| {
+                    q.values()
+                        .values()
+                        .filter_map(|v| match v {
+                            utopia_query::Value::Str(s) => s.as_str().map(str::to_owned),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let inside = options.for_update && engine.depth.load(Ordering::SeqCst) > 0;
+            let found = engine
+                .stored
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|d| ids.iter().any(|id| id.eq_ignore_ascii_case(d.id())))
+                .map(|d| if inside { locked(d.clone()) } else { d.clone() })
+                .collect();
+            Some(Reply::Documents(found))
+        }
+        Call::UpsertDocuments { changes, .. } => {
+            on_upsert(&engine, engine.upserts.fetch_add(1, Ordering::SeqCst), changes)
+        }
+        _ => None,
+    });
+    (uncached(adapter.clone()), adapter)
+}
+
+/// The transactions, finds (whether locked) and upserts made, in order.
+fn writes(adapter: &StubAdapter) -> Vec<String> {
+    adapter
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::Find { options, .. } => Some(if options.for_update { "find locked" } else { "find" }.to_owned()),
+            Call::StartTransaction
+            | Call::CommitTransaction
+            | Call::RollbackTransaction
+            | Call::UpsertDocuments { .. } => Some(call.method().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn upserted_changes(adapter: &StubAdapter) -> Vec<Vec<crate::change::Change>> {
+    adapter
+        .calls_of("upsertDocuments")
+        .into_iter()
+        .map(|call| match call {
+            Call::UpsertDocuments { changes, .. } => changes,
+            _ => unreachable!(),
+        })
+        .collect()
+}
+
+/// PHP: `UpsertRaceTest`: an update merges onto the row as its batch's
+/// transaction locks it, not as the read before the transaction found it.
+#[test]
+fn an_upsert_merges_onto_the_row_its_transaction_locks() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        engine.stored.lock().unwrap().push(raced("first", 1, "Read", 1, "2024-01-01 00:00:00.000"));
+        let (db, adapter) = race_database(
+            engine,
+            |mut row| {
+                row.put("title", string("Locked"));
+                row
+            },
+            |_, _, _| None,
+        );
+        let documents = vec![note(vec![("$id", string("first")), ("views", Value::Int(5))])];
+        assert_eq!(db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 1);
+        assert_eq!(
+            writes(&adapter),
+            ["find", "startTransaction", "find locked", "upsertDocuments", "commitTransaction"]
+        );
+        let changes = upserted_changes(&adapter);
+        assert_eq!(changes[0][0].old.get("title"), Some(&string("Locked")));
+        assert_eq!(changes[0][0].new.get("title"), Some(&string("Locked")), "the omitted title is kept as locked");
+        assert_eq!(changes[0][0].new.get("views"), Some(&Value::Int(5)));
+    });
+}
+
+/// PHP: `UpsertRaceTest`: an update is stamped after the stored update,
+/// even one ahead of the clock, and a create at the upsert's time.
+#[test]
+fn an_update_is_stamped_after_the_stored_update() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        engine.stored.lock().unwrap().push(raced("first", 1, "Stored", 1, "2999-01-01 00:00:00.000"));
+        let (db, adapter) = race_database(engine, |row| row, |_, _, _| None);
+        let documents = vec![
+            note(vec![("$id", string("first")), ("views", Value::Int(5))]),
+            note(vec![("$id", string("second")), ("$permissions", any_read()), ("views", Value::Int(1))]),
+        ];
+        assert_eq!(db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 2);
+        let changes = upserted_changes(&adapter);
+        assert_eq!(changes[0][0].new.updated_at(), Some("2999-01-01 00:00:00.001"));
+        let created = changes[0][1].new.updated_at().unwrap();
+        assert_eq!(changes[0][1].new.created_at(), Some(created));
+        assert!(created < "2999", "a create is stamped now: {created}");
+    });
+}
+
+/// PHP: `UpsertRaceTest`: a create a concurrent write stored first rolls
+/// its batch back and runs it again as an update of what was stored, a
+/// unique index violation as a duplicate id is.
+#[test]
+fn a_create_a_concurrent_write_stored_first_runs_again_as_an_update() {
+    for refusal in [Error::duplicate("Document already exists"), Error::unique(crate::error::UNIQUE_MESSAGE)] {
+        block_on(async {
+            let engine = Arc::new(Engine::default());
+            let (db, adapter) = race_database(
+                engine,
+                |row| row,
+                move |engine, upserts, _| {
+                    if upserts > 0 {
+                        return None;
+                    }
+                    engine.stored.lock().unwrap().push(raced("first", 1, "Concurrent", 1, "2024-01-01 00:00:00.000"));
+                    Some(Reply::Error(refusal.clone()))
+                },
+            );
+            let previous = Mutex::new(Vec::new());
+            let mut on_next = |(_, old): (Document, Option<Document>)| {
+                previous.lock().unwrap().push(old.and_then(|o| o.get("title").cloned()));
+                Ok(())
+            };
+            let documents =
+                vec![note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(5))])];
+            assert_eq!(db.upsert_documents("testCol", documents, 1000, Some(&mut on_next), None).await.unwrap(), 1);
+            assert_eq!(
+                writes(&adapter),
+                [
+                    "find",
+                    "startTransaction",
+                    "upsertDocuments",
+                    "rollbackTransaction",
+                    "find locked",
+                    "startTransaction",
+                    "find locked",
+                    "upsertDocuments",
+                    "commitTransaction",
+                ]
+            );
+            let changes = upserted_changes(&adapter);
+            assert!(changes[0][0].old.is_empty());
+            assert_eq!(changes[1][0].old.get("title"), Some(&string("Concurrent")));
+            assert_eq!(changes[1][0].new.get("title"), Some(&string("Concurrent")));
+            assert_eq!(*previous.lock().unwrap(), [Some(string("Concurrent"))]);
+        });
+    }
+}
+
+/// PHP: `UpsertRaceTest`: a create refused as a duplicate of nothing the
+/// locked read finds stored fails with the refusal itself.
+#[test]
+fn a_collision_with_nothing_stored_fails_with_the_refusal() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        let refusal = Error::unique(crate::error::UNIQUE_MESSAGE).with_string_code(b"23000");
+        let answer = refusal.clone();
+        let (db, adapter) = race_database(engine, |row| row, move |_, _, _| Some(Reply::Error(answer.clone())));
+        let documents =
+            vec![note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(5))])];
+        let error = db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap_err();
+        assert_eq!(error, refusal);
+        assert_eq!(
+            writes(&adapter),
+            ["find", "startTransaction", "upsertDocuments", "rollbackTransaction", "find locked"]
+        );
+    });
+}
+
+/// PHP: `UpsertRaceTest`: a batch whose create keeps colliding runs at most
+/// twice more, then fails with the last refusal.
+#[test]
+fn a_create_colliding_on_every_attempt_fails_after_two_retries() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        let replaced = |mut row: Document| {
+            row.put("$sequence", Value::Int(100));
+            row
+        };
+        let (db, adapter) = race_database(engine, replaced, |engine, upserts, _| {
+            *engine.stored.lock().unwrap() = vec![raced("first", 1, "Concurrent", 1, "2024-01-01 00:00:00.000")];
+            Some(Reply::Error(Error::duplicate(format!("Refusal {upserts}"))))
+        });
+        let documents =
+            vec![note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(5))])];
+        let error = db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap_err();
+        assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Refusal 2"));
+        let changes = upserted_changes(&adapter);
+        assert_eq!(changes.len(), 3);
+        assert!(changes.iter().all(|batch| batch[0].old.is_empty()), "a row replaced since it was found is created");
+    });
+}
+
+/// PHP: `UpsertRaceTest`: an id a later batch spells another way resolves
+/// to the stored document an earlier batch wrote, a duplicate found once
+/// the earlier batch is written.
+#[test]
+fn a_document_resolving_to_one_an_earlier_batch_wrote_is_a_duplicate() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        engine.stored.lock().unwrap().push(raced("abc", 1, "Stored", 1, "2024-01-01 00:00:00.000"));
+        let (db, adapter) = race_database(engine, |row| row, |_, _, _| None);
+        let documents = vec![
+            note(vec![("$id", string("ABC")), ("views", Value::Int(5))]),
+            note(vec![("$id", string("abc")), ("views", Value::Int(6))]),
+        ];
+        let error = db.upsert_documents("testCol", documents, 1, None, None).await.unwrap_err();
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Duplicate, "Duplicate document IDs found in the input array.")
+        );
+        let changes = upserted_changes(&adapter);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0][0].new.id(), "abc");
+    });
+}
+
+/// PHP: `UpsertRaceTest`: the document given holds the stored document when
+/// it changed nothing, and what was written once its batch committed.
+#[test]
+fn the_document_given_holds_what_its_batch_wrote() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        engine.stored.lock().unwrap().push(raced("first", 1, "Stored", 1, "2024-01-01 00:00:00.000"));
+        let (db, _) = race_database(engine, |row| row, |_, _, _| None);
+
+        let given = crate::database::Given::default();
+        let unchanged = note(vec![("$id", string("first")), ("views", Value::Int(1))]);
+        db.upsert_document_tracked("testCol", unchanged, Some(&given)).await.unwrap();
+        assert_eq!(given.documents()[0].get("title"), Some(&string("Stored")));
+        assert_eq!(given.documents()[0].sequence(), Some(&string("1")), "the stored document, as read");
+
+        let changed = note(vec![("$id", string("first")), ("views", Value::Int(2))]);
+        db.upsert_document_tracked("testCol", changed, Some(&given)).await.unwrap();
+        assert_eq!(given.documents()[0].get("views"), Some(&Value::Int(2)));
+        assert_eq!(given.documents()[0].get("title"), Some(&string("Stored")));
+    });
+}
+
+/// PHP: `UpsertRaceTest`: a document given without an id is given one at
+/// once, also when its write fails.
+#[test]
+fn a_document_given_without_an_id_keeps_the_id_assigned_when_its_write_fails() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        let (db, _) = race_database(engine, |row| row, |_, _, _| Some(Reply::Error(Error::database("Write failed"))));
+        let given = crate::database::Given::default();
+        let document = note(vec![("$permissions", any_read()), ("views", Value::Int(1))]);
+        let error = db.upsert_document_tracked("testCol", document, Some(&given)).await.unwrap_err();
+        assert_eq!(error.message(), "Write failed");
+        let documents = given.documents();
+        assert!(!documents[0].id().is_empty());
+        assert!(documents[0].created_at().is_none(), "the document stays as given");
+    });
+}
+
+/// PHP: `UpsertRaceTest`: inside an enclosing transaction the document given
+/// stays as given until it commits; inside a transaction begun on the
+/// adapter, whose commit the database does not see, it stays as given.
+#[test]
+fn the_document_given_waits_for_the_enclosing_commit() {
+    block_on(async {
+        let engine = Arc::new(Engine::default());
+        let (db, adapter) = race_database(engine, |row| row, |_, _, _| None);
+        let document = || note(vec![("$id", string("first")), ("$permissions", any_read()), ("views", Value::Int(3))]);
+
+        let given = crate::database::Given::default();
+        let inside = db
+            .with_transaction(|| async {
+                db.upsert_document_tracked("testCol", document(), Some(&given)).await?;
+                Ok(given.documents()[0].created_at().map(str::to_owned))
+            })
+            .await
+            .unwrap();
+        assert_eq!(inside, None, "as given until the enclosing transaction commits");
+        assert!(given.documents()[0].created_at().is_some(), "as written once it committed");
+
+        let given = crate::database::Given::default();
+        crate::adapter::Adapter::start_transaction(adapter.as_ref()).await.unwrap();
+        db.upsert_document_tracked("testCol", document(), Some(&given)).await.unwrap();
+        crate::adapter::Adapter::commit_transaction(adapter.as_ref()).await.unwrap();
+        assert!(given.documents()[0].created_at().is_none(), "a commit the database does not see");
+    });
+}
 
 fn tenant_note(id: &str, tenant: Option<i64>) -> Document {
     note(vec![

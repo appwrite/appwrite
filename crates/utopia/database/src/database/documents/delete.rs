@@ -246,8 +246,9 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Delete, false))).await?;
+            let batch = self
+                .silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Delete, false, false)))
+                .await?;
 
             if batch.is_empty() {
                 break;
@@ -398,7 +399,7 @@ impl Database {
 
         let stored = self
             .silent(self.skip_query_hooks(self.skip_validation(self.skip_relationships(
-                self.authorization().skip(self.fetch(collection, queries, PermissionType::Delete, false)),
+                self.authorization().skip(self.fetch(collection, queries, PermissionType::Delete, false, false)),
             ))))
             .await?;
         let stored: Vec<String> = stored.iter().map(|d| d.sequence().map(to_text).unwrap_or_default()).collect();
@@ -439,6 +440,7 @@ impl Database {
                 collection,
                 queries,
                 PermissionType::Delete,
+                false,
                 false,
             ))))
             .await?;

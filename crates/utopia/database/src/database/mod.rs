@@ -101,6 +101,7 @@ pub use futures_util::future::BoxFuture;
 pub use futures_util::stream::BoxStream;
 
 pub use consts::*;
+pub(crate) use documents::Given;
 pub use filters::Filter;
 pub use hooks::Hook;
 pub use transactions::Context;

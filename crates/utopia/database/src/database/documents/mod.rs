@@ -10,7 +10,7 @@
 //! | `cursors.rs` | `resolveCursor()` (`Trait\Cursors`) |
 //! | `create.rs` | `createDocument()`, `createDocuments()`, `prepareCreate()`, `createPrepared()`, `authorize*()` |
 //! | `update.rs` | `updateDocument()`, `updateDocuments()` |
-//! | `upsert.rs` | `upsertDocument()`, `upsertDocuments()` |
+//! | `upsert.rs` | `upsertDocument()`, `upsertDocuments()`, `upsertInBatches()`, `upsertBatch()`, `prepareUpsert()`, `lockDocumentsToUpsert()` |
 //! | `numeric.rs` | `increaseDocumentAttribute()`, `decreaseDocumentAttribute()` |
 //! | `delete.rs` | `deleteDocument()`, `deleteDocuments()`, `deleteBatch()`, `stillMatching()`, `withoutStored()` |
 //! | `identities.rs` | (Rust only) the identities of documents whose independent decodes start with their read |
@@ -44,3 +44,5 @@ mod resolved_read_tests;
 mod rows_tests;
 mod update;
 mod upsert;
+
+pub(crate) use upsert::Given;

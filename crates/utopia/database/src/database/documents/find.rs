@@ -102,23 +102,26 @@ impl Database {
         for_permission: PermissionType,
     ) -> Result<Vec<Document>> {
         let queries = self.rewrite_queries(Event::DocumentFind, definition, queries).await?;
-        self.fetch(definition, queries, for_permission, false).await
+        self.fetch(definition, queries, for_permission, false, false).await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
     /// (`fetch()`): `aggregate` is whether the queries must aggregate
-    /// (`aggregate()`) or must not (`find()`). The bulk writes read their
-    /// pages through it under the definition they resolved.
+    /// (`aggregate()`) or must not (`find()`); `for_update` locks the rows
+    /// read until the open transaction ends, read past the query cache. The
+    /// bulk writes read their pages through it under the definition they
+    /// resolved.
     pub(crate) fn fetch<'a>(
         &'a self,
         collection: &'a Collection,
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
-        Box::pin(
-            async move { Ok(self.fetch_documents(collection, queries, for_permission, aggregate).await?.documents) },
-        )
+        Box::pin(async move {
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, for_update).await?.documents)
+        })
     }
 
     /// [`Database::fetch`] with what the read handed the adapter
@@ -129,8 +132,9 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Fetched>> {
-        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate))
+        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate, for_update))
     }
 
     /// [`Database::fetch`]'s body.
@@ -140,6 +144,7 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> Result<Fetched> {
         let query_cache_queries = queries.clone();
         let queries = Database::resolve_one_to_many_joins(collection, queries)?;
@@ -335,6 +340,7 @@ impl Database {
                     && collection.id() != METADATA
                     && adapter.supports(Capability::Caching)
                     && !adapter.in_transaction()
+                    && !for_update
                     && joins.is_empty()
                 {
                     let field =
@@ -410,7 +416,7 @@ impl Database {
                             cursor: cursor.clone(),
                             cursor_direction,
                             for_permission,
-                            for_update: false,
+                            for_update,
                         };
                         let results = if self.replays_reads() {
                             let find = || {
@@ -968,7 +974,7 @@ impl Database {
             .filter(|q| FLOATING_AGGREGATES.contains(&q.method()))
             .map(|q| q.alias().to_owned())
             .collect();
-        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true).await?;
+        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true, false).await?;
         let aggregation = Aggregation::from(self, &definition, &fetched.joined_by_alias, &queries);
 
         let mut rows: Vec<Array> = Vec::with_capacity(fetched.documents.len());

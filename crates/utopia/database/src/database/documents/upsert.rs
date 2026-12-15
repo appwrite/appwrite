@@ -1,25 +1,114 @@
-//! `upsertDocument()` and `upsertDocuments()`, with `upsert()`,
-//! `findDocumentsToUpsert()` and `upsertKey()`.
+//! `upsertDocument()`, `upsertDocuments()` and `upsertInBatches()`, with
+//! `upsert()`, `upsertBatch()`, `prepareUpsert()`, `findDocumentsToUpsert()`,
+//! `lockDocumentsToUpsert()`, `returnWritten()` and `upsertKey()`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::super::filters::key_text;
+use super::super::transactions::AfterCommit;
 use super::super::{Callback, Database, internal_attributes};
 use super::create::php_empty;
 use super::joins::batch_size;
 use super::numeric::document_security;
-use super::read::empty;
 use super::update::keep_stored;
+use crate::adapter::Adapter;
+use crate::attribute::Attribute;
 use crate::cache::Target;
 use crate::change::Change;
+use crate::collection::Collection;
 use crate::document::{self, Document};
-use crate::error::{Error, Result};
+use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event, Written};
 use crate::operator::Operator;
 use crate::permission::PermissionType;
 use crate::query::Query;
+use crate::relationship::{RelationshipSide, RelationshipType};
 use crate::validator::structure::Structure;
 use crate::value::{Ext, Str, Value, to_text};
+
+/// How many times a batch whose create collided with a concurrent write runs
+/// again (`CREATE_RETRIES`).
+const CREATE_RETRIES: usize = 2;
+
+/// Handed, as each batch of [`Database::upsert_in_batches`] is written, how
+/// many of the documents given the batches written so far hold, and each of
+/// the batch's documents as written, or the stored one it left unchanged, by
+/// its position among the documents given.
+pub(crate) type OnBatch<'a> = &'a mut (dyn FnMut(usize, &[(usize, Document)]) + Send);
+
+/// Handed each stored document an upserted document leaves unchanged.
+type OnSkip<'a> = &'a mut (dyn FnMut(&Document) + Send);
+
+/// The documents an upsert was given, as PHP leaves the objects it was
+/// given: each under the id it was given, or the one assigned it at once;
+/// once its batch's transaction commits, or the enclosing one does, as
+/// written, or the stored document when it changed nothing. A commit that
+/// cannot be confirmed, or one of a transaction begun on the adapter, leaves
+/// them as given.
+#[derive(Clone, Default)]
+pub(crate) struct Given(Arc<Mutex<Vec<Document>>>);
+
+impl Given {
+    /// The documents as they stand.
+    pub(crate) fn documents(&self) -> Vec<Document> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<Document>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn assign(&self, documents: Vec<Document>) {
+        *self.lock() = documents;
+    }
+
+    fn hold(&self, written: Vec<(usize, Document)>) {
+        let mut documents = self.lock();
+        for (position, document) in written {
+            if let Some(slot) = documents.get_mut(position) {
+                *slot = document;
+            }
+        }
+    }
+}
+
+/// What every batch of one upsert shares.
+struct Upsert<'a> {
+    adapter: Arc<dyn Adapter>,
+    collection: &'a Collection,
+    attributes: Vec<Attribute>,
+    internal: Vec<&'static str>,
+    time: String,
+    increase: Option<&'a str>,
+    kind: Event,
+}
+
+/// What a batch's transaction wrote (`upsertBatch()`'s result): its changes
+/// by the position of the document given, whether any has an operator, the
+/// documents written, the identities it resolved, the stored documents left
+/// unchanged, and each document as prepared, or the stored one it left
+/// unchanged, by its position.
+struct BatchWrite {
+    changes: Vec<(usize, Change)>,
+    has_operators: bool,
+    batch: Vec<Document>,
+    identities: Vec<String>,
+    skipped: Vec<Document>,
+    working: Vec<(usize, Document)>,
+}
+
+/// The duplicate a batch's create collided with, and the [`Database::upsert_key`]
+/// of each document the batch created (`Exception\Collision`).
+type Collided = (Error, HashSet<String>);
+
+/// A document an upsert prepared (`prepareUpsert()`'s result).
+enum Prepared {
+    /// The change to write.
+    Changed(Change),
+    /// The document as compared, which leaves the stored one unchanged.
+    Unchanged(Document),
+}
 
 impl Database {
     /// Creates the document, or updates the stored one of its id
@@ -34,30 +123,34 @@ impl Database {
         self.upsert_document_tracked(collection, document, None).await
     }
 
-    /// [`Database::upsert_document`], leaving in `tracked` the document as
-    /// PHP leaves the object it was given (see
-    /// [`Database::upsert_documents_tracked`]).
+    /// [`Database::upsert_document`], leaving in `given` the document as PHP
+    /// leaves the object it was given ([`Given`]).
     pub(crate) async fn upsert_document_tracked(
         &self,
         collection: &str,
         document: Document,
-        tracked: Option<&mut Document>,
+        given: Option<&Given>,
     ) -> Result<Document> {
-        let id = document.id().to_owned();
-        let mut slots = tracked.as_ref().map(|t| vec![(**t).clone()]);
+        let mut id = document.id().to_owned();
         let mut result: Option<(Document, bool)> = None;
         {
             let mut record = |(upserted, previous): (Document, Option<Document>)| -> Result<()> {
                 result = Some((upserted, previous.is_none()));
                 Ok(())
             };
-            let upserted = self
-                .upsert(collection, vec![document], 1, Some(&mut record), None, slots.as_mut(), Event::DocumentUpsert)
-                .await;
-            if let (Some(tracked), Some(slot)) = (tracked, slots.and_then(|s| s.into_iter().next())) {
-                *tracked = slot;
-            }
-            upserted?;
+            let mut skip = |stored: &Document| id = stored.id().to_owned();
+            self.upsert(
+                collection,
+                vec![document],
+                1,
+                Some(&mut record),
+                None,
+                given,
+                Some(&mut skip),
+                None,
+                Event::DocumentUpsert,
+            )
+            .await?;
         }
 
         let Some((result, created)) = result else {
@@ -76,16 +169,20 @@ impl Database {
 
     /// Upserts documents in batches of at most `batch_size`
     /// (`upsertDocuments()`); with `increase`, an update adds the new
-    /// value of that attribute to the stored one. `on_next` is handed each
-    /// written document once its batch is written, and the stored one it
-    /// replaced (`None` when it was created); an error it returns aborts the
-    /// call. Returns how many were written.
+    /// value of that attribute to the stored one. Each batch is written in a
+    /// transaction of its own: with none open each commits on its own, so a
+    /// failing batch leaves the earlier ones written; inside an enclosing
+    /// transaction they belong to it. `on_next` is handed each written
+    /// document once its batch is written, and the stored one it replaced
+    /// (`None` when it was created); an error it returns aborts the call.
+    /// Returns how many were written.
     ///
     /// Fails ([`crate::Kind::Database`]) for an adapter without upserts or a
     /// missing tenant, ([`crate::Kind::Limit`]) for a batch above
     /// [`super::super::BATCH_SIZE`], ([`crate::Kind::Authorization`]) without
     /// create (or update) permission, ([`crate::Kind::Structure`]) for an
-    /// invalid document, ([`crate::Kind::Duplicate`]) for an id given twice.
+    /// invalid document, ([`crate::Kind::Duplicate`]) when two documents
+    /// resolve to the same stored document, in any batch.
     pub async fn upsert_documents(
         &self,
         collection: &str,
@@ -97,21 +194,24 @@ impl Database {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(parts.upsert_documents(self, collection, documents, batch_size, on_next, increase)).await;
         }
-        self.upsert_documents_tracked(collection, documents, batch_size, on_next, increase, None).await
+        self.upsert_in_batches(collection, documents, batch_size, on_next, increase, None).await
     }
 
-    /// [`Database::upsert_documents`], leaving in `tracked` (the documents
-    /// given) each document as PHP leaves the object it was given: as
-    /// compared when it changes nothing, else as written and, once its batch
-    /// is written, as decoded.
-    pub(crate) async fn upsert_documents_tracked(
+    /// [`Database::upsert_documents`], handing `on_batch`, as each batch is
+    /// written, how many of the documents given the batches written so far
+    /// hold, in the order given, and what the batch wrote of each of its
+    /// documents, or the stored one it left unchanged, by its position among
+    /// those given: what the documents given hold once the write commits
+    /// (`upsertInBatches()`). It is handed the batch again once its documents
+    /// are read back as the write returns them.
+    pub(crate) async fn upsert_in_batches(
         &self,
         collection: &str,
         documents: Vec<Document>,
         batch_size: i64,
         on_next: Option<&mut dyn Callback<(Document, Option<Document>)>>,
         increase: Option<&str>,
-        tracked: Option<&mut Vec<Document>>,
+        on_batch: Option<OnBatch<'_>>,
     ) -> Result<i64> {
         let given = !documents.is_empty();
         let (created, updated, created_ids, updated_ids, written) = self
@@ -121,7 +221,9 @@ impl Database {
                 self::batch_size(batch_size)?,
                 on_next,
                 increase,
-                tracked,
+                None,
+                None,
+                on_batch,
                 Event::DocumentsUpsert,
             )
             .await?;
@@ -137,7 +239,7 @@ impl Database {
     }
 
     /// The upsert both entry points share (`upsert()`): how many documents
-    /// were created and how many updated.
+    /// were created and how many updated, their ids, and what was written.
     #[expect(
         clippy::too_many_arguments,
         reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
@@ -149,7 +251,9 @@ impl Database {
         batch_size: i64,
         on_next: Option<&mut dyn Callback<(Document, Option<Document>)>>,
         increase: Option<&str>,
-        mut tracked: Option<&mut Vec<Document>>,
+        given: Option<&Given>,
+        mut on_skip: Option<OnSkip<'_>>,
+        mut on_batch: Option<OnBatch<'_>>,
         kind: Event,
     ) -> Result<(i64, i64, Vec<String>, Vec<String>, Vec<Written>)> {
         let mut on_next = on_next;
@@ -170,270 +274,71 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let security = document_security(&collection);
-        let attributes = collection.attributes()?.to_vec();
         let time = crate::datetime::now();
         let mut created = 0;
         let mut updated = 0;
         let mut created_ids: Vec<String> = Vec::new();
         let mut updated_ids: Vec<String> = Vec::new();
         let mut written: Vec<Written> = Vec::new();
-        let mut operator_ids: Vec<String> = Vec::new();
-        let mut seen_ids: Vec<String> = Vec::new();
-        let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
 
         let mut documents = documents;
+        for document in &mut documents {
+            if document.id().is_empty() {
+                document.put(document::ID, Value::Str(Str::from(crate::id::unique()?)));
+            }
+        }
+        if let Some(given) = given {
+            given.assign(documents.clone());
+        }
+
+        let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
         let preparation = if has_relationships { self.nested_preparation(None, false) } else { None };
-        if let Some(preparation) = &preparation {
-            let mut prepared = Vec::with_capacity(documents.len());
-            for document in documents {
-                prepared.push(self.prepare_nested(&collection, document, preparation).await?);
-            }
-            documents = prepared;
-        }
-        let internal: Vec<&str> = internal_attributes(true).iter().map(|a| a.key.as_str()).collect();
-        let existing = self.find_documents_to_upsert(collection.id(), &documents).await?;
-        let preserve_dates = self.is_preserving_dates();
-        let authorization = self.authorization();
-
-        let mut changes: Vec<Change> = Vec::with_capacity(documents.len());
-        // The index of the document given each change writes.
-        let mut given: Vec<usize> = Vec::with_capacity(documents.len());
-        for (index, document) in documents.into_iter().enumerate() {
-            let old = existing.get(&self.upsert_key(&document)).cloned().unwrap_or_default();
-
-            // A case- or accent-variant id updates the stored document under its stored id, as
-            // update_document() does
-            let mut document = document;
-            if !old.is_empty() && old.id() != document.id() {
-                document.put(document::ID, Value::Str(Str::from(old.id())));
-            }
-
-            let mut document = self.remove_unknown_attributes(&collection, document, None);
-            let unchanged = self.round_operators(&collection, &mut document)?;
-            if !old.is_empty() {
-                keep_stored(&mut document, &old, &unchanged);
-            }
-
-            // Extract operators early to avoid comparison issues. PHP's
-            // extraction names the operators the document holds after their
-            // keys too.
-            let keys: Vec<crate::value::ArrayKey> = document.keys().map(|k| k.to_owned()).collect();
-            for key in keys {
-                if let Some(Value::Ext(Ext::Operator(operator))) = document.as_array_mut().get_mut(&key)
-                    && (operator.attribute().is_empty() || operator.attribute() == "0")
-                {
-                    operator.set_attribute(key_text(&key.as_ref()));
-                }
-            }
-            let extracted = Operator::extract_operators(document.as_array().clone());
-            let has_operators = !extracted.operators.is_empty();
-            let regular: Vec<(String, Value)> = extracted
-                .updates
-                .iter()
-                .map(|(k, v)| (key_text(&k), v.clone()))
-                .filter(|(k, _)| !internal.contains(&k.as_str()))
-                .collect();
-
-            let mut skip_permissions_update = true;
-            if document.has(document::PERMISSIONS) {
-                let mut original = old.permissions()?;
-                let mut current = document.permissions()?;
-                original.sort();
-                current.sort();
-                skip_permissions_update = original == current;
-            }
-
-            // Only skip when there are no operators and no regular attribute changed.
-            let has_changes = if has_operators || increase.is_some_and(|i| !i.is_empty()) || !skip_permissions_update {
-                true
-            } else {
-                let old_attributes = old.attributes();
-                // Check whether any of the attributes given differ from the stored document.
-                let differs = regular.iter().any(|(key, value)| {
-                    let previous = old_attributes.get_str(key).cloned().unwrap_or(Value::Null);
-                    !previous.loose_eq(value)
-                });
-                // Omitted declared attributes keep their stored values, so only omitted undeclared ones are removals.
-                differs
-                    || old_attributes.keys().any(|key| {
-                        let key = key_text(&key);
-                        !internal.contains(&key.as_str())
-                            && !attributes.iter().any(|declared| declared.key == key)
-                            && !regular.iter().any(|(k, _)| *k == key)
-                    })
-            };
-
-            // A new document needs create permission on the collection; a stored one update
-            // permission on the collection, or on the document under document security.
-            // Checked before the unchanged skip below: otherwise a caller without permission could
-            // tell an unchanged copy of a document it cannot read (skipped) from any other payload
-            // (refused), learning its contents.
-            if old.is_empty() {
-                self.authorize_permissions(
-                    PermissionType::Create,
-                    collection.permissions_by_type(PermissionType::Create)?,
-                )?;
-            } else {
-                let mut permissions = collection.permissions_by_type(PermissionType::Update)?;
-                if security {
-                    permissions.extend(old.permissions_by_type(PermissionType::Update)?);
-                }
-                self.authorize_permissions(PermissionType::Update, permissions)?;
-            }
-
-            if !has_changes {
-                // The document is the stored one: skip it.
-                if let Some(slot) = tracked.as_deref_mut().and_then(|t| t.get_mut(index)) {
-                    *slot = document;
-                }
-                continue;
-            }
-
-            let updated_at = document.updated_at().map(str::to_owned);
-            let id = if empty(document.id()) { crate::id::unique()? } else { document.id().to_owned() };
-            document
-                .put(document::ID, Value::Str(Str::from(id)))
-                .put(document::COLLECTION, Value::Str(Str::from(collection.id())))
-                .put(
-                    document::UPDATED_AT,
-                    Value::Str(Str::from(match updated_at {
-                        Some(u) if preserve_dates => u,
-                        _ => time.clone(),
-                    })),
-                );
-
-            if !self.is_preserving_sequence() {
-                document.remove(document::SEQUENCE);
-            }
-
-            let created_at = match document.created_at().map(str::to_owned) {
-                Some(c) if preserve_dates => Value::Str(Str::from(c)),
-                _ if old.is_empty() => Value::Str(Str::from(time.as_str())),
-                _ => old.created_at().map_or(Value::Null, |c| Value::Str(Str::from(c))),
-            };
-            document.put(document::CREATED_AT, created_at);
-
-            // Doesn't use decode, as that intentionally skips null defaults to reduce the payload size.
-            for declared in &attributes {
-                if document.has(&declared.key) || (declared.required && old.is_empty()) {
-                    continue;
-                }
-                let value = old.get_or(&declared.key, &declared.default).clone();
-                document.put(declared.key.as_str(), value);
-            }
-
-            if skip_permissions_update {
-                let permissions = old.permissions()?.into_iter().map(|p| Value::Str(Str::from(p)));
-                document.put(document::PERMISSIONS, crate::value::list(permissions));
-            }
-
-            if adapter.shared_tables() {
-                if adapter.tenant_per_document() {
-                    let Some(tenant) = document.tenant() else {
-                        return Err(Error::database(
-                            "Missing tenant. Tenant must be set when tenant per document is enabled.",
-                        ));
-                    };
-                    if !old.is_empty() && !old.tenant().is_some_and(|t| t.strict_eq(&tenant)) {
-                        return Err(Error::database("Tenant cannot be changed."));
-                    }
-                } else {
-                    document.put(document::TENANT, adapter.tenant());
-                }
-            }
-
-            let mut document = self.encode(&collection, document, true).await?;
-
-            if self.is_validating() {
-                let validator = Structure::new(collection.document().clone(), self.profile())
-                    .current_document(if old.is_empty() { None } else { Some(old.clone()) });
-                if !validator.validate(&mut document)? {
-                    return Err(Error::structure(validator.description()));
-                }
-            }
-
-            if !old.is_empty() {
-                // Check whether the document was updated after the request timestamp.
-                self.assert_not_updated_after_request(old.updated_at(), true)?;
-            }
-
-            if let Some(hook) = self.relationship_hook().filter(|h| h.is_enabled()) {
-                document = self.silent(hook.after_document_create(&collection, document)).await?;
-            }
-
-            let identity = self.document_identity(&document);
-            if has_operators {
-                operator_ids.push(identity.clone());
-            }
-            seen_ids.push(identity);
-            let old = self.cast_before(&collection, old)?;
-            let document = self.cast_before(&collection, document)?;
-
-            if let Some(slot) = tracked.as_deref_mut().and_then(|t| t.get_mut(index)) {
-                *slot = document.clone();
-            }
-            given.push(index);
-            changes.push(Change::new(old, document));
+        let mut input: Vec<(usize, Document)> = Vec::with_capacity(documents.len());
+        for (position, document) in documents.into_iter().enumerate() {
+            input.push((position, self.prepare_nested_copy(&collection, document, preparation.as_ref()).await?));
         }
 
+        let identities: Vec<String> = input.iter().map(|(_, document)| self.document_identity(document)).collect();
         // Required because *some* databases allow duplicate ids for upserts.
-        let mut unique: Vec<&String> = Vec::with_capacity(seen_ids.len());
-        for id in &seen_ids {
-            if !unique.contains(&id) {
-                unique.push(id);
-            }
-        }
-        if unique.len() != seen_ids.len() {
+        if has_duplicates(&identities) {
             return Err(Error::duplicate("Duplicate document IDs found in the input array."));
         }
 
-        for (number, chunk) in changes.chunks(batch_size as usize).enumerate() {
-            let indexes = &given[number * batch_size as usize..number * batch_size as usize + chunk.len()];
-            let mut track = |batch: &[Document]| {
-                if batch.len() != chunk.len() {
-                    return;
+        let upsert = Upsert {
+            adapter: adapter.clone(),
+            collection: &collection,
+            attributes: collection.attributes()?.to_vec(),
+            internal: internal_attributes(true).iter().map(|a| a.key.as_str()).collect(),
+            time,
+            increase,
+            kind,
+        };
+        let mut resolved: HashSet<String> = HashSet::new();
+        let mut count = 0;
+        for input in input.chunks(batch_size as usize) {
+            let BatchWrite { changes, has_operators, batch, identities, skipped, mut working } =
+                self.upsert_batch(&upsert, input, &resolved).await?;
+            resolved.extend(identities);
+            count += input.len();
+            hold(&mut working, &changes, &batch);
+
+            if let Some(on_batch) = on_batch.as_deref_mut() {
+                on_batch(count, &working);
+            }
+
+            if let Some(on_skip) = on_skip.as_deref_mut() {
+                for stored in &skipped {
+                    on_skip(stored);
                 }
-                if let Some(tracked) = tracked.as_deref_mut() {
-                    for (document, index) in batch.iter().zip(indexes) {
-                        if let Some(slot) = tracked.get_mut(*index) {
-                            *slot = document.clone();
-                        }
-                    }
-                }
-            };
-            let has_operators = chunk.iter().any(|c| operator_ids.contains(&self.document_identity(&c.new)));
+            }
 
-            let target: Vec<Target> = chunk.iter().map(|c| Target::Document(c.new.clone())).collect();
-            let mut batch = self
-                .with_mutation(Event::DocumentsUpsert, &target, || {
-                    let (collection, chunk, authorization) = (&collection, chunk.to_vec(), &authorization);
-                    async move {
-                        let Some(upserts) = self.inner.adapter.upserts() else {
-                            return Err(Error::database("Adapter does not support upserts"));
-                        };
-                        let created: Vec<bool> = chunk.iter().map(|change| change.old.is_empty()).collect();
-                        let batch = authorization.skip(upserts.upsert_documents(collection, chunk, increase)).await?;
-                        if !batch.is_empty() {
-                            self.join(kind, || upserted(collection.id(), &batch, &created, kind)).await?;
-                        }
+            if changes.is_empty() {
+                self.return_written(given, working);
+                continue;
+            }
 
-                        for document in &batch {
-                            self.with_document_tenant(
-                                document,
-                                self.advance_collection_cache_epoch(collection.id(), document.id()),
-                            )
-                            .await?;
-                        }
-
-                        self.queue_document_purges(collection.id(), &batch).await?;
-
-                        Ok(batch)
-                    }
-                })
-                .await?;
-
-            for (document, change) in batch.iter_mut().zip(chunk) {
+            let mut batch = batch;
+            for (document, (_, change)) in batch.iter_mut().zip(&changes) {
                 let sequence = |d: &Document| d.sequence().is_some_and(|s| !php_empty(s));
                 if !sequence(document) && sequence(&change.old) {
                     let stored = change.old.sequence().cloned().unwrap_or(Value::Null);
@@ -444,9 +349,8 @@ impl Database {
             if on_next.is_some() || has_relationships {
                 batch = adapter.get_sequences(&collection, batch).await?;
             }
-            track(&batch);
 
-            for (document, change) in batch.iter().zip(chunk) {
+            for (document, (_, change)) in batch.iter().zip(&changes) {
                 written.push(Written::of(document, change.old.is_empty()));
                 if change.old.is_empty() {
                     created += 1;
@@ -467,7 +371,9 @@ impl Database {
                     .await?;
             }
 
-            if has_operators && on_next.is_some() {
+            let refetched = has_operators && on_next.is_some();
+            if refetched {
+                hold(&mut working, &changes, &batch);
                 batch = self.refetch_documents(&collection, batch, Vec::new()).await?;
             }
 
@@ -478,12 +384,18 @@ impl Database {
                     decoded.push(self.decode(&collection, document, &[]).await?);
                 }
                 batch = decoded;
-                track(&batch);
+            }
+            if !refetched {
+                hold(&mut working, &changes, &batch);
+            }
+            if let Some(on_batch) = on_batch.as_deref_mut() {
+                on_batch(count, &working);
             }
 
             let batch = self.decorate_documents(Event::DocumentsUpsert, &collection, batch).await?;
+            self.return_written(given, working);
 
-            for (document, change) in batch.into_iter().zip(chunk) {
+            for (document, (_, change)) in batch.into_iter().zip(&changes) {
                 let mut old = change.old.clone();
                 if !old.is_empty() {
                     old = self.cast_after_document(&collection, old)?;
@@ -497,76 +409,397 @@ impl Database {
         Ok((created, updated, created_ids, updated_ids, written))
     }
 
-    /// The stored documents an upsert batch is compared against, by
-    /// [`Database::upsert_key`], read in one query per tenant and chunk of
-    /// ids instead of one per document (`findDocumentsToUpsert()`).
+    /// Writes one batch of an upsert in a transaction of its own, merging
+    /// each document onto its stored document as locked there
+    /// (`upsertBatch()`). A document with no stored document is created, and
+    /// a concurrent write that created it first fails the batch: when the
+    /// failed write ran in a transaction, which rolls the whole batch back,
+    /// the batch runs again, finding it stored, at most [`CREATE_RETRIES`]
+    /// times. Without a transaction the writes before it stay applied, so
+    /// running them again could apply an increase twice: the failure is
+    /// returned instead.
+    ///
+    /// Fails ([`crate::Kind::Duplicate`]) when the create collided with
+    /// nothing a locked read finds stored, or on its last attempt.
+    async fn upsert_batch(
+        &self,
+        upsert: &Upsert<'_>,
+        input: &[(usize, Document)],
+        resolved: &HashSet<String>,
+    ) -> Result<BatchWrite> {
+        let mut failure: Option<Collided> = None;
+        let mut attempt = 0;
+        loop {
+            let stored = self.find_documents_to_upsert(upsert.collection, input, failure.is_some()).await?;
+            if let Some((duplicate, created)) = failure.take()
+                && !stored.iter().any(|(key, _)| created.contains(key))
+            {
+                return Err(duplicate);
+            }
+
+            let collision: Mutex<Option<Collided>> = Mutex::new(None);
+            let write = || self.write_upsert_batch(upsert, input, &stored, resolved, &collision);
+            match self.with_invalidation_scope(self.with_adapter_transaction(write)).await {
+                Ok(written) => return Ok(written),
+                Err(error) if error.kind() == Kind::Collision => {
+                    let Some(collided) = collision.into_inner().unwrap_or_else(PoisonError::into_inner) else {
+                        return Err(error);
+                    };
+                    if attempt >= CREATE_RETRIES {
+                        return Err(collided.0);
+                    }
+                    failure = Some(collided);
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// The write of [`Database::upsert_batch`] inside its transaction: locks
+    /// the stored documents found, prepares each document onto its own,
+    /// and writes the changes. A create the adapter refuses as a duplicate
+    /// inside a transaction fails ([`crate::Kind::Collision`]), holding the
+    /// duplicate and the documents created in `collision`.
+    async fn write_upsert_batch(
+        &self,
+        upsert: &Upsert<'_>,
+        input: &[(usize, Document)],
+        stored: &[(String, Document)],
+        resolved: &HashSet<String>,
+        collision: &Mutex<Option<Collided>>,
+    ) -> Result<BatchWrite> {
+        let collection = upsert.collection;
+        let existing = self.lock_documents_to_upsert(collection, stored).await?;
+        let mut changes: Vec<(usize, Change)> = Vec::new();
+        let mut working: Vec<(usize, Document)> = Vec::with_capacity(input.len());
+        let mut identities: Vec<String> = Vec::new();
+        let mut skipped: Vec<Document> = Vec::new();
+        let mut creating: HashSet<String> = HashSet::new();
+        let mut has_operators = false;
+
+        for (position, document) in input {
+            let key = self.upsert_key(document);
+            let (old, row) = existing.get(&key).cloned().unwrap_or_default();
+            if !old.is_empty() {
+                identities.push(self.document_identity(&old));
+            }
+
+            match self.prepare_upsert(upsert, document.clone(), &old, &row).await? {
+                Prepared::Unchanged(compared) => {
+                    if old.is_empty() {
+                        working.push((*position, compared));
+                    } else {
+                        skipped.push(old.clone());
+                        working.push((*position, old));
+                    }
+                }
+                Prepared::Changed(change) => {
+                    if old.is_empty() {
+                        identities.push(self.document_identity(&change.new));
+                        creating.insert(key);
+                    }
+                    has_operators = has_operators
+                        || !Operator::extract_operators(change.new.as_array().clone()).operators.is_empty();
+                    working.push((*position, change.new.clone()));
+                    changes.push((*position, change));
+                }
+            }
+        }
+
+        if has_duplicates(&identities) || identities.iter().any(|identity| resolved.contains(identity)) {
+            return Err(Error::duplicate("Duplicate document IDs found in the input array."));
+        }
+
+        if changes.is_empty() {
+            return Ok(BatchWrite { changes, has_operators: false, batch: Vec::new(), identities, skipped, working });
+        }
+
+        let targets: Vec<Target> = changes.iter().map(|(_, change)| Target::Document(change.new.clone())).collect();
+        self.block_mutation(Event::DocumentsUpsert, &targets).await?;
+
+        let Some(upserts) = upsert.adapter.upserts() else {
+            return Err(Error::database("Adapter does not support upserts"));
+        };
+        let created: Vec<bool> = changes.iter().map(|(_, change)| change.old.is_empty()).collect();
+        let writing: Vec<Change> = changes.iter().map(|(_, change)| change.clone()).collect();
+        let batch =
+            match self.authorization().skip(upserts.upsert_documents(collection, writing, upsert.increase)).await {
+                Ok(batch) => batch,
+                Err(error)
+                    if error.is_a(Kind::Duplicate) && !creating.is_empty() && upsert.adapter.in_transaction() =>
+                {
+                    let collided = Error::collision(error.clone());
+                    *collision.lock().unwrap_or_else(PoisonError::into_inner) = Some((error, creating));
+                    return Err(collided);
+                }
+                Err(error) => return Err(error),
+            };
+
+        if !batch.is_empty() {
+            self.join(upsert.kind, || upserted(collection.id(), &batch, &created, upsert.kind)).await?;
+        }
+
+        for document in &batch {
+            self.with_document_tenant(document, self.advance_collection_cache_epoch(collection.id(), document.id()))
+                .await?;
+        }
+
+        self.queue_document_purges(collection.id(), &batch).await?;
+
+        Ok(BatchWrite { changes, has_operators, batch, identities, skipped, working })
+    }
+
+    /// Merges a document an upsert was given onto the stored document it
+    /// updates (`old`, empty when it is created), whose locked row is `row`,
+    /// checks the caller may write it, and prepares it for the adapter
+    /// (`prepareUpsert()`).
+    ///
+    /// Fails ([`crate::Kind::Authorization`]) without create (or update)
+    /// permission, ([`crate::Kind::Database`]) for a tenant missing or
+    /// changed, ([`crate::Kind::Structure`]) for an invalid document, and
+    /// ([`crate::Kind::Conflict`]) for a stored document changed after the
+    /// request.
+    async fn prepare_upsert(
+        &self,
+        upsert: &Upsert<'_>,
+        document: Document,
+        old: &Document,
+        row: &Document,
+    ) -> Result<Prepared> {
+        let collection = upsert.collection;
+        let adapter = &upsert.adapter;
+        let mut document = document;
+        if !old.is_empty() && old.id() != document.id() {
+            document.put(document::ID, Value::Str(Str::from(old.id())));
+        }
+
+        let mut document = self.remove_unknown_attributes(collection, document, None);
+        let unchanged = self.round_operators(collection, &mut document)?;
+        if !old.is_empty() {
+            keep_stored(&mut document, old, &unchanged);
+        }
+
+        // PHP's extraction names the operators the document holds after their keys too.
+        let keys: Vec<crate::value::ArrayKey> = document.keys().map(|k| k.to_owned()).collect();
+        for key in keys {
+            if let Some(Value::Ext(Ext::Operator(operator))) = document.as_array_mut().get_mut(&key)
+                && (operator.attribute().is_empty() || operator.attribute() == "0")
+            {
+                operator.set_attribute(key_text(&key.as_ref()));
+            }
+        }
+        let extracted = Operator::extract_operators(document.as_array().clone());
+        let updates: Vec<(String, Value)> = extracted
+            .updates
+            .iter()
+            .map(|(k, v)| (key_text(&k), v.clone()))
+            .filter(|(k, _)| !upsert.internal.contains(&k.as_str()))
+            .collect();
+
+        let mut keep_permissions = true;
+        if document.has(document::PERMISSIONS) {
+            let mut stored = old.permissions()?;
+            let mut given = document.permissions()?;
+            stored.sort();
+            given.sort();
+            keep_permissions = stored == given;
+        }
+
+        let changed = !extracted.operators.is_empty()
+            || upsert.increase.is_some_and(|i| !i.is_empty())
+            || !keep_permissions
+            || changes_stored(old, &updates, upsert);
+
+        // Checked before the unchanged skip below: otherwise a caller without permission could
+        // tell an unchanged copy of a document it cannot read (skipped) from any other payload
+        // (refused), learning its contents.
+        if old.is_empty() {
+            self.authorize_permissions(
+                PermissionType::Create,
+                collection.permissions_by_type(PermissionType::Create)?,
+            )?;
+        } else {
+            let mut permissions = collection.permissions_by_type(PermissionType::Update)?;
+            if document_security(collection) {
+                permissions.extend(old.permissions_by_type(PermissionType::Update)?);
+            }
+            self.authorize_permissions(PermissionType::Update, permissions)?;
+        }
+
+        if !changed {
+            return Ok(Prepared::Unchanged(document));
+        }
+
+        let preserve_dates = self.is_preserving_dates();
+        let updated_at = document.updated_at().map(str::to_owned);
+        let now = if old.is_empty() {
+            upsert.time.clone()
+        } else {
+            crate::datetime::now_after(old.updated_at().filter(|u| !u.is_empty()))?
+        };
+        let id = if document.id().is_empty() { crate::id::unique()? } else { document.id().to_owned() };
+        document
+            .put(document::ID, Value::Str(Str::from(id)))
+            .put(document::COLLECTION, Value::Str(Str::from(collection.id())))
+            .put(
+                document::UPDATED_AT,
+                Value::Str(Str::from(match updated_at {
+                    Some(u) if preserve_dates => u,
+                    _ => now,
+                })),
+            );
+
+        if !self.is_preserving_sequence() {
+            document.remove(document::SEQUENCE);
+        }
+
+        let created_at = match document.created_at().map(str::to_owned) {
+            Some(c) if preserve_dates => Value::Str(Str::from(c)),
+            _ if old.is_empty() => Value::Str(Str::from(upsert.time.as_str())),
+            _ => old.created_at().map_or(Value::Null, |c| Value::Str(Str::from(c))),
+        };
+        document.put(document::CREATED_AT, created_at);
+
+        // Doesn't use decode, as that intentionally skips null defaults to reduce the payload size.
+        for declared in &upsert.attributes {
+            if document.has(&declared.key) || (declared.required && old.is_empty()) {
+                continue;
+            }
+            if declared.relationship.is_some() && !old.is_empty() {
+                keep_stored_relationship(&mut document, row, declared);
+                continue;
+            }
+            let value = old.get_or(&declared.key, &declared.default).clone();
+            document.put(declared.key.as_str(), value);
+        }
+
+        if keep_permissions {
+            let permissions = old.permissions()?.into_iter().map(|p| Value::Str(Str::from(p)));
+            document.put(document::PERMISSIONS, crate::value::list(permissions));
+        }
+
+        if adapter.shared_tables() {
+            if adapter.tenant_per_document() {
+                let Some(tenant) = document.tenant() else {
+                    return Err(Error::database(
+                        "Missing tenant. Tenant must be set when tenant per document is enabled.",
+                    ));
+                };
+                if !old.is_empty() && !old.tenant().is_some_and(|t| t.strict_eq(&tenant)) {
+                    return Err(Error::database("Tenant cannot be changed."));
+                }
+            } else {
+                document.put(document::TENANT, adapter.tenant());
+            }
+        }
+
+        let mut document = self.encode(collection, document, true).await?;
+
+        if self.is_validating() {
+            let validator = Structure::new(collection.document().clone(), self.profile())
+                .current_document(if old.is_empty() { None } else { Some(old.clone()) });
+            if !validator.validate(&mut document)? {
+                return Err(Error::structure(validator.description()));
+            }
+        }
+
+        if !old.is_empty() {
+            self.assert_not_updated_after_request(old.updated_at(), true)?;
+        }
+
+        if let Some(hook) = self.relationship_hook().filter(|h| h.is_enabled()) {
+            document = self.silent(hook.after_document_create(collection, document)).await?;
+        }
+
+        Ok(Prepared::Changed(Change::new(
+            self.cast_before(collection, old.clone())?,
+            self.cast_before(collection, document)?,
+        )))
+    }
+
+    /// Leaves each document given holding what was written of it
+    /// (`returnWritten()`): at once when the batch's transaction was the
+    /// outermost, else once the outermost transaction commits, so that a
+    /// retried transaction writes the documents as given again. A commit
+    /// that cannot be confirmed, or a transaction begun on the adapter,
+    /// leaves them as given.
+    fn return_written(&self, given: Option<&Given>, working: Vec<(usize, Document)>) {
+        let Some(given) = given.cloned() else { return };
+        if let Some(context) = self.context() {
+            context.state().after_commit.push(AfterCommit::Confirmed(Box::new(move || given.hold(working))));
+            return;
+        }
+        if !self.inner.adapter.in_transaction() {
+            given.hold(working);
+        }
+    }
+
+    /// The stored documents an upsert batch updates, by the
+    /// [`Database::upsert_key`] of the document requesting each, in a bounded
+    /// number of reads per tenant instead of one per document
+    /// (`findDocumentsToUpsert()`). Read before the batch's transaction
+    /// begins, so that on MySQL and MariaDB the transaction's first read is
+    /// the one locking the rows found. Without `lock` nothing is locked: a
+    /// locking read of an id that is not stored locks the gap it would be
+    /// inserted into, and two batches creating into the same gaps deadlock.
+    /// With `lock` the reads see the latest committed rows, also under the
+    /// snapshot of an enclosing transaction.
     async fn find_documents_to_upsert(
         &self,
-        collection: &str,
-        documents: &[Document],
-    ) -> Result<HashMap<String, Document>> {
+        collection: &Collection,
+        documents: &[(usize, Document)],
+        lock: bool,
+    ) -> Result<Vec<(String, Document)>> {
         let per_tenant = self.shared_tables() && self.tenant_per_document();
 
         let mut batches: Vec<(String, Value, Vec<String>)> = Vec::new();
-        for document in documents {
-            if document.id().is_empty() {
-                continue;
-            }
+        for (_, document) in documents {
             let tenant = if per_tenant { document.tenant().unwrap_or(Value::Null) } else { Value::Null };
-            let key = if matches!(tenant, Value::Null) { String::new() } else { to_text(&tenant) };
-            match batches.iter_mut().find(|(k, _, _)| *k == key) {
-                Some((_, _, ids)) => ids.push(document.id().to_owned()),
-                None => batches.push((key, tenant, vec![document.id().to_owned()])),
-            }
+            push_id(&mut batches, tenant, document.id());
         }
 
-        let max = self.max_query_values().max(1) as usize;
-        let mut existing = HashMap::new();
-        let mut batches_with_rows: Vec<String> = Vec::new();
+        let size = self.max_query_values().max(1) as usize;
+        let mut existing: Vec<(String, Document)> = Vec::new();
         for (key, tenant, ids) in &batches {
-            let mut unique: Vec<String> = Vec::with_capacity(ids.len());
-            for id in ids {
-                if !unique.contains(id) {
-                    unique.push(id.clone());
-                }
-            }
-            for chunk in unique.chunks(max) {
-                for document in self.read_to_upsert(collection, chunk.to_vec(), tenant, per_tenant).await? {
-                    existing.insert(self.upsert_key(&document), document);
-                    if !batches_with_rows.contains(key) {
-                        batches_with_rows.push(key.clone());
-                    }
-                }
-            }
-        }
+            let ids = unique(ids);
 
-        // The engine compares ids in its own collation, which can ignore case and accents: a
-        // request for `ABC` then finds the stored `abc`, keyed under the stored spelling. The
-        // request would miss it, be authorized as a create, and overwrite `abc` through the
-        // unique `_uid` conflict. Whether `abc` was also requested exactly does not matter, so
-        // read the missed ids again on their own: any row that comes back is a variant of one of
-        // them, and only then is each missed id looked up alone. A variant is among the rows the
-        // batch already read, so a batch that read none has no variant.
-        for (key, tenant, ids) in &batches {
-            if !batches_with_rows.contains(key) {
+            let mut stored: HashMap<String, Document> = HashMap::new();
+            for chunk in ids.chunks(size) {
+                for document in self.read_to_upsert(collection, chunk.to_vec(), tenant, lock).await? {
+                    stored.insert(self.upsert_key(&document), document);
+                }
+            }
+
+            if stored.is_empty() {
                 continue;
             }
+
             let mut missed: Vec<(String, String)> = Vec::new();
-            for id in ids {
-                let upsert_key = if per_tenant { format!("{key}:{id}") } else { id.clone() };
-                if !existing.contains_key(&upsert_key) && !missed.iter().any(|(k, _)| *k == upsert_key) {
-                    missed.push((upsert_key, id.clone()));
+            for id in &ids {
+                let requested = if per_tenant { format!("{key}:{id}") } else { id.clone() };
+                match stored.get(&requested) {
+                    Some(document) => existing.push((requested, document.clone())),
+                    None => missed.push((requested, id.clone())),
                 }
             }
-            for chunk in missed.chunks(max) {
+
+            // The engine compares ids in its own collation, which can ignore case and accents: a
+            // request for `ABC` then finds the stored `abc`, keyed under the stored spelling. The
+            // request would miss it, be authorized as a create, and overwrite `abc` through the
+            // unique `_uid` conflict. Whether `abc` was also requested exactly does not matter, so
+            // read the missed ids again on their own: any row that comes back is a variant of one of
+            // them, and only then is each missed id looked up alone. A variant is among the rows the
+            // batch already read, so a batch that read none has no variant.
+            for chunk in missed.chunks(size) {
                 let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
-                if self.read_to_upsert(collection, chunk_ids, tenant, per_tenant).await?.is_empty() {
+                if self.read_to_upsert(collection, chunk_ids, tenant, lock).await?.is_empty() {
                     continue;
                 }
-                for (upsert_key, id) in chunk {
-                    let found = self.read_to_upsert(collection, vec![id.clone()], tenant, per_tenant).await?;
-                    if let Some(stored) = found.into_iter().next() {
-                        existing.insert(upsert_key.clone(), stored);
+                for (requested, id) in chunk {
+                    let found = self.read_to_upsert(collection, vec![id.clone()], tenant, lock).await?;
+                    if let Some(variant) = found.into_iter().next() {
+                        existing.push((requested.clone(), variant));
                     }
                 }
             }
@@ -575,23 +808,105 @@ impl Database {
         Ok(existing)
     }
 
+    /// Locks the stored documents an upsert batch found until the
+    /// transaction it runs in ends, and reads them as locked, to merge onto
+    /// (`lockDocumentsToUpsert()`): each with its relationships populated,
+    /// and as stored, by the same keys. Each locked row is matched to the
+    /// document that found it by its sequence, which a concurrent change of
+    /// its id's spelling keeps; a row gone since, or replaced under its id,
+    /// is not matched, so its document is created.
+    async fn lock_documents_to_upsert(
+        &self,
+        collection: &Collection,
+        stored: &[(String, Document)],
+    ) -> Result<HashMap<String, (Document, Document)>> {
+        let per_tenant = self.shared_tables() && self.tenant_per_document();
+        let tenant_key = |document: &Document| {
+            let tenant = if per_tenant { document.tenant().unwrap_or(Value::Null) } else { Value::Null };
+            if matches!(tenant, Value::Null) { String::new() } else { to_text(&tenant) }
+        };
+        let locked_key =
+            |key: &str, document: &Document| format!("{key}\0{}", document.sequence().map(to_text).unwrap_or_default());
+
+        let mut batches: Vec<(String, Value, Vec<String>)> = Vec::new();
+        for (_, document) in stored {
+            let tenant = if per_tenant { document.tenant().unwrap_or(Value::Null) } else { Value::Null };
+            push_id(&mut batches, tenant, document.id());
+        }
+
+        let size = self.max_query_values().max(1) as usize;
+        let mut rows: Vec<(String, Document)> = Vec::new();
+        let mut positions: HashMap<String, usize> = HashMap::new();
+        for (key, tenant, ids) in &batches {
+            for chunk in unique(ids).chunks(size) {
+                let read = self.skip_relationships(self.read_to_upsert(collection, chunk.to_vec(), tenant, true));
+                for document in read.await? {
+                    let locked = locked_key(key, &document);
+                    match positions.get(&locked) {
+                        Some(&at) => rows[at].1 = document,
+                        None => {
+                            positions.insert(locked.clone(), rows.len());
+                            rows.push((locked, document));
+                        }
+                    }
+                }
+            }
+        }
+
+        let populated = self.populate_to_upsert(collection, &rows).await?;
+
+        let mut existing = HashMap::with_capacity(stored.len());
+        for (requested, document) in stored {
+            let locked = locked_key(&tenant_key(document), document);
+            if let Some(&at) = positions.get(&locked) {
+                existing.insert(requested.clone(), (populated[at].clone(), rows[at].1.clone()));
+            }
+        }
+
+        Ok(existing)
+    }
+
+    /// Copies of locked rows with their relationships populated, as a read
+    /// with relationships would hand them back, in the same order
+    /// (`populateToUpsert()`).
+    async fn populate_to_upsert(&self, collection: &Collection, rows: &[(String, Document)]) -> Result<Vec<Document>> {
+        let copies: Vec<Document> = rows.iter().map(|(_, row)| row.clone()).collect();
+        let Some(hook) = self.relationship_hook() else { return Ok(copies) };
+        if copies.is_empty()
+            || hook.is_in_batch_population()
+            || !hook.is_enabled()
+            || Database::relationship_attributes(collection)?.is_empty()
+        {
+            return Ok(copies);
+        }
+        let depth = hook.fetch_depth();
+        self.silent(self.skip_query_hooks(hook.populate_documents(copies, collection, depth, Vec::new()))).await
+    }
+
     /// The stored documents with the given ids, read for an upsert without
-    /// authorization, query hooks or events.
+    /// authorization, query hooks or events (`readToUpsert()`); with `lock`,
+    /// locked until the open transaction ends.
     async fn read_to_upsert(
         &self,
-        collection: &str,
+        collection: &Collection,
         ids: Vec<String>,
         tenant: &Value,
-        per_tenant: bool,
+        lock: bool,
     ) -> Result<Vec<Document>> {
         let queries = vec![Query::equal(document::ID, ids), Query::limit(self.max_query_values())];
         let authorization = self.authorization();
-        let read = authorization.skip(self.silent(self.skip_query_hooks(self.find(
+        let read = authorization.skip(self.silent(self.skip_query_hooks(self.fetch(
             collection,
             queries,
             PermissionType::Update,
+            false,
+            lock,
         ))));
-        if per_tenant { self.with_tenant(tenant.clone(), read).await } else { read.await }
+        if self.shared_tables() && self.tenant_per_document() {
+            self.with_tenant(tenant.clone(), read).await
+        } else {
+            read.await
+        }
     }
 
     /// The identity of a document within one upsert batch (`upsertKey()`):
@@ -604,6 +919,81 @@ impl Database {
             document.id().to_owned()
         }
     }
+}
+
+/// Keeps the links of a relationship an upsert leaves out as they are
+/// stored (`keepStoredRelationship()`). The related documents of the stored
+/// document were read without a lock, possibly from an older snapshot that
+/// cannot see them, so relating them again could restore links a concurrent
+/// write replaced, or clear one it cannot read: a side that stores the
+/// related id keeps the id its locked `row` stores, and a side that stores
+/// nothing is left out, so nothing is related.
+fn keep_stored_relationship(document: &mut Document, row: &Document, attribute: &Attribute) {
+    let Some(relationship) = &attribute.relationship else { return };
+    let parent = attribute.side == Some(RelationshipSide::Parent);
+    let stores_key = match relationship.kind {
+        RelationshipType::OneToOne => parent || relationship.two_way,
+        RelationshipType::OneToMany => !parent,
+        RelationshipType::ManyToOne => parent,
+        RelationshipType::ManyToMany => false,
+    };
+    if !stores_key {
+        return;
+    }
+    document.put(attribute.key.as_str(), row.get(&attribute.key).cloned().unwrap_or(Value::Null));
+}
+
+/// Whether an upsert's `updates` differ from the stored document's
+/// attributes (`changesStored()`). Omitted declared attributes keep their
+/// stored values, so only omitted undeclared ones are removals.
+fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'_>) -> bool {
+    let stored = old.attributes();
+    let differs = updates.iter().any(|(key, value)| {
+        let previous = stored.get_str(key).cloned().unwrap_or(Value::Null);
+        !previous.loose_eq(value)
+    });
+    differs
+        || stored.keys().any(|key| {
+            let key = key_text(&key);
+            !upsert.internal.contains(&key.as_str())
+                && !upsert.attributes.iter().any(|declared| declared.key == key)
+                && !updates.iter().any(|(k, _)| *k == key)
+        })
+}
+
+/// Sets each changed document of `working` to the document the batch holds
+/// for it, as PHP's batch holds the very objects it was given.
+fn hold(working: &mut [(usize, Document)], changes: &[(usize, Change)], batch: &[Document]) {
+    if batch.len() != changes.len() {
+        return;
+    }
+    for ((position, _), document) in changes.iter().zip(batch) {
+        if let Ok(at) = working.binary_search_by_key(position, |(p, _)| *p) {
+            working[at].1 = document.clone();
+        }
+    }
+}
+
+/// Adds `id` to the batch of `tenant`, keyed by the tenant's text (empty
+/// for none), opening the batch on its first id.
+fn push_id(batches: &mut Vec<(String, Value, Vec<String>)>, tenant: Value, id: &str) {
+    let key = if matches!(tenant, Value::Null) { String::new() } else { to_text(&tenant) };
+    match batches.iter_mut().find(|(k, _, _)| *k == key) {
+        Some((_, _, ids)) => ids.push(id.to_owned()),
+        None => batches.push((key, tenant, vec![id.to_owned()])),
+    }
+}
+
+/// `ids` without repeats, in order (`array_values(array_unique($ids))`).
+fn unique(ids: &[String]) -> Vec<String> {
+    let mut seen: HashSet<&str> = HashSet::with_capacity(ids.len());
+    ids.iter().filter(|id| seen.insert(id.as_str())).cloned().collect()
+}
+
+/// Whether an identity repeats (`count($identities) !== count(array_unique($identities))`).
+fn has_duplicates(identities: &[String]) -> bool {
+    let mut seen: HashSet<&str> = HashSet::with_capacity(identities.len());
+    identities.iter().any(|identity| !seen.insert(identity.as_str()))
 }
 
 /// The event an upsert of `kind` hands the hooks in its transaction: for one
@@ -636,4 +1026,39 @@ fn upserted(collection: &str, batch: &[Document], created: &[bool], kind: Event)
         updated_ids,
         batch.iter().zip(created).map(|(document, created)| Written::of(document, *created)).collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::relationship::Relationship;
+
+    /// PHP: `UpsertRaceTest`: a relationship an upsert leaves out keeps the id
+    /// its locked row stores on the sides that store one, and is left out on
+    /// the others.
+    #[test]
+    fn a_relationship_left_out_keeps_what_its_locked_row_stores() {
+        let row =
+            Document::from_pairs([("$id", Value::Str(Str::from("row"))), ("link", Value::Str(Str::from("stored")))])
+                .unwrap();
+        let cases = [
+            (RelationshipType::OneToOne, false, RelationshipSide::Parent, true),
+            (RelationshipType::OneToOne, false, RelationshipSide::Child, false),
+            (RelationshipType::OneToOne, true, RelationshipSide::Child, true),
+            (RelationshipType::OneToMany, true, RelationshipSide::Parent, false),
+            (RelationshipType::OneToMany, true, RelationshipSide::Child, true),
+            (RelationshipType::ManyToOne, true, RelationshipSide::Parent, true),
+            (RelationshipType::ManyToOne, true, RelationshipSide::Child, false),
+            (RelationshipType::ManyToMany, true, RelationshipSide::Parent, false),
+            (RelationshipType::ManyToMany, true, RelationshipSide::Child, false),
+        ];
+        for (kind, two_way, side, kept) in cases {
+            let attribute =
+                Attribute::relationship("link", Relationship::new("other", kind).two_way(two_way), side).unwrap();
+            let mut document = Document::empty();
+            keep_stored_relationship(&mut document, &row, &attribute);
+            let expected = kept.then(|| Value::Str(Str::from("stored")));
+            assert_eq!(document.get("link").cloned(), expected, "{kind:?}, two-way {two_way}, {side:?}");
+        }
+    }
 }
