@@ -203,6 +203,7 @@ use Appwrite\Utopia\Response\Model\PolicyDenyCorporateEmail;
 use Appwrite\Utopia\Response\Model\PolicyDenyDisposableEmail;
 use Appwrite\Utopia\Response\Model\PolicyDenyFreeEmail;
 use Appwrite\Utopia\Response\Model\PolicyDenyRealtimeGuests;
+use Appwrite\Utopia\Response\Model\PolicyIntegrity;
 use Appwrite\Utopia\Response\Model\PolicyList;
 use Appwrite\Utopia\Response\Model\PolicyMembershipPrivacy;
 use Appwrite\Utopia\Response\Model\PolicyMFAFactors;
