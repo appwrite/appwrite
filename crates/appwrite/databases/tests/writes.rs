@@ -7,7 +7,12 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use support::{ADA, Answer, BOB, Stack, key, messages, remove_databases, send_json, settle, stack};
+use support::{
+    ADA, Answer, BOB, Column, Seeded, Stack, collection_of, column, document, key, messages, relationship,
+    remove_databases, send_json, set_encryption_key, settle, stack,
+};
+use utopia_database::relationship::RelationshipDeleteAction;
+use utopia_database::{Attribute, Document, Relationship, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
@@ -64,6 +69,29 @@ async fn a_key_creates_a_document() {
     assert_eq!(writes[0].1, 1);
     assert_eq!((writes[0].2.as_str(), writes[0].3.as_str()), ("database", "legacy"));
     remove_databases("create-document");
+}
+
+#[utopia_async::test]
+async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+    let stack = stack("form-text").await;
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str())];
+    let form = "application/x-www-form-urlencoded";
+    let update = format!("{BOOKS}/b1");
+    for (method, path, body) in
+        [("POST", BOOKS, &b"documentId=b3&data[title]=caf%E9"[..]), ("PATCH", update.as_str(), b"data[title]=caf%E9")]
+    {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
+    assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");
+
+    let valid = support::send_raw(&stack.platform, "PATCH", &update, &headers, form, b"data[title]=caf%EF%BF%BD").await;
+    assert_eq!(valid.status, 200, "{}", valid.raw);
+    assert_eq!(valid.body["title"], "caf\u{fffd}");
+    remove_databases("form-text");
 }
 
 /// `ID::unique()`: the document gets a generated ID; a second create of a taken ID is a 409 that
@@ -663,4 +691,180 @@ async fn upserts_and_counters_publish_the_result_and_meter_one_write() {
         assert_eq!(data["payload"]["$id"], "b3");
     }
     remove_databases("upsert-events");
+}
+
+/// An update writes a row's encrypted columns back as they were: the bytes `encrypt` was given,
+/// UTF-8 or not, in a column, an array and a related row. A value that does not decrypt stays as
+/// stored until a write replaces it.
+///
+/// On a larger stack: an unoptimized build needs just over a test thread's 2 MiB to update a row
+/// and its related row in one request.
+#[test]
+fn encrypted_values_are_written_back_exactly() {
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| utopia_async::Builder::current_thread().build().expect("a runtime").block_on(encrypted_values()))
+        .expect("a thread")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+}
+
+async fn encrypted_values() {
+    set_encryption_key();
+    let stack = stack("encrypted-bytes").await;
+    let Seeded { db, legacy, .. } = &stack.seeded;
+    let columns = |related: Column| {
+        vec![
+            column(Attribute::string("text", 128), "string"),
+            column(Attribute::string("secret", 2048).filters(["encrypt"]), "string"),
+            column(Attribute::string("codes", 2048).array(true).filters(["encrypt"]), "string"),
+            column(Attribute::string("api.key", 2048).filters(["encrypt"]), "string"),
+            related,
+        ]
+    };
+    let boxes = relationship("box", "boxes", "manyToOne", "vaults", "parent");
+    let vaults = relationship("vaults", "vaults", "manyToOne", "box", "child");
+    let boxes_table = collection_of(db, legacy, "legacy", "boxes", &[], false, true, columns(vaults)).await;
+    let vaults_table = collection_of(db, legacy, "legacy", "vaults", &[], false, true, columns(boxes)).await;
+    let link = Relationship::many_to_one(&boxes_table).key("box").two_way(true).two_way_key("vaults");
+    db.create_relationship(&vaults_table, link).await.unwrap();
+
+    let vault = relationship("vault", "vaults", "oneToOne", "lid", "parent");
+    let lids_table = collection_of(db, legacy, "legacy", "lids", &[], false, true, vec![vault]).await;
+    let link = Relationship::one_to_one(&vaults_table)
+        .key("vault")
+        .two_way(true)
+        .two_way_key("lid")
+        .on_delete(RelationshipDeleteAction::SetNull);
+    db.create_relationship(&lids_table, link).await.unwrap();
+
+    let secret = Value::Str(b"caf\xe9"[..].into());
+    let codes = Value::Array([(0.into(), secret.clone()), (1.into(), Value::from("b"))].into_iter().collect());
+    let fields = [("text", Value::from("old")), ("secret", secret.clone()), ("codes", codes.clone())];
+    db.create_document(&boxes_table, document("b", &[], &fields)).await.unwrap();
+    let mut vault = document("v", &[], &fields);
+    vault.put("box", Value::from("b"));
+    db.create_document(&vaults_table, vault).await.unwrap();
+
+    const VAULT: &str = "/v1/databases/legacy/collections/vaults/documents/v";
+    keyed(&stack, "PATCH", VAULT, json!({"data": {"text": "new", "box": {"$id": "b", "text": "new"}}})).await;
+    for (table, id) in [(&vaults_table, "v"), (&boxes_table, "b")] {
+        let stored = db.skip_relationships(db.get_document(table, id, Vec::new(), true)).await.unwrap();
+        assert_eq!(stored.get("text"), Some(&Value::from("new")), "{id}");
+        assert_eq!(stored.get("secret"), Some(&secret), "{id}");
+        assert_eq!(stored.get("codes"), Some(&codes), "{id}");
+    }
+    // Deleting the other side of a one-to-one relationship clears the row's link to it. `db` has no
+    // relationships hook, so both sides are set here.
+    db.create_document(&lids_table, document("d", &[], &[("vault", Value::from("v"))])).await.unwrap();
+    let mut linked = Document::default();
+    linked.put("lid", Value::from("d"));
+    db.update_document(&vaults_table, "v", linked).await.unwrap();
+    let stored = db.get_document(&vaults_table, "v", Vec::new(), true).await.unwrap();
+    assert_eq!(stored.get("lid"), Some(&Value::from("d")));
+    let key = write_key();
+    let deleted = support::send(
+        &stack.platform,
+        "DELETE",
+        "/v1/databases/legacy/collections/lids/documents/d",
+        &[("x-appwrite-key", &key)],
+    )
+    .await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    let stored = db.skip_relationships(db.get_document(&vaults_table, "v", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.raw("lid"), Some(&Value::Null));
+    assert_eq!(stored.get("secret"), Some(&secret));
+
+    // `json_encode()` refuses the bytes, as PHP's answer does.
+    assert_eq!(stack.get(VAULT, &[("x-appwrite-key", &key)]).await.status, 500);
+
+    let lost = r#"{"data":"AAAA","method":"aes-128-gcm","iv":"000000000000000000000000","tag":"00000000000000000000000000000000","version":"1"}"#;
+    let lost_codes = Value::Array([(0.into(), Value::from(lost))].into_iter().collect());
+    let skipped = ["encrypt".to_owned()];
+    let raw = Some(&skipped[..]);
+    let fields = [
+        ("text", Value::from("old")),
+        ("secret", Value::from(lost)),
+        ("codes", lost_codes.clone()),
+        ("api.key", Value::from(lost)),
+    ];
+    // Writes always encrypt, so the row is created while the columns are plain.
+    let filters = |names: &[&str]| utopia_database::attribute::Update {
+        filters: Some(names.iter().map(|name| (*name).into()).collect()),
+        ..Default::default()
+    };
+    for key in ["secret", "codes", "api.key"] {
+        db.update_attribute(&vaults_table, key, filters(&[])).await.unwrap();
+    }
+    db.create_document(&vaults_table, document("l", &[], &fields)).await.unwrap();
+    for key in ["secret", "codes", "api.key"] {
+        db.update_attribute(&vaults_table, key, filters(&["encrypt"])).await.unwrap();
+    }
+    const LOST: &str = "/v1/databases/legacy/collections/vaults/documents/l";
+    let unread = stack.get(LOST, &[("x-appwrite-key", &key)]).await;
+    for (column, read) in [("secret", json!(false)), ("codes", json!([false])), ("api.key", json!(false))] {
+        assert_eq!(unread.body[column], read, "{column} {}", unread.raw);
+    }
+    for (method, text) in [("PATCH", "new"), ("PUT", "newer")] {
+        let kept = keyed(&stack, method, LOST, json!({"data": {"text": text}})).await;
+        assert_eq!(kept.status, 200, "{method} {}", kept.raw);
+        let stored = db.skip_filters(raw, db.get_document(&vaults_table, "l", Vec::new(), true)).await.unwrap();
+        assert_eq!(stored.get("text"), Some(&Value::from(text)), "{method}");
+        assert_eq!(stored.get("secret"), Some(&Value::from(lost)), "{method}");
+        assert_eq!(stored.get("codes"), Some(&lost_codes), "{method}");
+        assert_eq!(stored.get("api.key"), Some(&Value::from(lost)), "{method}");
+    }
+    let replaced = keyed(&stack, "PATCH", LOST, json!({"data": {"secret": "again"}})).await;
+    assert_eq!(replaced.body["secret"], "again", "{}", replaced.raw);
+    remove_databases("encrypted-bytes");
+}
+
+/// An update leaves the stored value of a JSON and encrypted column exact, whether it holds an
+/// empty list or bytes that are not JSON, which read as one. A null column doesn't fail it, and
+/// setting the column replaces it.
+#[utopia_async::test]
+async fn encrypted_json_values_are_written_back_exactly() {
+    set_encryption_key();
+    let stack = stack("encrypted-json").await;
+    let db = &stack.seeded.platform;
+    // `p1` is there already, so its new columns are null.
+    for key in ["smtp", "oAuthProviders"] {
+        let attribute = Attribute::string(key, 16384).default(Value::Array(Default::default()));
+        let attribute = attribute.filters(["json", "encrypt"]);
+        db.create_attribute("projects", attribute).await.unwrap();
+    }
+    db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
+    let bytes = [("name", Value::from("old")), ("smtp", Value::Str(b"caf\xe9"[..].into()))];
+    db.create_document("projects", document("bytes", &[], &bytes)).await.unwrap();
+
+    let skipped = ["json".to_owned(), "encrypt".to_owned()];
+    let stored = async |id: &str, key: &str| {
+        let read = db.get_document("projects", id, Vec::new(), true);
+        db.skip_filters(Some(&skipped[..]), read).await.unwrap().raw(key).cloned().unwrap_or(Value::Null)
+    };
+    let empty = Value::Array(Default::default());
+    assert_eq!(stored("p1", "smtp").await, Value::Null);
+    for id in ["p1", "defaults", "bytes"] {
+        let before = [stored(id, "smtp").await, stored(id, "oAuthProviders").await];
+        if id != "p1" {
+            assert!(before.iter().all(|value| matches!(value, Value::Str(_))), "{id} {before:?}");
+            let read = db.get_document("projects", id, Vec::new(), true).await.unwrap();
+            assert_eq!(read.get("smtp"), Some(&empty), "{id}");
+        }
+        let mut updates = Document::default();
+        updates.put("name", Value::from("new"));
+        db.update_document("projects", id, updates).await.unwrap();
+        assert_eq!(stored(id, "name").await, Value::from("new"), "{id}");
+        if id != "p1" {
+            assert_eq!([stored(id, "smtp").await, stored(id, "oAuthProviders").await], before, "{id}");
+        }
+
+        let smtp = Value::Array([("host".into(), Value::from("mail.test"))].into_iter().collect());
+        let mut updates = Document::default();
+        updates.put("smtp", smtp.clone());
+        db.update_document("projects", id, updates).await.unwrap();
+        let read = db.get_document("projects", id, Vec::new(), true).await.unwrap();
+        assert_eq!(read.get("smtp"), Some(&smtp), "{id}");
+    }
+    remove_databases("encrypted-json");
 }

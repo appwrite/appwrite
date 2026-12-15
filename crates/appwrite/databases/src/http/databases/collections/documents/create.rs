@@ -185,12 +185,12 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
 
     let created_id = created.id().to_owned();
+    let mut response = model::document(context, api, created.clone())?;
+    response.set_status(StatusCode::CREATED);
     context.events.event = Some(EVENT.to_owned());
-    context.events.payload = Some(model::payload(api, created.clone()));
+    context.events.payload = Some(model::payload(api, created));
     context.events.sensitive = write::sensitive(&parents.collection);
     write::event(context, &parents, &database_id, &created_id);
-    let mut response = model::document(context, api, created);
-    response.set_status(StatusCode::CREATED);
     Ok(response)
 }
 
