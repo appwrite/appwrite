@@ -808,8 +808,13 @@ mod tests {
     /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
+        tagging_redis_on(0, received)
+    }
+
+    /// [`tagging_redis`] on `port`, or on a free one for 0.
+    fn tagging_redis_on(port: u16, received: Received) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -939,7 +944,7 @@ mod tests {
     }
 
     /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
-    /// connection is timed at every interval.
+    /// connection is timed at every interval. Once its server is back, the next try is timed.
     #[utopia_async::test]
     async fn a_spare_that_cannot_connect_leaves_the_cache_s_connection_timed() {
         let port = tagging_redis(Received::default());
@@ -952,12 +957,25 @@ mod tests {
         let every = Duration::from_millis(20);
         let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving, client);
         utopia_async::sleep(every * 30).await;
-        drop(timed);
         use utopia_telemetry::Kind::{Counter, Histogram};
-        let timed = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
-        let failed = telemetry.values(Counter, "cache.connection.ping.failures").unwrap_or_default().len();
+        let pings = || telemetry.points(Histogram, "cache.connection.ping").unwrap_or_default();
+        let failures = || telemetry.values(Counter, "cache.connection.ping.failures").unwrap_or_default().len();
+        let failed = failures();
         assert!((1..=5).contains(&failed), "{failed} failures");
-        assert!(timed > failed * 2, "{timed} timed, {failed} failures");
+        let timed_pings = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
+        assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
+
+        tagging_redis_on(closed, Received::default());
+        let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
+        for _ in 0..200 {
+            if spare() {
+                break;
+            }
+            utopia_async::sleep(every).await;
+        }
+        assert!(spare(), "the spare is timed again");
+        assert_eq!(failures(), failed, "by the first try after the server came back");
+        drop(timed);
     }
 
     /// With the default of one cache connection, the cache, locks and abuse
