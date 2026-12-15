@@ -127,10 +127,10 @@ The page URL keeps your filters, so you can send a teammate a link to the exact 
 When you don't know which resource is failing, start from the project. The **Logs** page under **Observe** lists runtime logs from every function, site, and dedicated database in the project, newest first, with a column naming the resource that wrote each line.
 
 {% only_dark %}
-![The project Logs page with lines from functions, a site, and a database, and the resource picker open](/images/docs/functions/logs/dark/project-logs.avif)
+![The project Logs page with lines from functions and a database, and the resource picker open](/images/docs/functions/logs/dark/project-logs.avif)
 {% /only_dark %}
 {% only_light %}
-![The project Logs page with lines from functions, a site, and a database, and the resource picker open](/images/docs/functions/logs/project-logs.avif)
+![The project Logs page with lines from functions and a database, and the resource picker open](/images/docs/functions/logs/project-logs.avif)
 {% /only_light %}
 
 The resource picker narrows the list to one kind of resource, such as all functions, or to a single function, site, or database.
