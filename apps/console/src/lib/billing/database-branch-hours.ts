@@ -86,8 +86,7 @@ export function formatDatabaseBranchHours(hours: number): string {
   const value = toHours(hours)
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
   if (value >= 100) return Math.round(value).toLocaleString('en-US')
-  if (value >= 10) return value.toFixed(1).replace(/\.0$/, '')
-  return value.toFixed(2).replace(/\.?0+$/, '')
+  return String(Number(value.toFixed(value >= 10 ? 1 : 2)))
 }
 
 function formatPrice(
