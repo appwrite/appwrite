@@ -136,11 +136,14 @@ import {
   injectSsrVisitorCountryIntoHtml,
   resolveVisitorCountryFromRequest,
 } from './src/lib/visitor-country-shared.ts'
-import { hasConsoleSessionCookieFromHeader } from './src/lib/console-session-cookie.ts'
 import {
-  MARKETING_PAGE_PATHS,
-  normalizeMarketingPath,
-} from './src/lib/marketing/marketing-page-paths.ts'
+  getOnDemandStaticCacheHeaders,
+  hasAuthOrDebugCookie,
+  isBlogIndexOrPaginationPath,
+  isPublicCacheableHtmlRequest,
+  PRIVATE_NO_STORE_HEADERS,
+  PUBLIC_HTML_CACHE_HEADERS,
+} from './src/lib/cdn-cache-headers.ts'
 
 // Configuration
 const SERVER_PORT = Number(process.env.PORT ?? 3000)
@@ -168,126 +171,12 @@ const PRE_LAUNCH_PRERENDER_ALLOWED = new Set([
   '/cookies',
 ])
 const MARKDOWN_TWIN_PAGE_SET = new Set<string>(MARKDOWN_TWIN_PAGES)
-const PUBLIC_MARKETING_PATH_SET = new Set<string>([
-  '/',
-  '/init',
-  ...MARKETING_PAGE_PATHS,
-])
 
-function isPublicMarketingHtmlPath(pathname: string): boolean {
-  const normalized = normalizeMarketingPath(pathname)
-  if (PUBLIC_MARKETING_PATH_SET.has(normalized)) return true
-  if (normalized === '/docs' || normalized.startsWith('/docs/')) return true
-  if (normalized === '/blog' || normalized.startsWith('/blog/')) return true
-  if (normalized === '/changelog' || normalized.startsWith('/changelog/')) return true
-  if (normalized === '/threads' || normalized.startsWith('/threads/')) return true
-  if (normalized.startsWith('/products/')) return true
-  if (normalized.startsWith('/alternative-to/')) return true
-  if (normalized.startsWith('/integrations/')) return true
-  if (normalized.startsWith('/init/')) return true
-  return false
-}
-
-function hasPersonalizedRequestCookie(cookieHeader: string | null): boolean {
-  if (!cookieHeader) return false
-  return (
-    hasConsoleSessionCookieFromHeader(cookieHeader) ||
-    cookieHeader.includes('debug_console_profile=') ||
-    cookieHeader.includes('debug_locale_country=')
-  )
-}
-
-/**
- * Public guest marketing/blog/product/docs HTML is visitor-independent when no
- * session or debug cookies are present, so CDN edges (Cloudflare) can cache it
- * while browsers still revalidate on deploys (`max-age=0, must-revalidate`).
- */
-function isPublicCacheableHtmlRequest(
-  req: Request,
-  status: number,
-): boolean {
-  if (status !== 200) return false
-  if (req.method !== 'GET' && req.method !== 'HEAD') return false
-  if (SELF_HOSTED_PROFILE || PRE_LAUNCH_ENABLED || BLOG_DRAFTS_ENABLED) {
-    return false
-  }
-  if (hasPersonalizedRequestCookie(req.headers.get('cookie'))) return false
-
-  let url: URL
-  try {
-    url = new URL(req.url)
-  } catch {
-    return false
-  }
-  if (!isPublicMarketingHtmlPath(url.pathname)) return false
-  // Blog index with dynamic search/category filters stays uncached at the edge.
-  if (
-    isBlogIndexOrPaginationPath(url.pathname) &&
-    (url.searchParams.has('search') || url.searchParams.has('category'))
-  ) {
-    return false
-  }
-  // Markdown twin pages vary by agent User-Agent; keep edge cache safe by
-  // skipping CDN caching when an AI agent UA requests them.
-  if (
-    MARKDOWN_TWIN_PAGE_SET.has(normalizeMarketingPath(url.pathname)) &&
-    classifyAgentUserAgent(req.headers.get('user-agent')).kind === 'agent'
-  ) {
-    return false
-  }
-  return true
-}
-
-const PUBLIC_HTML_CACHE_HEADERS = {
-  'Cache-Control': 'public, max-age=0, must-revalidate',
-  'CDN-Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400',
-  'Cloudflare-CDN-Cache-Control':
-    'public, s-maxage=300, stale-while-revalidate=86400',
-  Vary: 'Accept-Encoding',
+const PUBLIC_HTML_CACHE_POLICY = {
+  selfHosted: SELF_HOSTED_PROFILE,
+  preLaunch: PRE_LAUNCH_ENABLED,
+  blogDrafts: BLOG_DRAFTS_ENABLED,
 } as const
-
-function getOnDemandStaticCacheHeaders(
-  route: string,
-  req: Request,
-): Record<string, string> {
-  if (route.startsWith('/assets/')) {
-    return { 'Cache-Control': 'public, max-age=31536000, immutable' }
-  }
-  if (
-    route.startsWith('/images/') ||
-    route.startsWith('/icons/') ||
-    route.startsWith('/fonts/') ||
-    route.startsWith('/videos/')
-  ) {
-    try {
-      if (new URL(req.url).searchParams.has('v')) {
-        return { 'Cache-Control': 'public, max-age=31536000, immutable' }
-      }
-    } catch {
-      // Ignore malformed URLs and fall back to the unversioned media TTLs.
-    }
-    return {
-      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=86400',
-      'CDN-Cache-Control':
-        'public, s-maxage=2592000, stale-while-revalidate=86400',
-      'Cloudflare-CDN-Cache-Control':
-        'public, s-maxage=2592000, stale-while-revalidate=86400',
-    }
-  }
-  return { 'Cache-Control': 'public, max-age=3600' }
-}
-
-function isBlogIndexOrPaginationPath(urlPath: string): boolean {
-  if (urlPath === '/blog') return true
-  if (!urlPath.startsWith('/blog/')) return false
-  const segment = urlPath.slice('/blog/'.length)
-  if (!segment) return false
-  for (let i = 0; i < segment.length; i++) {
-    const code = segment.charCodeAt(i)
-    if (code < 48 || code > 57) return false
-  }
-  return true
-}
 
 function shouldBypassPrerenderedMarketingRoute(
   req: Request,
@@ -338,10 +227,7 @@ async function resolveFirstExistingFile(
   return null
 }
 
-function respondWithPrerenderedHtml(
-  req: Request,
-  html: string,
-): Response {
+function respondWithPrerenderedHtml(req: Request, html: string): Response {
   const res = htmlResponse(req, html, {
     'Content-Type': 'text/html; charset=utf-8',
   })
@@ -438,9 +324,16 @@ function htmlResponse(
   const responseHeaders = new Headers(headers)
   // Runtime config injection changes the body length.
   responseHeaders.delete('content-length')
-  const cacheablePublic = isPublicCacheableHtmlRequest(req, status)
+  const cacheablePublic = isPublicCacheableHtmlRequest(
+    req,
+    status,
+    PUBLIC_HTML_CACHE_POLICY,
+  )
   if (cacheablePublic) {
-    responseHeaders.set('Cache-Control', PUBLIC_HTML_CACHE_HEADERS['Cache-Control'])
+    responseHeaders.set(
+      'Cache-Control',
+      PUBLIC_HTML_CACHE_HEADERS['Cache-Control'],
+    )
     responseHeaders.set(
       'CDN-Cache-Control',
       PUBLIC_HTML_CACHE_HEADERS['CDN-Cache-Control'],
@@ -452,8 +345,23 @@ function htmlResponse(
     if (!responseHeaders.has('vary')) {
       responseHeaders.set('Vary', PUBLIC_HTML_CACHE_HEADERS.Vary)
     }
-  } else if (!responseHeaders.has('cache-control')) {
-    responseHeaders.set('Cache-Control', 'private, no-store')
+  } else if (
+    !responseHeaders.has('cache-control') ||
+    hasAuthOrDebugCookie(req.headers.get('cookie')) ||
+    Boolean(req.headers.get('authorization'))
+  ) {
+    responseHeaders.set(
+      'Cache-Control',
+      PRIVATE_NO_STORE_HEADERS['Cache-Control'],
+    )
+    responseHeaders.set(
+      'CDN-Cache-Control',
+      PRIVATE_NO_STORE_HEADERS['CDN-Cache-Control'],
+    )
+    responseHeaders.set(
+      'Cloudflare-CDN-Cache-Control',
+      PRIVATE_NO_STORE_HEADERS['Cloudflare-CDN-Cache-Control'],
+    )
   }
   // Auth screens refuse to render inside another site's frame (clickjacking).
   applyFrameDenyHeaders(responseHeaders, new URL(req.url).pathname)
@@ -521,7 +429,10 @@ const INCLUDE_PATTERNS = (
 // Parse comma-separated exclude patterns
 const EXCLUDE_PATTERNS = [
   convertGlobToRegExp('*.html'),
-  ...(process.env.ASSET_PRELOAD_EXCLUDE_PATTERNS ?? DEFAULT_PRELOAD_EXCLUDE_PATTERNS)
+  ...(
+    process.env.ASSET_PRELOAD_EXCLUDE_PATTERNS ??
+    DEFAULT_PRELOAD_EXCLUDE_PATTERNS
+  )
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
@@ -802,8 +713,7 @@ async function initializeStaticRoutes(
           continue
         }
         const isEmptyModuleAsset =
-          file.size === 0 &&
-          /\.(?:m?js|cjs|css|wasm)$/i.test(relativePath)
+          file.size === 0 && /\.(?:m?js|cjs|css|wasm)$/i.test(relativePath)
         if (file.size === 0 && !isEmptyModuleAsset) {
           continue
         }
@@ -1206,18 +1116,16 @@ async function initializeServer() {
       [APPWRITE_ARD_PATH]: async (req: Request) =>
         discoveryExportResponse(
           req,
-          await readClientExportOrFallback(
-            '.well-known/ard.json',
-            () => serializeDiscoveryJson(buildArdDocument()),
+          await readClientExportOrFallback('.well-known/ard.json', () =>
+            serializeDiscoveryJson(buildArdDocument()),
           ),
           ARD_CONTENT_TYPE,
         ),
       [APPWRITE_AI_CATALOG_PATH]: async (req: Request) =>
         discoveryExportResponse(
           req,
-          await readClientExportOrFallback(
-            '.well-known/ai-catalog.json',
-            () => serializeDiscoveryJson(buildAiCatalogDocument()),
+          await readClientExportOrFallback('.well-known/ai-catalog.json', () =>
+            serializeDiscoveryJson(buildAiCatalogDocument()),
           ),
           ARD_CONTENT_TYPE,
         ),

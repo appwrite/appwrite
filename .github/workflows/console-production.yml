@@ -300,6 +300,8 @@ jobs:
         permissions:
             contents: read
             packages: read
+        outputs:
+            entry_asset: ${{ steps.entry-asset.outputs.entry_asset }}
         steps:
             - name: Checkout the repo
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -318,6 +320,19 @@ jobs:
                   DIGEST_AMD64: ${{ needs.build.outputs.digest_amd64 }}
                   DIGEST_ARM64: ${{ needs.build.outputs.digest_arm64 }}
               run: bash .github/scripts/console/extract-assets.sh
+
+            - name: Record entry bundle filename for rollout verification
+              id: entry-asset
+              run: |
+                  set -euo pipefail
+                  entry_path=$(find image-assets/amd64/assets -maxdepth 1 -name 'index-*.js' | sort | head -n 1)
+                  if [[ -z "$entry_path" ]]; then
+                    echo "::error::Could not find index-*.js in extracted amd64 client assets"
+                    exit 1
+                  fi
+                  entry_asset=$(basename "$entry_path")
+                  echo "entry_asset=$entry_asset" >> "$GITHUB_OUTPUT"
+                  echo "Detected release entry bundle: $entry_asset"
 
             - name: Publish assets to R2
               uses: docker://rclone/rclone@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5 # 1.75.1
@@ -377,3 +392,19 @@ jobs:
                     git commit -m "chore($ENVIRONMENT): $APPLICATION image to $IMAGE_NAME:$TAG"
                     git push
                   fi
+
+    purge-cache:
+        needs: [publish-assets, deploy]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - name: Checkout the repo
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Wait for pod rollout and purge Cloudflare cache
+              env:
+                  ENTRY_ASSET: ${{ needs.publish-assets.outputs.entry_asset }}
+                  CLOUDFLARE_CACHE_PURGE_TOKEN: ${{ secrets.CONSOLE_PRODUCTION_CLOUDFLARE_CACHE_PURGE_TOKEN }}
+              run: bash .github/scripts/console/purge-cache.sh
