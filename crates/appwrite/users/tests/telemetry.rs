@@ -12,13 +12,15 @@ use std::time::Duration;
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::platform::{Backends, Context, DefaultHooks, Group, Labels, Module, Platform, Route, State};
+use appwrite_core::unported;
 use bytes::Bytes;
 use tower::Service;
 use utopia_cache::Memory;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Document, Value};
+use utopia_http::Response;
 use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
 const KEY: &str = "standard_0123456789abcdef";
@@ -423,4 +425,59 @@ async fn a_fallback_is_recorded_as_php_answered_it() {
     assert_eq!(counted("fallback.requests", "http.route"), ["/v1/users"]);
 
     remove_databases("fallback");
+}
+
+/// `POST /v1/commits`: declines, after it committed when `?commit=` says when it does.
+struct Commits;
+
+impl Module for Commits {
+    fn name(&self) -> &'static str {
+        "commits"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::POST, "/v1/commits",
+            namespace: "commits",
+            name: "createCommit",
+            sdk: "create",
+            scopes: &[],
+            groups: &[Group::Mock],
+            labels: Labels::NONE,
+            action: commits,
+        }]
+    }
+}
+
+async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
+    let commit = context.request.query_value("commit").map(str::to_owned);
+    if commit.as_deref() == Some("before") {
+        context.commit();
+    }
+    let error = unported::refuse(context, unported::Disabled);
+    if commit.as_deref() == Some("after") {
+        context.commit();
+    }
+    Err(error)
+}
+
+/// PHP serves what a route declines, but never once the route has committed: it would run the same
+/// job again.
+#[utopia_async::test]
+async fn a_committed_request_is_never_sent_to_php() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("commits", &*telemetry).await;
+    let php = fake_php();
+    let platform =
+        platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| config.fallback = Some(php)).await;
+    let platform = platform.module(&Commits);
+    let forwarded = || telemetry.points(Kind::Counter, "fallback.requests").map_or(0, |points| points.len());
+
+    assert_eq!(send(&platform, "POST", "/v1/commits", "{}").await, 200);
+    assert_eq!(forwarded(), 1);
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=before", "{}").await, 500);
+    assert_ne!(send(&platform, "POST", "/v1/commits?commit=after", "{}").await, 200);
+    assert_eq!(forwarded(), 1);
+
+    remove_databases("commits");
 }
