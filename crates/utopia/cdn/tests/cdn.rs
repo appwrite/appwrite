@@ -131,6 +131,24 @@ fn path_validation_rejects_missing_slash_and_dot_segments() {
 }
 
 #[test]
+fn aws_sigv4_uses_the_utc_day_and_folds_header_whitespace() {
+    let signer = Signature::new("example", "fixture", None);
+    let sign = |at, value: &str| {
+        let request = Request::post("https://example.amazonaws.com/")
+            .header("x-amz-meta-name", value)
+            .body(Bytes::new())
+            .unwrap();
+        signer.sign(request, "ses", "us-east-1", Some(at)).unwrap()
+    };
+    for (time, date) in [(1_704_067_199, "20231231"), (1_704_067_200, "20240101")] {
+        let signed = sign(time, "one two");
+        let auth = &signed.headers()["authorization"];
+        assert!(auth.to_str().unwrap().contains(&format!("/{date}/us-east-1/")));
+        assert_eq!(auth, sign(time, " one  \ttwo ").headers().get("authorization").unwrap());
+    }
+}
+
+#[test]
 fn aws_sigv4_signs_canonical_vector_and_handles_default_port_and_session_token() {
     let signer = Signature::new("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", None);
 
