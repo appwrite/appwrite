@@ -356,7 +356,7 @@ function ResourceUsageContent({
             teamId={project?.teamId}
           />
         ) : null}
-        <div className="ms-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:ms-auto sm:justify-end sm:gap-3">
           <UsageChartIntervalToggle
             value={chartInterval}
             onValueChange={setChartInterval}
