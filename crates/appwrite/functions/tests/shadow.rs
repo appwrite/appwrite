@@ -1,6 +1,7 @@
 //! Shadow mode (`appwrite_core::shadow`): every Functions read served by a shadow process writes
 //! nothing to the databases and attempts no write the guards have to refuse, and answers as the
-//! same read does live. Every Functions write is left to PHP: a shadow process refuses it.
+//! same read does live. A shadow process refuses every plain write.
+//! `create_execution` covers the explicitly marked dry runs.
 
 mod support;
 

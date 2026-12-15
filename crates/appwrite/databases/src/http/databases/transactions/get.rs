@@ -27,5 +27,5 @@ pub const ROUTE: Route = appwrite_core::route!(
 /// `GET /v1/databases/transactions/:transactionId`, and TablesDB's.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    Ok(super::render(&super::find(context, &db).await?))
+    super::render(&super::find(context, &db).await?)
 }

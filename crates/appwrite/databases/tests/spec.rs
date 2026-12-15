@@ -128,7 +128,8 @@ fn every_route_is_its_php_action() {
         let at = action.file.display();
         assert_eq!(action.method, route.method.as_str(), "{at}");
         assert_eq!(action.name, route.name, "{at}");
-        assert_eq!(action.sdk.as_deref().unwrap_or(&action.name), route.sdk_method, "{at}");
+        let sdk = action.sdk.as_deref().unwrap_or(&action.name);
+        assert_eq!(sdk, route.sdk_method, "{at}");
         assert_eq!(action.namespace, route.namespace, "{at}");
         assert_eq!(action.scopes, route.scopes, "{at}");
         let groups: Vec<String> = route.groups.iter().map(|g| format!("{g:?}").to_lowercase()).collect();
@@ -141,12 +142,27 @@ fn every_route_is_its_php_action() {
         let params: Vec<&str> = match route.method.as_str() {
             "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
             _ if route.path.ends_with("/transactions/:transactionId") => vec!["transactionId"],
+            "GET" if route.sdk_method == "list" => vec!["queries", "search", "total"],
+            "GET" if route.sdk_method == "get" => vec!["databaseId"],
+            "GET" if matches!(route.name, "listCollections" | "listTables") => {
+                vec!["databaseId", "queries", "search", "total"]
+            }
+            "GET" if matches!(route.name, "getCollection" | "getTable") => vec!["databaseId", group],
+            "GET" if matches!(sdk, "listAttributes" | "listColumns" | "listIndexes") => {
+                vec!["databaseId", group, "queries", "total"]
+            }
+            "GET" if matches!(sdk, "getAttribute" | "getColumn" | "getIndex") => vec!["databaseId", group, "key"],
             "GET" if route.name.starts_with("list") => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
             "GET" => vec!["databaseId", group, resource, "queries", "transactionId"],
             "POST" => vec!["databaseId", resource, group, "data", "permissions", api.sdk_group(), "transactionId"],
-            "PATCH" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
+            "PATCH" if route.name.starts_with("increment") || route.name.starts_with("decrement") => {
+                let field = if api == Api::Collections { "attribute" } else { "column" };
+                let limit = if route.name.starts_with("increment") { "max" } else { "min" };
+                vec!["databaseId", group, resource, field, "value", limit, "transactionId"]
+            }
+            "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
             _ => vec!["databaseId", group, resource, "transactionId"],
         };
         assert_eq!(action.params, params, "{at}");

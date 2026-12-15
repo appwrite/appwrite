@@ -28,7 +28,7 @@ async fn find(context: &Context, db: &Database) -> Result<Document> {
 
 /// The `transaction` response model (`Response\Model\Transaction`): its attributes in the order of
 /// its rules, each its default when unset.
-fn render(transaction: &Document) -> Response {
+fn render(transaction: &Document) -> Result<Response> {
     let rules = [
         ("$id", Value::from("")),
         ("$createdAt", Value::from("")),

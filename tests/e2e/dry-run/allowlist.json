@@ -70,6 +70,36 @@
         "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
     },
     {
+        "route": "PUT /v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "condition": "never-requested",
+        "reason": "The Users and Account suites do not exercise this upsert. crates/appwrite/databases/tests/shadow.rs dry-runs it, and the Databases and TablesDB step in e2e-rust covers it live."
+    },
+    {
+        "route": "PATCH /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+        "condition": "never-requested",
+        "reason": "The Users and Account suites do not exercise this counter. The Databases and TablesDB step in e2e-rust covers it."
+    },
+    {
+        "route": "PATCH /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+        "condition": "never-requested",
+        "reason": "The Users and Account suites do not exercise this counter. The Databases and TablesDB step in e2e-rust covers it."
+    },
+    {
+        "route": "PUT /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "condition": "never-requested",
+        "reason": "The Users and Account suites do not exercise this upsert. crates/appwrite/databases/tests/shadow.rs dry-runs it, and the Databases and TablesDB step in e2e-rust covers it live."
+    },
+    {
+        "route": "PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment",
+        "condition": "never-requested",
+        "reason": "The Users and Account suites do not exercise this counter. The Databases and TablesDB step in e2e-rust covers it."
+    },
+    {
+        "route": "PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
+        "condition": "never-requested",
+        "reason": "The Users and Account suites do not exercise this counter. The Databases and TablesDB step in e2e-rust covers it."
+    },
+    {
         "route": "POST /v1/databases/transactions",
         "condition": "never-requested",
         "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
@@ -88,5 +118,10 @@
         "route": "DELETE /v1/tablesdb/transactions/:transactionId",
         "condition": "never-requested",
         "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "POST /v1/functions/:functionId/executions",
+        "condition": "never-requested",
+        "reason": "The Users and Account pair suites do not create executions. ExecutionReplayTest.php checks the immediate async POST and both recorded jobs directly on the shadow API."
     }
 ]

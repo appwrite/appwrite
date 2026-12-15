@@ -598,6 +598,7 @@ async fn database_collections(db: &Database) {
         Attribute::boolean("signed"),
         Attribute::boolean("array"),
         Attribute::string("format", 64),
+        filtered("formatOptions", "json"),
         Attribute::string("filters", 64).array(true),
         filtered("options", "json"),
     ];
@@ -714,6 +715,10 @@ pub async fn collection_of(
             ("array", Value::Bool(column.attribute.array)),
         ];
         let mut attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        if let Some(format) = &column.attribute.format {
+            attribute.put("format", Value::from(format.name.as_str()));
+            attribute.put("formatOptions", Value::Array(format.options.clone()));
+        }
         if let Some(options) = &column.options {
             attribute.put("options", options.clone());
         }
@@ -810,6 +815,8 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("services", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
@@ -1186,4 +1193,13 @@ pub async fn grant(seeded: &Seeded, id: &str, permissions: &[&str]) {
         document_security: Some(security),
     };
     seeded.db.update_collection(&format!("{catalog}_collection_{sequence}"), update).await.unwrap();
+}
+
+/// Sets `_APP_OPENSSL_KEY_V1`, which the `encrypt` filter encrypts and decrypts with, before
+/// anything reads it.
+#[allow(dead_code)]
+pub fn set_encryption_key() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before this test starts anything that reads the environment.
+    ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
 }

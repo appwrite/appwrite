@@ -180,15 +180,14 @@ fn step(state: Staged, operation: &Document, document_id: &str) -> Option<Staged
             if staged_id(named, &fields).as_deref() != Some(document_id) {
                 return Some(state);
             }
-            let mut document = Document::from_array_unchecked(fields);
-            if action == "create" {
-                if !document.has("$id") {
-                    document.put("$id", Value::from(document_id));
-                }
-                Staged::Created(document)
-            } else {
-                Staged::Changed { upsert: true, document, increments: Vec::new() }
+            if action == "upsert" {
+                return upsert(state, fields, document_id);
             }
+            let mut document = Document::from_array_unchecked(fields);
+            if !document.has("$id") {
+                document.put("$id", Value::from(document_id));
+            }
+            Staged::Created(document)
         }
         "update" if named.as_deref() == Some(document_id) => update(state, fields(&data)?),
         "delete" if named.as_deref() == Some(document_id) => Staged::Deleted,
@@ -224,13 +223,27 @@ fn staged_id(named: Option<String>, fields: &Array) -> Option<String> {
 
 /// One document of a `bulkCreate` or `bulkUpsert` applied to its state.
 fn bulk_item(action: &str, state: Staged, fields: Array) -> Option<Staged> {
-    Some(match (action, state) {
-        ("bulkCreate", _) => Staged::Created(Document::from_array_unchecked(fields)),
-        (_, staged @ (Staged::Created(_) | Staged::Changed { .. })) => assign(staged, fields, true),
-        // PHP's `isset()` finds a deleted entry and fails setting its missing document: PHP alone
-        // handles it.
-        (_, Staged::Deleted | Staged::Unported) => return None,
-        _ => Staged::Changed { upsert: true, document: Document::from_array_unchecked(fields), increments: Vec::new() },
+    if action == "bulkCreate" {
+        return Some(Staged::Created(Document::from_array_unchecked(fields)));
+    }
+    let id = id_of(&fields)?;
+    upsert(state, fields, &id)
+}
+
+/// An `upsert` or one document of a `bulkUpsert` (`upsert()`): laid over the staged document, or
+/// a new document, created when the transaction deleted the stored one so its values are not
+/// merged back in.
+fn upsert(state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
+    let fresh = |fields: Array| {
+        let mut document = Document::from_array_unchecked(fields);
+        document.put("$id", Value::from(document_id));
+        document
+    };
+    Some(match state {
+        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, fields, false),
+        Staged::Deleted => Staged::Created(fresh(fields)),
+        Staged::None => Staged::Changed { upsert: true, document: fresh(fields), increments: Vec::new() },
+        Staged::Unported => return None,
     })
 }
 

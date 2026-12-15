@@ -4,9 +4,11 @@
 //! answered with the [`HEADER`]. A request of any method is sent on, as a route declines before
 //! anything of it is written ([`crate::unported::refuse`]); the abuse hits its `api` hooks
 //! counted are given back first, so PHP counts the request once. A path with no route is sent on
-//! for a `GET` or `HEAD` only. With an endpoint set (the PHP API, `http://appwrite` in the stack),
-//! [`Fallback::forward`] sends PHP the request as it arrived and answers with PHP's response, so
-//! a router sends Rust the routes it serves and needs no retry of its own.
+//! for a `GET` or `HEAD` only, and a request whose action has committed
+//! ([`crate::platform::Context::commit`]) never is. With an endpoint set (the PHP API,
+//! `http://appwrite` in the stack), [`Fallback::forward`] sends PHP the request as it arrived and
+//! answers with PHP's response, so a router sends Rust the routes it serves and needs no retry of
+//! its own.
 //!
 //! What PHP gets: the method, target, headers (the `Cookie` lines included) and body as received,
 //! without hop-by-hop headers, and with the [`MARKER`] header. `Host` stays the client's, and the
@@ -22,7 +24,8 @@
 //!
 //! A route `_APP_RUST_FALLBACK_RETIRED` names (a module, or `METHOD path`) is past its fallback's
 //! expiry: what it declines is never sent on, and the refusal is the answer, as without an
-//! endpoint. The rest of the process still falls back.
+//! endpoint. The rest of the process still falls back, as does a request declined for its host
+//! ([`HostDeclined`]): a customer's site may have a page at that path, which is not the route.
 //!
 //! `fallback.requests` {`outcome` (`forwarded`, `failed`, `looped` or `retired`), `reason`,
 //! `http.route`} counts the declined requests sent on, or that could not be or were not, with
@@ -38,6 +41,7 @@ use utopia_client::Client;
 use utopia_http::{Request, Response};
 use utopia_telemetry::{Counter, Value};
 
+use crate::platform::HostDeclined;
 use crate::telemetry::Matched;
 use crate::unported::{NotFound, Reason};
 
@@ -141,6 +145,7 @@ impl Fallback {
         let matched = declined.extensions().get::<Matched>().and_then(|matched| matched.route);
         let route = matched.unwrap_or("/*");
         if let Some(path) = matched
+            && !HostDeclined::names(&reason)
             && self.retires(request.method(), path)
         {
             self.count(Outcome::Retired, &reason, route);
