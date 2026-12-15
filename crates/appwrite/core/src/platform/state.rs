@@ -70,6 +70,8 @@ pub struct State {
     pub profiler: Option<crate::profiling::Profiler>,
     /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
+    /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
+    pub cache_connections: Option<crate::telemetry::CacheConnections>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -100,6 +102,12 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
+        let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
+            (Some(cache), Some(dsn)) if config.telemetry_endpoint.is_some() => {
+                Some((cache.connections()[0].clone(), redis_client(&dsn.url())?))
+            }
+            _ => None,
+        };
         let shadow = Shadow::from_env();
 
         // Database pools, de-duplicated by server so that `console` and
@@ -157,6 +165,8 @@ impl State {
         let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
+        state.cache_connections = timed
+            .map(|(serving, client)| crate::telemetry::CacheConnections::start(&*state.telemetry, serving, client));
         Ok(state)
     }
 
@@ -292,6 +302,7 @@ impl State {
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
+            cache_connections: None,
             executions,
         })
     }
@@ -896,8 +907,13 @@ mod tests {
     /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
+        tagging_redis_on(0, received)
+    }
+
+    /// [`tagging_redis`] on `port`, or on a free one for 0.
+    fn tagging_redis_on(port: u16, received: Received) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -1004,6 +1020,61 @@ mod tests {
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
+    }
+
+    /// The cache's connection and the spare are timed together, under their own labels, and the
+    /// cache's commands stay off the spare.
+    #[utopia_async::test]
+    async fn the_cache_s_connection_is_timed_next_to_a_spare() {
+        let received = Received::default();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", tagging_redis(received.clone())).url()).unwrap();
+        let serving = ConnectionManager::new(client.clone()).await.unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving.clone(), client);
+        utopia_async::sleep(every * 10).await;
+        drop(timed);
+        let sent: HashSet<usize> = senders(&received, "PING").into_iter().collect();
+        assert_eq!(sent.len(), 2, "one connection each: {sent:?}");
+        let points = telemetry.points(utopia_telemetry::Kind::Histogram, "cache.connection.ping").unwrap();
+        for connection in ["serving", "spare"] {
+            assert!(points.iter().any(|p| format!("{p:?}").contains(&format!("\"{connection}\""))), "{points:?}");
+        }
+    }
+
+    /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
+    /// connection is timed at every interval. Once its server is back, the next try is timed.
+    #[utopia_async::test]
+    async fn a_spare_that_cannot_connect_leaves_the_cache_s_connection_timed() {
+        let port = tagging_redis(Received::default());
+        let serving = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
+        let serving = ConnectionManager::new(serving).await.unwrap();
+        // Bound, then closed: nothing listens there.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", closed).url()).unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving, client);
+        utopia_async::sleep(every * 30).await;
+        use utopia_telemetry::Kind::{Counter, Histogram};
+        let pings = || telemetry.points(Histogram, "cache.connection.ping").unwrap_or_default();
+        let failures = || telemetry.values(Counter, "cache.connection.ping.failures").unwrap_or_default().len();
+        let failed = failures();
+        assert!((1..=5).contains(&failed), "{failed} failures");
+        let timed_pings = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
+        assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
+
+        tagging_redis_on(closed, Received::default());
+        let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
+        for _ in 0..200 {
+            if spare() {
+                break;
+            }
+            utopia_async::sleep(every).await;
+        }
+        assert!(spare(), "the spare is timed again");
+        assert_eq!(failures(), failed, "by the first try after the server came back");
+        drop(timed);
     }
 
     /// With the default of one cache connection, the cache, locks and abuse

@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use utopia_cache::redis;
+use utopia_cache::redis::aio::ConnectionManager;
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
@@ -688,6 +690,117 @@ impl Drop for RuntimeDelay {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+/// How often [`CacheConnections`] times the connections.
+const CACHE_PING_INTERVAL: Duration = Duration::from_secs(10);
+
+/// How long one `PING` of [`CacheConnections`], or opening its spare, is waited for.
+const CACHE_PING_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The most intervals the spare of [`CacheConnections`] is left alone after it failed.
+const CACHE_PING_REST: u32 = 32;
+
+/// `cache.connection.ping` buckets, in seconds: fine around a fast network's round trip.
+const CACHE_PING_BUCKETS: [f64; 12] =
+    [0.0001, 0.00025, 0.0005, 0.00075, 0.001, 0.0015, 0.002, 0.003, 0.005, 0.01, 0.05, 0.25];
+
+/// Times the cache's connection against a second one: every [`CACHE_PING_INTERVAL`] a `PING` goes
+/// out on both at once, as the `cache.connection.ping` histogram (seconds) by `connection`:
+/// `serving` (the one the cache's commands use, the first when there are several) or `spare`,
+/// which carries nothing else. Both slow is the process, its network or the server. `serving`
+/// alone slow is that connection, or the cache's own commands its `PING` waits behind. One that
+/// fails, or takes [`CACHE_PING_TIMEOUT`], counts in `cache.connection.ping.failures` instead.
+///
+/// Temporary: it goes once the process's number of cache connections is decided.
+///
+/// Nothing waits for it but its own task, which waits for each step a bounded time. Dropping it
+/// stops the measurement and closes the spare.
+pub struct CacheConnections {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl CacheConnections {
+    /// Starts timing `serving` against a connection of `client`'s, opened by the first
+    /// measurement. A spare that fails is tried again after twice as many intervals each time,
+    /// up to [`CACHE_PING_REST`]; `serving` is timed at every one.
+    pub fn start(telemetry: &dyn Telemetry, serving: ConnectionManager, client: redis::Client) -> Self {
+        Self::every(CACHE_PING_INTERVAL, telemetry, serving, client)
+    }
+
+    pub(crate) fn every(
+        interval: Duration,
+        telemetry: &dyn Telemetry,
+        serving: ConnectionManager,
+        client: redis::Client,
+    ) -> Self {
+        let pings = telemetry.histogram(
+            "cache.connection.ping",
+            Some("s"),
+            Some("How long a PING took on the cache's connection and on a spare one"),
+            Some(&CACHE_PING_BUCKETS),
+        );
+        let failures = telemetry.counter(
+            "cache.connection.ping.failures",
+            Some("{ping}"),
+            Some("PINGs that failed or timed out on the cache's connection and on a spare one"),
+        );
+        let task = utopia_async::spawn(async move {
+            let record = |connection: &'static str, took: Option<Duration>| match took {
+                Some(took) => pings.record(took.as_secs_f64(), &[("connection", connection.into())]),
+                None => failures.add(1, &[("connection", connection.into())]),
+            };
+            // Opened again after any failure: a `ConnectionManager` would keep a refused login.
+            let mut spare = None;
+            let (mut rest, mut resting) = (1, 0);
+            loop {
+                utopia_async::sleep(interval).await;
+                if resting > 0 {
+                    resting -= 1;
+                    record("serving", ping(&serving).await);
+                    continue;
+                }
+                // Connecting is not timed.
+                if spare.is_none() {
+                    let open = client.get_multiplexed_async_connection();
+                    spare = utopia_async::timeout(CACHE_PING_TIMEOUT, open).await.ok().and_then(Result::ok);
+                }
+                let (on_serving, on_spare) = futures_util::future::join(ping(&serving), async {
+                    match &spare {
+                        Some(spare) => ping(spare).await,
+                        None => None,
+                    }
+                })
+                .await;
+                record("serving", on_serving);
+                record("spare", on_spare);
+                if on_spare.is_some() {
+                    rest = 1;
+                } else {
+                    spare = None;
+                    resting = rest;
+                    rest = (rest * 2).min(CACHE_PING_REST);
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for CacheConnections {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// How long a `PING` took on `connection`; `None` when it failed or took [`CACHE_PING_TIMEOUT`].
+async fn ping(connection: &(impl redis::aio::ConnectionLike + Clone)) -> Option<Duration> {
+    let mut connection = connection.clone();
+    let start = Instant::now();
+    let ping = redis::cmd("PING");
+    let answer = ping.query_async::<redis::Value>(&mut connection);
+    utopia_async::timeout(CACHE_PING_TIMEOUT, answer).await.ok()?.ok()?;
+    Some(start.elapsed())
 }
 
 fn millis(duration: Duration) -> u64 {
