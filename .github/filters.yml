@@ -254,6 +254,9 @@ Distribution:
   - 'app/config/distribution.php'
   - 'src/Appwrite/Platform/Workers/Deletes.php'
   - 'tests/resources/distribution/**'
+  - 'src/Appwrite/Schedule/Source/DistributionBuilds.php'
+  - 'src/Appwrite/Schedule/Source/DistributionSubmissions.php'
+  - 'src/Appwrite/Platform/Tasks/ScheduleDistribution.php'
   - 'tests/e2e/Services/Distribution/**'
 
 VCSGitea:
