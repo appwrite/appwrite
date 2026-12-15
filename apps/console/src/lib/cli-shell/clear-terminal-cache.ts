@@ -18,12 +18,6 @@ export function getCliTerminalCacheSummary(): CliTerminalCacheSummary {
   }
 }
 
-export async function loadCliTerminalCacheSummary(): Promise<CliTerminalCacheSummary> {
-  // The version is pinned in source rather than resolved from a registry, so
-  // there is nothing to await any more. Kept async because callers are.
-  return getCliTerminalCacheSummary()
-}
-
 /** Clears the cached CLI module (IndexedDB) and in-memory shell bootstraps. */
 export async function clearCliTerminalCache(): Promise<void> {
   await clearCachedModules()

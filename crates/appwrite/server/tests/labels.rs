@@ -29,6 +29,12 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
     ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
     ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    // The preview loads and writes its own response cache, which reads the storage device tier
+    // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
+    // `cache` labels stay off so those hooks do not run on it too.
+    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache"),
+    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resource"),
+    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resourceType"),
 ];
 
 fn root() -> PathBuf {

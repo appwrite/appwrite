@@ -446,9 +446,7 @@ function ClientOnly({ children }: { children: React.ReactNode }) {
 function ContextualDocumentTitle() {
   const location = useLocation()
   const queryClient = useQueryClient()
-  const [previousContextPart, setPreviousContextPart] = useState<
-    string | undefined
-  >()
+  const previousContextPart = useRef<string | undefined>(undefined)
   useMatches()
 
   useEffect(() => {
@@ -480,14 +478,12 @@ function ContextualDocumentTitle() {
     const nextTitle = withPageTitleNameContext(document.title, {
       projectName: project?.name,
       organizationName,
-      previousContextPart,
+      previousContextPart: previousContextPart.current,
     })
     if (document.title !== nextTitle) {
       document.title = nextTitle
     }
-    if (previousContextPart !== contextPart) {
-      setPreviousContextPart(contextPart)
-    }
+    previousContextPart.current = contextPart
   })
 
   return null

@@ -6,7 +6,9 @@ import { useT } from '@/lib/i18n/translate'
 
 export function CompanySectionNav() {
   const t = useT()
-  const [activeId, setActiveId] = useState(companyPageSections[0]?.id ?? '')
+  const [activeId, setActiveId] = useState<string>(
+    companyPageSections[0]?.id ?? '',
+  )
 
   useEffect(() => {
     scrollToCompanySectionFromHash()

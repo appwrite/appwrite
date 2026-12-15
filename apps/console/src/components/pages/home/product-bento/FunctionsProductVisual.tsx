@@ -1,5 +1,6 @@
 import { Clock, Database, Mail } from 'lucide-react'
-import type { CSSProperties, LucideIcon } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import type { LucideIcon } from 'lucide-react'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { productBentoContainer, productBentoIdle, productBentoLightAngle, productBentoLightStyle, productBentoSoftFillHover } from './MockSyntax'

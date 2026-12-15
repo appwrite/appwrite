@@ -4,7 +4,6 @@ import type { SupportedLanguage } from '@/lib/i18n/active-language'
 import { getActiveLanguage } from '@/lib/i18n/active-language'
 import {
   getLanguageDictionary,
-  getLanguageDictionariesVersion,
   subscribeLanguageDictionaries,
 } from '@/lib/i18n/dictionaries/load'
 
@@ -33,15 +32,13 @@ export type Translator = (text: string) => string
  */
 export function useT(): Translator {
   const { language } = useI18n()
-  const version = useSyncExternalStore(
+  const getDictionary = () => getLanguageDictionary(language)
+  const dictionary = useSyncExternalStore(
     subscribeLanguageDictionaries,
-    getLanguageDictionariesVersion,
-    getLanguageDictionariesVersion,
+    getDictionary,
+    getDictionary,
   )
-  return useCallback(
-    (text: string) => translateText(text, language),
-    [language, version],
-  )
+  return useCallback((text: string) => dictionary?.[text] ?? text, [dictionary])
 }
 
 /**

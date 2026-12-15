@@ -1,4 +1,4 @@
-import type { ApiExplorerMethod } from '@/lib/api-explorer/types'
+import type { ApiExplorerMethod, JsonValue } from '@/lib/api-explorer/types'
 
 export type ApiReferenceParameter = {
   name: string
@@ -53,5 +53,5 @@ export type ApiReferenceModelData = {
   id: string
   title: string
   properties: ApiReferenceModelProperty[]
-  examples: Array<{ type: string; example: unknown }>
+  examples: Array<{ type: string; example: JsonValue }>
 }

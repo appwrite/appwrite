@@ -105,9 +105,4 @@ export const ACCOUNT_SETTINGS_CARD_INDEX: SettingsCardIndexEntry[] = [
     title: 'Payment methods',
     keywords: ['card', 'credit card', 'stripe', 'payment method'],
   },
-  {
-    sectionId: 'billing-addresses',
-    title: 'Billing addresses',
-    keywords: ['address', 'country', 'city', 'postal', 'zip', 'street'],
-  },
 ]

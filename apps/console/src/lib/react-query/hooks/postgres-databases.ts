@@ -18,6 +18,7 @@ import {
 } from './databases'
 import {
   mapDedicatedDatabaseCredentials,
+  resetDedicatedDatabaseCredentials,
   type DedicatedDatabaseConnectionList,
   type DedicatedDatabaseCredentials,
 } from '@/lib/databases/dedicated-engine'
@@ -1022,7 +1023,10 @@ export async function resetPostgresDatabaseCredentials(
   projectId: string,
   databaseId: string,
 ) {
-  return sdk.forProject(projectId).postgresql.updateCredentials({ databaseId })
+  return resetDedicatedDatabaseCredentials(
+    sdk.forProject(projectId).postgresql,
+    databaseId,
+  )
 }
 
 export function useUpdatePostgresDatabase(
@@ -2870,7 +2874,7 @@ export function usePostgresSavedQueries(
         prefs?: Record<string, unknown>
       }>(teamQueryKey)
 
-      queryClient.setQueryData(teamQueryKey, (current) => {
+      queryClient.setQueryData<typeof previousTeam>(teamQueryKey, (current) => {
         if (!current) return current
         const currentList = parsePostgresSavedQueries(
           current.prefs as Record<string, unknown>,
@@ -2971,7 +2975,7 @@ export function usePostgresSavedQueries(
       name: args.name,
       sql: args.sql,
     })
-    if (!databaseId) return undefined
+    if (!databaseId || !updatedAccount) return undefined
     const queries = parsePostgresSavedQueries(updatedAccount.prefs, databaseId)
     return (
       queries.find(
