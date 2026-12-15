@@ -7,6 +7,7 @@ use std::sync::Arc;
 use php_std::value::Number;
 use utopia_query::schema::{ColumnType, IndexType};
 
+use super::indexes::Shrink;
 use super::retry::Rollback;
 use super::{Database, MAX_VECTOR_DIMENSIONS, METADATA};
 use crate::adapter::{self, Feature};
@@ -28,12 +29,6 @@ use crate::value::{Array, Value};
 
 /// The `attributes` field of a stored index (`INDEX_ATTRIBUTES`).
 const INDEX_ATTRIBUTES: &str = "attributes";
-
-/// The `lengths` field of a stored index.
-const INDEX_LENGTHS: &str = "lengths";
-
-/// The `orders` field of a stored index.
-const INDEX_ORDERS: &str = "orders";
 
 /// `number_format($n)`.
 fn number_format(n: Number) -> String {
@@ -244,7 +239,7 @@ impl Database {
         let original_indexes = definition.indexes()?.to_vec();
         let attributes = replacing(&attributes, key, &updated);
         let indexes = if renaming {
-            rename_indexed_attribute(&original_indexes, key, &new_key)?
+            rename_indexed_attribute(&original_indexes, key, &new_key)
         } else {
             original_indexes.clone()
         };
@@ -276,7 +271,9 @@ impl Database {
             if self.is_validating() {
                 let validator = self.index_validator(attributes.clone(), original_indexes.clone());
                 for index in &indexes {
-                    if !validator.check(index)? {
+                    if (indexes_attribute(index, &new_key) || indexes_attribute(index, key))
+                        && !validator.check_stored(index)?
+                    {
                         return Err(Error::index(validator.description()));
                     }
                 }
@@ -364,14 +361,16 @@ impl Database {
         Ok(true)
     }
 
-    /// Removes an attribute (`deleteAttribute()`): the attribute dropped
-    /// from every index on it (and every index left on none), then its
-    /// column, then its definition.
+    /// Removes an attribute (`deleteAttribute()`): the indexes that name it
+    /// shrunk as [`Database::shrink_indexes`] does, then its column, then
+    /// its definition. When a step fails, the shrunk indexes are restored.
     ///
     /// Fails ([`crate::Kind::NotFound`]) for a missing attribute,
-    /// ([`crate::Kind::Database`]) for a relationship,
-    /// ([`crate::Kind::Dependency`]) for an indexed array, and
-    /// ([`crate::Kind::Refused`]) when the adapter does not drop the column.
+    /// ([`crate::Kind::Database`]) for a relationship or an incomplete
+    /// rollback, ([`crate::Kind::Dependency`]) for an indexed array,
+    /// ([`crate::Kind::Duplicate`]) when the engine already holds an index
+    /// rebuilt without the attribute, and ([`crate::Kind::Refused`]) when
+    /// the adapter does not drop the column.
     pub async fn delete_attribute(&self, collection: &str, key: &str) -> Result<()> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(parts.delete_attribute(collection, key)).await;
@@ -399,27 +398,29 @@ impl Database {
             }
         }
 
+        let shrunk = self.shrink_indexes(&[(id.clone(), vec![key.to_owned()])], Shrink::default()).await?;
+
         attributes.remove(position);
         write_attributes(&mut definition, &attributes)?;
-        write_indexes(&mut definition, &without_indexed_attribute(&indexes, key)?)?;
+        write_indexes(&mut definition, shrunk.indexes(&id))?;
 
-        let deleted_in_schema = self.delete_attribute_from_schema(&id, key).await?;
-
-        // An engine drops an index with its column only when no other column is left in it, and under
-        // shared tables every index also holds the tenant column. An index whose last attribute this was
-        // would survive on the tenant column alone and refuse the next index created under its name.
-        if adapter.shared_tables() {
-            for index in &indexes {
-                if index.attributes.len() == 1 && index.attributes[0] == key {
-                    self.delete_index_from_schema(&id, &index.key).await?;
-                }
+        let deleted_in_schema = match self.delete_attribute_from_schema(&id, key).await {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                self.restore_indexes(&shrunk, Some(&error)).await?;
+                return Err(error);
             }
-        }
+        };
 
         self.update_metadata(
             &definition,
-            Rollback::Silent(Box::pin(async { adapter.create_attribute(&id, &attribute).await.map(|_| ()) })),
-            deleted_in_schema,
+            Rollback::Silent(Box::pin(async {
+                let failure =
+                    if deleted_in_schema { adapter.create_attribute(&id, &attribute).await.err() } else { None };
+                self.restore_indexes(&shrunk, failure.as_ref()).await?;
+                failure.map_or(Ok(()), Err)
+            })),
+            true,
             &format!("attribute deletion '{key}'"),
         )
         .await?;
@@ -491,7 +492,7 @@ impl Database {
         }
 
         write_attributes(&mut definition, &attributes)?;
-        write_indexes(&mut definition, &rename_indexed_attribute(&indexes, old, new)?)?;
+        write_indexes(&mut definition, &rename_indexed_attribute(&indexes, old, new))?;
 
         self.update_metadata(
             &definition,
@@ -958,68 +959,31 @@ fn replacing(attributes: &[Attribute], key: &str, replacement: &Attribute) -> Ve
     attributes.iter().map(|a| if a.key == key { replacement.clone() } else { a.clone() }).collect()
 }
 
-/// Every index on `old` pointed at `new` (`renameIndexedAttribute()`).
-///
-/// Fails ([`crate::Kind::Index`]) as [`Index::from_document`] does.
-fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Result<Vec<Index>> {
+/// Every index on `old`, whatever its case, pointed at `new`
+/// (`renameIndexedAttribute()`).
+fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Vec<Index> {
     indexes
         .iter()
         .map(|index| {
-            if index.attributes.iter().any(|a| a == old) {
-                let attributes: Vec<String> =
-                    index.attributes.iter().map(|a| if a == old { new.to_owned() } else { a.clone() }).collect();
-                with_indexed_attributes(index, &attributes)
+            if index.attributes.iter().any(|attribute| attribute.eq_ignore_ascii_case(old)) {
+                index.with_attributes(index.attributes.iter().map(|attribute| {
+                    if attribute.eq_ignore_ascii_case(old) { new.to_owned() } else { attribute.clone() }
+                }))
             } else {
-                Ok(index.clone())
+                index.clone()
             }
         })
         .collect()
 }
 
-/// Drops the attribute from every index on it, and every index left on no
-/// attribute (`withoutIndexedAttribute()`).
-///
-/// Fails ([`crate::Kind::Index`]) as [`Index::from_document`] does.
-fn without_indexed_attribute(indexes: &[Index], key: &str) -> Result<Vec<Index>> {
-    let mut remaining = Vec::with_capacity(indexes.len());
-    for index in indexes {
-        if !index.attributes.iter().any(|a| a == key) {
-            remaining.push(index.clone());
-            continue;
-        }
-        // Lengths and orders are positional, so drop the entry at each removed attribute's position too.
-        let mut document = index.to_document();
-        let mut attributes = index.attributes.clone();
-        let mut lengths = positional(document.get(INDEX_LENGTHS));
-        let mut orders = positional(document.get(INDEX_ORDERS));
-        let positions: Vec<usize> = attributes.iter().enumerate().filter(|(_, a)| *a == key).map(|(i, _)| i).collect();
-        for &position in positions.iter().rev() {
-            attributes.remove(position);
-            if position < lengths.len() {
-                lengths.remove(position);
-            }
-            if position < orders.len() {
-                orders.remove(position);
-            }
-        }
-        if !attributes.is_empty() {
-            document.set(INDEX_ATTRIBUTES, super::collections::string_list(&attributes))?;
-            document.set(INDEX_LENGTHS, Value::Array(Array::from_list(lengths)))?;
-            document.set(INDEX_ORDERS, Value::Array(Array::from_list(orders)))?;
-            remaining.push(Index::from_document(&document)?);
-        }
-    }
-    Ok(remaining)
-}
-
-/// A stored positional index field as a list (`(array)`): empty when
-/// missing or null, the scalar alone otherwise.
-fn positional(value: Option<&Value>) -> Vec<Value> {
-    match value {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(values)) => values.values().cloned().collect(),
-        Some(other) => vec![other.clone()],
-    }
+/// Whether the index names `key`, or a path under it, whatever its case
+/// (`indexesAttribute()`).
+fn indexes_attribute(index: &Index, key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    index.attributes.iter().any(|indexed| {
+        let indexed = indexed.to_ascii_lowercase();
+        indexed == key || indexed.strip_prefix(&key).is_some_and(|rest| rest.starts_with('.'))
+    })
 }
 
 /// The index over `attributes`, read back from its stored form
