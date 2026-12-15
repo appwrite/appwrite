@@ -1551,6 +1551,20 @@ mod tests {
         assert!(request.body().is_empty());
     }
 
+    /// Over the value itself, as a row stored through SQL keeps its lists as JSON text.
+    #[test]
+    fn a_string_json_cannot_carry_is_base64_at_its_path() {
+        let raw = || CacheValue::Str(b"x\xff".as_slice().into());
+        let list = CacheValue::Array([CacheValue::from("eP8="), raw()].into_iter().collect());
+        let map = CacheValue::Object([("a.b".into(), raw()), ("n".into(), CacheValue::from(1))].into_iter().collect());
+        let row = CacheValue::Array([("tags".into(), list), ("map".into(), map)].into_iter().collect());
+        let mut binary = Vec::new();
+
+        let document = carried(&row, &mut Vec::new(), &mut binary).to_json();
+        assert_eq!(document, serde_json::json!({"tags": ["eP8=", "eP8="], "map": {"a.b": "eP8=", "n": 1}}));
+        assert_eq!(binary, [serde_json::json!(["tags", 1]), serde_json::json!(["map", "a.b"])]);
+    }
+
     #[test]
     fn a_replay_that_does_not_parse_is_refused() {
         for bad in [
