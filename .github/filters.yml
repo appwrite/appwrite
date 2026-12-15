@@ -64,6 +64,7 @@ Schedules:
   - 'src/Appwrite/Platform/Tasks/Interval.php'
   - 'tests/e2e/Services/FunctionsSchedule/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
+  - 'src/Appwrite/Platform/Modules/Distribution/**'
   - 'packages/vcs/**'
   - 'packages/detector/**'
   - 'tests/e2e/Services/VCSGitHub/**'
@@ -267,6 +268,7 @@ Distribution:
 
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'
+  - 'src/Appwrite/Platform/Modules/Distribution/**'
   - 'src/Appwrite/Platform/Modules/Functions/Workers/Builds.php'
   - 'packages/vcs/**'
   - 'packages/detector/**'
