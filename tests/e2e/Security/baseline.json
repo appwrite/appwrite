@@ -504,6 +504,7 @@
         "PATCH /v1/project/oauth2/yandex",
         "PATCH /v1/project/oauth2/zoho",
         "PATCH /v1/project/oauth2/zoom",
+        "PATCH /v1/project/platforms/web/:platformId/integrity",
         "PATCH /v1/project/policies/account-devices",
         "PATCH /v1/project/policies/deny-aliased-email",
         "PATCH /v1/project/policies/deny-corporate-email",
