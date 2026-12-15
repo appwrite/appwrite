@@ -201,7 +201,7 @@ const DB_TYPE_GROUPS: {
         id: 'MongoDB',
         label: 'MongoDB',
         description:
-          'A dedicated MongoDB database for document workloads, flexible schemas, and existing MongoDB applications.',
+          'A dedicated MongoDB database for document workloads and existing MongoDB applications.',
         icon: 'leaf',
       },
     ],

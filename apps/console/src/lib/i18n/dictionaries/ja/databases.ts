@@ -1706,6 +1706,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'A dedicated PostgreSQL database for relational workloads, SQL tooling, and portable schemas.': 'リレーショナルワークロード、SQL ツール、移植可能なスキーマ向けの専用 PostgreSQL データベースです。',
   'A dedicated MySQL database for common relational workloads and existing MySQL applications.': '一般的なリレーショナルワークロードや既存の MySQL アプリケーション向けの専用 MySQL データベースです。',
   'A dedicated MongoDB database for document workloads, flexible schemas, and existing MongoDB applications.': 'ドキュメントワークロード、柔軟なスキーマ、既存の MongoDB アプリケーション向けの専用 MongoDB データベースです。',
+  'A dedicated MongoDB database for document workloads and existing MongoDB applications.':
+    'ドキュメントワークロードと既存の MongoDB アプリケーション向けの専用 MongoDB データベース。',
   'Serverless and dedicated TablesDB databases for structured app data.': '構造化されたアプリデータ向けの Serverless および専用 TablesDB データベースです。',
   'Get powerful analytics and insights about your database performance and usage patterns.': 'データベースのパフォーマンスと使用パターンに関する強力な分析とインサイトを取得できます。',
   'Time elapsed since the PostgreSQL server process last started.': 'PostgreSQL サーバープロセスが最後に起動してからの経過時間です。',

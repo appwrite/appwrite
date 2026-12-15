@@ -1518,6 +1518,8 @@ export const heDatabasesDictionary: Record<string, string> = {
     'מסד MySQL ייעודי לעומסי relational נפוצים ולאפליקציות MySQL קיימות.',
   'A dedicated MongoDB database for document workloads, flexible schemas, and existing MongoDB applications.':
     'מסד MongoDB ייעודי לעומסי מסמכים, לסכימות גמישות ולאפליקציות MongoDB קיימות.',
+  'A dedicated MongoDB database for document workloads and existing MongoDB applications.':
+    'מסד MongoDB ייעודי לעומסי מסמכים ולאפליקציות MongoDB קיימות.',
   'Serverless and dedicated TablesDB databases for structured app data.':
     'מסדי TablesDB serverless וייעודיים לנתוני אפליקציה מובנים.',
   'Get powerful analytics and insights about your database performance and usage patterns.':
