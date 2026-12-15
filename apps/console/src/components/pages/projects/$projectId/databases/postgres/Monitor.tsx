@@ -65,6 +65,7 @@ import {
   DEDICATED_DATABASE_NETWORK_DESCRIPTION,
   DEDICATED_DATABASE_QPS_DESCRIPTION,
   DEDICATED_DATABASE_STORAGE_DESCRIPTION,
+  getDatabaseChartPoints,
   getDedicatedDatabaseGaugeHeadline,
   getDedicatedDatabaseRateHeadline,
   mergeDualUsageChartSeries,
@@ -463,39 +464,27 @@ export function View({ projectId, databaseId }: MonitorProps) {
     return (snapshot.xactRollback / total) * 100
   }, [snapshot])
 
-  const cpuPoints = dedicatedMetrics.cpu.isError
-    ? []
-    : (dedicatedMetrics.cpu.data?.chartPoints ?? [])
-  const memoryPoints = dedicatedMetrics.memory.isError
-    ? []
-    : (dedicatedMetrics.memory.data?.chartPoints ?? [])
-  const qpsPoints = dedicatedMetrics.qps.isError
-    ? []
-    : (dedicatedMetrics.qps.data?.chartPoints ?? [])
-  const iopsReadPoints = dedicatedMetrics.iopsRead.isError
-    ? []
-    : (dedicatedMetrics.iopsRead.data?.chartPoints ?? [])
-  const iopsWritePoints = dedicatedMetrics.iopsWrite.isError
-    ? []
-    : (dedicatedMetrics.iopsWrite.data?.chartPoints ?? [])
-  const dedicatedStoragePoints = dedicatedMetrics.storage.isError
-    ? []
-    : (dedicatedMetrics.storage.data?.chartPoints ?? [])
-  const dedicatedConnectionsPoints = dedicatedMetrics.connections.isError
-    ? []
-    : (dedicatedMetrics.connections.data?.chartPoints ?? [])
-  const networkInboundPoints = dedicatedMetrics.networkInbound.isError
-    ? []
-    : (dedicatedMetrics.networkInbound.data?.chartPoints ?? [])
-  const networkOutboundPoints = dedicatedMetrics.networkOutbound.isError
-    ? []
-    : (dedicatedMetrics.networkOutbound.data?.chartPoints ?? [])
-  const networkComputePoints = dedicatedMetrics.networkCompute.isError
-    ? []
-    : (dedicatedMetrics.networkCompute.data?.chartPoints ?? [])
-  const coldStartsPoints = dedicatedMetrics.coldStarts.isError
-    ? []
-    : (dedicatedMetrics.coldStarts.data?.chartPoints ?? [])
+  const cpuPoints = getDatabaseChartPoints(dedicatedMetrics.cpu)
+  const memoryPoints = getDatabaseChartPoints(dedicatedMetrics.memory)
+  const qpsPoints = getDatabaseChartPoints(dedicatedMetrics.qps)
+  const iopsReadPoints = getDatabaseChartPoints(dedicatedMetrics.iopsRead)
+  const iopsWritePoints = getDatabaseChartPoints(dedicatedMetrics.iopsWrite)
+  const dedicatedStoragePoints = getDatabaseChartPoints(
+    dedicatedMetrics.storage,
+  )
+  const dedicatedConnectionsPoints = getDatabaseChartPoints(
+    dedicatedMetrics.connections,
+  )
+  const networkInboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkInbound,
+  )
+  const networkOutboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkOutbound,
+  )
+  const networkComputePoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkCompute,
+  )
+  const coldStartsPoints = getDatabaseChartPoints(dedicatedMetrics.coldStarts)
   const storageUsedBytes =
     dedicatedStoragePoints.length > 0
       ? getDedicatedDatabaseGaugeHeadline(dedicatedStoragePoints)

@@ -1,5 +1,9 @@
 import type { Page, Request, Route } from '@playwright/test'
-import type { Models } from '@appwrite.io/console'
+import {
+  ProjectAuthMethodId,
+  ProjectServiceId,
+  type Models,
+} from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
 /**
@@ -22,7 +26,12 @@ const OWNER_SCOPES = [
   'teams.write',
   'billing.read',
 ] satisfies Models.Roles['scopes']
-const SERVICES = ['account', 'project', 'teams', 'users'] as const
+const SERVICES = [
+  ProjectServiceId.Account,
+  ProjectServiceId.Project,
+  ProjectServiceId.Teams,
+  ProjectServiceId.Users,
+]
 
 const ACCOUNT = {
   $id: 'user000000000000000001',
@@ -64,16 +73,15 @@ const PROJECT = {
   teamId: ORGANIZATION.$id,
   region: 'default',
   status: 'active',
-  // The SDK types service ids as enums, so the literals need the cast.
   services: SERVICES.map(($id) => ({
     $id,
     enabled: true,
-  })) as Models.Project['services'],
+  })),
   authMethods: [
-    { $id: 'email-password', enabled: true },
-    { $id: 'magic-url', enabled: true },
-    { $id: 'anonymous', enabled: false },
-  ] as Models.Project['authMethods'],
+    { $id: ProjectAuthMethodId.Emailpassword, enabled: true },
+    { $id: ProjectAuthMethodId.Magicurl, enabled: true },
+    { $id: ProjectAuthMethodId.Anonymous, enabled: false },
+  ],
 } satisfies Partial<Models.Project>
 
 /** Newest first, as the users list orders them. */
@@ -194,6 +202,7 @@ async function mockAppwriteApi(
   { users = USERS, free = false, qr }: MockOptions = {},
 ) {
   let qrEnabled = qr
+  const policies = structuredClone(POLICIES)
   /** Like the server, lists `qr` only for response formats from 2.9.0. */
   const project = (request: Request) => {
     const [major = 0, minor = 0] = (
@@ -208,7 +217,7 @@ async function mockAppwriteApi(
           ...PROJECT,
           authMethods: [
             ...PROJECT.authMethods,
-            { $id: 'qr', enabled: qrEnabled },
+            { $id: ProjectAuthMethodId.Qr, enabled: qrEnabled },
           ],
         }
   }
@@ -248,8 +257,16 @@ async function mockAppwriteApi(
       qrEnabled = request.postDataJSON().enabled
     if (forProject && apiPath === '/teams')
       return json(200, { total: TEAMS.length, teams: TEAMS })
+    if (
+      apiPath === '/project/policies/session-limit' &&
+      request.method() === 'PATCH'
+    ) {
+      const policy = policies.find((item) => item.$id === 'session-limit')
+      if (policy) policy.total = request.postDataJSON().total
+      return json(200, project(request))
+    }
     if (apiPath === '/project/policies')
-      return json(200, { total: POLICIES.length, policies: POLICIES })
+      return json(200, { total: policies.length, policies })
     if (apiPath === '/project/oauth2')
       return json(200, { total: PROVIDERS.length, providers: PROVIDERS })
     if (apiPath === '/usage/gauges')
@@ -452,6 +469,35 @@ test.describe('auth overview (mocked API)', () => {
     await expect(methods.getByText('QR code', { exact: true })).toBeVisible()
     // The tile above the card.
     await expect(page.getByText('3 of 10', { exact: true })).toBeVisible()
+  })
+
+  test('only submits a session limit in the supported range', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page)
+    await page.goto(`/projects/${PROJECT_ID}/auth/policies/sessions`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const sessions = card(page, 'Sessions limit')
+    const limit = sessions.getByRole('spinbutton', { name: 'Limit' })
+    const save = sessions.getByRole('button', { name: 'Update' })
+    await expect(limit).toHaveValue('10')
+    for (const invalid of ['0', '101']) {
+      await limit.fill(invalid)
+      await expect(save).toBeDisabled()
+    }
+
+    await limit.fill('100')
+    const update = page.waitForRequest(
+      (request) =>
+        request.method() === 'PATCH' &&
+        request.url().endsWith('/project/policies/session-limit'),
+    )
+    await save.click()
+    expect((await update).postDataJSON()).toEqual({ total: 100 })
+    await expect(save).toBeDisabled()
+    await expect(limit).toHaveValue('100')
   })
 
   test('turns QR code sign-in off and on', async ({ page }) => {

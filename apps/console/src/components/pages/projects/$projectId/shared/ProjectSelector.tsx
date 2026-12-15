@@ -357,7 +357,7 @@ export function ProjectSelector({
       return stubTeamFromProject(resolvedProject)
     }
     return null
-  }, [selectedTeam, initialTeam, resolvedProject?.teamId])
+  }, [selectedTeam, initialTeam, resolvedProject])
 
   // Note: Infinite query automatically resets when team or search changes
 

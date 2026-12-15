@@ -30,7 +30,7 @@ import { isWebRedirect } from '@/lib/oauth2/redirect'
 import { OAuth2ErrorMessage, OAuth2ErrorType } from '@/lib/oauth2/errors'
 import { performConsoleSignOut } from '@/lib/react-query/hooks/auth'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
 
 // Loose validation: the consent screen receives either a `grant_id` or the full
@@ -167,7 +167,7 @@ function OAuth2ConsentPage() {
     }
 
     const fail = (e: unknown, fallback: string) => {
-      setError(getErrorMessage(e, t(fallback)))
+      setError(getErrorMessage(e, translate(fallback)))
       setPhase('error')
     }
 
@@ -230,7 +230,7 @@ function OAuth2ConsentPage() {
         await loadConsent(result.grantId, loggedInAccount)
         return
       }
-      setError(t(OAuth2ErrorMessage.AUTHORIZE_FAILED))
+      setError(translate(OAuth2ErrorMessage.AUTHORIZE_FAILED))
       setPhase('error')
     }
 
@@ -290,7 +290,7 @@ function OAuth2ConsentPage() {
           e instanceof AppwriteException &&
           e.type === OAuth2ErrorType.INVALID_REQUEST
         ) {
-          setError(t(OAuth2ErrorMessage.HANDLE_EXPIRED))
+          setError(translate(OAuth2ErrorMessage.HANDLE_EXPIRED))
           setPhase('error')
           return
         }
@@ -384,7 +384,7 @@ function OAuth2ConsentPage() {
         return
       }
 
-      setError(t(OAuth2ErrorMessage.MISSING_REQUEST))
+      setError(translate(OAuth2ErrorMessage.MISSING_REQUEST))
       setPhase('error')
     }
 
@@ -392,8 +392,7 @@ function OAuth2ConsentPage() {
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search])
+  }, [search, navigate])
 
   const accountLabel = account?.email || account?.name || undefined
 

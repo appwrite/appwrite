@@ -16,10 +16,10 @@ use super::hooks::resources::database_listeners::{self, Listened, UsageMetric};
 use super::hooks::resources::hostnames;
 use super::{Route, State};
 use crate::auth::{ApiKey, roles};
-use crate::database::Project;
 use crate::database::collections::Schema;
 use crate::database::documents::{Device, Session, User};
 use crate::database::list_cache::ListCache;
+use crate::database::{Databases, Project};
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -251,6 +251,7 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         // The console's database is the platform's, without listeners.
         if !self.project.is_console() && !self.project.id.is_empty() {
@@ -278,6 +279,7 @@ impl Context {
                 db
             }
         };
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         Ok(Some(db))
     }
@@ -304,7 +306,14 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.platform(self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
+    /// `dbForProject` sets it ([`Databases::scope`]).
+    pub(crate) fn scope(&self) -> String {
+        format!("api.{}.{}", self.request.method(), self.request.uri())
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).

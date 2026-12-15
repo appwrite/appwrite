@@ -56,8 +56,19 @@ export function PostgresTableHeaderSlotProvider({
   )
 }
 
-function headerSlotEffectDeps(slot: PostgresTableHeaderSlotProps) {
-  return [
+export function usePostgresTableHeaderSlot(slot: PostgresTableHeaderSlotProps) {
+  const context = useContext(PostgresTableHeaderSlotContext)
+  const slotRef = useRef(slot)
+  slotRef.current = slot
+
+  useLayoutEffect(() => {
+    if (!context) return
+    context.setSlot(slotRef.current)
+    return () => {
+      context.setSlot({})
+    }
+  }, [
+    context,
     slot.searchPlaceholder,
     slot.searchValue,
     slot.onSearchChange,
@@ -71,19 +82,5 @@ function headerSlotEffectDeps(slot: PostgresTableHeaderSlotProps) {
     slot.filterTrigger,
     slot.beforeRefreshButtons,
     slot.afterRefreshButtons,
-  ] as const
-}
-
-export function usePostgresTableHeaderSlot(slot: PostgresTableHeaderSlotProps) {
-  const context = useContext(PostgresTableHeaderSlotContext)
-  const slotRef = useRef(slot)
-  slotRef.current = slot
-
-  useLayoutEffect(() => {
-    if (!context) return
-    context.setSlot(slotRef.current)
-    return () => {
-      context.setSlot({})
-    }
-  }, [context, ...headerSlotEffectDeps(slot)])
+  ])
 }
