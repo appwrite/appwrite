@@ -63,8 +63,13 @@ pub fn mode(state: &State) -> &'static str {
 
 /// The refusal of the request for `reason`: names the reason in the response, logs and counts it.
 /// Only before the action has written anything: a live process with a fallback has PHP serve the
-/// request whatever its method ([`crate::fallback`]).
+/// request whatever its method ([`crate::fallback`]). After [`Context::commit`] it is a server
+/// error instead, which PHP is not sent.
 pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
+    if context.committed() {
+        decline(context, reason);
+        return Error::internal("The request was declined after it was committed.");
+    }
     tracing::info!(
         reason = reason.name(),
         project = context.project.id.as_str(),
@@ -77,8 +82,18 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
 }
 
 /// Declines the request for `reason`, whatever error answers it: names the reason in the
-/// response and counts it.
+/// response and counts it. After [`Context::commit`] it only logs the mistake: named in the
+/// response, the reason would have PHP serve the request too.
 pub fn decline(context: &mut Context, reason: impl Reason) {
+    if context.committed() {
+        tracing::error!(
+            reason = reason.name(),
+            project = context.project.id.as_str(),
+            route = context.route.path,
+            "declined after it was committed"
+        );
+        return;
+    }
     context.response_headers.push((HEADER, reason.name().to_owned()));
     count(&context.state, reason, context.route.path);
 }
