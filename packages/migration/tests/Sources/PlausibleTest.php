@@ -39,6 +39,23 @@ final class PlausibleTest extends TestCase
         $this->assertCount(1, $this->server->getRequests());
     }
 
+    public function testReportCountsOnlyDaysFromEachTypeCursor(): void
+    {
+        $source = $this->source(cursors: [
+            Resource::TYPE_ANALYTICS_VISITORS => '2024-02-01',
+            Resource::TYPE_ANALYTICS_SOURCES => '2024-02-03',
+        ]);
+
+        $report = $source->report([Resource::TYPE_ANALYTICS_VISITORS, Resource::TYPE_ANALYTICS_PAGES, Resource::TYPE_ANALYTICS_SOURCES]);
+
+        $this->assertSame([
+            Resource::TYPE_ANALYTICS_VISITORS => 1,
+            Resource::TYPE_ANALYTICS_PAGES => 3,
+            Resource::TYPE_ANALYTICS_SOURCES => 0,
+        ], $report);
+        $this->assertCount(1, $this->server->getRequests());
+    }
+
     public function testReportRefusesAnInvalidKey(): void
     {
         $this->expectExceptionCode(401);

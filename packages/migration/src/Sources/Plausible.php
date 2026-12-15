@@ -156,13 +156,20 @@ class Plausible extends Source
 
         /** @var array<array{dimensions: array<string>, metrics: array<int>}> $results */
         $results = $response['results'] ?? [];
-        $days = \count(\array_filter($results, fn (array $result) => ($result['metrics'][0] ?? 0) > 0));
+        $days = [];
+        foreach ($results as $result) {
+            if (($result['metrics'][0] ?? 0) > 0) {
+                $days[] = $result['dimensions'][0];
+            }
+        }
 
         $report = [];
         foreach (\array_keys(self::DIMENSIONS) as $class) {
             $type = $class::getName();
             if (empty($resources) || \in_array($type, $resources, true)) {
-                $report[$type] = $days;
+                // A resumed type counts only the days from its cursor, so pending drains
+                $cursor = $this->cursors[$type] ?? '';
+                $report[$type] = \count(\array_filter($days, fn (string $day) => $day >= $cursor));
             }
         }
 
