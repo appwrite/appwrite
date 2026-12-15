@@ -1383,6 +1383,18 @@ jobs:
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            /v1/databases /v1/databases/unknown \
+            /v1/databases/unknown/collections /v1/databases/unknown/collections/unknown \
+            /v1/databases/unknown/collections/unknown/attributes \
+            /v1/databases/unknown/collections/unknown/attributes/unknown \
+            /v1/databases/unknown/collections/unknown/indexes \
+            /v1/databases/unknown/collections/unknown/indexes/unknown \
+            /v1/tablesdb /v1/tablesdb/unknown \
+            /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown \
+            /v1/tablesdb/unknown/tables/unknown/columns \
+            /v1/tablesdb/unknown/tables/unknown/columns/unknown \
+            /v1/tablesdb/unknown/tables/unknown/indexes \
+            /v1/tablesdb/unknown/tables/unknown/indexes/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1509,6 +1521,8 @@ jobs:
           # image-bomb.png's 60000x1, whose error PHP words with the declared size.
           EXPECTED: |-
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/databases/:databaseId transactionList
+            /v1/tablesdb/:databaseId transactionList
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
