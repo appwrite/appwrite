@@ -100,3 +100,20 @@ cargo fmt --all --check
 ## License
 
 BSD-3-Clause. See [LICENSE](LICENSE).
+
+### SES and Bird
+
+With the `mail` feature, pass a `SesTransport` or `BirdTransport` to the same
+`Mailer` used for other transports. Set Reply-To explicitly when the sender
+should receive replies. Both transports report primary recipients only.
+
+- SES takes at most 50 primary recipients. It creates a content-addressed
+  template on a missing-template rejection and retries only rejected entries.
+  Attachments use a separate raw MIME request for each recipient.
+- Bird takes at most 100 primary recipients. The key prefix selects the region.
+  Batches split by estimated bytes and fall back to individual messages only
+  on a batch validation error for the To field.
+
+An unconfirmed send can include accepted recipients. Reconcile it before any
+manual retry. Run the offline fixtures with
+`cargo test -p utopia-emails --features mail --test providers`.

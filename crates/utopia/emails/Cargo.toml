@@ -1,6 +1,6 @@
 [package]
 name = "utopia-emails"
-description = "Email addresses parsed, validated and canonicalized, optional free/disposable domain lists, and async mail sending with mandatory unsubscribe policy enforcement (SMTP, Resend, Mailgun, SendGrid, Mock)."
+description = "Email addresses parsed, validated and canonicalized, optional free/disposable domain lists, and async mail sending with mandatory unsubscribe policy enforcement (SMTP, Resend, Mailgun, SendGrid, SES, Bird, Mock)."
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ default = ["lists"]
 lists = []
 # Address parsing with domain classification and request validators.
 service = ["lists", "dep:utopia-domains", "dep:utopia-validators"]
-# Async mail delivery (`Mail`, `Mailer`, `Transport`, `Unsubscribe`, SMTP/Resend/Mailgun/SendGrid/Mock).
+# Async mail delivery (`Mail`, `Mailer`, `Transport`, `Unsubscribe`, SMTP/Resend/Mailgun/SendGrid/SES/Bird/Mock).
 mail = [
     "dep:async-trait",
     "dep:base64",
@@ -26,6 +26,7 @@ mail = [
     "dep:sha2",
     "dep:tokio",
     "dep:utopia-client",
+    "dep:utopia-cdn",
     "dep:utopia-smtp",
 ]
 # Record OpenTelemetry `messaging.send` counters in `Mailer` (implies `mail`).
@@ -45,8 +46,9 @@ bytes = { workspace = true, optional = true }
 hmac = { workspace = true, optional = true }
 opentelemetry = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
-tokio = { workspace = true, features = ["time"], optional = true }
+tokio = { workspace = true, features = ["sync", "time"], optional = true }
 utopia-client = { workspace = true, optional = true }
+utopia-cdn = { path = "../cdn", version = "0.1.0", optional = true }
 utopia-smtp = { workspace = true, optional = true }
 
 [dev-dependencies]
