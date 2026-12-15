@@ -24,6 +24,7 @@ final readonly class ReCaptcha
 
     /**
      * Returns true when Google verifies the token as human with at least the given score.
+     * When a hostname is given, the token must also have been solved on that hostname.
      *
      * @throws ClientExceptionInterface
      */
