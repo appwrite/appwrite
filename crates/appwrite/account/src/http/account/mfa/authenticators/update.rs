@@ -5,7 +5,6 @@ use utopia_http::Response;
 use utopia_validators::object::{Text, WhiteList};
 
 use appwrite_core::auth::totp;
-use appwrite_core::database::documents;
 use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -72,12 +71,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     db.purge_cached_document("users", &user.id).await?;
 
-    let mut factors = session.factors.clone();
-    if !factors.contains(&kind) {
-        factors.push(kind);
-    }
     let mut updates = Document::default();
-    updates.put("factors", documents::strings(&factors));
+    updates.put("factors", session.with_factors(&[&kind]));
     db.update_document("sessions", &session.id, updates).await?;
     // A session left short of factors no longer authorizes its MQTT connections.
     context.mqtt_revoke(&user.id).await;

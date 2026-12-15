@@ -128,10 +128,7 @@ impl Job {
         if methods.is_empty() {
             return;
         }
-        let mut stages = match &self.project.onboarding {
-            Value::Object(m) => m.clone(),
-            _ => Map::new(),
-        };
+        let Some(stages) = self.project.onboarding.clone() else { return };
         methods.retain(|m| stages.get(m).and_then(|r| r.get("status")).and_then(Value::as_str) != Some("completed"));
         if methods.is_empty() {
             return;
@@ -150,16 +147,7 @@ impl Job {
             None => "guest",
         };
         let at = Timestamp::now().format();
-        for method in methods {
-            let mut row = Map::new();
-            row.insert("status".into(), Value::String("completed".into()));
-            row.insert("at".into(), Value::String(at.clone()));
-            row.insert("actorType".into(), Value::String(actor_type.into()));
-            stages.insert(method, Value::Object(row));
-        }
-        // The `json` filter passes text through: stored as PHP encodes it.
-        let encoded = php_std::json::to_string(&Value::Object(stages), Flags::UNESCAPED_UNICODE)
-            .unwrap_or_else(|_| "{}".to_owned());
+        let Some(encoded) = encode_stages(stages, methods, &at, actor_type) else { return };
         let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
         let project = self.project.clone();
@@ -184,8 +172,35 @@ impl Job {
     }
 }
 
+// The json filter passes text through. Skip the update if the stages cannot be encoded.
+fn encode_stages(mut stages: Map<String, Value>, methods: Vec<String>, at: &str, actor: &str) -> Option<String> {
+    for method in methods {
+        let row = serde_json::json!({"status": "completed", "at": at, "actorType": actor});
+        stages.insert(method, row);
+    }
+    php_std::json::to_string(&Value::Object(stages), Flags::UNESCAPED_UNICODE).ok()
+}
+
 #[cfg(test)]
 mod onboarding_tests {
+    #[test]
+    fn onboarding_keeps_numeric_entries_and_skips_failed_conversions() {
+        use crate::database::project::Project;
+        use utopia_database::value::{Str, list};
+        use utopia_database::{Document, Value};
+
+        let mut row = Document::default();
+        row.put("onboarding", list(["existing".into()]));
+        let stages = Project::from(&row).onboarding.unwrap();
+        let encoded = super::encode_stages(stages, vec!["users.create".into()], "now", "user").unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(saved["0"], "existing");
+        assert_eq!(saved["users.create"]["status"], "completed");
+
+        row.put("onboarding", list([Value::Str(Str::copy_from(b"x\xff"))]));
+        assert!(Project::from(&row).onboarding.is_none());
+    }
+
     /// The stages match `app/config/onboarding.php`.
     #[test]
     fn stages_follow_the_php_config() {
