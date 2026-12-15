@@ -42,7 +42,9 @@ use crate::classes::engine::{
     call_method_cached, has_exception, too_few,
 };
 use crate::classes::leaf::{self, CLASS, Method, stored};
-use crate::ffi::{object_init_ex, zend_declare_typed_property, zend_std_get_static_property};
+use crate::ffi::{
+    object_init_ex, php_log_err_with_severity, zend_declare_typed_property, zend_std_get_static_property,
+};
 use crate::libraries::Library;
 use crate::panic::guard_engine;
 
@@ -282,7 +284,10 @@ pub fn request_shutdown() {
         cache.reset();
     }
     if deferred {
-        engine::warning("Cannot reset the router while it is in use, deferring reset until the next access");
+        // PHP's php_log_err macro writes directly to the log. A warning can invoke a throwing handler.
+        let message = c"Cannot reset the router while it is in use, deferring reset until the next access";
+        // SAFETY: PHP is still active at request shutdown and the message is a static C string.
+        unsafe { php_log_err_with_severity(message.as_ptr(), libc::LOG_NOTICE) };
     }
 }
 
