@@ -934,6 +934,12 @@ pub trait Adapter: Send + Sync + 'static {
         None
     }
 
+    /// How long the adapter makes a call wait for a connection before it fails: `None` for an
+    /// adapter that is no pool. No PHP counterpart.
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     /// Leave to read on a second connection at once, while fewer than `most(size)` callers of a
     /// pool of `size` hold one: `None` for an adapter that is no pool, inside a transaction, and
     /// when that many callers already do. Callers that each saw the pool idle at once take their

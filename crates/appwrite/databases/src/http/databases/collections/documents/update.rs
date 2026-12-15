@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 use utopia_database::database::Hook;
 use utopia_database::value::list;
-use utopia_database::{Document, Value};
+use utopia_database::{Database, Document, Permission, Role, Value};
 use utopia_http::Response;
 use utopia_validators::object::Nullable;
 use utopia_validators::object::json::Object;
@@ -43,15 +43,31 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// `Documents\Update::action()`: the document `documentId` (`rowId`) updated with `data` and,
 /// when given, `permissions`.
 pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> {
+    save(context, api, Operation::Update).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Operation {
+    Update,
+    Upsert,
+}
+
+pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) -> Result<Response> {
     write::transaction_param(context)?;
     let db = context.db()?;
     let uid = api::uid(&db);
     let database_id = context.required_str("databaseId", &uid)?;
     let collection_id = context.required_str(api.group_param(), &uid)?;
-    let document_id = context.required_str(api.resource_param(), &uid)?;
+    let document_id = match (operation, api) {
+        (Operation::Upsert, Api::Collections) => {
+            context.required_str(api.resource_param(), &write::CustomId(db.max_uid_length()))?
+        }
+        _ => context.required_str(api.resource_param(), &uid)?,
+    };
     let data = context.optional("data", Json::Array(Vec::new()), &Object::default())?;
     let permissions = context.optional("permissions", Json::Null, &Nullable(write::PermissionsParam::new()))?;
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
+    let timestamp = write::request_timestamp(context)?;
 
     let mut data = write::data(&data);
     let permissions: Option<Vec<String>> = match &permissions {
@@ -80,16 +96,30 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
 
-    // Read permission is not required to update.
-    let read = databases_db.get_document(&parents.table, &document_id, Vec::new(), false);
-    let document = databases_db.authorization().skip(databases_db.skip_relationships(read)).await?;
-    if document.is_empty() {
-        return Err(api.not_found(&document_id));
+    if operation == Operation::Upsert && databases_db.adapter().upserts().is_none() {
+        return Err(refuse(context, Unported::UpsertAdapter));
     }
 
+    // Only PATCH requires an existing document. PUT reads it only to inherit permissions.
     let caller_provided = permissions.is_some();
+    let mut document = Document::default();
+    if operation == Operation::Update || !caller_provided {
+        let read = databases_db.get_document(&parents.table, &document_id, Vec::new(), false);
+        document = databases_db.authorization().skip(databases_db.skip_relationships(read)).await?;
+        if operation == Operation::Update && document.is_empty() {
+            return Err(api.not_found(&document_id));
+        }
+    }
     let permissions = match write::permissions(context, permissions)? {
         Some(permissions) => permissions,
+        None if document.is_empty() => context
+            .roles_user()
+            .filter(|user| !user.id.is_empty() && user.id != "0")
+            .map(|user| {
+                let role = Role::user(&user.id, "");
+                vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
+            })
+            .unwrap_or_default(),
         None => document.permissions().unwrap_or_default(),
     };
 
@@ -107,19 +137,36 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
 
     write::validate_timestamps(api, &data, &databases_db)?;
 
-    let timestamp = write::request_timestamp(context)?;
     let purge = caller_provided && parents.collection.get("documentSecurity").is_some_and(Value::truthy);
     let lists = if purge { Some(write::list_cache(&db, &parents.database, &collection_id).await) } else { None };
     if let Some(lists) = &lists {
         write::purge_before(lists).await?;
     }
-    let updated = databases_db
-        .with_request_timestamp(
-            timestamp,
+    let updated = match operation {
+        Operation::Update => {
             databases_db
-                .with_preserve_dates(true, databases_db.update_document(&parents.table, document.id(), new_document)),
-        )
-        .await;
+                .with_request_timestamp(
+                    timestamp,
+                    databases_db.with_preserve_dates(
+                        true,
+                        databases_db.update_document(&parents.table, document.id(), new_document),
+                    ),
+                )
+                .await
+        }
+        Operation::Upsert => {
+            let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
+            databases_db
+                .with_preserve_dates(true, async {
+                    if parents.has_relationships() {
+                        databases_db.with_transaction(write_one).await
+                    } else {
+                        write_one().await
+                    }
+                })
+                .await
+        }
+    };
     if let Some(lists) = &lists {
         write::purge_after(lists).await;
     }
@@ -138,6 +185,11 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
         }
     };
 
+    let updated = if operation == Operation::Upsert && updated.is_empty() {
+        databases_db.get_document(&parents.table, &document_id, Vec::new(), false).await?
+    } else {
+        updated
+    };
     let updated_id = updated.id().to_owned();
     context.events.payload = Some(model::payload(api, updated.clone()));
     context.events.sensitive = relationship_keys;
@@ -147,4 +199,15 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
 
 fn key(name: &str) -> php_std::types::ArrayKey {
     php_std::types::ArrayKey::normalize(utopia_database::value::Str::from(name))
+}
+
+/// Match PHP's batch event even for a single PUT. An unchanged document has no callback.
+async fn upsert(db: &Database, table: &str, document: Document) -> utopia_database::Result<Document> {
+    let mut written = Document::default();
+    let mut collect = |(document, _): (Document, Option<Document>)| {
+        written = document;
+        Ok(())
+    };
+    db.upsert_documents(table, vec![document], utopia_database::database::BATCH_SIZE, Some(&mut collect), None).await?;
+    Ok(written)
 }

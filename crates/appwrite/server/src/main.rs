@@ -298,7 +298,13 @@ mod tests {
             .filter(|route| {
                 matches!(
                     route.name,
-                    "listDatabases"
+                    "upsertDocument"
+                        | "incrementDocumentAttribute"
+                        | "decrementDocumentAttribute"
+                        | "upsertRow"
+                        | "incrementRowColumn"
+                        | "decrementRowColumn"
+                        | "listDatabases"
                         | "getDatabase"
                         | "listTablesDatabases"
                         | "getTablesDatabase"

@@ -873,6 +873,10 @@ services:
         || Path(`/v1/account/email`)
         || Path(`/v1/account/password`)
         || Path(`/v1/account/phone`)
+        || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/documents/[^/]+/[^/]+/decrement$$`)
+        || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/documents/[^/]+/[^/]+/increment$$`)
+        || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows/[^/]+/[^/]+/decrement$$`)
+        || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows/[^/]+/[^/]+/increment$$`)
         ))
         || (Method(`POST`) && (
         Path(`/v1/users`)
@@ -929,6 +933,8 @@ services:
         || Path(`/v1/account/verification/phone`)
         || Path(`/v1/account/recovery`)
         || Path(`/v1/account/recovery/otp`)
+        || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/documents/[^/]+$$`)
+        || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows/[^/]+$$`)
         ))
         || (Method(`DELETE`) && (
         PathRegexp(`^/v1/users/[^/]+$$`)

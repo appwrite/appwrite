@@ -19,6 +19,8 @@ pub enum Unported {
     Join,
     /// A write of several documents at once (`documents` or `rows`).
     Bulk,
+    /// An adapter without upserts, including the shadow overlay.
+    UpsertAdapter,
     /// A list of a project with as many lists in flight in this process as its database's pool
     /// lends one project.
     ProjectLists,
@@ -33,11 +35,12 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 9] = [
+pub const ALL: [Unported; 10] = [
     Unported::Transaction,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
+    Unported::UpsertAdapter,
     Unported::ProjectLists,
     Unported::PoolWait,
     Unported::DatabaseReplicas,
@@ -52,6 +55,7 @@ impl Reason for Unported {
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
             Unported::Bulk => "bulk",
+            Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
             Unported::PoolWait => "poolWait",
             Unported::DatabaseReplicas => "databaseReplicas",
@@ -62,9 +66,10 @@ impl Reason for Unported {
 
     fn message(self) -> &'static str {
         match self {
-            Unported::Transaction => "Reading within a transaction is not served here yet.",
+            Unported::Transaction => "Requests within a transaction are not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
+            Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
@@ -107,6 +112,7 @@ mod tests {
                 "dedicatedDatabase",
                 "join",
                 "bulk",
+                "upsertAdapter",
                 "projectLists",
                 "poolWait",
                 "databaseReplicas",

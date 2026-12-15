@@ -138,6 +138,7 @@ error_types! {
     IndexNotFound => ("index_not_found", 404, "Index with the requested key '%s' could not be found."),
     ColumnIndexNotFound => ("column_index_not_found", 404, "Index with the requested key '%s' could not be found."),
     AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
+    AttributeTypeInvalid => ("attribute_type_invalid", 400, "The attribute '%s' type is invalid."),
     ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
     AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),
     ColumnLimitExceeded => ("column_limit_exceeded", 400, "The maximum number or size of columns for table '%s' has been reached."),
