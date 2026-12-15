@@ -9,9 +9,20 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use appwrite_core::Result;
+use appwrite_core::config::Config;
+use appwrite_core::database::Project;
+use appwrite_core::platform::{BoxFuture, Context, Hooks, ProjectPhase};
+use appwrite_core::queue::Publisher;
 use php_std::types::Value as CacheValue;
-use support::{ADA, key, remove_databases, stack_with_cache};
+use support::{
+    ADA, Arguments, Commands, Stack, key, platform_with, pools, recording_redis, remove_databases, seed,
+    stack_with_cache,
+};
 use utopia_cache::{Adapter, Memory};
+use utopia_database::database::Hook;
+use utopia_database::hook::Transform;
+use utopia_database::{Database, Event};
 
 /// A memory cache that answers each operation after a network round trip, counting the
 /// operations and the rounds of them made one after another.
@@ -19,18 +30,16 @@ use utopia_cache::{Adapter, Memory};
 struct Trips {
     inner: Memory,
     operations: Mutex<Vec<String>>,
-    in_flight: AtomicUsize,
+    /// An operation that starts after another one ended is a round later than it.
     rounds: AtomicUsize,
 }
 
 impl Trips {
     async fn trip(&self, what: String) {
         self.operations.lock().unwrap().push(what);
-        if self.in_flight.fetch_add(1, SeqCst) == 0 {
-            self.rounds.fetch_add(1, SeqCst);
-        }
-        let _ = utopia_async::spawn_blocking(|| std::thread::sleep(Duration::from_micros(400))).await;
-        self.in_flight.fetch_sub(1, SeqCst);
+        let round = self.rounds.load(SeqCst) + 1;
+        utopia_async::sleep(Duration::from_millis(20)).await;
+        self.rounds.fetch_max(round, SeqCst);
     }
 
     /// The operations and rounds since the last call.
@@ -122,4 +131,100 @@ async fn a_read_waits_on_one_cache_round_trip() {
         assert_eq!(rounds, 1, "{target}: {made:#?}");
     }
     remove_databases("round-trips");
+}
+
+/// An edition whose hook reads a platform document for every request, as it would the project's
+/// organization, and starts that load ahead when told to.
+struct Edition {
+    ahead: bool,
+    statements: Arc<Statements>,
+}
+
+/// The statements run on the platform's and the project's databases.
+#[derive(Default)]
+struct Statements(Mutex<Vec<String>>);
+
+impl Statements {
+    /// How many ran since the last call.
+    fn take(&self) -> usize {
+        std::mem::take(&mut *self.0.lock().unwrap()).len()
+    }
+}
+
+impl Transform for Statements {
+    fn transform(&self, _event: Event, query: String) -> utopia_database::Result<String> {
+        self.0.lock().unwrap().push(query.clone());
+        Ok(query)
+    }
+}
+
+impl Hooks for Edition {
+    fn platform_hooks(&self, _config: &Config, _publisher: &Publisher) -> Vec<Hook> {
+        vec![Hook::transform(self.statements.clone())]
+    }
+
+    fn database(&self, _context: &Context, db: &Database) -> Result<()> {
+        db.add_hook(Hook::transform(self.statements.clone()))?;
+        Ok(())
+    }
+
+    fn read_ahead<'a>(&'a self, project: &'a Project, platform_db: &'a Database) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self.ahead {
+                platform_db.read_ahead_document("projects", &project.id).await;
+            }
+        })
+    }
+
+    fn project<'a>(&'a self, phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let id = phase.project().id.clone();
+            let db = phase.platform_db;
+            let read = db.authorization().skip(db.get_document("projects", &id, Vec::new(), false)).await?;
+            assert_eq!(read.id(), id);
+            Ok(())
+        })
+    }
+}
+
+/// What an edition's hook starts ahead shares the request's one round trip, with as many loads
+/// as before. With nothing cached it runs the same statements.
+#[utopia_async::test]
+async fn an_editions_loads_share_the_round_trip() {
+    let mut cold = Vec::new();
+    for (ahead, rounds) in [(false, 2), (true, 1)] {
+        let test = format!("round-trips-edition-{ahead}");
+        let cache = Arc::new(Trips::default());
+        let pools = pools(&test).await;
+        let seeded = seed(&pools).await;
+        let sent = Arguments::default();
+        let redis = recording_redis(Commands::default(), sent.clone());
+        let statements = Arc::new(Statements::default());
+        let edition = Arc::new(Edition { ahead, statements: statements.clone() });
+        let platform = platform_with(&pools, cache.clone(), redis, None, "self-hosted", edition)
+            .await
+            .module(&appwrite_databases::Databases);
+        let stack = Stack { platform, seeded, sent };
+        let key = key(&["documents.read"]);
+        for _ in 0..3 {
+            assert_eq!(stack.get(B1, &[("x-appwrite-key", key.as_str())]).await.status, 200);
+        }
+        support::settle().await;
+        cache.take();
+        assert_eq!(stack.get(B1, &[("x-appwrite-key", key.as_str())]).await.status, 200);
+        let (made, waited) = cache.take();
+        // The seven of a read, and the definition and the document of the edition's.
+        assert_eq!(made.len(), 9, "{made:#?}");
+        assert_eq!(waited, rounds, "{made:#?}");
+
+        support::settle().await;
+        cache.inner.flush().await.unwrap();
+        statements.take();
+        assert_eq!(stack.get(B1, &[("x-appwrite-key", key.as_str())]).await.status, 200);
+        support::settle().await;
+        cold.push(statements.take());
+        remove_databases(&test);
+    }
+    assert!(cold[0] > 0);
+    assert_eq!(cold[0], cold[1]);
 }

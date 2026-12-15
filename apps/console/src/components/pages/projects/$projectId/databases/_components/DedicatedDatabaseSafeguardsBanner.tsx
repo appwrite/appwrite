@@ -44,6 +44,7 @@ import {
   useDatabaseSpecifications,
   useDismissConsoleBanner,
   useUpdateDedicatedDatabaseHa,
+  useUpdateMongoDatabase,
   useUpdateMysqlDatabase,
   useUpdatePostgresDatabase,
 } from '@/lib/react-query/hooks'
@@ -53,7 +54,7 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDatabaseAdminOperationsAccess } from './DatabaseOperationsLockContext'
 import { useDedicatedDatabaseSafeguards } from './useDedicatedDatabaseSafeguards'
 
-type NativeDedicatedEngine = 'postgresql' | 'mysql'
+type NativeDedicatedEngine = 'postgresql' | 'mysql' | 'mongodb'
 
 type DedicatedDatabaseSafeguardsBannerProps = {
   projectId: string
@@ -213,7 +214,13 @@ function SafeguardDialogs({
   const updateHa = useUpdateDedicatedDatabaseHa(projectId, databaseId, source)
   const updatePostgres = useUpdatePostgresDatabase(projectId, databaseId)
   const updateMysql = useUpdateMysqlDatabase(projectId, databaseId)
-  const updateDatabase = engine === 'postgresql' ? updatePostgres : updateMysql
+  const updateMongo = useUpdateMongoDatabase(projectId, databaseId)
+  const updateDatabase =
+    engine === 'postgresql'
+      ? updatePostgres
+      : engine === 'mysql'
+        ? updateMysql
+        : updateMongo
 
   const createPolicy = useMutation({
     mutationFn: () => {
@@ -226,7 +233,9 @@ function SafeguardDialogs({
       }
       return engine === 'postgresql'
         ? projectSdk.postgresql.createBackupPolicy(policy)
-        : projectSdk.mysql.createBackupPolicy(policy)
+        : engine === 'mysql'
+          ? projectSdk.mysql.createBackupPolicy(policy)
+          : projectSdk.mongo.createBackupPolicy(policy)
     },
     onSuccess: async () => {
       toast.success(t('Daily backup policy created'))

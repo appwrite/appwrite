@@ -194,6 +194,9 @@ export function RestorePitrDialog({
           queryKey: ['mysql-database', 'project', projectId, databaseId],
         }),
         queryClient.refetchQueries({
+          queryKey: ['mongo-database', 'project', projectId, databaseId],
+        }),
+        queryClient.refetchQueries({
           queryKey: ['dedicated-restorations', 'project', projectId, databaseId],
         }),
         queryClient.refetchQueries({
