@@ -1992,7 +1992,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Security and access control",
     "description": "How MySQL privileges work, what the admin account on your database can do, and patterns for restricting access to data.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/databases/mysql/concepts/data-modeling",
@@ -3826,7 +3826,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "S3 API",
     "description": "Connect any S3-compatible client, SDK, or tool to Appwrite Storage. Configure credentials once, then manage buckets, objects, and multipart uploads over the S3 API.",
     "layout": "article",
-    "readingTimeMinutes": 15
+    "readingTimeMinutes": 16
   },
   {
     "slug": "products/storage/upload-download",

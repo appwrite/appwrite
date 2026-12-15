@@ -602,9 +602,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 # Console {% #console %}
 Another easy way to test a function is directly in the Appwrite Console.
-You test a function by hitting the **Execute now** button, which will display a modal below.
+Open the function's **Executions** tab and click **Create execution**.
 
-You'll be able to mock executions by configuring the path, method, headers, and body.
+In the drawer, set the method, path, headers, and body of the request. Turn on **Async execution** to run it in the background, then click **Execute**.
 
 {% only_dark %}
 ![Create project screen](/images/docs/functions/execution/dark/execute-function.avif)
@@ -730,7 +730,7 @@ Set `interval` to `0` to stop running on an interval. An update that leaves out 
 
 ## Cron {% #cron %}
 
-A [cron expression](https://en.wikipedia.org/wiki/Cron), set with the `schedule` parameter, runs your function at the times it describes, as frequently as **every minute**. Use cron when the time of day matters. On the Appwrite Cloud Free and Education plans, cron runs can start up to 5 minutes after the scheduled time.
+A [cron expression](https://en.wikipedia.org/wiki/Cron), set with the `schedule` parameter, runs your function at the times it describes, as frequently as **every minute**. Use cron when the time of day matters. On Appwrite Cloud, cron schedules need a paid plan. On the Free and Education plans, use an [interval](#interval) of 60 minutes or longer instead.
 
 Here are some cron expressions for common schedules:
 
@@ -747,20 +747,9 @@ Scheduled executions, from an interval or a cron expression, show `schedule` as 
 
 # Delayed executions {% #delayed-executions %}
 
-You can also delay function executions, which trigger the function only once at a future date and time. You can schedule a function execution using the Appwrite Console, a Client SDK, or a Server SDK.
+You can also delay function executions, which trigger the function only once at a future date and time. You can schedule a function execution using a Client SDK or a Server SDK.
 
 {% tabs %}
-{% tabsitem #console title="Console" %}
-To schedule an execution, navigate to **Your function** > **Executions** > **Execute now** > **Schedule** in the Appwrite Console.
-
-{% only_dark %}
-![Scheduled execution details screen](/images/docs/functions/execution/dark/scheduled-execution-function.avif)
-{% /only_dark %}
-{% only_light %}
-![Scheduled execution details screen](/images/docs/functions/execution/scheduled-execution-function.avif)
-{% /only_light %}
-{% /tabsitem %}
-
 {% tabsitem #client-sdk title="Client SDK" %}
 You can also schedule your function executions using a supported [Client SDK](/docs/sdks/#client).
 
