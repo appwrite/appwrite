@@ -145,9 +145,10 @@ final class RedisRejectTest extends RedisTestCase
         $broker->publish($queue, ['task' => 'old']);
         $broker->publish($queue, ['task' => 'new']);
         $old = $broker->receive($queue, 0)[0];
-        $broker->reject($queue, $old);
         $new = $broker->receive($queue, 0)[0];
+        // The newer job fails first, so it sits at the oldest end of the list.
         $broker->reject($queue, $new);
+        $broker->reject($queue, $old);
         $this->backdate($queue, $old->getPid(), 7200);
 
         $broker->maintain();
