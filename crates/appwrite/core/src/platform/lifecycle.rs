@@ -408,6 +408,9 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     auth::auth(context, &platform_db, &header_project, &team_sequence).await?;
 
     // The hooks routes opt into, in PHP's order.
+    if let Some(check) = context.route.labels.before_abuse {
+        check(context).await?;
+    }
     abuse::abuse(context).await?;
     context::context(context).await?;
     session_active::session_active(context).await?;

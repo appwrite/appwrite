@@ -62,6 +62,7 @@ macro_rules! route {
         event: $event:expr,
         audit: ($audit_event:literal, $audit_resource:literal),
         abuse: $abuse:expr,
+        $(check_relationships: $api:expr,)?
         usage: $usage:literal,
         action: $action:path
     ) => {
@@ -79,6 +80,7 @@ macro_rules! route {
                 abuse: $abuse,
                 dry_run: true,
                 before_auth: Some($crate::write::before_auth),
+                $(before_abuse: Some(|context| Box::pin($crate::write::check_relationships(context, $api))),)?
                 ..$crate::LABELS
             },
             action: $action,
