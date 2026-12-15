@@ -9,6 +9,8 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 interface PortsProps {
   projectId: string
   sandboxId: string
+  /** Whether the user may make ports public or private (sandboxes.write). */
+  canWrite: boolean
 }
 
 /**
@@ -16,7 +18,7 @@ interface PortsProps {
  * and ports made public. A port is private until it is made public, which
  * gives it its own URL.
  */
-export function Ports({ projectId, sandboxId }: PortsProps) {
+export function Ports({ projectId, sandboxId, canWrite }: PortsProps) {
   const t = useT()
   const { ports, isLoading, error } = useSandboxPorts(projectId, sandboxId)
   const update = useUpdateSandboxPort(projectId, sandboxId)
@@ -111,7 +113,7 @@ export function Ports({ projectId, sandboxId }: PortsProps) {
                 variant={exposed ? 'outline' : 'default'}
                 size="sm"
                 className="h-8 text-[13px]"
-                disabled={pending}
+                disabled={!canWrite || pending}
                 onClick={() => toggle(port, !exposed)}
               >
                 {pending ? (

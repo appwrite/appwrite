@@ -253,7 +253,11 @@ export function View({ initialSandbox }: ViewProps = {}) {
               {ready && (
                 <>
                   <TabsContent value="previews" className="mt-0">
-                    <Ports projectId={projectId} sandboxId={sandbox.$id} />
+                    <Ports
+                      projectId={projectId}
+                      sandboxId={sandbox.$id}
+                      canWrite={canWrite}
+                    />
                   </TabsContent>
                   <TabsContent value="files" className="mt-0">
                     <Files
