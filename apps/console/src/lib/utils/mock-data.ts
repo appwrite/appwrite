@@ -63,6 +63,7 @@ export interface Collection {
   name: string
   databaseId: string
   rows: number
+  dimension?: Models.VectorsdbCollection['dimension']
   columns: number
   indexes: number
   enabled?: boolean

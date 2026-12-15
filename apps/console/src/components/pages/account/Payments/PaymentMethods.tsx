@@ -79,12 +79,14 @@ export function AccountPaymentMethods({
 
   const paymentMethodsList =
     paymentMethodsData?.paymentMethods ??
-    initialData?.paymentMethods?.paymentMethods ??
-    []
+    initialData?.paymentMethods?.paymentMethods
 
   const { data: organizationsData } = useQuery(organizationsFullQueryOptions())
 
-  const organizations = organizationsData ?? initialData?.organizations ?? []
+  const organizations = useMemo(
+    () => organizationsData ?? initialData?.organizations ?? [],
+    [organizationsData, initialData?.organizations],
+  )
   const hasResolvedData =
     methodsFetched || initialData?.paymentMethods !== undefined
 
@@ -95,7 +97,9 @@ export function AccountPaymentMethods({
 
   // Filter to only show completed cards (with last4)
   const completedPaymentMethods = useMemo(() => {
-    return paymentMethodsList.filter((pm: Models.PaymentMethod) => pm.last4)
+    return (paymentMethodsList ?? []).filter(
+      (pm: Models.PaymentMethod) => pm.last4,
+    )
   }, [paymentMethodsList])
 
   // Get linked payment method IDs from organizations

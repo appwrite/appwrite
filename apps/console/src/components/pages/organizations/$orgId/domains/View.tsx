@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react'
 import { Globe, Search, Plus, ShoppingCart, ArrowLeftRight } from 'lucide-react'
 import {
   useOrganizationDomains,
@@ -94,11 +94,11 @@ export function View() {
 
   const isDomainsIndex =
     location.pathname.replace(/\/$/, '') === `/organizations/${orgId}/domains`
-  const defaultDomainsSort = {
-    sortBy: DOMAINS_DEFAULT_SORT_BY,
-    sortOrder: DOMAINS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
-  }
   const domainsListParams = useMemo(() => {
+    const defaultDomainsSort = {
+      sortBy: DOMAINS_DEFAULT_SORT_BY,
+      sortOrder: DOMAINS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
+    }
     if (!isDomainsIndex || typeof search !== 'object') return null
     const url = urlFromRouterLocation(location, window.location.origin)
     const parsed =
@@ -136,7 +136,7 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isDomainsIndex, search, location.pathname, location.search, orgId])
+  }, [isDomainsIndex, search, location])
 
   const urlPage = domainsListParams?.page ?? 1
   const urlLimit = domainsListParams?.limit ?? DOMAINS_DEFAULT_PAGE_SIZE
@@ -204,6 +204,52 @@ export function View() {
     filterQueryString,
   ])
 
+  const navigateToDomainsList = useCallback(
+    (params: DomainsListSearch) => {
+      const hasQueryKey = 'query' in params
+      const hasSearchKey = 'search' in params
+      const hasSortKey = 'sort' in params
+      navigate({
+        to: '/organizations/$orgId/domains',
+        params: { orgId: orgId! },
+        search: (prev: Record<string, unknown>) => {
+          const built = buildListSearchParams({
+            search: hasSearchKey ? params.search : (urlSearch ?? undefined),
+            query: hasQueryKey ? params.query : filterQueryString || undefined,
+            page: params.page ?? 1,
+            limit: params.limit ?? urlLimit,
+            sort: hasSortKey
+              ? params.sort
+              : urlSortBy !== DOMAINS_DEFAULT_SORT_BY ||
+                  urlSortOrder !== DOMAINS_DEFAULT_SORT_ORDER
+                ? encodeSort(urlSortBy, urlSortOrder)
+                : undefined,
+          })
+          const next = { ...prev, ...built }
+          if (params.page === 1) delete next.page
+          if (hasQueryKey && params.query === undefined) delete next.query
+          if (
+            hasSearchKey &&
+            (params.search === undefined || params.search === '')
+          )
+            delete next.search
+          if (hasSortKey && params.sort === undefined) delete next.sort
+          return next
+        },
+        replace: true,
+      })
+    },
+    [
+      navigate,
+      orgId,
+      urlSearch,
+      filterQueryString,
+      urlLimit,
+      urlSortBy,
+      urlSortOrder,
+    ],
+  )
+
   useEffect(() => {
     if (!isDomainsIndex) return
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -211,67 +257,12 @@ export function View() {
       const trimmed = searchInput.trim()
       if (trimmed === (urlSearch ?? '')) return
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
-      navigateToDomainsList({
-        search: trimmed || undefined,
-        query: filterQueryString || undefined,
-        page: 1,
-        limit: urlLimit,
-        sort:
-          urlSortBy !== DOMAINS_DEFAULT_SORT_BY ||
-          urlSortOrder !== DOMAINS_DEFAULT_SORT_ORDER
-            ? encodeSort(urlSortBy, urlSortOrder)
-            : undefined,
-      })
+      navigateToDomainsList({ search: trimmed || undefined, page: 1 })
     }, 300)
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-  }, [
-    searchInput,
-    urlSearch,
-    urlLimit,
-    urlSortBy,
-    urlSortOrder,
-    filterQueryString,
-    isDomainsIndex,
-    navigate,
-    orgId,
-  ])
-
-  const navigateToDomainsList = (params: DomainsListSearch) => {
-    const hasQueryKey = 'query' in params
-    const hasSearchKey = 'search' in params
-    const hasSortKey = 'sort' in params
-    navigate({
-      to: '/organizations/$orgId/domains',
-      params: { orgId: orgId! },
-      search: (prev: Record<string, unknown>) => {
-        const built = buildListSearchParams({
-          search: hasSearchKey ? params.search : (urlSearch ?? undefined),
-          query: hasQueryKey ? params.query : filterQueryString || undefined,
-          page: params.page ?? 1,
-          limit: params.limit ?? urlLimit,
-          sort: hasSortKey
-            ? params.sort
-            : urlSortBy !== DOMAINS_DEFAULT_SORT_BY ||
-                urlSortOrder !== DOMAINS_DEFAULT_SORT_ORDER
-              ? encodeSort(urlSortBy, urlSortOrder)
-              : undefined,
-        })
-        const next = { ...prev, ...built }
-        if (params.page === 1) delete next.page
-        if (hasQueryKey && params.query === undefined) delete next.query
-        if (
-          hasSearchKey &&
-          (params.search === undefined || params.search === '')
-        )
-          delete next.search
-        if (hasSortKey && params.sort === undefined) delete next.sort
-        return next
-      },
-      replace: true,
-    })
-  }
+  }, [isDomainsIndex, searchInput, urlSearch, navigateToDomainsList])
 
   const handleDomainsSortChange = (
     sortBy: string,

@@ -1,9 +1,20 @@
 import { differenceInCalendarDays } from 'date-fns'
-import type { Models } from '@appwrite.io/console'
+import { UsageInterval, type Models } from '@appwrite.io/console'
 import type { DateRange } from 'react-day-picker'
 import { resolveUsageDateBounds } from '@/lib/usage/usage-date-range'
 
-export type UsageChartInterval = '1m' | '15m' | '1h' | '1d'
+const SDK_INTERVALS = {
+  '1m': UsageInterval.OneMinute,
+  '15m': UsageInterval.FifteenMinutes,
+  '1h': UsageInterval.OneHour,
+  '1d': UsageInterval.OneDay,
+} satisfies Record<string, UsageInterval>
+
+export type UsageChartInterval = keyof typeof SDK_INTERVALS
+
+export function toUsageInterval(interval: UsageChartInterval): UsageInterval {
+  return SDK_INTERVALS[interval]
+}
 
 export type UsageChartIntervalPlan =
   | Pick<Models.BillingPlan, 'usageLogsIntervals'>
