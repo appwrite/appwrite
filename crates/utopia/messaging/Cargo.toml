@@ -8,7 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+push = ["dep:base64", "dep:futures-util", "dep:ring", "utopia-client/http2"]
+
 [dependencies]
+base64 = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
 async-trait.workspace = true
 php-std.workspace = true
 rand.workspace = true
@@ -18,7 +24,8 @@ utopia-async.workspace = true
 utopia-client.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+rsa.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-util", "net"] }
 
 [package.metadata.utopia]
 category = "messaging"

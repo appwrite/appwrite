@@ -25,3 +25,15 @@ async fn notify(webhook: &str) -> Result<usize, utopia_messaging::Error> {
 Use the default client for public endpoints. When injecting a client, disable
 redirects and automatic retries. Keep request tracing and body logging off.
 Run `cargo test -p utopia-messaging` to replay the local fixtures.
+
+## Push
+
+Enable the `push` feature for `push::Apns`, `push::Fcm` and the local
+`push::Mock` request catcher. APNS uses HTTP/2 and a P-256 signing key.
+FCM accepts service account JSON and exchanges a signed assertion once per
+batch. Both accept up to 5000 devices and send at most 25 requests at once.
+An expired device gets `Status::Expired`. A lost reply gets
+`Status::Unconfirmed`. Neither is retried.
+
+Run `cargo test -p utopia-messaging --features push` to exercise local
+HTTP/2 negotiation, generated signing keys and recorded requests.
