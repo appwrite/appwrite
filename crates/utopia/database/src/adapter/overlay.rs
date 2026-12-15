@@ -471,8 +471,6 @@ impl Adapter for Overlay {
         self.inner.tenant_per_document()
     }
 
-    // ---- Transactions: savepoints of the buffer -------------------------
-
     async fn start_transaction(&self) -> Result<bool> {
         let copy = self.buffer.lock().clone();
         self.buffer.savepoints().push(copy);
@@ -495,8 +493,6 @@ impl Adapter for Overlay {
     fn is_retryable(&self, _failure: &Error) -> bool {
         false
     }
-
-    // ---- Databases, collections, attributes, indexes: read only ---------
 
     async fn create(&self, _name: &str) -> Result<bool> {
         Err(refused("create a database"))
@@ -585,11 +581,12 @@ impl Adapter for Overlay {
     async fn delete_index(&self, _: &str, _: &str) -> Result<bool> {
         Err(refused("delete an index"))
     }
+    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+        self.inner.shared_indexes(collection, owner).await
+    }
     async fn rename_index(&self, _: &str, _: &str, _: &str) -> Result<bool> {
         Err(refused("rename an index"))
     }
-
-    // ---- Documents -------------------------------------------------------
 
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {
         Ok(self.insert(collection, document).await?.1)

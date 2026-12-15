@@ -2,20 +2,20 @@
 //!
 //! PHP: `getSchemaAttributes()`, `getSchemaIndexes()`,
 //! `getSchemaIndexType()`, `getColumnNames()` of `SQL` and its subclasses;
-//! Postgres `isTrue()`; SQLite `getIndexColumns()`,
-//! `getFulltextSchemaIndexes()`, `getCharacterLength()`.
+//! MariaDB `getSharedIndexes()`; Postgres `isTrue()`; SQLite
+//! `getIndexColumns()`, `getFulltextSchemaIndexes()`,
+//! `getCharacterLength()`.
 
 use php_std::pcre;
 use utopia_query::schema::IndexType;
 
 use super::exec::ParamType;
 use super::{Engine, Sql};
-use crate::adapter::Adapter;
-use crate::database;
+use crate::adapter::{Adapter, index_keys};
 use crate::error::{Error, Result};
 use crate::event::Event;
-use crate::schema;
 use crate::value::{Array, Value, string};
+use crate::{collection, database, schema, storage};
 
 /// The groups `pattern` matches in `subject` (`preg_match()` with
 /// `$matches`), `None` when it does not match.
@@ -299,6 +299,32 @@ impl Sql {
             }
         }
         Ok(grouped)
+    }
+
+    /// MariaDB `getSharedIndexes()`: the keys the definitions of the
+    /// collection stored by a tenant other than `owner` list. Postgres and
+    /// SQLite name an index after its tenant, so share none.
+    pub(crate) async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+        if !self.engine.is_mariadb_family() || !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} = ? AND NOT ({} <=> ?)",
+            self.quote(collection::INDEXES),
+            self.table(database::METADATA),
+            self.quote(storage::UID),
+            self.quote(storage::TENANT)
+        );
+        let mut prepared = self.prepare_statement(&sql, Some(Event::IndexDelete)).await?;
+        prepared.bind_value(1, string(collection), ParamType::Str)?;
+        prepared.bind_value(2, owner.unwrap_or(Value::Null), ParamType::Str)?;
+        let definitions = async {
+            self.execute(&mut prepared).await?;
+            prepared.column(0)
+        }
+        .await
+        .map_err(|e| self.process_exception(e))?;
+        Ok(definitions.iter().flat_map(index_keys).collect())
     }
 
     /// SQLite `getSchemaIndexes()`: index names are global, so each carries
