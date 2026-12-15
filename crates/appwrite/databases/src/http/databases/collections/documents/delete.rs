@@ -31,6 +31,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].delete"),
     audit: ("document.delete", "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}"),
     abuse: DELETE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}",
     action: action
 );
@@ -54,8 +55,7 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let document_id = context.required_str(api.resource_param(), &uid)?;
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
     let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };

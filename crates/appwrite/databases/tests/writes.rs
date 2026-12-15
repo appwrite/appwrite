@@ -239,6 +239,10 @@ async fn excluded_writes_reach_php_before_effects() {
             ("/v1/tablesdb/legacy/tables/posts/rows", "/v1/tablesdb/legacy/tables/authors/rows")
         };
         cases.extend([
+            // The schema decides even when the row has no links (a2) or does not exist.
+            ("DELETE", format!("{posts}/p1"), json!({}), "relationshipWrite"),
+            ("DELETE", format!("{authors}/a2"), json!({}), "relationshipWrite"),
+            ("DELETE", format!("{posts}/absent"), json!({}), "relationshipWrite"),
             (
                 "POST",
                 posts.to_owned(),
@@ -379,6 +383,19 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
                     (format!("database_{}", seeded.legacy), "posts".to_owned()),
                 ],
                 "{edition} {method} {target}"
+            );
+        }
+        // A table without relationships still deletes locally, using the same two reads.
+        for target in [format!("{BOOKS}/b1"), "/v1/tablesdb/legacy/tables/books/rows/b2".to_owned()] {
+            let answer = send_json(&platform, "DELETE", &target, &headers, None).await;
+            assert_eq!(answer.status, 204, "{edition} {target}: {}", answer.raw);
+            assert_eq!(
+                std::mem::take(&mut *reads.0.lock().unwrap()),
+                [
+                    ("databases".to_owned(), "legacy".to_owned()),
+                    (format!("database_{}", seeded.legacy), "books".to_owned()),
+                ],
+                "{edition} {target}"
             );
         }
         remove_databases(&test);

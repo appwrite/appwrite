@@ -22,7 +22,7 @@ pub enum Unported {
     Bulk,
     /// An update containing an operator.
     Operator,
-    /// A create or update supplying a relationship attribute, including a clear.
+    /// A delete on a collection with relationships, or a write setting a relationship attribute.
     RelationshipWrite,
     /// A payload outside the single writes served live.
     WriteShape,
@@ -85,7 +85,7 @@ impl Reason for Unported {
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::Operator => "Updates with operators are served by PHP.",
-            Unported::RelationshipWrite => "Writes setting relationship attributes are served by PHP.",
+            Unported::RelationshipWrite => "Writes that can change relationships are served by PHP.",
             Unported::WriteShape => "This write is served by PHP.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
