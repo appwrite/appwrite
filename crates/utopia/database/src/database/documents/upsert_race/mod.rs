@@ -26,6 +26,7 @@
 
 mod creates;
 mod harness;
+mod relationships;
 mod writes;
 
 use std::sync::atomic::{AtomicBool, Ordering};
