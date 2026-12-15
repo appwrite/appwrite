@@ -1433,14 +1433,6 @@ jobs:
             fi
           done
 
-      - name: Run GraphQL Users reads on Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        timeout-minutes: 10
-        run: |
-          docker compose exec -T \
-            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
-
       - name: Run Databases and TablesDB against Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
@@ -1453,6 +1445,14 @@ jobs:
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
               --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
           done
+
+      - name: Run GraphQL Users reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
