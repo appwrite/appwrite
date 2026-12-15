@@ -263,12 +263,7 @@ class Create extends Action
         } catch (RepositoryNotFound) {
             $commit = [];
         } catch (\Exception $error) {
-            // Most providers answer a missing commit with a plain exception, not RepositoryNotFound.
-            if ($type !== ReferenceType::Commit) {
-                throw $error;
-            }
-
-            $commit = [];
+            throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'VCS provider failed to process the request: ' . $error->getMessage(), previous: $error);
         }
 
         $hash = (string) ($commit['commitHash'] ?? '');
