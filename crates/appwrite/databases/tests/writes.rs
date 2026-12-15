@@ -385,15 +385,17 @@ async fn a_permission_update_purges_the_cached_lists_of_a_secured_collection() {
         purged.iter().filter(|key| key.ends_with(&suffix)).count()
     };
     cache.take_purged();
-    let granted =
-        keyed(&stack, "PATCH", &format!("{NOTES}/n2"), json!({"permissions": ["read(\"any\")", "update(\"any\")"]}))
-            .await;
-    assert_eq!(granted.status, 200, "{}", granted.raw);
-    let purged = cache.take_purged();
-    assert_eq!(lists(&purged, "notes"), 2, "{purged:?}");
-    let kept = keyed(&stack, "PATCH", &format!("{NOTES}/n2"), json!({"data": {"text": "still anyone's"}})).await;
-    assert_eq!(kept.status, 200, "{}", kept.raw);
-    assert_eq!(lists(&cache.take_purged(), "notes"), 0);
+    for method in ["PATCH", "PUT"] {
+        let granted =
+            keyed(&stack, method, &format!("{NOTES}/n2"), json!({"permissions": ["read(\"any\")", "update(\"any\")"]}))
+                .await;
+        assert_eq!(granted.status, 200, "{}", granted.raw);
+        let purged = cache.take_purged();
+        assert_eq!(lists(&purged, "notes"), 2, "{purged:?}");
+        let kept = keyed(&stack, method, &format!("{NOTES}/n2"), json!({"data": {"text": "still anyone's"}})).await;
+        assert_eq!(kept.status, 200, "{}", kept.raw);
+        assert_eq!(lists(&cache.take_purged(), "notes"), 0);
+    }
     let unsecured = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"permissions": ["read(\"any\")"]})).await;
     assert_eq!(unsecured.status, 200, "{}", unsecured.raw);
     assert_eq!(lists(&cache.take_purged(), "books"), 0);
@@ -499,6 +501,17 @@ async fn attribute_formats_check_what_is_written() {
     }
     let refused = keyed(&stack, "POST", ORDERS, json!({"documentId": "o2", "data": {"status": "lost"}})).await;
     assert_eq!(refused.kind(), "document_invalid_structure", "{}", refused.raw);
+    for (field, direction, body, limit) in [
+        ("ratio", "increment", json!({"value": 0.25, "max": 0.6}), "maximum value of 0.6"),
+        ("ratio", "decrement", json!({"value": 0.25, "min": 0.4}), "minimum value of 0.4"),
+        ("ratio", "increment", json!({}), "maximum value of 1"),
+        ("ratio", "decrement", json!({}), "minimum value of 0"),
+        ("units", "increment", json!({}), "maximum value of 10"),
+    ] {
+        let refused = keyed(&stack, "PATCH", &format!("{ORDERS}/o1/{field}/{direction}"), body).await;
+        assert_eq!(refused.kind(), "attribute_limit_exceeded", "{}", refused.raw);
+        assert_eq!(refused.body["message"], format!("Attribute \"{field}\" has reached the {limit}"));
+    }
     remove_databases("attribute-formats");
 }
 
@@ -546,6 +559,9 @@ async fn upsert_defaults_inherits_and_checks_only_supplied_permissions() {
     let inherited = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"changed"}})).await;
     assert_eq!(inherited.status, 200, "{}", inherited.raw);
     assert_eq!(inherited.body["$permissions"], grants);
+    let unchanged = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"changed"}})).await;
+    assert_eq!(unchanged.status, 200, "{}", unchanged.raw);
+    assert_eq!(unchanged.body, json!({}), "{}", unchanged.raw);
     let refused = call(&stack, "PUT", &target, &[ADA], json!({"permissions":grants})).await;
     assert_eq!(refused.kind(), "user_unauthorized", "{}", refused.raw);
     let row = format!("{PEOPLE}/r2");
@@ -601,4 +617,50 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     let read = stack.get(&document, &[("x-appwrite-key", &write_key())]).await;
     assert_eq!(read.body["pages"], 411);
     remove_databases("numeric-changes");
+}
+
+#[utopia_async::test]
+async fn timestamps_are_validated_after_params_before_the_action() {
+    let stack = stack("timestamp-order").await;
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str()), ("x-appwrite-timestamp", "not-a-date")];
+    let target = "/v1/databases/missing/collections/books/documents/b1";
+    for method in ["PUT", "PATCH"] {
+        let invalid = call(&stack, method, target, &headers, json!({"permissions": ["invalid"]})).await;
+        assert!(invalid.body["message"].as_str().unwrap().contains("permissions"), "{}", invalid.raw);
+        for body in [json!({}), json!({"data": {"pages": 42}, "transactionId": "tx"})] {
+            let refused = call(&stack, method, target, &headers, body).await;
+            assert_eq!(
+                refused.error(),
+                (400, "general_argument_invalid", 400, "Invalid X-Appwrite-Timestamp header value")
+            );
+        }
+    }
+    assert!(!stack.usage().await.iter().any(|metric| metric.0 == "databases.operations.writes"));
+    remove_databases("timestamp-order");
+}
+
+#[utopia_async::test]
+async fn upserts_and_counters_publish_the_result_and_meter_one_write() {
+    let stack = stack("upsert-events").await;
+    let record = format!("{BOOKS}/b3");
+    for (method, target, body, event, pages) in [
+        ("PUT", record.clone(), json!({"data": {"title": "Dune", "pages": 412}}), "upsert", 412),
+        ("PATCH", format!("{record}/pages/increment"), json!({}), "update", 413),
+    ] {
+        let answer = keyed(&stack, method, &target, body).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        let usage = stack.usage().await;
+        let writes: Vec<_> = usage.iter().filter(|m| m.0 == "databases.operations.writes").collect();
+        assert_eq!(writes.len(), 1, "{usage:?}");
+        assert_eq!((writes[0].1, writes[0].2.as_str(), writes[0].3.as_str()), (1, "database", "legacy"));
+        let published = realtime(&stack);
+        assert_eq!(published.len(), 1, "{published:?}");
+        let data = &published[0]["data"];
+        assert_eq!(data["events"][0], format!("databases.legacy.collections.books.documents.b3.{event}"));
+        assert_eq!(data["events"][1], format!("databases.legacy.tables.books.rows.b3.{event}"));
+        assert_eq!(data["payload"]["pages"], pages);
+        assert_eq!(data["payload"]["$id"], "b3");
+    }
+    remove_databases("upsert-events");
 }

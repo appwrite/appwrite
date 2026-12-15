@@ -54,7 +54,7 @@ impl Reason for Unported {
 
     fn message(self) -> &'static str {
         match self {
-            Unported::Transaction => "Reading within a transaction is not served here yet.",
+            Unported::Transaction => "Requests within a transaction are not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",

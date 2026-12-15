@@ -67,6 +67,7 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     let data = context.optional("data", Json::Array(Vec::new()), &Object::default())?;
     let permissions = context.optional("permissions", Json::Null, &Nullable(write::PermissionsParam::new()))?;
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
+    let timestamp = write::request_timestamp(context)?;
 
     let mut data = write::data(&data);
     let permissions: Option<Vec<String>> = match &permissions {
@@ -136,7 +137,6 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
 
     write::validate_timestamps(api, &data, &databases_db)?;
 
-    let timestamp = write::request_timestamp(context)?;
     let purge = caller_provided && parents.collection.get("documentSecurity").is_some_and(Value::truthy);
     let lists = if purge { Some(write::list_cache(&db, &parents.database, &collection_id).await) } else { None };
     if let Some(lists) = &lists {
