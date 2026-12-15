@@ -41,6 +41,10 @@ final readonly class ReCaptcha
             return false;
         }
 
+        if ($hostname !== '' && ($body['hostname'] ?? null) !== $hostname) {
+            return false;
+        }
+
         $actual = $body['score'] ?? null;
 
         return (\is_int($actual) || \is_float($actual)) && $actual >= $score;
