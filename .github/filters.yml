@@ -129,7 +129,6 @@ Platform:
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Tasks/StatsResources.php'
   - 'src/Appwrite/Platform/Tasks/UsageSetup.php'
   - 'apps/task-stats-resources/**'
   - 'apps/worker-executions/**'

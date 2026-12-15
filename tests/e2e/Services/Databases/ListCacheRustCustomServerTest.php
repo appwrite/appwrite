@@ -39,8 +39,8 @@ final class ListCacheRustCustomServerTest extends Scope
     use DatabasesUrlHelpers;
     use SchemaPolling;
 
-    /** The field the Redis adapter versions a hash's writes with, not one of the list cache's. */
-    private const string REDIS_VERSION_FIELD = '__utopia_version__';
+    /** The fields the Redis adapter keeps in a hash (its version, and a purge's grace window), not the list cache's. */
+    private const array REDIS_FIELDS = ['__utopia_version__', '__utopia_tomb__'];
 
     private Client $rust;
     private \Redis $redis;
@@ -240,7 +240,7 @@ final class ListCacheRustCustomServerTest extends Scope
     {
         $key = $this->keyOf($collectionId);
         $fields = $key === null ? [] : ($this->redis->hGetAll($key) ?: []);
-        unset($fields[self::REDIS_VERSION_FIELD]);
+        $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
         // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.

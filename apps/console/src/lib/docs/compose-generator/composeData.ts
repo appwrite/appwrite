@@ -10,7 +10,6 @@ export const TOPOLOGY_SERVICES = {
     'appwrite-worker-stats-resources',
     'appwrite-worker-alerts',
     'appwrite-task-scheduler-alerts',
-    'appwrite-task-stats-resources',
     'appwrite-task-scheduler-maintenance',
     'appwrite-worker-maintenance',
     'appwrite-worker-webhooks',
@@ -1333,50 +1332,37 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'appwrite-task-stats-resources',
     block: `  appwrite-task-stats-resources:
-    entrypoint: stats-resources
-    restart: unless-stopped
+    restart: on-failure
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-task-stats-resources
-    image: appwrite/appwrite:2.8.0
+    image: appwrite/appwrite:2.8.0-task-stats-resources
     networks:
       - appwrite
     depends_on:
       - \${_APP_DB_HOST:-postgresql}
       - redis
+      - clickhouse
     environment:
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
       - _APP_MEMORY_LIMIT
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_USAGE_STATS
-      - _APP_USAGE_PASS
+      - _APP_USAGE_READINESS_CHECK
       - _APP_CONNECTIONS_DB_USAGE
-      - _APP_POOL_SIZE_USAGE
-      - _APP_CONNECTIONS_DB_EXECUTIONS
-      - _APP_POOL_SIZE_EXECUTIONS
-      - _APP_MAINTENANCE_RETENTION_USAGE_TTL
-      - _APP_STATS_USAGE_QUEUE_NAME
-      - _APP_STATS_RESOURCES_QUEUE_NAME
-      - _APP_MAINTENANCE_QUEUE_NAME
       - _APP_STATS_RESOURCES_INTERVAL
-      - _APP_LOGGING_FORMAT
-      # Combined mode runs functions/executions/messages timers + enqueue coroutines
-      # against shared console/cache pools; floor must cover concurrent ticks.
-      - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_OPENSSL_KEY_V2
-      - _APP_OPENSSL_KEY_CURRENT
-      - _APP_OPENSSL_KEY_OLDEST
-      - _APP_OPTIONS_FORCE_HTTPS
-      - _APP_DOMAIN
-      - _APP_CONSOLE_DOMAIN
-      - _APP_CONSOLE_SCHEMA
-      - _APP_DOMAIN_FUNCTIONS
-      - _APP_DOMAIN_SITES
-      - _APP_MIGRATION_HOST
+      - _APP_STATS_RESOURCES_EXTRA_PROJECTS
+      - _APP_STATS_RESOURCES_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_STATS_RESOURCES
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1387,10 +1373,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_FUNCTIONS_SCHEDULE_SPREAD
-      - _APP_MAINTENANCE_INTERVAL
-      - _APP_MAINTENANCE_INACTIVE_INTERVAL
-      - _APP_ALERTS_INTERVAL`,
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE`,
   },
   {
     name: 'appwrite-task-scheduler-maintenance',
