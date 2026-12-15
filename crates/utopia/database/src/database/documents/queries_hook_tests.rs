@@ -20,7 +20,7 @@ use crate::collection::Collection;
 use crate::document::Document;
 use crate::error::{Kind, Result};
 use crate::event::Event;
-use crate::hook::Queries;
+use crate::hook::{Queries, Split};
 use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::value::{Value, string};
@@ -348,5 +348,90 @@ fn a_cursor_without_hooks_over_a_missing_collection_fails_once_read() {
         let mut documents = db.cursor("missing", Vec::new(), 100, PermissionType::Read).await.unwrap();
         let err = documents.next().await.unwrap().unwrap_err();
         assert_eq!((err.kind(), err.message()), (Kind::NotFound, "Collection not found"));
+    });
+}
+
+struct ByStatus;
+
+fn by_status(queries: &[Query]) -> Vec<Vec<Query>> {
+    ["closed", "open"]
+        .into_iter()
+        .map(|status| {
+            let mut part = queries.to_vec();
+            part.push(Query::equal("status", [status]));
+            part
+        })
+        .collect()
+}
+
+#[async_trait]
+impl Queries for ByStatus {
+    async fn rewrite(&self, _: Event, _: &Collection, queries: Vec<Query>) -> Result<Vec<Query>> {
+        Ok(queries)
+    }
+
+    fn split_find(&self, _: &Collection, queries: &[Query]) -> Option<Split<Vec<Document>>> {
+        Some(Split { parts: by_status(queries), merge: Box::new(|rows| Ok(rows.into_iter().flatten().collect())) })
+    }
+
+    fn split_count(&self, _: &Collection, queries: &[Query], _: Option<i64>) -> Option<Split<i64>> {
+        Some(Split { parts: by_status(queries), merge: Box::new(|counts| Ok(counts.into_iter().sum())) })
+    }
+
+    fn split_sum(&self, _: &Collection, queries: &[Query]) -> Option<Split<Value>> {
+        Some(Split { parts: by_status(queries), merge: Box::new(|sums| Ok(sums.into_iter().next().unwrap())) })
+    }
+}
+
+#[test]
+fn split_reads_use_rewritten_queries_once_and_respect_skip() {
+    block_on(async {
+        let db = tickets().await;
+        db.add_hook(Hook::queries(Arc::new(ByStatus))).unwrap();
+        let recorder = Recorder::adding(Query::limit(1));
+        db.add_hook(Hook::queries(recorder.clone())).unwrap();
+        let read = || db.find("tickets", Vec::new(), PermissionType::Read);
+        assert_eq!(ids(&read().await.unwrap()), ["k2", "k1"]);
+        assert_eq!(ids(&db.skip_query_hooks(read()).await.unwrap()), ["k1", "k2", "k3", "k4"]);
+        assert_eq!(recorder.calls(), find("tickets"));
+    });
+}
+
+#[test]
+fn split_parts_use_the_original_maximum_and_sum_attribute() {
+    block_on(async {
+        let db = tickets().await;
+        db.add_hook(Hook::queries(Arc::new(ByStatus))).unwrap();
+        assert_eq!(db.count("tickets", Vec::new(), Some(1)).await.unwrap(), 2);
+        let sums = db.sum("tickets", "amount", Vec::new(), None).await.unwrap();
+        assert_eq!(sums, Value::Int(1010));
+    });
+}
+
+struct InvalidPart;
+
+#[async_trait]
+impl Queries for InvalidPart {
+    async fn rewrite(&self, _: Event, _: &Collection, queries: Vec<Query>) -> Result<Vec<Query>> {
+        Ok(queries)
+    }
+
+    fn split_find(&self, _: &Collection, _: &[Query]) -> Option<Split<Vec<Document>>> {
+        Some(Split {
+            parts: vec![vec![Query::limit(1)], vec![Query::equal("missingField", ["invalid"])]],
+            merge: Box::new(|_| panic!("a failed read must never merge partial results")),
+        })
+    }
+}
+
+#[test]
+fn a_failed_part_aborts_the_read() {
+    block_on(async {
+        let db = tickets().await;
+        db.add_hook(Hook::queries(Arc::new(InvalidPart))).unwrap();
+        let read = || db.find("tickets", Vec::new(), PermissionType::Read);
+        assert!(read().await.is_err());
+        assert!(!db.adapter().in_transaction());
+        assert_eq!(db.skip_query_hooks(read()).await.unwrap().len(), 4);
     });
 }

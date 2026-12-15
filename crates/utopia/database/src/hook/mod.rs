@@ -337,6 +337,16 @@ pub trait Nested: Send + Sync {
     async fn prepare(&self, collection: &Collection, document: Document) -> Result<Document>;
 }
 
+/// A single logical read served by several ordinary reads in one transaction.
+/// Each part retains the caller's permissions and is validated separately.
+/// The merger receives results in plan order, once all parts have succeeded.
+pub struct Split<T> {
+    /// Complete queries for each part, after rewriting.
+    pub parts: Vec<Vec<Query>>,
+    /// Combine the results of the parts.
+    pub merge: Box<dyn FnOnce(Vec<T>) -> Result<T> + Send>,
+}
+
 /// A hook that rewrites the queries of a read before the read uses them;
 /// an error refuses the read. It must return the same queries when given
 /// its own output.
@@ -346,6 +356,21 @@ pub trait Nested: Send + Sync {
 pub trait Queries: Send + Sync {
     /// The queries the read uses (`rewrite()`).
     async fn rewrite(&self, event: Event, collection: &Collection, queries: Vec<Query>) -> Result<Vec<Query>>;
+
+    /// Optionally split a find after all rewrites. The first plan wins.
+    fn split_find(&self, _collection: &Collection, _queries: &[Query]) -> Option<Split<Vec<Document>>> {
+        None
+    }
+
+    /// Optionally split a count. Each part uses the original maximum.
+    fn split_count(&self, _collection: &Collection, _queries: &[Query], _max: Option<i64>) -> Option<Split<i64>> {
+        None
+    }
+
+    /// Optionally split a sum. Each part uses the original attribute and maximum.
+    fn split_sum(&self, _collection: &Collection, _queries: &[Query]) -> Option<Split<Value>> {
+        None
+    }
 }
 
 /// A hook that works through the database it is added to, which hands it
