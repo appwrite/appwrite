@@ -362,13 +362,16 @@ pub trait Queries: Send + Sync {
         None
     }
 
-    /// Optionally split a count. Each part uses the original maximum.
+    /// Optionally split a count. Each part gets the full `max` independently.
+    /// The hook must apply any cap on the combined count in [`Split::merge`].
     fn split_count(&self, _collection: &Collection, _queries: &[Query], _max: Option<i64>) -> Option<Split<i64>> {
         None
     }
 
-    /// Optionally split a sum. Each part uses the original attribute and maximum.
-    fn split_sum(&self, _collection: &Collection, _queries: &[Query]) -> Option<Split<Value>> {
+    /// Optionally split a sum. Each part sums the original attribute over up to
+    /// `max` rows independently. The hook must enforce any overall cap in
+    /// [`Split::merge`] or decline the split if it needs a shared row limit.
+    fn split_sum(&self, _collection: &Collection, _queries: &[Query], _max: Option<i64>) -> Option<Split<Value>> {
         None
     }
 }

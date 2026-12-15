@@ -378,7 +378,10 @@ impl Queries for ByStatus {
         Some(Split { parts: by_status(queries), merge: Box::new(|counts| Ok(counts.into_iter().sum())) })
     }
 
-    fn split_sum(&self, _: &Collection, queries: &[Query]) -> Option<Split<Value>> {
+    fn split_sum(&self, _: &Collection, queries: &[Query], max: Option<i64>) -> Option<Split<Value>> {
+        if max.is_some() {
+            return None;
+        }
         Some(Split { parts: by_status(queries), merge: Box::new(|sums| Ok(sums.into_iter().next().unwrap())) })
     }
 }
@@ -405,6 +408,8 @@ fn split_parts_use_the_original_maximum_and_sum_attribute() {
         assert_eq!(db.count("tickets", Vec::new(), Some(1)).await.unwrap(), 2);
         let sums = db.sum("tickets", "amount", Vec::new(), None).await.unwrap();
         assert_eq!(sums, Value::Int(1010));
+        // A planner can decline a capped sum to keep a single row budget.
+        assert_eq!(db.sum("tickets", "amount", Vec::new(), Some(1)).await.unwrap(), Value::Int(1));
     });
 }
 

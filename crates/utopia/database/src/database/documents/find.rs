@@ -764,7 +764,7 @@ impl Database {
             Event::DocumentSum,
             &collection,
             queries,
-            |hook, q| hook.split_sum(&collection, q),
+            |hook, q| hook.split_sum(&collection, q, max),
             |q| self.sum_in(&collection, attribute, q, max),
         )
         .await
