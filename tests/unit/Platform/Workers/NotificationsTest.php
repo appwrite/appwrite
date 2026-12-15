@@ -456,6 +456,49 @@ final class NotificationsTest extends TestCase
         $this->assertSame('Custom Reply', $message->getReplyToName());
     }
 
+    public function testEmailLeavesNoAddressInFreeTextForAMailClientToLink(): void
+    {
+        $spy = new SpyEmailAdapter();
+        $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
+
+        $previousSmtpHost = \getenv('_APP_SMTP_HOST');
+        \putenv('_APP_SMTP_HOST=spy.smtp.test');
+
+        try {
+            $payload = [
+                'project' => ['$id' => 'project-x'],
+                'recipient' => 'victim@example.test',
+                'subject' => 'Verify your email for {{project}}',
+                'body' => '<p>Hello {{user}},</p><p><a href="{{redirect}}">Confirm</a></p><p>{{redirect}}</p>',
+                'bodyTemplate' => __DIR__ . '/../../../../app/config/locale/templates/email-base-styled.tpl',
+                'variables' => [
+                    'user' => 'Go to https://www.evil.example',
+                    'project' => 'evil.example/login',
+                    'redirect' => 'https://cloud.example.test/verify?userId=1&secret=2',
+                    'accentColor' => 'rgba(253, 54, 110, 0.9)',
+                    'logoUrl' => 'https://cloud.example.test/logo.png',
+                ],
+            ];
+
+            new Notifications()->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+        } finally {
+            \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
+        }
+
+        $content = (string) $spy->captured?->getContent();
+
+        // What the reader sees is unchanged, but no stretch of text holds an address a client would link.
+        $this->assertStringContainsString('Hello Go to https://www.evil.example,', \strip_tags($content));
+        $this->assertStringNotContainsString('www.evil.example', $content);
+        $this->assertStringNotContainsString('evil.example/login', $content);
+
+        // The links the server built still work, in the button and where a template prints one bare.
+        $this->assertStringContainsString('<a href="https://cloud.example.test/verify?userId=1&amp;secret=2">Confirm</a>', $content);
+        $this->assertStringContainsString('<p>https://cloud.example.test/verify?userId=1&amp;secret=2</p>', $content);
+        $this->assertStringContainsString('src="https://cloud.example.test/logo.png"', $content);
+        $this->assertStringContainsString('background-color: rgba(253, 54, 110, 0.9);', $content);
+    }
+
     public function testAlertEmailCarriesItsUnsubscribeLinkInTheFooter(): void
     {
         $spy = new SpyEmailAdapter();
