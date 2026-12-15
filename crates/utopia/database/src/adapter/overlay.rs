@@ -1023,9 +1023,13 @@ mod tests {
     use super::*;
     use crate::adapter::memory::Memory;
     use crate::database::Database;
+    use crate::database::testing_memory::Tweaked;
 
     async fn databases() -> (Database, Database, Arc<Buffer>) {
-        let adapter: Arc<dyn Adapter> = Arc::new(Memory::new());
+        databases_over(Arc::new(Memory::new())).await
+    }
+
+    async fn databases_over(adapter: Arc<dyn Adapter>) -> (Database, Database, Arc<Buffer>) {
         let cache = || Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
         let live = Database::new(adapter.clone(), cache());
         live.set_database("app");
@@ -1146,6 +1150,25 @@ mod tests {
         }
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
+    }
+
+    #[utopia_async::test]
+    async fn an_upsert_drops_what_it_leaves_out_only_without_declared_attributes() {
+        for declared in [true, false] {
+            let adapter = Tweaked::new();
+            adapter.set_supports(Capability::DefinedAttributes, declared);
+            let (live, dry, buffer) = databases_over(Arc::new(adapter)).await;
+            let collection = dry.get_collection("people").await.unwrap();
+            let overlay = Overlay::new(live.adapter().clone(), buffer);
+            let old = overlay.get_document(&collection, "ada", vec![], false).await.unwrap();
+            assert_eq!(old.get("name"), Some(&Value::from("Ada")));
+            let mut new = old.clone();
+            new.remove("name");
+            overlay.upsert_documents(&collection, vec![Change::new(old, new)], None).await.unwrap();
+            let person = overlay.get_document(&collection, "ada", vec![], false).await.unwrap();
+            assert_eq!(person.has("name"), declared);
+            assert_eq!(person.get("email"), Some(&Value::from("ada@example.com")));
+        }
     }
 
     #[utopia_async::test]
