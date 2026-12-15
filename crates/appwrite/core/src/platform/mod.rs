@@ -632,8 +632,15 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Runs on the request's project database when it is first opened, after CE's listeners:
-    /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
+    /// Runs once per handle opened by [`crate::database::Databases::project`], including
+    /// background work and tenants on the project's server. The handle is configured and
+    /// ready for listeners. Platform and dedicated databases have separate factories.
+    fn project_handle(&self, _project: &Project, _db: &Database) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs on the request's project database when it is first opened, after CE's listeners.
+    /// Use [`Hooks::project_handle`] for listeners that also need to run outside a request.
     /// Not called for the console, whose database is the platform's.
     fn database(&self, _context: &Context, _db: &Database) -> Result<()> {
         Ok(())

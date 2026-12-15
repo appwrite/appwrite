@@ -12,6 +12,7 @@ use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
@@ -125,6 +126,20 @@ class Create extends Action
 
         $databases = $collections = $dbsForDatabases = $staged = [];
         foreach ($operations as $operation) {
+            // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
+            if ($operation['action'] === 'create' && ($operation[$this->getResourceId()] ?? null) === CustomId::UNIQUE) {
+                $operation[$this->getResourceId()] = Id::unique();
+                if (\array_key_exists('$id', $operation['data'])) {
+                    $operation['data']['$id'] = $operation[$this->getResourceId()];
+                }
+            } elseif ($operation['action'] === 'bulkCreate' && \is_array($operation['data'] ?? null)) {
+                foreach ($operation['data'] as $index => $document) {
+                    if (\is_array($document) && ($document['$id'] ?? null) === CustomId::UNIQUE) {
+                        $operation['data'][$index]['$id'] = Id::unique();
+                    }
+                }
+            }
+
             if (!$isAPIKey && !$isPrivilegedUser && \in_array($operation['action'], [
                 'bulkCreate',
                 'bulkUpdate',

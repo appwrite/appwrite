@@ -69,7 +69,9 @@ pub(in crate::platform) async fn resource_token(context: &mut Context) -> Result
     {
         let mut updates = Document::default();
         updates.put("accessedAt", now.into());
-        authorization.skip(db.update_document("resourceTokens", token.id(), updates)).await?;
+        if let Err(error) = authorization.skip(db.update_document("resourceTokens", token.id(), updates)).await {
+            tracing::warn!(kind = ?error.kind(), "resource token access update failed");
+        }
     }
     Ok(Some(ResourceToken {
         bucket_id: bucket_id.to_owned(),

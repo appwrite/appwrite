@@ -74,7 +74,13 @@ macro_rules! route {
             event: $event,
             audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
             groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, abuse: $abuse, dry_run: true, ..$crate::LABELS },
+            labels: $crate::Labels {
+                usage_resource: $usage,
+                abuse: $abuse,
+                dry_run: true,
+                before_auth: Some($crate::write::before_auth),
+                ..$crate::LABELS
+            },
             action: $action,
         }
     };
