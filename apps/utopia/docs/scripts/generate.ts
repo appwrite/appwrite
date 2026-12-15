@@ -70,7 +70,7 @@ const git = async (...args: string[]) => (await $`git -C ${root} ${args}`.quiet(
 
 /** `user-agent` → `User agent`, `http` → `HTTP`. */
 function title(slug: string) {
-  const named: Record<string, string> = { openapi: 'OpenAPI', psr7: 'PSR-7', 'php-std': 'PHP standard library' }
+  const named: Record<string, string> = { openapi: 'OpenAPI', psr7: 'PSR-7' }
   if (named[slug]) return named[slug]
   if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'di'].includes(slug)) return slug.toUpperCase()
   const words = slug.split('-').join(' ')
@@ -568,7 +568,7 @@ function manifest(dir: string) {
     name: toml.package.name as string,
     version: field('version') as string,
     description: (field('description') as string | undefined) ?? null,
-    metadata: (toml.package.metadata ?? null) as { utopia?: { category?: string } } | null,
+    metadata: (toml.package.metadata ?? null) as { utopia?: { category?: string; listed?: boolean } } | null,
     features,
     dependencies: deps,
     dir,
@@ -584,6 +584,8 @@ const crates = []
 const every = []
 for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/utopia/${d}`).filter((d) => exists(`${d}/Cargo.toml`)).sort()) {
   const c = manifest(dir)
+  // `listed = false` in `[package.metadata.utopia]` keeps a crate off the site: no page, node or totals.
+  if (c.metadata?.utopia?.listed === false) continue
   every.push(c)
   const doc = await rustdoc(c.name, c.version)
   if (!doc) {

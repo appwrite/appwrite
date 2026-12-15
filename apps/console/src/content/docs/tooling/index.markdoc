@@ -64,7 +64,7 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% cards_item href="/docs/tooling/ai/agents/codex" title="Codex" icon="codex" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="Cursor" icon="cursor-ai" %}
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/vscode" title="VS Code" icon="vscode" %}
@@ -77,9 +77,6 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/antigravity" title="Antigravity" icon="google-antigravity" %}
-{% /cards_item %}
-
-{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/pi" title="Pi" icon="pi" %}
@@ -100,7 +97,7 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% cards_item href="/docs/tooling/ai/agents/codex" title="Codex" icon="codex" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="Cursor" icon="cursor-ai" %}
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/vscode" title="VS Code" icon="vscode" %}
@@ -113,9 +110,6 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/antigravity" title="Antigravity" icon="google-antigravity" %}
-{% /cards_item %}
-
-{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/pi" title="Pi" icon="pi" %}
@@ -176,7 +170,7 @@ Guides for building AI-powered features on top of Appwrite, from running models 
 
 {% cards %}
 {% cards_item href="/docs/tooling/ai/backend-for-agents" title="Backend for coding agents" %}
-When to pick Appwrite, plus skills and MCP for Cursor, Claude Code, Codex, and ChatGPT.
+When to pick Appwrite, plus skills and MCP for Claude Code, Codex, Grok Build, and ChatGPT.
 {% /cards_item %}
 {% cards_item href="/docs/tooling/ai/ai-in-functions" title="AI in Functions" %}
 Run AI models inside Appwrite Functions with providers like OpenAI and Anthropic.

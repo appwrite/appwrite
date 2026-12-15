@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { ThreatResourceType, ThreatStatus } from '@appwrite.io/console'
 import { toast } from 'sonner'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
 import { isOneOf, THREAT_RESOURCE_TYPES, THREAT_STATUSES } from '@/lib/admin/labels'
@@ -15,6 +14,7 @@ import {
   Subject,
   toastActionError,
 } from './ActionDialog'
+import { EntitySelector, ResourceSelector } from '../_components/Selectors'
 import type { ActionTarget } from './BlockActions'
 
 /** Record a threat: `POST /v1/admin/threats`. */
@@ -29,6 +29,7 @@ export function ThreatAction({
 }) {
   const refresh = useAdminRefresh()
   const [projectId, setProjectId] = useState(target.projectId ?? search.projectId ?? '')
+  const [projectOrganization, setProjectOrganization] = useState(target.organizationId)
   const [resourceType, setResourceType] = useState<ThreatResourceType>(
     isOneOf(search.resourceType, THREAT_RESOURCE_TYPES)
       ? search.resourceType
@@ -80,13 +81,15 @@ export function ThreatAction({
       {target.projectId ? (
         <Subject label="Project">{target.projectId}</Subject>
       ) : (
-        <Field label="Project ID" htmlFor="threat-project">
-          <Input
+        <Field label="Project" htmlFor="threat-project">
+          <EntitySelector
             id="threat-project"
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
-            autoFocus
+            kind="project"
+            value={projectId.trim() || undefined}
+            onChange={(entity) => {
+              setProjectId(entity?.id ?? '')
+              setProjectOrganization(entity?.organizationId)
+            }}
           />
         </Field>
       )}
@@ -99,12 +102,14 @@ export function ThreatAction({
         />
       </Field>
       {isProject ? null : (
-        <Field label="Resource ID" htmlFor="threat-resource">
-          <Input
+        <Field label="Resource" htmlFor="threat-resource">
+          <ResourceSelector
             id="threat-resource"
-            value={resourceId}
-            onChange={(e) => setResourceId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
+            projectId={projectId.trim()}
+            organizationId={projectOrganization}
+            type={resourceType}
+            value={resourceId.trim() || undefined}
+            onChange={(id) => setResourceId(id ?? '')}
           />
         </Field>
       )}

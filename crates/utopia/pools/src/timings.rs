@@ -124,13 +124,21 @@ pub struct PoolTimings {
     pops: u64,
     wait: Duration,
     held: Duration,
+    /// The part of `wait` spent by pops that took no connection, which `held` leaves out.
+    failed_wait: Duration,
 }
 
 impl PoolTimings {
     /// A share: `pops` connections taken from the pool named `name`, held for `held`, of
     /// which `wait` was spent waiting for them.
     pub fn new(name: &str, pops: u64, wait: Duration, held: Duration) -> Self {
-        Self { name: name.into(), pops, wait, held }
+        Self { name: name.into(), pops, wait, held, failed_wait: Duration::ZERO }
+    }
+
+    /// Time waited by pops that took no connection: part of [`PoolTimings::wait`], not of
+    /// [`PoolTimings::held`].
+    pub fn failed_wait(&self) -> Duration {
+        self.failed_wait
     }
 
     /// The pool's name.
@@ -230,6 +238,9 @@ impl Timings {
             t.pool(pool, |p| {
                 p.pops += u64::from(took);
                 p.wait += waited;
+                if !took {
+                    p.failed_wait += waited;
+                }
             });
         });
     }
@@ -245,7 +256,13 @@ impl Timings {
     fn pool(&self, name: &Arc<str>, update: impl FnOnce(&mut PoolTimings)) {
         let mut pools = self.pools.lock().unwrap_or_else(|e| e.into_inner());
         let at = pools.iter().position(|p| p.name == *name).unwrap_or_else(|| {
-            pools.push(PoolTimings { name: name.clone(), pops: 0, wait: Duration::ZERO, held: Duration::ZERO });
+            pools.push(PoolTimings {
+                name: name.clone(),
+                pops: 0,
+                wait: Duration::ZERO,
+                held: Duration::ZERO,
+                failed_wait: Duration::ZERO,
+            });
             pools.len() - 1
         });
         update(&mut pools[at]);

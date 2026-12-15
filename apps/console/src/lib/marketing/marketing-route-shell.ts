@@ -76,9 +76,6 @@ export function isExcludedMarketingSiteLayoutPath(
   }
   const normalized = normalizeShellPath(pathname)
   if (isConsoleAuthPath(normalized)) return true
-  if (normalized === '/generator' || normalized.startsWith('/generator/')) {
-    return true
-  }
   if (normalized === '/upgrade' || normalized.startsWith('/upgrade/')) {
     return true
   }

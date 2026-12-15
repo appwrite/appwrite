@@ -687,7 +687,10 @@ async fn related_keys(related: &Related<'_>) -> Vec<String> {
 }
 
 /// `V20::walkRelatedCollectionKeys()`, appending to `out`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 fn walk<'a>(
     db: &'a Database,
     namespace: &'a str,

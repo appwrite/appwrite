@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -103,7 +104,7 @@ export function LightningCollectorGame({
     setHighScore((prev) => Math.max(prev, score))
   }
 
-  const handleJump = () => {
+  const handleJump = useEventCallback(() => {
     if (status === 'idle' || status === 'gameover') {
       resetGame()
       return
@@ -114,7 +115,7 @@ export function LightningCollectorGame({
     if (player.y === 0) {
       player.velocity = 10
     }
-  }
+  })
 
   const spawnEntity = (type: Entity['type']) => {
     if (type === 'hazard') {
@@ -143,7 +144,7 @@ export function LightningCollectorGame({
     })
   }
 
-  const updateLoop = (timestamp: number) => {
+  const updateLoop = useEventCallback((timestamp: number) => {
     if (!isRunning) return
 
     if (lastFrameRef.current == null) {
@@ -236,7 +237,7 @@ export function LightningCollectorGame({
     forceRender((n) => n + 1)
 
     animationRef.current = requestAnimationFrame(updateLoop)
-  }
+  })
 
   useEffect(() => {
     if (!isRunning) {
@@ -255,8 +256,7 @@ export function LightningCollectorGame({
       }
     }
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRunning])
+  }, [isRunning, updateLoop])
 
   useEffect(() => {
     if (!open) {
@@ -280,8 +280,7 @@ export function LightningCollectorGame({
     }
     window.addEventListener('keydown', listener)
     return () => window.removeEventListener('keydown', listener)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, status])
+  }, [open, handleJump])
 
   if (!open) return null
 

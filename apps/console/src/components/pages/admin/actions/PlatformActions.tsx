@@ -13,6 +13,7 @@ import {
   PLATFORM_RESOURCE_TYPES,
   PROJECT_RESOURCE_TYPES,
 } from '@/lib/admin/labels'
+import type { AdminEntityKind } from '@/lib/admin/entities'
 import type { AdminSearch } from '@/lib/admin/search'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import {
@@ -23,7 +24,15 @@ import {
   toastActionError,
 } from './ActionDialog'
 import type { ActionTarget } from './BlockActions'
+import { EntitySelector, ResourceSelector } from '../_components/Selectors'
 import { UserPicker, useUserPicker } from './UserPicker'
+
+/** Platform resource types that are Admin entities, picked by name. */
+const PLATFORM_ENTITY_KINDS: Partial<Record<PlatformResourceType, AdminEntityKind>> = {
+  [PlatformResourceType.Users]: 'user',
+  [PlatformResourceType.Organizations]: 'organization',
+  [PlatformResourceType.Projects]: 'project',
+}
 
 type ActionProps = {
   search: AdminSearch
@@ -53,6 +62,7 @@ export function CacheAction({ search, target, onClose }: ActionProps) {
     isOneOf(search.value, CACHE_SCOPES) ? search.value : defaultScope(target),
   )
   const [projectId, setProjectId] = useState(target.projectId ?? search.projectId ?? '')
+  const [projectOrganization, setProjectOrganization] = useState(target.organizationId)
   const [projectType, setProjectType] = useState<ProjectResourceType>(
     isOneOf(search.resourceType, PROJECT_RESOURCE_TYPES)
       ? search.resourceType
@@ -126,12 +136,15 @@ export function CacheAction({ search, target, onClose }: ActionProps) {
         target.projectId ? (
           <Subject label="Project">{target.projectId}</Subject>
         ) : (
-          <Field label="Project ID" htmlFor="cache-project">
-            <Input
+          <Field label="Project" htmlFor="cache-project">
+            <EntitySelector
               id="cache-project"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              className="h-9 font-mono text-[13px]"
+              kind="project"
+              value={projectId.trim() || undefined}
+              onChange={(entity) => {
+                setProjectId(entity?.id ?? '')
+                setProjectOrganization(entity?.organizationId)
+              }}
             />
           </Field>
         )
@@ -158,16 +171,36 @@ export function CacheAction({ search, target, onClose }: ActionProps) {
       ) : null}
       {scope === 'project-resource' || scope === 'platform-resource' ? (
         <Field
-          label="Resource ID"
+          label="Resource"
           htmlFor="cache-resource"
           hint="Leave empty to purge every resource of this type."
         >
-          <Input
-            id="cache-resource"
-            value={resourceId}
-            onChange={(e) => setResourceId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
-          />
+          {scope === 'project-resource' ? (
+            <ResourceSelector
+              id="cache-resource"
+              projectId={projectId.trim()}
+              organizationId={projectOrganization}
+              type={projectType}
+              value={resourceId.trim() || undefined}
+              onChange={(id) => setResourceId(id ?? '')}
+              emptyLabel="Every resource of this type"
+            />
+          ) : PLATFORM_ENTITY_KINDS[platformType] ? (
+            <EntitySelector
+              id="cache-resource"
+              kind={PLATFORM_ENTITY_KINDS[platformType]!}
+              value={resourceId.trim() || undefined}
+              onChange={(entity) => setResourceId(entity?.id ?? '')}
+              emptyLabel="Every resource of this type"
+            />
+          ) : (
+            <Input
+              id="cache-resource"
+              value={resourceId}
+              onChange={(e) => setResourceId(e.target.value)}
+              className="h-9 font-mono text-[13px]"
+            />
+          )}
         </Field>
       ) : null}
     </ActionDialog>

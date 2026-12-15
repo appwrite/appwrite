@@ -108,8 +108,7 @@ export function MessageOverview({
   const window = useMemo(
     () => getMessageDeliveryWindow(message, interval, Date.now()),
     // The window moves only when the send does.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [message.status, message.deliveredAt, interval],
+    [message, interval],
   )
   const expired =
     !!window &&

@@ -10,7 +10,6 @@
 @source not "../../docs";
 @source not "../../AGENTS.md";
 @source not "../../README.md";
-@source not "../../types-baseline.json";
 @source not "../../postgresql-mysql-service-methods.md";
 @source not "../content";
 @source not "../lib/i18n/dictionaries";

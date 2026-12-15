@@ -25,6 +25,7 @@ const RELEASED_FLAGS = [
   'alerts',
   'appwritePush',
   'notifications',
+  'alertCtas',
 ] as const
 
 describe('experiments catalog', () => {
@@ -32,12 +33,10 @@ describe('experiments catalog', () => {
     expect(EXPERIMENTS).toEqual([])
   })
 
-  test('Git installation reuse and alert CTAs are debug-menu flags, not previews', () => {
+  test('Git installation reuse is a debug-menu flag, not a preview', () => {
     const flags: string[] = EXPERIMENTS.map((experiment) => experiment.flag)
     expect(flags).not.toContain('gitInstallationReuse')
-    expect(flags).not.toContain('alertCtas')
     expect(CONSOLE_PROFILES.cloud.features.gitInstallationReuse).toBe(false)
-    expect(CONSOLE_PROFILES.cloud.features.alertCtas).toBe(false)
   })
 
   test('Origin is generally available: no feature flag and not in the previews menu', () => {
