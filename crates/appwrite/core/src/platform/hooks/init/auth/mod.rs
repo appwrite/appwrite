@@ -58,6 +58,7 @@ pub(in crate::platform) async fn auth(
     let mut actor_email: Option<String> =
         context.user.as_ref().map(|u| u.email.clone().unwrap_or_else(|| "User".to_owned()));
     let mut key_actor = false;
+    let mut deferred_owner = None;
 
     if !context.request.header_or_empty("x-appwrite-key").is_empty() && context.key.is_none() {
         return Err(Error::new(ErrorType::UserUnauthorized));
@@ -113,7 +114,11 @@ pub(in crate::platform) async fn auth(
             } else {
                 KeyOwner::Team { id: key.team_id.clone(), sequence: team_sequence.to_owned() }
             };
-            track_key_usage(context, owner, stored).await;
+            if context.route.labels.before_abuse.is_some() {
+                deferred_owner = Some(owner);
+            } else {
+                track_key_usage(context, owner, stored).await;
+            }
         }
         // An organization key acts as the organization's owner.
         if key.kind == KeyType::Organization {
@@ -208,7 +213,7 @@ pub(in crate::platform) async fn auth(
         }
     }
     context.roles = all_roles;
-    context.role = role.clone();
+    context.role = role;
     context.scopes = scopes;
     for r in &context.roles {
         context.authorization.add_role(r);
@@ -230,8 +235,30 @@ pub(in crate::platform) async fn auth(
         }
     }
 
-    track_access(context).await;
+    let Some(check) = context.route.labels.before_abuse else {
+        track_access(context).await;
+        return authorize(context, key_actor, actor_email);
+    };
 
+    // Only an authorized caller may run the route's check. If PHP will serve the request,
+    // leave all access timestamps and key SDKs to PHP too. An auth error stays local and
+    // still records access as it did before this check.
+    let allowed = authorize(context, key_actor, actor_email);
+    if allowed.is_ok() {
+        check(context).await?;
+    }
+    if let Some(owner) = deferred_owner
+        && let Some(stored) = context.key.as_ref().and_then(|key| key.stored.as_ref())
+    {
+        track_key_usage(context, owner, stored).await;
+    }
+    track_access(context).await;
+    allowed
+}
+
+fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) -> Result<()> {
+    let state = &context.state;
+    let role = &context.role;
     // Impersonation shows the target's account without letting the
     // impersonator change it: account writes are refused unless the route
     // allows them, and `deny` refuses a route on any method.
@@ -264,7 +291,7 @@ pub(in crate::platform) async fn auth(
 
     // Scopes.
     if !context.route.scopes.iter().any(|s| context.scopes.iter().any(|x| x == s)) {
-        let label = roles::label(&role).or_else(|| state.hooks.role_label(&role)).unwrap_or("").to_lowercase();
+        let label = roles::label(role).or_else(|| state.hooks.role_label(role)).unwrap_or("").to_lowercase();
         let allowed = php_std::json::to_string(&context.route.scopes, Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "{}".to_owned());
         let email = actor_email.unwrap_or_else(|| "User".to_owned());

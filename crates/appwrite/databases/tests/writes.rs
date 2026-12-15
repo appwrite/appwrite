@@ -264,6 +264,12 @@ async fn excluded_writes_reach_php_before_effects() {
             assert!(sent.lock().unwrap().is_empty());
         }
     }
+    // A session must not stamp the project or user, or reserve an abuse hit before handoff.
+    let target = "/v1/databases/legacy/collections/posts/documents/p1";
+    let link = json!({"data":{"author":"a2"}});
+    let answer = send_json(&platform, "PATCH", target, &[ADA], Some(&link)).await;
+    assert_eq!(answer.body, json!({"php":true}), "{}", answer.raw);
+    assert!(sent.lock().unwrap().pop().unwrap().ends_with(&format!("\r\n\r\n{link}")));
     // A plain-text empty object must reach PHP before the default increment can run.
     let headers = [("x-appwrite-key", key.as_str())];
     let increment = format!("{BOOKS}/b1/pages/increment");
@@ -341,9 +347,22 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
         )
         .await
         .module(&appwrite_databases::Databases);
-        // Both editions should read each parent exactly once. The existing author of p1 is untouched.
         let posts = "/v1/databases/legacy/collections/posts/documents";
         let rows = "/v1/tablesdb/legacy/tables/posts/rows";
+        // A caller without the write scope must not reach the schema check.
+        let reader = support::key(&["documents.read"]);
+        let denied = send_json(
+            &platform,
+            "PATCH",
+            &format!("{posts}/p1"),
+            &[("x-appwrite-key", &reader)],
+            Some(&json!({"data":{"author":"a2"}})),
+        )
+        .await;
+        assert_eq!((denied.status, denied.kind()), (401, "general_unauthorized_scope"));
+        assert!(reads.0.lock().unwrap().is_empty());
+
+        // Both editions should read each parent exactly once. The existing author of p1 is untouched.
         for (method, target, body, status) in [
             ("POST", posts.to_owned(), json!({"documentId":"p3","data":{"title":"New"}}), 201),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"title":"Edited"}}), 200),
