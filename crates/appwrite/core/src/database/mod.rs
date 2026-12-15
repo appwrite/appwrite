@@ -320,6 +320,12 @@ impl Databases {
         Ok(database)
     }
 
+    /// The `scope` of `database`'s metadata, next to its `host` and `project`: what its
+    /// statements are run for, written into their comments (`api.<METHOD>.<path>` for a request).
+    pub fn scope(database: &Database, scope: &str) {
+        database.set_metadata("scope", Value::from(scope));
+    }
+
     /// An authorization that checks nothing, for work done outside a
     /// request's permissions (PHP wraps it in `$authorization->skip()`).
     pub fn unchecked() -> Arc<Authorization> {

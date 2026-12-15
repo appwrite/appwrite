@@ -31,7 +31,8 @@ export const Route = createFileRoute('/_public/projects/$projectId/databases/')(
   {
     head: () => ({ meta: [{ title: pageTitle('Databases') }] }),
     validateSearch: databasesSearchSchema,
-    loader: async ({ params, context, search: routeSearch }) => {
+    loaderDeps: ({ search }) => search,
+    loader: async ({ params, context, deps: routeSearch }) => {
       if (typeof window === 'undefined') return
 
       const { projectId } = params

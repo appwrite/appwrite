@@ -160,11 +160,6 @@ export function CreateSandbox({
                 triggerClassName="w-full"
                 listClassName="min-h-0"
               />
-              <p className="text-[12px] text-muted-foreground">
-                {t(
-                  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.',
-                )}
-              </p>
             </div>
 
             <Collapsible

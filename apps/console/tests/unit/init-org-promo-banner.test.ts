@@ -68,4 +68,13 @@ describe('Init org promo banner', () => {
   test('hides the banner a day after the recap starts', () => {
     expect(init5Banner(8)).toBeNull()
   })
+
+  test('shows no banner on the default day once Init 5 is closed', () => {
+    expect(
+      getInitOrgPromoBannerContent({
+        now: new Date('2026-12-14T12:00:00Z'),
+        activeEventId: null,
+      }),
+    ).toBeNull()
+  })
 })
