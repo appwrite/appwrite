@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use appwrite_core::platform::DefaultHooks;
 use appwrite_core::unported::HEADER;
+use serde_json::json;
 use support::{document, key, remove_databases, stack, strings};
 use utopia_database::Value;
 
@@ -73,10 +74,7 @@ async fn schema_reads_share_catalogs_and_keep_their_public_names() {
                 _ => assert_eq!(item.body[fields][0], "title"),
             }
         }
-        let after = |key: &str| {
-            let query = serde_json::json!({"method":"cursorAfter","values":[key]}).to_string();
-            format!("queries[]={}", php_std::encoding::urlencode(query.as_bytes()))
-        };
+        let after = |key: &str| query_param(json!({"method":"cursorAfter","values":[key]}));
         let page = stack.get(&format!("{books}/{fields}?total=0&{}", after("title")), &headers).await;
         assert_eq!(page.status, 200, "{}", page.raw);
         assert_eq!(page.body["total"], 0);
@@ -86,7 +84,7 @@ async fn schema_reads_share_catalogs_and_keep_their_public_names() {
         let page = stack.get(&format!("{books}/indexes?{}", after("byTitle")), &headers).await;
         assert_eq!(page.status, 200, "{}", page.raw);
         assert_eq!(page.body["total"], 1);
-        assert_eq!(page.body["indexes"], serde_json::json!([]));
+        assert_eq!(page.body["indexes"], json!([]));
         let unknown = stack.get(&format!("{books}/{fields}?{}", after("missing")), &headers).await;
         assert_eq!(unknown.body["type"], "general_cursor_not_found");
         let missing = stack.get(&format!("{books}/indexes/missing"), &headers).await;
@@ -117,4 +115,214 @@ async fn cloud_database_models_are_declined_before_authentication() {
         assert_eq!(response.headers[HEADER], "databaseReplicas");
     }
     remove_databases("schema-cloud");
+}
+
+/// Recorded with PHP Response::output at a92fdd5605 and SQLite::getAttributeWidth
+/// from utopia-php/database 10.5.1. Single, list and nested outputs matched. Only
+/// the relationship differed between APIs. Rust reads the undecoded catalog inputs.
+#[utopia_async::test]
+async fn schema_models_match_php_on_get_list_and_nested_reads() {
+    let stack = stack("schema-models").await;
+    let db = &stack.seeded.db;
+    let database = stack.seeded.legacy.as_str();
+    let mut format_options = utopia_database::Attribute::string("formatOptions", 16384);
+    format_options.filters.push("json".into());
+    db.create_attribute("attributes", format_options).await.unwrap();
+    let collection = db
+        .create_document(
+            &format!("database_{database}"),
+            document(
+                "models",
+                &[],
+                &[
+                    ("databaseInternalId", Value::from(database)),
+                    ("databaseId", Value::from("legacy")),
+                    ("name", Value::from("models")),
+                    ("enabled", Value::Bool(true)),
+                    ("documentSecurity", Value::Bool(false)),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+    let group = appwrite_core::database::documents::sequence_text(&collection);
+    let fixture: serde_json::Value = serde_json::from_str(include_str!("fixtures/schema.json")).unwrap();
+    let cases = fixture["fields"].as_array().unwrap();
+    for case in cases {
+        let input = &case["input"];
+        let key = input["key"].as_str().unwrap();
+        let mut attribute = document(
+            &format!("{database}_{group}_{key}"),
+            &[],
+            &[
+                ("databaseInternalId", Value::from(database)),
+                ("databaseId", Value::from("legacy")),
+                ("collectionInternalId", Value::from(group.as_str())),
+                ("collectionId", Value::from("models")),
+                ("status", Value::from("available")),
+                ("array", Value::Bool(false)),
+                ("required", Value::Bool(false)),
+            ],
+        );
+        for (name, value) in input.as_object().unwrap() {
+            attribute.put(name.as_str(), Value::from_json(value));
+        }
+        db.create_document("attributes", attribute).await.unwrap();
+    }
+    let token = key(&["collections.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    for (catalog, fields) in
+        [("/v1/databases/legacy/collections", "attributes"), ("/v1/tablesdb/legacy/tables", "columns")]
+    {
+        let path = format!("{catalog}/models");
+        let parent = stack.get(&path, &headers).await;
+        assert_eq!(parent.status, 200, "{}", parent.raw);
+        assert_eq!(parent.body["bytesUsed"], fixture["bytesUsed"]);
+        let list = stack.get(&format!("{path}/{fields}"), &headers).await;
+        assert_eq!(list.status, 200, "{}", list.raw);
+        assert_eq!(list.body["total"], cases.len());
+        assert_eq!(parent.body[fields], list.body[fields]);
+        let items = list.body[fields].as_array().unwrap();
+        assert_eq!(items.len(), cases.len());
+        for case in cases {
+            let key = case["input"]["key"].as_str().unwrap();
+            let mut item = stack.get(&format!("{path}/{fields}/{key}"), &headers).await;
+            assert_eq!(item.status, 200, "{key}: {}", item.raw);
+            assert!(items.contains(&item.body), "{fields}/{key}: {}", item.raw);
+            for date in ["$createdAt", "$updatedAt"] {
+                assert!(!item.body[date].as_str().unwrap().is_empty());
+                item.body[date] = "".into();
+            }
+            let expected =
+                if fields == "columns" { case.get("column").unwrap_or(&case["expected"]) } else { &case["expected"] };
+            assert_eq!(item.body, *expected, "{fields}/{key}");
+        }
+    }
+    remove_databases("schema-models");
+}
+
+#[utopia_async::test]
+async fn database_and_collection_search_ignore_zero_like_php_empty() {
+    let stack = stack("schema-search").await;
+    let db = &stack.seeded.db;
+    let catalog = format!("database_{}", stack.seeded.legacy);
+    for table in ["databases", &catalog] {
+        db.create_index(table, utopia_database::Index::fulltext("_fulltext_search", ["search"])).await.unwrap();
+        let mut item = document(
+            "match",
+            &[],
+            &[
+                ("name", Value::from("match")),
+                ("search", Value::from("library fiction")),
+                ("enabled", Value::Bool(true)),
+            ],
+        );
+        if table == "databases" {
+            item.put("type", Value::from("legacy"));
+        } else {
+            item.put("databaseInternalId", Value::from(stack.seeded.legacy.as_str()));
+            item.put("databaseId", Value::from("legacy"));
+        }
+        db.create_document(table, item).await.unwrap();
+    }
+    let token = key(&["databases.read", "collections.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    for (path, group) in [
+        ("/v1/databases", "databases"),
+        ("/v1/tablesdb", "databases"),
+        ("/v1/databases/legacy/collections", "collections"),
+        ("/v1/tablesdb/legacy/tables", "tables"),
+    ] {
+        let all = stack.get(path, &headers).await;
+        assert_eq!(all.status, 200, "{path} {}", all.raw);
+        assert!(all.body["total"].as_u64().unwrap() > 1);
+        let zero = stack.get(&format!("{path}?search=0"), &headers).await;
+        assert_eq!(zero.body, all.body, "{path}");
+        let found = stack.get(&format!("{path}?search=fiction"), &headers).await;
+        assert_eq!(found.status, 200, "{path} {}", found.raw);
+        assert_eq!(found.body["total"], 1);
+        assert_eq!(found.body[group][0]["$id"], "match");
+    }
+    remove_databases("schema-search");
+}
+
+fn query_param(query: serde_json::Value) -> String {
+    format!("queries[]={}", php_std::encoding::urlencode(query.to_string().as_bytes()))
+}
+
+#[utopia_async::test]
+async fn schema_lists_render_order_and_query_failures_as_php_does() {
+    let stack = stack("schema-errors").await;
+    let db = &stack.seeded.db;
+    let database = stack.seeded.legacy.as_str();
+    let group = stack.seeded.books.split("_collection_").last().unwrap();
+    // The cursor lacks name on the first two catalogs, size on title and type on byTitle.
+    db.create_document("databases", document("unnamed", &[], &[("type", Value::from("legacy"))])).await.unwrap();
+    db.create_document(
+        &format!("database_{database}"),
+        document(
+            "unnamed",
+            &[],
+            &[("databaseInternalId", Value::from(database)), ("databaseId", Value::from("legacy"))],
+        ),
+    )
+    .await
+    .unwrap();
+    db.create_document(
+        "indexes",
+        document(
+            &format!("{database}_{group}_byTitle"),
+            &[],
+            &[
+                ("databaseInternalId", Value::from(database)),
+                ("collectionInternalId", Value::from(group)),
+                ("key", Value::from("byTitle")),
+            ],
+        ),
+    )
+    .await
+    .unwrap();
+    let token = key(&["databases.read", "collections.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    for (root, groups, fields, unit, items) in [
+        ("databases", "collections", "attributes", "attribute", "documents"),
+        ("tablesdb", "tables", "columns", "column", "rows"),
+    ] {
+        let root = format!("/v1/{root}");
+        let catalog = format!("{root}/legacy/{groups}");
+        let attributes = format!("{catalog}/books/{fields}");
+        let indexes = format!("{catalog}/books/indexes");
+        for (path, order, id, field, rows) in [
+            (&root, "name", "unnamed", "column", "rows"),
+            (&catalog, "name", "unnamed", "attribute/column", "documents/rows"),
+            (&attributes, "size", "title", unit, items),
+            (&indexes, "type", "byTitle", unit, items),
+        ] {
+            let sort = query_param(json!({"method":"orderAsc","attribute":order}));
+            let cursor = query_param(json!({"method":"cursorAfter","values":[id]}));
+            let response = stack.get(&format!("{path}?{sort}&{cursor}"), &headers).await;
+            assert_eq!(response.status, 400, "{path} {}", response.raw);
+            assert_eq!(response.body["type"], "database_query_order_null", "{path} {}", response.raw);
+            let name = if path == catalog.as_str() { String::new() } else { format!(" '{order}'") };
+            assert_eq!(
+                response.body["message"],
+                format!(
+                    "The order {field}{name} had a null value. Cursor pagination requires all {rows} order {field} values are non-null."
+                ),
+                "{path}"
+            );
+        }
+        // key is allowed by the route validator, but has no fulltext index.
+        let search = query_param(json!({"method":"search","attribute":"key","values":["title"]}));
+        for (path, message) in [
+            (&attributes, "The query's syntax is invalid. Please check the query and try again."),
+            (&indexes, r#"Searching by attribute "key" requires a fulltext index."#),
+        ] {
+            let response = stack.get(&format!("{path}?{search}"), &headers).await;
+            assert_eq!(response.status, 400, "{path} {}", response.raw);
+            assert_eq!(response.body["type"], "general_query_invalid", "{path} {}", response.raw);
+            assert_eq!(response.body["message"], message, "{path}");
+        }
+    }
+    remove_databases("schema-errors");
 }
