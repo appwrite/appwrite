@@ -1880,7 +1880,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_SCREENSHOTS_ROUTER
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_ENV
-      - _APP_VERSION
       - _APP_EDITION
       - _APP_REGION
       - _APP_MEMORY_LIMIT
