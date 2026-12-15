@@ -323,7 +323,8 @@ class Create extends Action
 
     /**
      * The store's latest version code, so an automatic code never repeats one the store already has. Opening a Google
-     * edit invalidates the others, so while another project's upload holds the claim there is no version code.
+     * edit invalidates the others, so while another project's upload holds the claim there is no version code, and the
+     * build reads it before it is dispatched.
      */
     private function latest(Database $dbForProject, Group $pools, Stores $stores, Document $connection, string $identifier): ?int
     {

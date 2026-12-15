@@ -233,6 +233,16 @@ readonly class Submissions
     }
 
     /**
+     * The store's latest version code, read while no submission holds a Google edit of the package.
+     *
+     * @throws Contention while another submission holds the edit, or while the lock pool cannot be reached
+     */
+    public function latest(Document $connection, string $identifier): int
+    {
+        return self::guard($this->dbForProject, $this->pools, $connection, $identifier, fn (): int => $this->stores->connection($connection)->latestVersionCode($identifier));
+    }
+
+    /**
      * Extends the claim of a Google edit by HOLD seconds. False once another submission holds it.
      *
      * @throws Contention while the lock pool cannot be reached

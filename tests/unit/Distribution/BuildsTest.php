@@ -1635,6 +1635,92 @@ final class BuildsTest extends TestCase
     }
 
     /**
+     * @return \Iterator<string, array{array<string, mixed>, ?int, bool}>
+     */
+    public static function pending(): \Iterator
+    {
+        yield 'a connected target without the latest' => [['connectionId' => 'connection1'], null, true];
+        yield 'a connected target with the latest' => [['connectionId' => 'connection1'], 5, false];
+        yield 'a target without a connection' => [[], null, false];
+        yield 'a manual target' => [['connectionId' => 'connection1', 'versionStrategy' => 'manual'], null, false];
+    }
+
+    /**
+     * @param array<string, mixed> $target
+     */
+    #[DataProvider('pending')]
+    public function testCreateLeavesTheCodePendingOnlyWhileTheLatestOfAConnectedStoreIsUnknown(array $target, ?int $latest, bool $pending): void
+    {
+        $build = $this->builds(LocalBuilds::class)->create($this->storedApp(), $this->storedTarget($target), $this->request('build1', ['versionCode' => 3]), new RecordingGit(), 'appwrite', 'mobile-app', latest: $latest);
+
+        $this->assertSame($pending, $build->getAttribute('versionPending'));
+    }
+
+    public function testConfirmLiftsAPendingCodeAboveTheLatestBeforeDispatch(): void
+    {
+        $builds = $this->builds(LocalBuilds::class);
+        $target = $this->storedTarget(['versionCode' => 3, 'connectionId' => 'connection1']);
+        $build = $builds->create($this->storedApp(), $target, $this->request(), new RecordingGit(), 'appwrite', 'mobile-app');
+        $this->assertSame(4, $build->getAttribute('versionCode'));
+
+        $confirmed = $builds->confirm($build, $target, 41);
+        $dispatched = $builds->dispatch($confirmed, new RecordingGit());
+
+        $this->assertSame(42, $dispatched->getAttribute('versionCode'));
+        $this->assertFalse($dispatched->getAttribute('versionPending'));
+        $this->assertSame(42, $this->dbForProject->getDocument('distributionTargets', 'target1')->getAttribute('versionCode'));
+        $this->assertSame('42', $this->buildPlane->job()['environment']['DISTRIBUTION_VERSION_CODE'], 'The build must run with the lifted code, not the stale one.');
+    }
+
+    /**
+     * @return \Iterator<string, array{?int}>
+     */
+    public static function unraised(): \Iterator
+    {
+        yield 'a lower latest' => [5];
+        yield 'no latest' => [null];
+    }
+
+    #[DataProvider('unraised')]
+    public function testConfirmKeepsAPendingCodeAboveTheLatest(?int $latest): void
+    {
+        $builds = $this->builds(LocalBuilds::class);
+        $target = $this->storedTarget(['versionCode' => 10, 'connectionId' => 'connection1']);
+        $build = $builds->create($this->storedApp(), $target, $this->request(), new RecordingGit(), 'appwrite', 'mobile-app');
+
+        $confirmed = $builds->confirm($build, $target, $latest);
+
+        $this->assertSame(11, $confirmed->getAttribute('versionCode'));
+        $this->assertFalse($confirmed->getAttribute('versionPending'));
+        $this->assertSame(11, $this->dbForProject->getDocument('distributionTargets', 'target1')->getAttribute('versionCode'));
+    }
+
+    public function testConfirmLiftsAPendingIosBuildNumber(): void
+    {
+        $builds = $this->builds(LocalBuilds::class);
+        $target = $this->storedTarget(['platform' => 'ios', 'identifier' => 'io.appwrite.example', 'connectionId' => 'connection1']);
+        $build = $builds->create($this->storedApp(), $target, $this->request(), new RecordingGit(), 'appwrite', 'mobile-app');
+
+        $confirmed = $builds->confirm($build, $target, 7);
+
+        $this->assertSame('8', $confirmed->getAttribute('buildNumber'));
+        $this->assertNull($confirmed->getAttribute('versionCode'));
+    }
+
+    public function testConfirmFailsABuildWhoseLatestLeavesNoCode(): void
+    {
+        $builds = $this->builds(LocalBuilds::class);
+        $target = $this->storedTarget(['connectionId' => 'connection1']);
+        $build = $builds->create($this->storedApp(), $target, $this->request(), new RecordingGit(), 'appwrite', 'mobile-app');
+
+        $confirmed = $builds->confirm($build, $target, Builds::MAX_VERSION_CODE);
+
+        $this->assertSame('failed', $confirmed->getAttribute('status'));
+        $this->assertSame(Builds::ERROR_BUILD_FAILED, $confirmed->getAttribute('errorCode'));
+        $this->assertSame(1, $confirmed->getAttribute('versionCode'));
+    }
+
+    /**
      * @return \Iterator<string, array{array<string, mixed>, array<string, mixed>, array<string, bool>, bool, string}>
      */
     public static function refusals(): \Iterator

@@ -284,6 +284,7 @@ readonly class Builds
             'providerRepositoryUrl' => (string) $build->getAttribute('providerRepositoryUrl', '') ?: $vcs->getRepositoryUrl($owner, $repository),
             'providerRootDirectory' => (string) $app->getAttribute('providerRootDirectory', ''),
             ...($platform === Platform::Ios->value ? ['versionCode' => null, 'buildNumber' => (string) $code] : ['versionCode' => $code]),
+            'versionPending' => !$manual && $latest === null && (string) $target->getAttribute('connectionId', '') !== '',
             'cpus' => (int) $resources['cpus'],
             'memory' => (int) $resources['memory'],
             'timeout' => $this->timeout($target),
@@ -310,6 +311,28 @@ readonly class Builds
         }
 
         return $this->dbForProject->getDocument('distributionBuilds', $build->getId());
+    }
+
+    /**
+     * Lifts the code of a build created while the store's latest version code was unknown above that latest, from the
+     * counter of its target, so the build never repeats a code the store already has. A null latest keeps the code.
+     */
+    public function confirm(Document $build, Document $target, ?int $latest): Document
+    {
+        $attribute = $build->getAttribute('platform') === Platform::Ios->value ? 'buildNumber' : 'versionCode';
+        $changes = ['versionPending' => false];
+
+        if ($latest !== null && $latest >= (int) $build->getAttribute($attribute, 0)) {
+            try {
+                $code = $this->allocate($target, $latest);
+            } catch (Exception $error) {
+                return $this->fail($build, self::ERROR_BUILD_FAILED, $error->getMessage());
+            }
+
+            $changes[$attribute] = $attribute === 'buildNumber' ? (string) $code : $code;
+        }
+
+        return $this->dbForProject->updateDocument('distributionBuilds', $build->getId(), new Document($changes));
     }
 
     /**
