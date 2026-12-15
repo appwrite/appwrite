@@ -56,9 +56,7 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
 
     let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::delete_database(context, &parents).await?;
     if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }

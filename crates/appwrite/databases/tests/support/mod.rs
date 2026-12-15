@@ -659,8 +659,19 @@ pub fn column(attribute: Attribute, kind: &'static str) -> Column {
 
 /// A two-way relationship attribute `key` to the collection `related` (a public ID).
 pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, side: &str) -> Column {
+    relationship_column(key, related, kind, two_way_key, side, true)
+}
+
+pub fn relationship_column(
+    key: &str,
+    related: &str,
+    kind: &str,
+    two_way_key: &str,
+    side: &str,
+    two_way: bool,
+) -> Column {
     let options = format!(
-        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":true,"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
+        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":{two_way},"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
     );
     let options = php_std::json::decode(options.as_bytes(), Some(true), 512, php_std::json::Flags::NONE).unwrap();
     Column {

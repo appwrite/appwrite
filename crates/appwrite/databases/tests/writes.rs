@@ -166,7 +166,17 @@ async fn excluded_writes_reach_php_before_effects() {
 
     let test = "write-fallback";
     let pools = support::pools(test).await;
-    support::seed(&pools).await;
+    let Seeded { db, legacy, .. } = support::seed(&pools).await;
+    // Only the declaring side has a relationship in Appwrite's catalog.
+    let name = column(Attribute::string("name", 128), "string");
+    let teams = collection_of(&db, &legacy, "legacy", "teams", &[], false, true, vec![name]).await;
+    let team = support::relationship_column("team", "teams", "manyToOne", "players", "parent", false);
+    let players = collection_of(&db, &legacy, "legacy", "players", &[], false, true, vec![team]).await;
+    let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
+    db.create_relationship(&players, link).await.unwrap();
+    db.create_document(&teams, document("t1", &[], &[("name", Value::from("Blue"))])).await.unwrap();
+    db.create_document(&players, document("p1", &[], &[("team", Value::from("t1"))])).await.unwrap();
+    drop(db);
     let commands = support::Commands::default();
     let redis = support::fake_redis(commands.clone());
     let cache = Arc::new(support::CountingCache::default());
@@ -238,7 +248,14 @@ async fn excluded_writes_reach_php_before_effects() {
         } else {
             ("/v1/tablesdb/legacy/tables/posts/rows", "/v1/tablesdb/legacy/tables/authors/rows")
         };
+        let (players, teams) = if base == BOOKS {
+            ("/v1/databases/legacy/collections/players/documents", "/v1/databases/legacy/collections/teams/documents")
+        } else {
+            ("/v1/tablesdb/legacy/tables/players/rows", "/v1/tablesdb/legacy/tables/teams/rows")
+        };
         cases.extend([
+            ("DELETE", format!("{players}/p1"), json!({}), "relationshipWrite"),
+            ("DELETE", format!("{teams}/t1"), json!({}), "relationshipWrite"),
             // The schema decides even when the row has no links (a2) or does not exist.
             ("DELETE", format!("{posts}/p1"), json!({}), "relationshipWrite"),
             ("DELETE", format!("{authors}/a2"), json!({}), "relationshipWrite"),
@@ -385,7 +402,8 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
                 "{edition} {method} {target}"
             );
         }
-        // A table without relationships still deletes locally, using the same two reads.
+        // Both editions reuse the two parent reads. Cloud DELETE also checks the database
+        // library's table definition once before rate limiting, outside this catalog hook.
         for target in [format!("{BOOKS}/b1"), "/v1/tablesdb/legacy/tables/books/rows/b2".to_owned()] {
             let answer = send_json(&platform, "DELETE", &target, &headers, None).await;
             assert_eq!(answer.status, 204, "{edition} {target}: {}", answer.raw);

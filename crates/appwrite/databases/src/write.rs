@@ -146,6 +146,19 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
 #[derive(Clone)]
 struct CheckedParents(Result<Parents>);
 
+#[derive(Clone)]
+struct CheckedDeleteDatabase(Database);
+
+pub(crate) async fn delete_database(context: &mut Context, parents: &Parents) -> Result<Database> {
+    if let Some(CheckedDeleteDatabase(db)) = context.extensions.remove() {
+        return Ok(db);
+    }
+    context
+        .databases_db(&parents.database)
+        .await?
+        .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+}
+
 pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {
     if context.state.config.edition != "cloud" || context.state.is_shadow() {
         return Ok(());
@@ -168,7 +181,11 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
         // A delete can change related rows and junctions without naming any field.
         // On create and update, even null, an empty list or a plain ID sets the link.
         let touches_relationship = if delete {
-            parents.has_relationships()
+            // Only the database definition includes the target of a one-way link.
+            let db = delete_database(context, parents).await?;
+            let table = db.get_collection(&parents.table).await?;
+            context.extensions.insert(CheckedDeleteDatabase(db));
+            table.attributes()?.iter().any(|attribute| attribute.relationship.is_some())
         } else {
             context.param("data").and_then(Json::as_object).is_some_and(|fields| {
                 relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
