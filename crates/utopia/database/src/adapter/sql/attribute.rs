@@ -477,8 +477,9 @@ impl Sql {
         }
     }
 
-    /// SQLite `deleteAttribute()`: the indexes over the column are dropped
-    /// (and recreated over the other attributes) before the column.
+    /// SQLite `deleteAttribute()`: the indexes the engine still holds over
+    /// the column are dropped (and recreated over the other attributes)
+    /// before the column.
     async fn delete_attribute_sqlite(&self, collection: &str, key: &str) -> Result<bool> {
         let name = self.filter(collection);
         let id = self.filter(key);
@@ -488,6 +489,9 @@ impl Sql {
         }
         let definition = crate::collection::Collection::from_document(&stored)?;
         for index in definition.indexes()? {
+            if !self.holds_index_on(&name, index, &id).await? {
+                continue;
+            }
             if index.attributes == [id.clone()] {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
             } else if index.attributes.contains(&id) {

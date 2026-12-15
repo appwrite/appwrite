@@ -3,7 +3,7 @@
 //! PHP: `createIndex()`, `deleteIndex()`, `renameIndex()` of `SQL` and its
 //! subclasses; MariaDB `compileIndexColumn()`; Postgres `getIndexName()`,
 //! `getCollectionCreators()`, `anyIndexExists()`; SQLite `getSqlIndex()`,
-//! `createFulltextIndex()`, `getTenantSqlLiteral()`,
+//! `createFulltextIndex()`, `getTenantSqlLiteral()`, `holdsIndexOn()`,
 //! `dropFulltextIndexById()`, `resolveFulltextTableById()`,
 //! `getFulltextTablesByIndexId()`, `findFulltextTables()`,
 //! `escapeLikePattern()`.
@@ -619,8 +619,25 @@ impl Sql {
         Ok(!found.is_empty())
     }
 
+    /// SQLite `holdsIndexOn()`: whether the engine still holds `index` over
+    /// `column`; the stored definition still lists an index the caller has
+    /// already rebuilt without the column it drops.
+    pub(crate) async fn holds_index_on(&self, collection: &str, index: &Index, column: &str) -> Result<bool> {
+        if !index.attributes.iter().any(|attribute| attribute == column) {
+            return Ok(false);
+        }
+        if index.kind == IndexType::Fulltext {
+            let internal: Vec<String> = index.attributes.iter().map(|a| storage::column(a).to_owned()).collect();
+            let table = self.fulltext_table_name(collection, &internal);
+            return Ok(self.find_fulltext_tables(collection).await?.contains(&table));
+        }
+        let name = format!("{}_{}_{collection}_{}", self.namespace(), self.tenant_segment(), self.filter(&index.key));
+        Ok(self.sqlite_index_columns(&name).await?.iter().any(|indexed| indexed == column))
+    }
+
     /// SQLite `dropFulltextIndexById()`: drops the FTS5 table backing index
-    /// `id` and its triggers; `false` when the collection has none.
+    /// `id` and its triggers; `false` when the collection has none, or none
+    /// the stored metadata leaves unmapped.
     pub(crate) async fn drop_fulltext_index_by_id(&self, collection: &str, id: &str, event: Event) -> Result<bool> {
         let tables = self.find_fulltext_tables(collection).await?;
         if tables.is_empty() {
@@ -628,12 +645,19 @@ impl Sql {
         }
         let fts = match self.resolve_fulltext_table_by_id(collection, id, &tables).await? {
             Some(table) => table,
-            None if tables.len() == 1 => tables[0].clone(),
             None => {
-                return Err(Error::database(format!(
-                    "Cannot resolve fulltext index '{id}' on '{collection}': {} FTS5 tables exist and metadata does not match any of them.",
-                    tables.len()
-                )));
+                let mapped = self.fulltext_tables_by_index_id(collection).await?;
+                let mut unmapped: Vec<String> =
+                    tables.into_iter().filter(|table| mapped.iter().all(|(_, t)| t != table)).collect();
+                match unmapped.len() {
+                    0 => return Ok(false),
+                    1 => unmapped.swap_remove(0),
+                    count => {
+                        return Err(Error::database(format!(
+                            "Cannot resolve fulltext index '{id}' on '{collection}': {count} FTS5 tables exist and metadata does not match any of them."
+                        )));
+                    }
+                }
             }
         };
         self.start_transaction().await?;
