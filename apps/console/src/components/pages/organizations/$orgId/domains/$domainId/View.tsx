@@ -931,7 +931,7 @@ export function View({ initialData }: ViewProps = {}) {
                     className="border-amber-500/30 bg-transparent"
                   >
                     <AlertCircle className="h-4 w-4 text-amber-500" />
-                    <div className="flex flex-1 items-start justify-between gap-4">
+                    <div className="flex flex-1 flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
                       <div className="flex-1 min-w-0">
                         <AlertTitle className="text-[13px] font-medium text-amber-600 dark:text-amber-400">
                           {t('Nameservers not pointed to Appwrite')}
