@@ -1142,6 +1142,7 @@ dependencies = [
  "utopia-circuit-breaker",
  "utopia-compression",
  "utopia-database",
+ "utopia-domains",
  "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",
