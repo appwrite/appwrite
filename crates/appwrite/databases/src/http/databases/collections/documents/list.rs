@@ -287,7 +287,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let database_sequence = parents.database_sequence();
     context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
 
-    let response = model::list(context, api, total, documents, kind);
+    let response = model::list(context, api, total, documents, kind)?;
     let listed =
         ListedQuery { duration_ms, database: &parents.database, collection: &parents.collection, queries: &queries };
     context.state.hooks.after_query(context, &listed);

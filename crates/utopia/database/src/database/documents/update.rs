@@ -21,6 +21,39 @@ use crate::validator::structure::Structure;
 use crate::value::{Ext, Str, Value};
 
 impl Database {
+    /// Sets the attributes `keys` ([`undecoded`]) of the encoded `document` to what the stored row
+    /// of `old` holds: encoding a value that did not decode would lose what is stored.
+    pub(crate) async fn keep_undecoded(
+        &self,
+        collection: &Collection,
+        old: &Document,
+        document: &mut Document,
+        keys: &[String],
+    ) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let read = self.inner.adapter.get_document(collection, old.id(), Vec::new(), true);
+        // Boxed: every update's future would hold this read otherwise.
+        let row = Box::pin(self.authorization().skip(self.with_document_tenant(old, read))).await?;
+        let mut row = self.cast_after_document(collection, row)?;
+        // The column of `api.key` is `apikey`, as `decode()` reads it.
+        for key in keys {
+            let column = crate::adapter::filter(key);
+            if !row.has(key)
+                && let Some(stored) = row.raw(&column).cloned()
+            {
+                row.put(key.as_str(), stored);
+            }
+        }
+        let row = self.casting(collection, row)?;
+        for key in keys {
+            let stored = row.raw(key).ok_or_else(|| Error::database("The stored value is missing"))?;
+            document.put(key.as_str(), stored.clone());
+        }
+        Ok(())
+    }
+
     /// Updates the document `id` with the attributes `document` carries
     /// (`updateDocument()`): operators applied, related documents related;
     /// returns it as stored and decoded, an empty document when it does not
@@ -156,7 +189,9 @@ impl Database {
                             }
                         }
 
+                        let undecoded = undecoded(collection, &old, &document)?;
                         let mut document = self.encode(collection, document, true).await?;
+                        self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {
                             let validator = Structure::new(collection.document().clone(), self.profile())
@@ -671,6 +706,24 @@ pub(crate) fn reject_joins(queries: &[Query], message: &str) -> Result<()> {
         return Err(Error::query(message));
     }
     Ok(())
+}
+
+/// The filtered attributes of `document` whose stored value did not decode (`false`, or a list
+/// with one) and that it leaves as `old` has them.
+pub(crate) fn undecoded(collection: &Collection, old: &Document, document: &Document) -> Result<Vec<String>> {
+    let failed = |value: &Value| match value {
+        Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
+        value => matches!(value, Value::Bool(false)),
+    };
+    let kept = |key: &str| {
+        old.raw(key).is_some_and(|stored| failed(stored) && document.raw(key).is_some_and(|v| values_equal(v, stored)))
+    };
+    Ok(collection
+        .attributes()?
+        .iter()
+        .filter(|attribute| !attribute.filters.is_empty() && kept(&attribute.key))
+        .map(|attribute| attribute.key.clone())
+        .collect())
 }
 
 /// Sets each of `keys` back to its stored value, or removes it when the
