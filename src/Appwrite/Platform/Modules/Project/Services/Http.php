@@ -208,6 +208,7 @@ class Http extends Service
         $this->addAction('createProjectWindowsPlatform', CreateWindowsPlatform::class);
         $this->addAction('createProjectLinuxPlatform', CreateLinuxPlatform::class);
         $this->addAction('updateProjectWebPlatform', UpdateWebPlatform::class);
+        $this->addAction('updateProjectWebPlatformIntegrity', UpdateWebPlatformIntegrity::class);
         $this->addAction('updateProjectApplePlatform', UpdateApplePlatform::class);
         $this->addAction('updateProjectAndroidPlatform', UpdateAndroidPlatform::class);
         $this->addAction('updateProjectWindowsPlatform', UpdateWindowsPlatform::class);
