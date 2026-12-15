@@ -313,9 +313,11 @@ export function rankProjectRegions(input: SuggestProjectRegionInput): string[] {
   const timeZone = normalizeTimeZone(input.timeZone)
   const continent = normalizeContinentCode(input.continentCode)
 
-  const ranked: readonly string[] =
-    (country ? countryPreferences(country, timeZone) : null) ??
-    (continent ? (CONTINENT_PREFERENCES[continent] ?? null) : null) ??
+  const byCountry = country ? countryPreferences(country, timeZone) : null
+  const byContinent = continent ? CONTINENT_PREFERENCES[continent] : null
+  const ranked =
+    byCountry ??
+    byContinent ??
     (timeZone ? timeZonePreferences(timeZone) : null) ??
     []
 
