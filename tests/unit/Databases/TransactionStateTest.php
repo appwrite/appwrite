@@ -239,6 +239,63 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(['name' => 'Cy'], $staged[0]->getArrayCopy());
     }
 
+    public function testDistinctReadWithoutIdsAppliesStagedWrites(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(15), ['total' => 16], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'delete', $this->order(20), [], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'cy', 'total' => 1], self::ORDERS_INTERNAL_ID);
+        $queries = [Query::distinct(), Query::select(['customerId', 'total']), Query::orderAsc('total')];
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries);
+
+        $this->assertSame([['cy', 1], ['ada', 10], ['bob', 16]], $this->values($rows, ['customerId', 'total']));
+        $this->assertSame(3, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
+    }
+
+    public function testDistinctReadWithoutIdsListsAValueAStoredRowAlsoHoldsOnce(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(15), ['customerId' => 'ada'], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'ada', 'total' => 1], self::ORDERS_INTERNAL_ID);
+        $queries = [Query::distinct(), Query::select(['customerId'])];
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries);
+
+        $this->assertSame([['ada']], $this->values($rows, ['customerId']));
+        $this->assertSame(1, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
+    }
+
+    public function testDistinctReadWithoutIdsFiltersByTheStagedValues(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(10), ['total' => 5], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'delete', $this->order(20), [], self::ORDERS_INTERNAL_ID);
+        $queries = [Query::distinct(), Query::select(['customerId']), Query::greaterThan('total', 12)];
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries);
+
+        $this->assertSame([['bob']], $this->values($rows, ['customerId']));
+        $this->assertSame(1, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
+    }
+
+    public function testDistinctReadWithoutIdsOrdersAndPagesTheMergedValues(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'cy', 'total' => 30], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'delete', $this->order(20), [], self::ORDERS_INTERNAL_ID);
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), [
+            Query::distinct(),
+            Query::select(['total']),
+            Query::orderDesc('total'),
+            Query::limit(2),
+            Query::offset(1),
+        ]);
+
+        $this->assertSame([[15], [10]], $this->values($rows, ['total']));
+    }
+
     /**
      * @return list<Query>
      */
@@ -259,6 +316,19 @@ final class TransactionStateTest extends TestCase
     {
         return \array_values(\array_map(
             static fn (Document $row): array => [$row->getId(), $row->getAttribute('name'), $row->getAttribute('ord.total')],
+            $rows,
+        ));
+    }
+
+    /**
+     * @param array<Document> $rows
+     * @param list<string> $attributes
+     * @return list<list<mixed>>
+     */
+    private function values(array $rows, array $attributes): array
+    {
+        return \array_values(\array_map(
+            static fn (Document $row): array => \array_map($row->getAttribute(...), $attributes),
             $rows,
         ));
     }
