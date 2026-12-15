@@ -136,8 +136,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
                 .await
                 .map_err(|error| staging::refused(error, api, &collection_id))?;
         }
-        // The operation names the ID as given, `unique()` included.
-        let log = staging::log(&parents, &transaction, Some(&document_id), "create", document.array_copy());
+        let log = staging::log(&parents, &transaction, Some(&id), "create", document.array_copy());
         staging::stage(context, &db, transaction_id, vec![log], max).await?;
         let answer = staging::answer(api, &id, &collection_id, &database_id, &[document.as_array()]);
         let mut response = model::document(context, api, answer)?;

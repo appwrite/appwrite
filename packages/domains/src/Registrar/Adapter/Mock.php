@@ -55,6 +55,13 @@ class Mock extends Adapter
     protected array $unverifiedContacts = [];
 
     /**
+     * WHOIS privacy of the domains it was changed for
+     *
+     * @var array<string, bool>
+     */
+    protected array $privacy = [];
+
+    /**
      * Supported TLDs
      */
     protected array $supportedTlds = [
@@ -227,6 +234,7 @@ class Mock extends Adapter
                 'ns1.example.com',
                 'ns2.example.com',
             ],
+            privacy: $this->privacy[$domain] ?? true,
         );
     }
 
@@ -317,8 +325,12 @@ class Mock extends Adapter
             throw new DomainsException("Domain {$domain} not found in mock registry", self::RESPONSE_CODE_NOT_FOUND);
         }
 
-        if ($details->autoRenew === null) {
-            throw new DomainsException('Details must include autoRenew', 400);
+        if ($details->autoRenew === null && $details->privacy === null) {
+            throw new DomainsException('Details must include autoRenew or privacy', 400);
+        }
+
+        if ($details->privacy !== null) {
+            $this->privacy[$domain] = $details->privacy;
         }
 
         return true;
@@ -367,6 +379,7 @@ class Mock extends Adapter
         $this->purchasedDomains = [];
         $this->transferredDomains = [];
         $this->unverifiedContacts = [];
+        $this->privacy = [];
     }
 
     /**

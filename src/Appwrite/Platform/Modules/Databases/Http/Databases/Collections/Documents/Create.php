@@ -360,7 +360,7 @@ class Create extends Action
                 'databaseInternalId' => $database->getSequence(),
                 'collectionInternalId' => $collection->getSequence(),
                 'transactionInternalId' => $transaction->getSequence(),
-                'documentId' => $isBulk ? null : $documentId,
+                'documentId' => $isBulk ? null : $documents[0]->getId(),
                 'action' => $isBulk ? 'bulkCreate' : 'create',
                 'data' => $isBulk ? $documents : $documents[0],
             ]);

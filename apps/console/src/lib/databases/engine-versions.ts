@@ -4,6 +4,7 @@
  */
 export const POSTGRES_ENGINE_VERSIONS = ['17', '18', '19'] as const
 export const MYSQL_ENGINE_VERSIONS = ['8.0', '8.4'] as const
+export const MONGO_ENGINE_VERSIONS = ['7.0', '8.0'] as const
 
 /** Compare dotted numeric versions (`18`, `8.4`, `18.1`). */
 export function compareEngineVersions(a: string, b: string): number {

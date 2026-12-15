@@ -60,6 +60,7 @@ for (const path of [
     ...files.filter(path => path.startsWith('tests/e2e/dry-run/')),
     'bin/verify',
     'tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php',
+    'tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php',
     'tests/e2e/Services/Databases/test_atomic_counters.py',
     'src/Appwrite/Databases/TransactionState.php',
 ]) {

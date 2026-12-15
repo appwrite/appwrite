@@ -157,6 +157,124 @@ async fn bulk_and_staged_writes_are_left_to_php() {
     remove_databases("create-bulk");
 }
 
+/// Exercise the real fallback transport. Repeat with the loop marker to observe the reason
+/// Rust would otherwise strip and ensure a request that cannot be forwarded stays refused.
+#[utopia_async::test]
+async fn excluded_writes_reach_php_before_effects() {
+    use appwrite_core::platform::DefaultHooks;
+    use std::sync::{Arc, Mutex};
+
+    let test = "write-fallback";
+    let pools = support::pools(test).await;
+    support::seed(&pools).await;
+    let commands = support::Commands::default();
+    let redis = support::fake_redis(commands.clone());
+    let cache = Arc::new(support::CountingCache::default());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let php = support::fake_php(sent.clone());
+    let platform =
+        support::platform_configured(&pools, cache.clone(), redis, None, "cloud", Arc::new(DefaultHooks), |config| {
+            config.fallback = Some(php);
+            config.abuse = true;
+        })
+        .await
+        .module(&appwrite_databases::Databases);
+    let files =
+        || ["console", "database_db_main"].map(|name| std::fs::read(support::database_file(test, name)).unwrap());
+    let before = files();
+    let key = write_key();
+    let operator = json!({"method":"increment","values":[8]});
+    let grant = json!({"permissions": ["read(\"any\")", "update(\"any\")"]});
+    for (base, id, plural, singular, field) in
+        [(BOOKS, "b1", "documents", "documentId", "title"), (PEOPLE, "r1", "rows", "rowId", "name")]
+    {
+        let item = format!("{base}/{id}");
+        let create = json!({singular:"new","data":{field:"New"}});
+        let update = json!({"data":{field:"Changed"}});
+        let mut mixed = create.clone();
+        mixed[plural] = json!([]);
+        let mut cases = vec![
+            ("PATCH", item.clone(), json!({"data":{"pages":operator.to_string()}}), "operator"),
+            ("PATCH", item.clone(), json!({"data":{"pages":operator}}), "operator"),
+            ("PATCH", item.clone(), json!({"data":{"nested":[{"pages":operator}]}}), "operator"),
+            ("POST", base.to_owned(), json!({plural:[{"$id":"new",field:"New"}]}), "bulk"),
+            ("POST", base.to_owned(), mixed, "bulk"),
+            ("PATCH", item.clone(), json!({plural:[], "data":{field:"Changed"}}), "bulk"),
+            ("PATCH", item.clone(), json!({"data":[{field:"Changed"}]}), "writeShape"),
+            ("POST", base.to_owned(), json!({singular:"new","data":false}), "writeShape"),
+            ("POST", base.to_owned(), json!({"data":{field:"New"}}), "writeShape"),
+            ("PATCH", item.clone(), json!({}), "writeShape"),
+            ("PUT", item.clone(), update.clone(), "writeShape"),
+            ("PATCH", item.clone(), json!({"data":update["data"].to_string()}), "writeShape"),
+            ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "permissions":{}}), "writeShape"),
+            ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "queries":[]}), "writeShape"),
+            ("DELETE", item.clone(), json!([{"id":id}]), "writeShape"),
+            ("DELETE", item.clone(), Json::Null, "writeShape"),
+            ("POST", base.to_owned(), json!({plural:null}), "bulk"),
+            (
+                "PATCH",
+                format!("{item}?transactionId=tx"),
+                json!({"data":{field:"Changed"},"transactionId":null}),
+                "transaction",
+            ),
+        ];
+        for (method, path, mut body) in [
+            ("POST", base.to_owned(), create),
+            ("PATCH", item.clone(), update.clone()),
+            ("PUT", item.clone(), update),
+            ("DELETE", item.clone(), json!({})),
+            ("PATCH", format!("{item}/pages/increment"), json!({"value":1})),
+            ("PATCH", format!("{item}/pages/decrement"), json!({"value":1})),
+        ] {
+            cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
+            body["transactionId"] = json!("tx");
+            cases.push((method, path, body, "transaction"));
+        }
+        if base == BOOKS {
+            cases.push(("PATCH", format!("{NOTES}/n2?transactionId=tx"), grant.clone(), "transaction"));
+        }
+        for (method, target, body, reason) in cases {
+            let headers = [("x-appwrite-key", key.as_str())];
+            let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
+            assert_eq!(answer.body, json!({"php":true}), "{method} {target} {body}: {}", answer.raw);
+            let request = sent.lock().unwrap().pop().unwrap();
+            assert!(request.starts_with(&format!("{method} {target} HTTP/1.1\r\n")));
+            assert!(request.ends_with(&format!("\r\n\r\n{body}")));
+            let marked = [headers[0], ("x-appwrite-fallback", "1")];
+            let refusal = send_json(&platform, method, &target, &marked, Some(&body)).await;
+            assert_eq!(refusal.headers["x-appwrite-unported-reason"], reason, "{method} {target} {body}");
+            assert!(sent.lock().unwrap().is_empty());
+        }
+    }
+    // A plain-text empty object must reach PHP before the default increment can run.
+    let headers = [("x-appwrite-key", key.as_str())];
+    let increment = format!("{BOOKS}/b1/pages/increment");
+    let answer = support::send_raw(&platform, "PATCH", &increment, &headers, "text/plain", b"{}").await;
+    assert_eq!(answer.body, json!({"php":true}), "{}", answer.raw);
+    let request = sent.lock().unwrap().pop().unwrap();
+    assert!(request.starts_with(&format!("PATCH {increment} HTTP/1.1\r\n")));
+    assert!(request.ends_with("\r\n\r\n{}"));
+    settle().await;
+    assert!(files() == before, "SQLite changed");
+    assert_eq!(support::effects(&commands), Vec::<String>::new());
+    assert!(cache.take_purged().is_empty());
+
+    // A single write stays here and exercises the same recorders.
+    let create = json!({"rowId":"r2", "data":{"name":"Grace"}});
+    let created = send_json(&platform, "POST", PEOPLE, &headers, Some(&create)).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let answer = send_json(&platform, "PATCH", &format!("{NOTES}/n2"), &headers, Some(&grant)).await;
+    assert_eq!(answer.body["$id"], "n2", "{}", answer.raw);
+    settle().await;
+    assert!(sent.lock().unwrap().is_empty());
+    assert!(files() != before);
+    let effects = support::effects(&commands);
+    assert!(effects.iter().any(|c| c.starts_with("PUBLISH ")));
+    assert!(effects.iter().any(|c| c.ends_with("v1-stats-usage")));
+    assert!(cache.take_purged().iter().any(|k| k.ends_with(":collection:notes")));
+    remove_databases(test);
+}
+
 /// `testUpdateDocument`: the attributes given change, the rest stay; the event, its mirrored
 /// table events and realtime channels go out.
 #[utopia_async::test]
