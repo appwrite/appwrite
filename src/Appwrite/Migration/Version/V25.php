@@ -167,6 +167,11 @@ class V25 extends Migration
                         } catch (Throwable $th) {
                             Console::warning("Failed to create attribute \"fingerprints\" in collection {$id}: {$th->getMessage()}");
                         }
+                        try {
+                            $this->createAttributeFromCollection($this->dbForProject, $id, 'integrity');
+                        } catch (Throwable $th) {
+                            Console::warning("Failed to create attribute \"integrity\" in collection {$id}: {$th->getMessage()}");
+                        }
                     }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
