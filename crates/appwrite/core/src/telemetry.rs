@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use utopia_cache::redis::{self, aio::ConnectionManager};
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
@@ -688,6 +689,76 @@ impl Drop for RuntimeDelay {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+/// How often [`CacheConnections`] times the connections.
+const CACHE_PING_INTERVAL: Duration = Duration::from_secs(10);
+
+/// `cache.connection.ping` buckets, in seconds: fine around a fast network's round trip.
+const CACHE_PING_BUCKETS: [f64; 12] =
+    [0.0001, 0.00025, 0.0005, 0.00075, 0.001, 0.0015, 0.002, 0.003, 0.005, 0.01, 0.05, 0.25];
+
+/// Times the cache's connection against a second one: every [`CACHE_PING_INTERVAL`] a `PING` goes
+/// out on both at once, as the `cache.connection.ping` histogram (seconds) by `connection`:
+/// `serving` (the one the cache's commands use, the first when there are several) or `spare`,
+/// which carries nothing else. One slow and the other not is that connection; both slow is the
+/// process, its network or the server. A `PING` that fails is not recorded. Dropping it stops the
+/// measurement and closes the spare.
+pub struct CacheConnections {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl CacheConnections {
+    /// Starts timing `serving` against a connection of `client`'s, opened in the background: a
+    /// server that refuses it fails nothing, and is asked again at the next measurement.
+    pub fn start(telemetry: &dyn Telemetry, serving: ConnectionManager, client: redis::Client) -> Self {
+        Self::every(CACHE_PING_INTERVAL, telemetry, serving, client)
+    }
+
+    pub(crate) fn every(
+        interval: Duration,
+        telemetry: &dyn Telemetry,
+        serving: ConnectionManager,
+        client: redis::Client,
+    ) -> Self {
+        let pings = telemetry.histogram(
+            "cache.connection.ping",
+            Some("s"),
+            Some("How long a PING took on the cache's connection and on a spare one"),
+            Some(&CACHE_PING_BUCKETS),
+        );
+        let task = utopia_async::spawn(async move {
+            let mut spare = None;
+            loop {
+                utopia_async::sleep(interval).await;
+                if spare.is_none() {
+                    spare = ConnectionManager::new(client.clone()).await.ok();
+                }
+                let (on_serving, on_spare) =
+                    futures_util::future::join(ping(Some(&serving)), ping(spare.as_ref())).await;
+                for (connection, took) in [("serving", on_serving), ("spare", on_spare)] {
+                    if let Some(took) = took {
+                        pings.record(took.as_secs_f64(), &[("connection", connection.into())]);
+                    }
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for CacheConnections {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// How long a `PING` took on `connection`; `None` when it failed, or without one.
+async fn ping(connection: Option<&ConnectionManager>) -> Option<Duration> {
+    let mut connection = connection?.clone();
+    let start = std::time::Instant::now();
+    redis::cmd("PING").query_async::<redis::Value>(&mut connection).await.ok()?;
+    Some(start.elapsed())
 }
 
 fn millis(duration: Duration) -> u64 {
