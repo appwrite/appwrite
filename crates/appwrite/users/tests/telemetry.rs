@@ -436,6 +436,44 @@ async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
     remove_databases("form-password");
 }
 
+/// A deployment owns the request even when its path matches a retired API route.
+#[utopia_async::test]
+async fn a_custom_domain_receives_invalid_form_text_despite_api_retirement() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("form-domain", &*telemetry).await;
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let db = databases.platform(Databases::unchecked()).unwrap();
+    let attributes = vec![Attribute::string("domain", 256), Attribute::string("type", 64)];
+    let rules = Collection::create("rules", "rules", attributes, vec![], None, false, Default::default()).unwrap();
+    db.create_collection(rules).await.unwrap();
+    let mut rule = Document::default();
+    rule.put("domain", Value::from("site.example"));
+    rule.put("type", Value::from("deployment"));
+    db.create_document("rules", rule).await.unwrap();
+
+    let (php, received) = fake_php();
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.rules_md5 = false;
+        config.fallback = Some(php);
+        config.fallback_retired = vec!["POST /v1/users".to_owned()];
+    })
+    .await;
+    let mut service = api.into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [("host", "site.example"), ("content-type", "application/x-www-form-urlencoded")];
+    let body = b"field=%FF";
+    let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
+    let answer = service.call(request).await.unwrap();
+    assert_eq!(answer.status().as_u16(), 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), body);
+    let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+    assert!(points.iter().any(|point| {
+        point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some("domainDeployment"))
+    }));
+    remove_databases("form-domain");
+}
+
 /// A request PHP serves in Rust's place (`_APP_RUST_FALLBACK_ENDPOINT`) is recorded with PHP's
 /// status and size, under the route Rust matched.
 #[utopia_async::test]

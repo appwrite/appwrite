@@ -232,7 +232,7 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
-    if !unmatched && request.has_invalid_form_encoding() {
+    if !route.has_group(Group::Api) && request.has_invalid_form_encoding() {
         return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
     }
     let mut context = Context::new(state.clone(), request, route, params);
@@ -249,7 +249,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
                 if let Some(check) = context.route.labels.before_auth {
                     check(&mut context)?;
                 }
-                authenticate(&mut context).await?;
+                authenticate(&mut context, !unmatched).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
                 resources::project::resolve_alone(&mut context).await;
@@ -317,7 +317,7 @@ fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`
 /// I6), in PHP's order: each resource is resolved where a hook first
 /// injects it.
-pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
+pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result<()> {
     let state = context.state.clone();
     let platform_db = context.platform_db()?;
 
@@ -347,6 +347,15 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     let host = host?;
     if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
         return Err(unported::refuse(context, reason));
+    }
+    // A site or function owns its body even when the matching API route's fallback is retired.
+    // Leave unmatched writes to the wildcard, which never forwards them as API requests.
+    if matched && context.request.has_invalid_form_encoding() {
+        unported::decline(context, unported::InvalidFormEncoding);
+        return Err(crate::Error::with_message(
+            crate::ErrorType::GeneralBadRequest,
+            unported::InvalidFormEncoding.message(),
+        ));
     }
     let supplied_project = supplied_project?;
     let rule = rule?;
