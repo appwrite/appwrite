@@ -23,7 +23,7 @@ Appwrite Functions have two kinds of logs. [Execution logs](/docs/products/funct
 | What they hold | `context.log()` and `context.error()` output of one execution | Everything the deployment writes to stdout and stderr, across executions |
 | How to read them | One execution at a time | Newest first, with levels, filters, search, and live tail |
 
-Use execution logs to see what happened in one request. Use runtime logs to follow a deployment over time, find the first error after a release, or see output written outside an execution, such as code that runs while your function starts.
+Use execution logs to see what happened in one request. Use runtime logs to follow a deployment over time, find the first error after a release, or read output from logging libraries that write straight to stdout.
 
 # Read a function's logs {% #read %}
 

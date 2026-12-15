@@ -12,7 +12,7 @@ faqs:
   - question: "What are runtime logs in Appwrite?"
     answer: "Runtime logs are the lines your Appwrite Functions, Sites, and dedicated databases write to stdout and stderr. Appwrite keeps them for each deployment of a function or site, and for each database. You can read them in the **Logs** tab of a function or site, on the project **Logs** page under **Observe**, or with the API. See [runtime logs](/docs/products/functions/logs)."
   - question: "How are runtime logs different from execution logs?"
-    answer: "Execution logs belong to one execution and hold the `context.log()` and `context.error()` output of that run. Runtime logs belong to a deployment and hold everything it writes to stdout and stderr across all executions, including output from logging libraries and from code that runs while the function starts. On December 23, 2026, executions stop storing output, so runtime logs become the place to read it. See [runtime logs and execution logs](/docs/products/functions/logs#execution-logs)."
+    answer: "Execution logs belong to one execution and hold the `context.log()` and `context.error()` output of that run. Runtime logs belong to a deployment and hold everything it writes to stdout and stderr across all executions, including output from logging libraries that write straight to stdout. On December 23, 2026, executions stop storing output, so runtime logs become the place to read it. See [runtime logs and execution logs](/docs/products/functions/logs#execution-logs)."
   - question: "What happens to execution logs and site request logs?"
     answer: "On December 23, 2026, function executions stop storing their `context.log()` and `context.error()` output, and site requests stop storing their `console` output. Executions and requests keep their other details, such as status and duration. Read your code's output in runtime logs from then on, and switch any code that reads the `logs` or `errors` field of an execution to the [Logs API](/docs/products/functions/logs#api)."
   - question: "How long does Appwrite keep runtime logs?"
@@ -27,7 +27,7 @@ faqs:
 
 When a function fails in production, the first thing you want to see is what it printed. Until now, Appwrite Cloud showed you that output one execution at a time. You opened the **Executions** tab, picked an execution, and read its logs.
 
-That made simple questions slow to answer. Finding the first error after a deploy meant opening executions one by one. Output written outside an execution, such as code that runs while the runtime starts, had nowhere to show up at all.
+That made simple questions slow to answer. Finding the first error after a deploy meant opening executions one by one. Output from logging libraries that write straight to stdout never showed up at all.
 
 Sites and databases had the same gap. Request logs recorded each request a site served, but there was no single list of what your SSR code printed over time. For dedicated databases, the Console didn't show what the engine wrote, so you learned about a crash or a failed login attempt only from its effect on your app.
 
@@ -57,13 +57,13 @@ On sites, request logs move to a new **Requests** tab, and the **Logs** tab now 
 
 # Runtime logs replace execution and request output
 
-Until now, your code's output was stored with each request. A function execution kept the `context.log()` and `context.error()` lines of that run, and a site request kept the `console.log()` and `console.error()` lines written while it rendered. Runtime logs collect that output per deployment instead, along with lines no single request owns:
+Until now, your code's output was stored with each request. A function execution kept the `context.log()` and `context.error()` lines of that run, and a site request kept the `console.log()` and `console.error()` lines written while it rendered. Runtime logs collect that output per deployment instead:
 
 | | Execution and request output | Runtime logs |
 | --- | --- | --- |
 | Scope | One execution or request | One deployment, across every request |
 | Content | `context.log()`, `context.error()`, and `console` output | Everything written to stdout and stderr |
-| Output outside a request | Not captured | Captured |
+| Logging libraries that write to stdout | Not captured | Captured |
 | Where | **Executions** and **Requests** tabs | **Logs** tab and the project **Logs** page |
 
 Runtime logs also capture output that execution logs never showed. Loggers such as pino write straight to stdout instead of going through `context.log()`, so their lines didn't appear in an execution's logs. They appear in runtime logs.
