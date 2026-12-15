@@ -67,6 +67,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3288,6 +3295,7 @@ name = "worker-functions"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "appwrite-runtimes",
  "base64",
  "getrandom 0.3.4",
  "hex",

@@ -381,15 +381,29 @@ impl Job {
         self.usage().await;
     }
 
+    fn publish_failure(&self, queue: &str, error: &str) {
+        if self.route.name == "createExecution" {
+            let id = self.params.iter().find(|(k, _)| k == "executionId").map(|(_, v)| v.as_str());
+            tracing::error!(execution_id = id, queue, "execution shutdown publish failed");
+            let step = if queue == self.state.config.queue_usage { "usage" } else { "event" };
+            self.state
+                .telemetry
+                .counter("functions.execution.publish.failures", None, None)
+                .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+        } else {
+            tracing::warn!(error, queue, "queue publish failed");
+        }
+    }
+
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
-            tracing::warn!(error = %e, queue, "queue publish failed");
+            self.publish_failure(queue, &e);
         }
     }
 
     async fn publish_value(&self, queue: &str, payload: Value) {
         if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
-            tracing::warn!(error = %e, queue, "queue publish failed");
+            self.publish_failure(queue, &e);
         }
     }
 }

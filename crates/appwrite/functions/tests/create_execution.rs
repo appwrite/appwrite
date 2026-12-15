@@ -1,0 +1,510 @@
+//! Gate A. Real platform and SQLite, no executor, queue or ClickHouse.
+mod support;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+use appwrite_core::auth::jwt;
+use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
+use appwrite_core::shadow::Shadow;
+use serde_json::{Value, json};
+use support::{
+    ADA, Commands, OPENSSL_KEY, all_rows, bearer, document, fake_redis, key, platform_with, pools, remove_databases,
+    seed, send_body, strings,
+};
+use utopia_telemetry::NoTelemetry;
+
+#[derive(Default)]
+struct Count(AtomicUsize);
+impl Hooks for Count {
+    fn usage_resource_path(&self) -> bool {
+        true
+    }
+    fn init<'a>(&'a self, _: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+async fn dry(api: &Platform, id: &str, headers: &[(&str, &str)], form: Value) -> Value {
+    let mut all = vec![
+        ("content-type", "application/json"),
+        ("x-appwrite-shadow", "1"),
+        ("x-appwrite-shadow-key", "test"),
+        ("x-appwrite-shadow-effects", "1"),
+    ];
+    all.extend_from_slice(headers);
+    let response =
+        send_body(api, "POST", &format!("/v1/functions/{id}/executions"), &all, form.to_string().into()).await;
+    assert_eq!(response.status, 200, "{}", response.kind());
+    assert!(
+        response.body["effects"]["database"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|w| w["collection"] == "users" && w["op"] == "update" && w["document"]["accessedAt"].is_string())
+    );
+    response.body
+}
+
+#[utopia_async::test]
+async fn immediate_only() {
+    let pools = pools("admission").await;
+    let seeded = seed(&pools).await;
+    let count = Arc::new(Count::default());
+    let shadow = Arc::new(Shadow::new("test"));
+    let api = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        Some(shadow.clone()),
+        count.clone(),
+        Arc::new(NoTelemetry),
+    )
+    .await;
+    for form in [
+        json!({}),
+        json!({"async":false}),
+        json!({"async":"false"}),
+        json!({"async":0}),
+        json!({"async":"TRUE"}),
+        json!({"async":true,"scheduledAt":"2099-01-01T00:00:00Z"}),
+        json!({"async":1,"scheduledAt":""}),
+        json!({"async":[]}),
+    ] {
+        let reply = dry(&api, "fn1", &[("x-appwrite-key", "invalid")], form).await;
+        assert_eq!(reply["status"], 405);
+        assert_eq!(reply["effects"]["queues"], json!([]));
+    }
+    for (kind, suffix, body) in [
+        ("application/json", "", r#"{"async":true,"scheduledAt":"#),
+        ("application/json", "?async=false", r#"{"async":true}"#),
+        ("application/json", "?scheduledAt=x", r#"{"async":true}"#),
+        ("multipart/form-data", "", "async=true"),
+    ] {
+        let reply = send_body(
+            &api,
+            "POST",
+            &format!("/v1/functions/fn1/executions{suffix}"),
+            &[
+                ("content-type", kind),
+                ("x-appwrite-shadow", "1"),
+                ("x-appwrite-shadow-key", "test"),
+                ("x-appwrite-key", "bad"),
+            ],
+            body.into(),
+        )
+        .await;
+        assert_eq!(reply.status, 405);
+        assert_eq!(reply.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
+    }
+    assert_eq!(count.0.load(Ordering::Relaxed), 0);
+    for (flag, headers, body) in [
+        (json!(true), json!({}), ""),
+        (json!("true"), json!([]), "0"),
+        (json!(1), json!({"custom":"ok"}), "π"),
+        (json!("1"), json!(r#"{"custom":"ok"}"#), "value"),
+    ] {
+        let reply = dry(&api, "fn1", &[], json!({"async":flag,"headers":headers,"body":body})).await;
+        assert_eq!(reply["status"], 202, "{}", reply["body"]["type"]);
+        let job = &reply["effects"]["queues"][0]["payload"];
+        assert_eq!(job["body"], body);
+        assert_eq!(job["method"], "POST");
+        assert_eq!(job["path"], "/");
+        assert_eq!(job["user"], json!([]));
+        assert_eq!(job["execution"]["$permissions"], json!([]));
+        assert_eq!(reply["effects"]["pubsub"], json!([]));
+    }
+    assert_eq!(count.0.load(Ordering::Relaxed), 4);
+    for headers in [
+        json!({"X-AppWrite-Key":"no"}),
+        json!({"a":"\r"}),
+        json!({"bad-":"a"}),
+        json!({"a":[]}),
+        json!({"a":"x".repeat(16383)}),
+        json!({"a":{}}),
+        json!({"0":"x"}),
+    ] {
+        let reply = dry(&api, "missing", &[], json!({"async":true,"headers":headers})).await;
+        assert_eq!(reply["body"]["type"], "general_argument_invalid");
+    }
+    let db = &seeded.project;
+    for (id, runtime, deployment, ready) in [
+        ("runtime", "none", "missing", false),
+        ("absent", "node-22", "missing", false),
+        ("foreign", "node-22", "d1", true),
+        ("building", "node-22", "building", false),
+        ("denied", "node-22", "denied", true),
+    ] {
+        db.create_document(
+            "functions",
+            document(
+                id,
+                &[],
+                &[
+                    ("enabled", true.into()),
+                    ("runtime", runtime.into()),
+                    ("deploymentId", deployment.into()),
+                    ("execute", strings(&["user:another"])),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        if id == deployment {
+            db.create_document(
+                "deployments",
+                document(
+                    id,
+                    &[],
+                    &[("resourceId", id.into()), ("status", if ready { "ready" } else { "building" }.into())],
+                ),
+            )
+            .await
+            .unwrap();
+        }
+    }
+    for (id, kind) in [
+        ("missing", "function_not_found"),
+        ("fn2", "function_not_found"),
+        ("runtime", "function_runtime_unsupported"),
+        ("absent", "deployment_not_found"),
+        ("foreign", "deployment_not_found"),
+        ("building", "build_not_ready"),
+        ("denied", "user_unauthorized"),
+    ] {
+        for headers in [&[][..], &[ADA][..]] {
+            let reply = dry(&api, id, headers, json!({"async":true})).await;
+            assert_eq!(reply["body"]["type"], kind, "{id}");
+            assert!(reply["effects"]["queues"].as_array().unwrap().iter().all(|q| q["queue"] == "v1-stats-usage"));
+        }
+    }
+    let key = key(&["execution.write"]);
+    let reply = dry(&api, "fn2", &[("x-appwrite-key", &key)], json!({"async":true})).await;
+    assert_eq!(reply["body"]["type"], "deployment_not_found");
+    assert_eq!(shadow.blocked_total(), 0);
+    remove_databases("admission");
+}
+
+#[utopia_async::test]
+async fn job_snapshot_and_caller() {
+    let pools = pools("job").await;
+    let seeded = seed(&pools).await;
+    seeded
+        .project
+        .create_document(
+            "variables",
+            document(
+                "project",
+                &[],
+                &[("resourceType", "project".into()), ("key", "GREETING".into()), ("value", "project".into())],
+            ),
+        )
+        .await
+        .unwrap();
+    let before = all_rows(&seeded.platform, &seeded.project).await;
+    let shadow = Arc::new(Shadow::new("test"));
+    let api = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        Some(shadow.clone()),
+        Arc::new(Count::default()),
+        Arc::new(NoTelemetry),
+    )
+    .await;
+    let token = bearer("u1", "s1");
+    let key = key(&["executions.write"]);
+    for caller in [ADA, ("x-appwrite-jwt", &token), ("x-appwrite-key", &key)] {
+        let start = php_std::datetime::time();
+        let reply = dry(
+            &api,
+            "fn1",
+            &[caller],
+            json!({"async":true,"method":"PATCH","path":"/test?q=x",
+            "headers":{"Content-Type":"text/plain","X-Test":"private","agent":false,"empty":null},"body":"0"}),
+        )
+        .await;
+        assert_eq!(reply["status"], 202, "{}", reply["body"]["type"]);
+        let queue = &reply["effects"]["queues"];
+        assert_eq!(queue[0]["queue"], "v1-functions");
+        assert_eq!(queue[1]["queue"], "v1-executions");
+        let job = &queue[0]["payload"];
+        assert_eq!(job["type"], "http");
+        assert_eq!(job["function"]["vars"].as_array().unwrap().len(), 2);
+        assert_eq!(job["function"]["varsProject"][0]["value"], "project");
+        assert_eq!(job["deployment"]["entrypoint"], "index.js");
+        assert_eq!(job["deployment"]["providerCommitHash"], "");
+        assert_eq!(job["deployment"].as_object().unwrap().len(), 20);
+        assert_eq!(job["project"]["$id"], "p1");
+        assert_eq!(job["project"]["readPermissions"], json!(["any"]));
+        assert_eq!(job["headers"]["X-Test"], "private");
+        assert_eq!(job["headers"]["x-appwrite-trigger"], "http");
+        let ephemeral = job["headers"]["x-appwrite-key"].as_str().unwrap().strip_prefix("ephemeral_").unwrap();
+        let claims = jwt::decode(OPENSSL_KEY, ephemeral, 90).unwrap();
+        let expires = start + 90..=php_std::datetime::time() + 90;
+        assert!(expires.contains(&claims["exp"].as_i64().unwrap()));
+        assert_eq!(claims["purpose"], "key");
+        assert_eq!(claims["projectSequence"], job["project"]["$sequence"]);
+        assert_eq!(claims["scopes"], json!(["users.read"]));
+        let snapshot = &queue[1]["payload"];
+        assert_eq!(snapshot["execution"], job["execution"]);
+        assert_eq!(snapshot["project"], job["project"]);
+        let execution = &job["execution"];
+        assert_eq!(execution["$id"], reply["body"]["$id"]);
+        assert_eq!(execution["$id"], job["headers"]["x-appwrite-execution-id"]);
+        assert_eq!(execution["status"], "waiting");
+        assert_eq!(execution["requestHeaders"].as_array().unwrap().len(), 3);
+        assert_eq!(execution["requestMethod"], "PATCH");
+        assert_eq!(execution["requestPath"], "/test?q=x");
+        assert!(!snapshot.to_string().contains("private"));
+        assert!(!reply["body"].to_string().contains("private"));
+        if caller.0 == "x-appwrite-key" {
+            let fixture: Value =
+                serde_json::from_str(include_str!("../../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+            assert_eq!(normalized(job), fixture);
+            assert_eq!(execution["$permissions"], json!([]));
+            assert_eq!(job["jwt"], "");
+        } else {
+            assert_eq!(execution["$permissions"], json!(["read(\"user:u1\")"]));
+            assert_eq!(job["user"]["$id"], "u1");
+            assert_eq!(reply["effects"]["pubsub"][0]["channel"], "realtime");
+            if caller == ADA {
+                let claims = jwt::decode(OPENSSL_KEY, job["jwt"].as_str().unwrap(), 90).unwrap();
+                assert!(expires.contains(&claims["exp"].as_i64().unwrap()));
+                assert_eq!(claims["sessionId"], "s1");
+                assert_eq!(claims["userId"], "u1");
+                assert_eq!(claims["projectId"], "p1");
+            } else {
+                assert!(job["jwt"] == token);
+            }
+        }
+        let metrics = queue[2]["payload"]["metrics"].as_array().unwrap();
+        assert_eq!(metrics.len(), 3);
+        assert!(metrics.iter().all(|m| m["key"].as_str().unwrap().starts_with("network.")
+            && m["region"] == api.state().config.region
+            && m["resourcePath"] == "function/fn1"
+            && m["status"] == 202));
+    }
+    assert_eq!(all_rows(&seeded.platform, &seeded.project).await, before);
+    assert_eq!(shadow.blocked_total(), 0);
+    remove_databases("job");
+}
+
+struct Failure {
+    at: &'static str,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+impl appwrite_core::queue::Broker for Failure {
+    fn publish<'a>(&'a self, queue: &'a str, _: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+        self.calls.lock().unwrap().push(queue.to_owned());
+        Box::pin(async move { if queue == self.at { Err("no acknowledgement".into()) } else { Ok(()) } })
+    }
+}
+struct Failing(Arc<Failure>);
+impl Hooks for Failing {
+    fn broker<'a>(
+        &'a self,
+        _: &'a appwrite_core::config::Config,
+    ) -> BoxFuture<'a, Result<Option<Arc<dyn appwrite_core::queue::Broker>>, appwrite_core::platform::BootError>> {
+        Box::pin(async move { Ok(Some(self.0.clone() as Arc<dyn appwrite_core::queue::Broker>)) })
+    }
+}
+
+#[utopia_async::test]
+async fn no_retry_or_decline_once_publish_starts() {
+    let pools = pools("uncertain").await;
+    seed(&pools).await;
+    for (at, status) in [("v1-functions", 500), ("v1-executions", 202), ("v1-stats-usage", 202)] {
+        let recorder = Arc::new(Failure { at, calls: Default::default() });
+        let api = platform_with(
+            &pools,
+            None,
+            fake_redis(Commands::default()),
+            None,
+            Arc::new(Failing(recorder.clone())),
+            Arc::new(NoTelemetry),
+        )
+        .await;
+        let reply = send_body(
+            &api,
+            "POST",
+            "/v1/functions/fn1/executions",
+            &[("content-type", "application/json")],
+            r#"{"async":true}"#.into(),
+        )
+        .await;
+        assert_eq!(reply.status, status, "{}", reply.kind());
+        assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+        let calls = recorder.calls.lock().unwrap();
+        assert_eq!(calls.iter().filter(|q| *q == "v1-functions").count(), 1);
+        if status == 500 {
+            assert_eq!(calls.as_slice(), ["v1-functions"]);
+        } else {
+            assert_eq!(calls[..2], ["v1-functions", "v1-executions"]);
+        }
+    }
+    remove_databases("uncertain");
+}
+
+#[utopia_async::test]
+async fn subscribers_get_only_the_rendered_execution() {
+    let pools = pools("subscribers").await;
+    let seeded = seed(&pools).await;
+    let events = strings(&["functions.*.executions.*.create"]);
+    seeded
+        .project
+        .create_document("functions", document("listener", &[], &[("events", events.clone())]))
+        .await
+        .unwrap();
+    let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
+    seeded
+        .platform
+        .create_document(
+            "webhooks",
+            document(
+                "hook",
+                &[],
+                &[
+                    ("projectInternalId", project.sequence().unwrap().clone()),
+                    ("enabled", true.into()),
+                    ("events", events),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+    let api = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        Some(Arc::new(Shadow::new("test"))),
+        Arc::new(Count::default()),
+        Arc::new(NoTelemetry),
+    )
+    .await;
+    let reply = dry(&api, "fn1", &[ADA], json!({"async":true,"body":"private"})).await;
+    let realtime = &reply["effects"]["pubsub"][0]["message"];
+    assert_eq!(realtime["roles"], json!(["user:u1"]));
+    let channels = realtime["data"]["channels"].as_array().unwrap();
+    assert!(channels.contains(&json!("functions.fn1.create")));
+    assert!(channels.contains(&json!("executions.create")));
+    assert_eq!(realtime["data"]["payload"], reply["body"]);
+    let queues = reply["effects"]["queues"].as_array().unwrap();
+    for queue in ["v1-functions", "v1-webhooks"] {
+        let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
+        assert_eq!(event["payload"]["payload"], reply["body"]);
+        assert_eq!(
+            event["payload"]["events"][0],
+            format!("functions.fn1.executions.{}.create", reply["body"]["$id"].as_str().unwrap())
+        );
+        assert!(!event.to_string().contains("private"));
+    }
+    remove_databases("subscribers");
+}
+
+fn normalized(job: &Value) -> Value {
+    fn dates(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                for (key, field) in map {
+                    if matches!(key.as_str(), "$createdAt" | "$updatedAt") && field.is_string() {
+                        *field = json!("2026-01-01 00:00:00.000");
+                    } else {
+                        dates(field);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(dates),
+            _ => {}
+        }
+    }
+    let mut job = job.clone();
+    dates(&mut job);
+    job["headers"]["x-appwrite-key"] = json!("ephemeral_test");
+    job["headers"]["x-appwrite-execution-id"] = json!("execution");
+    job["execution"]["$id"] = json!("execution");
+    job
+}
+
+#[utopia_async::test]
+async fn admin_and_legacy_formats() {
+    let pools = pools("admin").await;
+    support::seed_with_admin(&pools, true).await;
+    let api = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        Some(Arc::new(Shadow::new("test"))),
+        Arc::new(Count::default()),
+        Arc::new(NoTelemetry),
+    )
+    .await;
+    let admin =
+        [("cookie", "a_session_console=eyJpZCI6ImFkbWluIiwic2VjcmV0Ijoic2VjcmV0In0="), ("x-appwrite-mode", "admin")];
+    let reply = dry(&api, "fn2", &admin, json!({"async":true})).await;
+    assert_eq!(reply["body"]["type"], "deployment_not_found");
+    let reply = dry(&api, "fn1", &admin, json!({"async":true})).await;
+    assert_eq!(reply["status"], 202);
+    assert_eq!(reply["body"]["$permissions"], json!(["read(\"user:admin\")"]));
+    let key = key(&["executions.write"]);
+    for version in ["1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "2.0.0", "2.3.0"] {
+        let reply = dry(
+            &api,
+            "fn1",
+            &[("x-appwrite-key", &key), ("x-appwrite-response-format", version)],
+            json!({"async":true}),
+        )
+        .await;
+        assert_eq!(reply["status"], 202, "{version}");
+        assert_eq!(reply["body"]["status"], "waiting");
+        if version == "1.3.0" {
+            assert_eq!(reply["body"]["functionId"], "fn1");
+            assert_eq!(reply["body"]["statusCode"], 0);
+        }
+    }
+    remove_databases("admin");
+}
+
+#[utopia_async::test]
+async fn replay_and_body_limit() {
+    let pools = pools("replay").await;
+    seed(&pools).await;
+    let api = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        Some(Arc::new(Shadow::new("test"))),
+        Arc::new(Count::default()),
+        Arc::new(NoTelemetry),
+    )
+    .await;
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+    let mut deployment = fixture["deployment"].clone();
+    deployment["$collection"] = json!("deployments");
+    deployment["$permissions"] = json!([]);
+    let mut function = fixture["function"].clone();
+    function["deploymentId"] = json!("synthetic");
+    deployment["$id"] = json!("synthetic");
+    let replay = json!({"state":{"functions":{"fn1":function},"deployments":{"synthetic":deployment}},"ids":["execution"],
+        "contentType":"application/json","body":r#"{"async":true,"body":"0"}"#});
+    let key = key(&["executions.write"]);
+    let headers = [
+        ("content-type", "application/vnd.appwrite.shadow+json"),
+        ("x-appwrite-shadow", "1"),
+        ("x-appwrite-shadow-effects", "1"),
+        ("x-appwrite-shadow-key", "test"),
+        ("x-appwrite-key", &key),
+    ];
+    let response = send_body(&api, "POST", "/v1/functions/fn1/executions", &headers, replay.to_string().into()).await;
+    assert_eq!(response.body["status"], 202, "{}", response.body["body"]["type"]);
+    assert_eq!(response.body["body"]["$id"], "execution");
+    assert_eq!(response.body["body"]["deploymentId"], "synthetic");
+    for (length, status) in [(10485760, 202), (10485761, 400)] {
+        let reply = dry(&api, "fn1", &[], json!({"async":true,"body":"a".repeat(length)})).await;
+        assert_eq!(reply["status"], status);
+    }
+    remove_databases("replay");
+}

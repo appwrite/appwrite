@@ -435,6 +435,31 @@ pub fn database_realtime_target(
     Some(RealtimeTarget { channels: suffixed(channels, action), roles, permissions_changed: false })
 }
 
+/// Messaging/Adapter/Realtime.php, functions.executions. Guests and project keys
+/// have no read permissions on a waiting execution and get no broadcast.
+pub fn execution_realtime_target(event: &str, project: &str, payload: &Value) -> Option<RealtimeTarget> {
+    let parts: Vec<_> = event.split('.').collect();
+    if parts.get(2) != Some(&"executions") {
+        return None;
+    }
+    let id = payload.get("$id")?.as_str()?;
+    let function = payload.get("resourceId").and_then(Value::as_str).unwrap_or_default();
+    let mut document = utopia_database::Document::empty();
+    document.put("$permissions", utopia_database::Value::from_json(payload.get("$permissions")?));
+    let roles = document.permissions_by_type("read").ok()?;
+    if roles.is_empty() {
+        return None;
+    }
+    let channels = vec![
+        "console".into(),
+        format!("projects.{project}"),
+        "executions".into(),
+        format!("executions.{id}"),
+        format!("functions.{function}"),
+    ];
+    Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
+}
+
 /// `fromPayload()`'s action: the event's last segment, or the one before it, when it is one of
 /// `SUPPORTED_ACTIONS`.
 fn suffix_action<'a>(parts: &[&'a str]) -> Option<&'a str> {

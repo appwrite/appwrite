@@ -35,6 +35,10 @@ impl Job {
                     database.document_security,
                 )
             }
+            None if first.starts_with("functions.") => {
+                let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
+                event::execution_realtime_target(first, &self.project.id, &payload)
+            }
             None => event::realtime_target(first, member.as_deref()),
         };
         let Some(target) = target else { return };
@@ -42,7 +46,7 @@ impl Job {
             return;
         };
         if let Err(e) = self.state.publish("realtime", &message).await {
-            tracing::warn!(error = %e, "realtime publish failed");
+            self.publish_failure("realtime", &e.to_string());
         }
     }
 
