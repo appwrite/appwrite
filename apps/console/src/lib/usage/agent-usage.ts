@@ -1,5 +1,5 @@
 import type { DateRange } from 'react-day-picker'
-import { UsageInterval, type Models } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { formatCompactCount } from '@/lib/usage/format-metric'
 import {
@@ -14,7 +14,10 @@ import {
   type UsageChartPoint,
   type UsagePeriodComparisonMode,
 } from '@/lib/usage/usage-events-common'
-import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import {
+  DEFAULT_USAGE_CHART_INTERVAL,
+  toUsageInterval,
+} from '@/lib/usage/chart-interval'
 
 /** User message created. */
 export const AGENT_MESSAGES_EVENT_METRIC = 'agent.messages' as const
@@ -159,13 +162,6 @@ function mergeValuesByTime(
     merged.set(point.time, (merged.get(point.time) ?? 0) + (point.value || 0))
   }
   return merged
-}
-
-function toUsageInterval(interval: UsageChartInterval): UsageInterval {
-  if (interval === '1m') return UsageInterval.OneMinute
-  if (interval === '15m') return UsageInterval.FifteenMinutes
-  if (interval === '1d') return UsageInterval.OneDay
-  return UsageInterval.OneHour
 }
 
 async function listConsoleUsageEventGroupsByMetric(params: {

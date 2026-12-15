@@ -1,10 +1,11 @@
 //! (Rust only) Opt-in continuous CPU profiling, pushed to Pyroscope.
 //!
-//! Off unless `_APP_RUST_PROFILING_URL` is set: no signal handler, timer, task or allocation
-//! exists without it. With it, a `SIGPROF` sampler (pprof-rs) interrupts whichever thread is on
-//! the CPU `rate` times per second of CPU time the process uses and records its stack. Every
-//! `interval` the samples are resolved to function names, encoded as a gzipped pprof profile and
-//! sent to `POST <url>/ingest`, the endpoint Pyroscope and Grafana Alloy's
+//! Off unless `_APP_RUST_PROFILING_URL` is set: no signal handler, timer, thread, task or
+//! allocation exists without it. With it, a `SIGPROF` sampler (pprof-rs) interrupts whichever
+//! thread is on the CPU `rate` times per second of CPU time the process uses and records its
+//! stack. Every `interval` the samples are resolved to function names and encoded as a gzipped
+//! pprof profile on the profiler's own thread (`cpu-profiler`), and a task sends it to
+//! `POST <url>/ingest`, the endpoint Pyroscope and Grafana Alloy's
 //! `pyroscope.receive_http` both serve. A push that fails is dropped and logged (at most one
 //! warning every ten minutes); it never reaches a request.
 //!
@@ -323,7 +324,11 @@ fn bytes_field(out: &mut Vec<u8>, field: u64, bytes: &[u8]) {
 /// The running profiler. Dropping it stops the sampler; the samples of the interval in progress
 /// are not sent.
 pub struct Profiler {
+    /// The push task.
     task: JoinHandle<()>,
+    /// Held while the profiler runs: dropping it wakes the sampling thread, which stops the
+    /// sampler and ends.
+    _stop: std::sync::mpsc::Sender<()>,
 }
 
 impl Drop for Profiler {
@@ -347,7 +352,7 @@ pub fn start(settings: Option<&Settings>) -> Option<Profiler> {
         interval_s = settings.interval.as_secs(),
         "cpu profiling on"
     );
-    Some(Profiler { task: utopia_async::spawn(run(settings)) })
+    spawn(settings)
 }
 
 /// Lets one warning through per [`WARN_EVERY`] and counts the ones held back.
@@ -370,64 +375,98 @@ impl Throttle {
         self.last = Some(now);
         Some(std::mem::take(&mut self.suppressed))
     }
-}
 
-#[cfg(target_os = "linux")]
-async fn run(settings: Settings) {
-    let client = utopia_client::Client::new().with_timeout(PUSH_TIMEOUT).with_trace_propagation(false);
-    let endpoint = format!("{}/ingest", settings.url);
-    let mut throttle = Throttle::default();
-    let mut warn = |error: &str, what: &'static str| {
-        if let Some(suppressed) = throttle.allow(Instant::now()) {
+    /// Logs `error` as `what`, when [`Throttle::allow`] lets it through.
+    fn warn(&mut self, error: &str, what: &'static str) {
+        if let Some(suppressed) = self.allow(Instant::now()) {
             tracing::warn!(error, suppressed, "{what}");
-        }
-    };
-    let rate = settings.rate;
-    let mut sampler = utopia_async::spawn_blocking(move || Sampler::start(rate)).await.ok();
-    let mut symbols = Symbols::default();
-    loop {
-        utopia_async::sleep(settings.interval).await;
-        // Stopping, restarting and resolving symbols are blocking work (the first resolution
-        // parses the binary's symbol table).
-        let turn = utopia_async::spawn_blocking(move || {
-            let collected = sampler.map(|sampler| sampler.and_then(Sampler::finish));
-            let next = Sampler::start(rate);
-            let samples = collected.map(|collected| collected.map(|unresolved| unresolved.resolve(&mut symbols)));
-            (samples, next, symbols)
-        });
-        let Ok((collected, next, kept)) = turn.await else { return };
-        sampler = Some(next);
-        symbols = kept;
-        let samples = match collected {
-            Some(Ok(samples)) => samples,
-            Some(Err(error)) => {
-                warn(&error, "cpu profiler did not sample");
-                continue;
-            }
-            None => continue,
-        };
-        if samples.stacks.is_empty() {
-            continue;
-        }
-        let until = samples.from + samples.duration;
-        let body = encode(&samples, rate);
-        let sent = client
-            .post(endpoint.as_str())
-            .query(&settings.query(samples.from, until))
-            .header("content-type", "application/octet-stream")
-            .body(body)
-            .send()
-            .await;
-        match sent {
-            Ok(response) if response.status().is_success() => {}
-            Ok(response) => warn(&format!("status {}", response.status().as_u16()), "cpu profile push refused"),
-            Err(error) => warn(&error.to_string(), "cpu profile push failed"),
         }
     }
 }
 
+/// One interval's encoded profile, on its way to Pyroscope.
+#[cfg(target_os = "linux")]
+struct Push {
+    from: SystemTime,
+    until: SystemTime,
+    body: Vec<u8>,
+}
+
+/// Starts the sampling thread and the push task.
+///
+/// Every turn (stopping the sampler, starting the next, resolving and encoding the samples) runs
+/// on one thread that lives as long as the profiler. A blocking-pool thread per turn would do the
+/// same work, but on an idle process the pool retires its thread between turns (tokio keeps one
+/// 10 s), so every turn ran on a new thread: what a turn keeps (the next sampler's table, the
+/// [`Symbols`] it adds) was allocated by a thread that then exited, and mimalloc does not reuse an
+/// exited thread's pages for the next one. Idle pods grew about 15 MiB an hour that way.
+#[cfg(target_os = "linux")]
+fn spawn(settings: Settings) -> Option<Profiler> {
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    // One profile waiting while the last one is sent; a turn finding it still there drops its
+    // own (the push is late, so a newer profile would be too).
+    let (pushes, mut pending) = utopia_async::sync::mpsc::channel::<Push>(1);
+    let (rate, interval) = (settings.rate, settings.interval);
+    let sampling = std::thread::Builder::new().name("cpu-profiler".to_owned()).spawn(move || {
+        let mut throttle = Throttle::default();
+        let mut sampler = Sampler::start(rate);
+        let mut symbols = Symbols::default();
+        // Until the profiler is dropped (its `stop` sender with it).
+        while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(interval) {
+            let collected = sampler.and_then(Sampler::finish);
+            if let Err(std::sync::mpsc::TryRecvError::Disconnected) = stopped.try_recv() {
+                return;
+            }
+            sampler = Sampler::start(rate);
+            let samples = match collected {
+                Ok(unresolved) => unresolved.resolve(&mut symbols),
+                Err(error) => {
+                    throttle.warn(&error, "cpu profiler did not sample");
+                    continue;
+                }
+            };
+            if samples.stacks.is_empty() {
+                continue;
+            }
+            let push =
+                Push { from: samples.from, until: samples.from + samples.duration, body: encode(&samples, rate) };
+            if let Err(utopia_async::sync::mpsc::error::TrySendError::Closed(_)) = pushes.try_send(push) {
+                return;
+            }
+        }
+    });
+    if let Err(error) = sampling {
+        tracing::warn!(%error, "cpu profiler thread did not start: profiling stays off");
+        return None;
+    }
+    let task = utopia_async::spawn(async move {
+        let client = utopia_client::Client::new().with_timeout(PUSH_TIMEOUT).with_trace_propagation(false);
+        let endpoint = format!("{}/ingest", settings.url);
+        let mut throttle = Throttle::default();
+        while let Some(push) = pending.recv().await {
+            let sent = client
+                .post(endpoint.as_str())
+                .query(&settings.query(push.from, push.until))
+                .header("content-type", "application/octet-stream")
+                .body(push.body)
+                .send()
+                .await;
+            match sent {
+                Ok(response) if response.status().is_success() => {}
+                Ok(response) => {
+                    throttle.warn(&format!("status {}", response.status().as_u16()), "cpu profile push refused")
+                }
+                Err(error) => throttle.warn(&error.to_string(), "cpu profile push failed"),
+            }
+        }
+    });
+    Some(Profiler { task, _stop: stop })
+}
+
 #[cfg(not(target_os = "linux"))]
-async fn run(_settings: Settings) {}
+fn spawn(_settings: Settings) -> Option<Profiler> {
+    None
+}
 
 /// The `SIGPROF` sampler while it runs: pprof-rs's handler and `ITIMER_PROF` timer, both
 /// process-wide, so one at a time.

@@ -852,6 +852,7 @@ export function MFASection() {
     email: false,
     phone: false,
     recoveryCode: false,
+    custom: false,
   }
 
   const updateMFAMutation = useMutation({
