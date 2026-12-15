@@ -203,6 +203,17 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': 'כתובת החיוב הוסרה מ',
   'Billing address removed': 'כתובת החיוב הוסרה',
   'Billing address updated': 'כתובת החיוב עודכנה',
+  'Add your billing address': 'הוספת כתובת החיוב שלכם',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'כדי לעמוד בתקנות המס של ממשלת הודו, אנו נדרשים לאסוף כתובת חיוב תקינה ומספר זיהוי לצורכי מס סחורות ושירותים (GSTIN) מעסקים הרשומים ל-GST. אנא ספקו מידע מדויק ועדכני כדי להבטיח חישוב מס והפקת חשבוניות נכונים.',
+  'Add a billing address': 'הוספת כתובת חיוב',
+  'Billing address saved': 'כתובת החיוב נשמרה',
+  'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',
+  'Enter a GSTIN to buy for a business.': 'הזינו GSTIN כדי לרכוש כעסק.',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    'החשבוניות משתמשות בכתובת החיוב של הכרטיס הראשי.',
+  'Postal code can be at most 10 characters.': 'המיקוד יכול להכיל עד 10 תווים.',
   'Billing alerts': 'התראות חיוב',
   'Billing and payment management only.': 'ניהול חיוב ותשלומים בלבד.',
   'Billing, team, cross-project. One key for the whole org.':
@@ -1361,6 +1372,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
     'אמצעי התשלום שהוגדר כברירת מחדל נכשל ואין לכם אמצעי גיבוי. הוסיפו אמצעי תשלום חדש כדי להמשיך להשתמש בשירותים שלנו.',
   'Your feedback': 'המשוב שלכם',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'תוכלו להוסיף עוד קצת פרטים? משפט על מה שהשתבש עוזר לנו לתקן את זה.',
+  'How likely are you to recommend Appwrite to someone else?': 'עד כמה סביר שתמליצו על Appwrite למישהו אחר?',
+  'Not likely': 'לא סביר',
+  'Very likely': 'סביר מאוד',
   'Your last payment attempt failed. Please update your payment method and try again.':
     'ניסיון התשלום האחרון שלכם נכשל. עדכנו את אמצעי התשלום ונסו שוב.',
   'Your card issuer needs you to confirm this payment. Use Authorize on the invoice in payment history.':

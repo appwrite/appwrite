@@ -115,7 +115,8 @@ export function SmtpQuickSetupCard({
 
   const stripReturnParams = useCallback(() => {
     navigate({
-      search: ((prev: unknown) => stripQuickSetupReturn(prev)) as never,
+      from: '/projects/$projectId/settings/smtp',
+      search: stripQuickSetupReturn,
       replace: true,
     })
   }, [navigate])

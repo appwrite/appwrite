@@ -1,3 +1,26 @@
+import type { Models } from '@appwrite.io/console'
+
+/** Column variants share keys and expose type-specific metadata only when applicable. */
+export type TableColumn = Pick<
+  Models.ColumnString,
+  'key' | 'type' | 'required' | 'array' | 'error'
+> &
+  Partial<Pick<Models.ColumnString, 'size' | 'encrypt'>> &
+  Partial<Pick<Models.ColumnEnum, 'elements' | 'format'>> &
+  Pick<Models.ColumnBigint, 'min' | 'max'> &
+  Partial<
+    Pick<
+      Models.ColumnRelationship,
+      'relatedTable' | 'relationType' | 'twoWay' | 'twoWayKey' | 'onDelete'
+    >
+  > & {
+    status: string
+    default?: Exclude<
+      Models.Table['columns'][number],
+      Models.ColumnRelationship
+    >['default']
+  }
+
 /**
  * Text-like column types (string, varchar, text, mediumtext, longtext).
  * Used for display name eligibility, filters, row cell component selection.
@@ -124,21 +147,47 @@ export type MappedTableColumnListItem = {
   format: string | null
   size: number | null
   encrypt: boolean
-  min?: unknown
-  max?: unknown
+  min?: number | bigint
+  max?: number | bigint
   elements: string[] | null
-  relatedTableId?: unknown
-  relationshipType?: unknown
-  twoWay?: unknown
-  twoWayKey?: unknown
-  onDelete?: unknown
+  relatedTableId?: string
+  relationshipType?: string
+  twoWay?: boolean
+  twoWayKey?: string
+  onDelete?: string
   required: boolean
   array: boolean
-  default: unknown
-  xdefault: unknown
+  default: TableColumn['default']
+  xdefault: TableColumn['default']
+  isSuggestion?: boolean
   status: TableColumnStatus
   error: string
   $id: string
+}
+
+export function mapTableColumn(column: TableColumn): MappedTableColumnListItem {
+  return {
+    key: column.key,
+    $id: column.key,
+    type: column.type,
+    format: column.format ?? null,
+    size: column.size ?? null,
+    encrypt: column.encrypt ?? false,
+    min: column.min ?? undefined,
+    max: column.max ?? undefined,
+    elements: column.elements ?? null,
+    relatedTableId: column.relatedTable,
+    relationshipType: column.relationType,
+    twoWay: column.twoWay,
+    twoWayKey: column.twoWayKey,
+    onDelete: column.onDelete,
+    required: column.required,
+    array: column.array ?? false,
+    default: column.default ?? null,
+    xdefault: column.default ?? null,
+    status: normalizeTableColumnStatus(column.status),
+    error: column.error ?? '',
+  }
 }
 
 export function buildTablesDbSystemColumnListItem(
@@ -333,7 +382,7 @@ export function formatColumnNumericDisplay(
     entries: [
       {
         label: 'Default',
-        detail: part.detail,
+        detail: part.detail ?? part.copyValue,
         copyValue: part.copyValue,
       },
     ],

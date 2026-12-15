@@ -99,7 +99,9 @@ function pushPadded(parts: Uint8Array[], data: Uint8Array) {
   if (padding) parts.push(new Uint8Array(padding))
 }
 
-export function buildTar(entries: readonly ArchiveEntry[]): Uint8Array {
+export function buildTar(
+  entries: readonly ArchiveEntry[],
+): Uint8Array<ArrayBuffer> {
   const mtime = Math.floor(Date.now() / 1000)
   const parts: Uint8Array[] = []
   for (const entry of entries) {
@@ -132,7 +134,7 @@ export function isGzipSupported(): boolean {
   return typeof CompressionStream !== 'undefined'
 }
 
-export async function gzip(bytes: Uint8Array): Promise<Blob> {
+export async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Blob> {
   const stream = new Blob([bytes])
     .stream()
     .pipeThrough(new CompressionStream('gzip'))
