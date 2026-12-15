@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Run the cross-runtime transaction fixture and publish only verified observations."""
+
+import argparse
+import itertools
+import json
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from contextlib import contextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CASE = r"Tests\E2E\Services\Databases\ListCacheRustCustomServerTest"
+TEST = "tests/e2e/" + "/".join(CASE.split("\\")[2:]) + ".php"
+METHODS = {"testTransactionReadsAfterPhpStagesRowChanges", "testTransactionListBeyondQueryValueLimit"}
+RUST = "http://appwrite-rust/v1"
+REVISION = "org.opencontainers.image.revision"
+
+
+def output(*args, **kwargs):
+    return subprocess.check_output(args, cwd=ROOT, text=True, **kwargs).strip()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def isolated(engine, project, revision, env_file):
+    # Resolve the tracked development defaults without borrowing a developer's database or credentials.
+    env_file.write_text(output("git", "show", "HEAD:.env") + "\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_APP_", "_TESTS_", "COMPOSE_"))}
+    env.update(COMPOSE_PROFILES=f"{engine},rust", _APP_DB_ADAPTER=engine, _APP_DB_HOST=engine,
+               _APP_DB_PORT="5432" if engine == "postgresql" else "3306",
+               _APP_WORKER_PER_CORE="1", _APP_OPTIONS_ROUTER_PROTECTION="enabled",
+               _APP_RUST_GRAPHQL_ENDPOINT="http://appwrite-rust")
+    config = json.loads(output("docker", "compose", "--env-file", env_file, "-p", project,
+                               "-f", "docker-compose.yml", "-f", "docker-compose.override.yml",
+                               "config", "--format", "json", env=env))
+    names = ("appwrite", "appwrite-rust", "appwrite-worker", engine, "redis", "clickhouse",
+             "maildev", "request-catcher-sms", "request-catcher-webhook")
+    services = {name: config["services"][name] for name in names}
+    volumes = {}
+    for service in services.values():
+        for key in ("container_name", "ports", "networks", "dns", "extra_hosts", "profiles", "labels", "restart"):
+            service.pop(key, None)
+        # Compose fills null pass-through entries from the host when it reads the resolved file again.
+        if "environment" in service:
+            service["environment"] = {k: v for k, v in service["environment"].items() if v is not None}
+        service["depends_on"] = {k: v for k, v in service.get("depends_on", {}).items() if k in services}
+        mounts = service.get("volumes", [])
+        service["volumes"] = [m for m in mounts if m["target"] != "/var/run/docker.sock"]
+        for mount in service["volumes"]:
+            if mount["type"] == "volume":
+                volumes[mount["source"]] = {}
+            elif mount["target"] == "/usr/src/code/.env":
+                mount["source"] = str(env_file)
+
+    # The fixture addresses the two APIs directly. No host ports, Docker socket or fallback proxy.
+    services["appwrite"]["networks"] = {"default": {"aliases": ["appwrite.test"]}}
+    services["appwrite-rust"]["environment"]["_APP_RUST_FALLBACK_ENDPOINT"] = ""
+    for name in ("appwrite", "appwrite-rust"):
+        services[name]["image"] = f"{project}-{name}:verify"
+        build = services[name]["build"]
+        build["labels"] = {REVISION: revision}
+        build.setdefault("args", {}).update(CARGO_PROFILE_RELEASE_LTO="off", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
+    services["appwrite-worker"].pop("build")
+    services["appwrite-worker"]["image"] = services["appwrite"]["image"]
+    return {"services": services, "volumes": volumes, "networks": {"default": {"internal": True}}}
+
+
+@contextmanager
+def stack(engine, revision, running):
+    if running:
+        yield ["docker", "compose"]
+        return
+
+    project = "verify-" + secrets.token_hex(6)
+    with tempfile.TemporaryDirectory(prefix=project) as tmp:
+        env_file = Path(tmp) / ".env"
+        config = isolated(engine, project, revision, env_file)
+        path = Path(tmp) / "compose.json"
+        path.write_text(json.dumps(config))
+        compose = ["docker", "compose", "--env-file", str(env_file), "-p", project, "-f", str(path)]
+        built = []
+        try:
+            for service in ("appwrite-rust", "appwrite"):
+                subprocess.run([*compose, "build", service], check=True, cwd=ROOT)
+                built.append(config["services"][service]["image"])
+            subprocess.run([*compose, "up", "-d", "--no-build", "--wait", "--wait-timeout", "240"],
+                           check=True, cwd=ROOT)
+            yield compose
+        finally:
+            subprocess.run([*compose, "down", "-v"], check=True, cwd=ROOT)
+            if built:
+                subprocess.run(["docker", "image", "rm", *built], stdout=subprocess.DEVNULL, check=True)
+
+
+def check_stack(compose, engine, revision):
+    for service in ("appwrite", "appwrite-rust"):
+        container = output(*compose, "ps", "-q", service)
+        require(container, f"{service} is not running")
+        template = ('{{.State.Health.Status}} {{index .Config.Labels "' + REVISION + '"}}'
+                    '{{range .NetworkSettings.Networks}} {{.IPAddress}}{{end}}')
+        info = output("docker", "inspect", "--format", template, container).split()
+        require(info[:2] == ["healthy", revision], f"{service} must be healthy and built for {revision}")
+        address = output(*compose, "exec", "-T", "appwrite", "php", "-r", "echo gethostbyname($argv[1]);", service)
+        require(address in info[2:], f"{service} does not resolve to the checked container")
+    actual = output(*compose, "exec", "-T", "appwrite", "printenv", "_APP_DB_ADAPTER")
+    require(actual == engine, f"Expected database {engine}, found {actual}")
+    output(*compose, "exec", "-T", "appwrite-rust", "/usr/local/bin/appwrite-rust", "health")
+
+
+def verify(junit, lines):
+    cases = ET.fromstring(junit).findall(".//testcase")
+    require(len(cases) == len(METHODS) and {case.get("name") for case in cases} == METHODS,
+            "Expected both transaction tests exactly once")
+    for case in cases:
+        require(case.get("class") == CASE and not list(case) and int(case.get("assertions", 0)) > 0,
+                f"Expected a successful {CASE}::{case.get('name')}")
+    reads = [("initial", "stored"), ("initial", "new"), ("initial", "removable"),
+             ("create", "new"), ("update", "stored"), ("upsert", "stored"),
+             ("delete", "new"), ("delete", "removable"),
+             ("finished", "stored"), ("finished", "new"), ("finished", "removable")]
+    remaining = set(itertools.product(("rollback", "commit"), reads, ("owner", "other"), ("php", "rust")))
+    views, pages = [], []
+    for line in lines.splitlines():
+        if line.startswith("PAGE "):
+            page = json.loads(line[5:])
+            require(set(page) == {"role", "queryLimit", "offset", "expected", "actual"}, "Unexpected page fields")
+            limit = page["queryLimit"]
+            require(limit > 0 and page["offset"] == limit - 1 and page["actual"] == page["expected"] ==
+                    {"total": limit + 1, "ids": [f"book{limit}", f"book{limit + 1}"]}, "Unexpected transaction page")
+            pages.append(page)
+            continue
+        if not line.startswith("VIEW "):
+            continue
+        view = json.loads(line[5:])
+        key = (view["outcome"], (view["operation"], view["row"]), view["observer"], view["role"])
+        require(key in remaining, "Unexpected or duplicated row observation")
+        remaining.remove(key)
+        require(set(view) == {"outcome", "operation", "row", "observer", "role", "status", "expected", "actual"},
+                "Unexpected observation fields")
+        fields = view["expected"]
+        status = 404 if fields == {"type": "row_not_found"} else 200
+        require(status == 404 or set(fields) == {"title", "count", "tags"}, "Unexpected row fields")
+        require(view["status"] == status and view["actual"] == fields, "Row visibility mismatch")
+        views.append(view)
+    require(not remaining, f"Missing {len(remaining)} row observations")
+    require(len(pages) == 2 and {p["role"] for p in pages} == {"php", "rust"}
+            and pages[0]["actual"] == pages[1]["actual"], "Expected matching PHP and Rust pages")
+    return views, pages
+
+
+def run(args):
+    endpoint = os.environ.get("_APP_E2E_RUST_ENDPOINT", "" if args.running else RUST)
+    require(endpoint == RUST, f"_APP_E2E_RUST_ENDPOINT must point directly to {RUST}")
+    directory = args.output or ROOT / "test-results" / f"transaction-reads-{args.engine}-{secrets.token_hex(4)}"
+    require(not directory.exists(), f"Evidence directory already exists: {directory}")
+    revision = output("git", "rev-parse", "HEAD")
+    dirty = bool(output("git", "status", "--porcelain"))
+    with stack(args.engine, revision, args.running) as compose:
+        check_stack(compose, args.engine, revision)
+        report = f"/tmp/transaction-reads-{secrets.token_hex(6)}.xml"
+        command = [*compose, "exec", "-T", "-e", "_APP_E2E_ENDPOINT=http://appwrite.test/v1",
+                   "-e", f"_APP_E2E_RUST_ENDPOINT={endpoint}", "-e", "_APP_E2E_TRANSACTION_VIEWS=1",
+                   "appwrite", "vendor/bin/phpunit", "--colors=never", "--no-progress", "--do-not-cache-result",
+                   "--fail-on-empty-test-suite", "--fail-on-skipped", "--fail-on-warning",
+                   "--group", "transactionReads", "--log-junit", report, TEST]
+        result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE)
+        print("\n".join(line for line in result.stdout.splitlines() if not line.startswith(("VIEW ", "PAGE "))))
+        require(result.returncode == 0, f"Transaction tests failed (exit {result.returncode})")
+        junit = output(*compose, "exec", "-T", "appwrite", "cat", report)
+        views, pages = verify(junit, result.stdout)
+
+    directory.mkdir(parents=True, exist_ok=False)
+    (directory / "junit.xml").write_text(junit + "\n")
+    for name, records in (("views", views), ("pages", pages)):
+        with (directory / f"{name}.jsonl").open("w") as stream:
+            for record in records:
+                print(json.dumps({"revision": revision, "dirty": dirty, "engine": args.engine, **record}), file=stream)
+    print(f"Verified {len(views)} row observations and {len(pages)} pages in {directory}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("feature", choices=["transaction-reads"], help=f"{TEST} ({', '.join(sorted(METHODS))})")
+    parser.add_argument("--engine", choices=["postgresql", "mariadb", "mysql"], default="postgresql")
+    parser.add_argument("--output", type=Path, help="New evidence directory (default under test-results/)")
+    parser.add_argument("--running", action="store_true", help="Reuse a running CI stack with _APP_E2E_RUST_ENDPOINT")
+    try:
+        run(parser.parse_args())
+    except (OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Verification failed: {error}")

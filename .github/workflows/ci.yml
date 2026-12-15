@@ -834,6 +834,7 @@ jobs:
               context: .
               push: true
               tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.IMAGE }}-${{ github.sha }}
+              labels: org.opencontainers.image.revision=${{ github.sha }}
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
@@ -954,6 +955,7 @@ jobs:
         with:
           context: .
           tags: ${{ env.IMAGE }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/appwrite.tar
           target: development
           build-args: |
@@ -1306,6 +1308,7 @@ jobs:
           file: Dockerfile.rust
           push: true
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: |
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
@@ -1521,6 +1524,25 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
+      - name: Verify transaction reads against PHP and Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          _APP_E2E_RUST_ENDPOINT: http://appwrite-rust/v1
+        run: |
+          if _APP_E2E_RUST_ENDPOINT='' bin/verify transaction-reads --running --engine "$_APP_DB_ADAPTER"; then
+            echo 'Verification accepted a missing Rust API' >&2
+            exit 1
+          fi
+          bin/verify transaction-reads --running --engine "$_APP_DB_ADAPTER" --output "$RUNNER_TEMP/transaction-reads"
+
+      - name: Upload transaction observations
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: transaction-reads-${{ matrix.engine }}
+          path: ${{ runner.temp }}/transaction-reads
+          if-no-files-found: error
+
       # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
       # runtime must serve the lists the other cached in the shared Redis.
       - name: Run the list cache test against PHP and Rust
@@ -1530,7 +1552,8 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+            appwrite vendor/bin/phpunit --exclude-group transactionReads --fail-on-empty-test-suite --fail-on-skipped \
+            /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

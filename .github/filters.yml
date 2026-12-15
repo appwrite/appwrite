@@ -286,6 +286,7 @@ shared:
   - '.env'
 
 rust:
+  - 'bin/verify'
   - 'src/Appwrite/Databases/TransactionState.php'
   - 'tests/e2e/dry-run/**'
   - 'tests/e2e/Services/Databases/test_atomic_counters.py'

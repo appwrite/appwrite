@@ -9,7 +9,7 @@ const catalog = JSON.parse(readFileSync('.github/ci/e2e.json', 'utf8'));
 const filters = load(readFileSync('.github/filters.yml', 'utf8'));
 const rules = Object.entries(filters).map(([name, paths]) => [name, picomatch(paths, { dot: true })]);
 const matches = path => rules.filter(([, match]) => match(path)).map(([name]) => name);
-const files = execFileSync('git', ['ls-files', '-z', 'src', 'tests/e2e'], { encoding: 'utf8' }).split('\0');
+const files = execFileSync('git', ['ls-files', '-z', 'src', 'tests/e2e', 'bin/verify'], { encoding: 'utf8' }).split('\0');
 
 // Use paths-filter's glob semantics and the exact matrix program that consumes its output.
 function select(paths, { all = false, extended = false } = {}) {
@@ -58,6 +58,7 @@ test('every PHP source and E2E suite has a service filter', () => {
 
 for (const path of [
     ...files.filter(path => path.startsWith('tests/e2e/dry-run/')),
+    'bin/verify',
     'tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php',
     'tests/e2e/Services/Databases/test_atomic_counters.py',
     'src/Appwrite/Databases/TransactionState.php',
