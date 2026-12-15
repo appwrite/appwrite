@@ -257,6 +257,7 @@ export const ANALYTICS_ACTIONS = {
   'function-interval-below-minimum-upgrade':
     'Function Interval Below Minimum Upgrade Clicked',
   'function-runtime-spec-upgrade': 'Function Runtime Spec Upgrade Clicked',
+  'sandbox-spec-upgrade': 'Sandbox Spec Upgrade Clicked',
   'credits-expiry-banner-upgrade': 'Credits Expiry Banner Upgrade Clicked',
   'sso-addon-upgrade': 'SSO Addon Upgrade Clicked',
   'sso-addon-toast-upgrade': 'SSO Addon Toast Upgrade Clicked',
