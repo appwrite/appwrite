@@ -11,6 +11,13 @@ use Utopia\Psr7\Request\Factory;
 
 final class RustResolver
 {
+    private const QUERY_CONTEXT = [
+        'project', 'mode', 'environment',
+        'impersonateuserid', 'impersonateUserId',
+        'impersonateemail', 'impersonateEmail',
+        'impersonatephone', 'impersonatePhone',
+    ];
+
     private const DROP_HEADERS = [
         'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
         'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade',
@@ -23,7 +30,7 @@ final class RustResolver
     {
         $this->client = $client ?? (new Client(new CurlAdapter(options: [CURLOPT_PATH_AS_IS => true])))
             ->withConnectTimeout(3)
-            ->withTimeout(10);
+            ->withTimeout(30);
     }
 
     public function resolve(Request $request, string $method, string $path, array $args): \stdClass
@@ -37,8 +44,8 @@ final class RustResolver
             }
         }
 
-        // These two query parameters take precedence over their headers in both APIs.
-        foreach (['project', 'mode'] as $name) {
+        // Outer query parameters such as search and queries must never override field arguments.
+        foreach (self::QUERY_CONTEXT as $name) {
             $value = $request->getQuery($name);
             if (\is_string($value) && $value !== '') {
                 $args[$name] = $value;

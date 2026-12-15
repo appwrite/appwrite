@@ -74,6 +74,34 @@ final class ResolversTest extends TestCase
         $this->assertSame('{"prefs":{},"targets":[]}', \json_encode($result));
     }
 
+    public static function impersonationParameters(): iterable
+    {
+        foreach (['impersonateuserid', 'impersonateUserId'] as $name) {
+            yield $name => [$name, 'user1'];
+        }
+        foreach (['impersonateemail', 'impersonateEmail'] as $name) {
+            yield $name => [$name, 'user+test@example.com'];
+        }
+        foreach (['impersonatephone', 'impersonatePhone'] as $name) {
+            yield $name => [$name, '+12025550123'];
+        }
+    }
+
+    #[DataProvider('impersonationParameters')]
+    public function testRustFieldOnlyInheritsContextFromOuterQuery(string $name, string $value): void
+    {
+        $context = ['project' => 'example', 'environment' => 'preview', $name => $value];
+        $incoming = new SwooleRequest();
+        $incoming->get = $context + ['search' => 'outer', 'queries' => ['outer'], 'total' => '0'];
+        $client = new CapturingClient([new HttpResponse(body: new Stream('{}'))]);
+        $resolver = new RustResolver('http://rust.test', $client);
+
+        $resolver->resolve(new Request($incoming), 'GET', '/v1/users', ['search' => 'field']);
+
+        \parse_str($client->requests[0]->getUri()->getQuery(), $query);
+        $this->assertSame(['search' => 'field'] + $context, $query);
+    }
+
     public static function rustErrors(): iterable
     {
         foreach ([400, 401, 403, 404, 429] as $status) {
