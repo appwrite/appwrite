@@ -550,6 +550,17 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Whether this request may refresh access dates and maintain response cache entries in
+    /// the project database. Called only when there is work to do. CE allows it by default.
+    fn project_maintenance<'a>(
+        &'a self,
+        _state: &'a State,
+        _project: &'a Project,
+        _scope: &'a str,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+
     /// The names `project`'s clients address it by: its session cookie, its device cookie and
     /// its callback scheme. CE's are [`ProjectNames::of`] the project's ID. An edition that
     /// serves a project under another one's ID (Cloud's environments, whose own ID is internal)

@@ -142,6 +142,8 @@ pub struct Context {
     pub failed: bool,
     /// Whether the action started something that cannot be undone ([`Context::commit`]).
     committed: bool,
+    /// The decision for any incidental project writes made by this read.
+    maintenance: Option<bool>,
     /// The session store the request carries (`$store`): its key
     /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
@@ -212,6 +214,7 @@ impl Context {
             account_keys: Vec::new(),
             failed: false,
             committed: false,
+            maintenance: None,
             store: Store::default(),
             sent: None,
             resource_token: None,
@@ -331,6 +334,20 @@ impl Context {
     /// `dbForProject` sets it ([`Databases::scope`]).
     pub(crate) fn scope(&self) -> String {
         format!("api.{}.{}", self.request.method(), self.request.uri())
+    }
+
+    /// Ask only once, when an access date or cache write is due. Explicit writes and
+    /// dry runs keep their existing behavior.
+    pub async fn project_maintenance(&mut self) -> bool {
+        if self.route.method != http::Method::GET || self.state.is_shadow() {
+            return true;
+        }
+        if let Some(allowed) = self.maintenance {
+            return allowed;
+        }
+        let allowed = self.state.hooks.project_maintenance(&self.state, &self.project, &self.scope()).await;
+        self.maintenance = Some(allowed);
+        allowed
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).

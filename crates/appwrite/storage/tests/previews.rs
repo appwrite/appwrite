@@ -237,3 +237,29 @@ async fn a_bucket_without_transformations() {
     assert_eq!(keyed.status, 200);
     cleanup("previews-disabled");
 }
+
+#[utopia_async::test]
+async fn a_preview_can_render_without_stamping_the_file_or_filling_the_cache() {
+    let test = "previews-deferred";
+    cache_root();
+    let pools = pools(test).await;
+    let (_, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    put(&db, &directory(test), "png", "photo.png", "image/png", &image(OutputFormat::Png)).await;
+    let platform = support::platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(support::DeferMaintenance),
+    )
+    .await;
+    let answer = preview(&platform, "png", "width=37&height=18", &[ADA]).await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.header("x-appwrite-cache"), "miss");
+    settle().await;
+    let file = db.get_document("bucket_1", "png", Vec::new(), false).await.unwrap();
+    assert!(matches!(file.get("transformedAt"), None | Some(Value::Null)));
+    assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
+    cleanup(test);
+}

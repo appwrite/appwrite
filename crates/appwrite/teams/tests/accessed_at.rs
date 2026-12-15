@@ -120,3 +120,44 @@ async fn a_team_without_the_attribute_does_not_fail_the_request() {
     assert_eq!(stored(&db, "team1").await.1, crew_updated);
     remove_databases("accessed-at-missing");
 }
+
+#[utopia_async::test]
+async fn a_read_can_leave_both_access_dates_due() {
+    use appwrite_core::database::Project;
+    use appwrite_core::platform::{BoxFuture, Hooks, State};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Defer(AtomicUsize);
+    impl Hooks for Defer {
+        fn project_maintenance<'a>(&'a self, _: &'a State, _: &'a Project, _: &'a str) -> BoxFuture<'a, bool> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { false })
+        }
+    }
+
+    let pools = pools("access-deferred").await;
+    let (_, db) = seed(&pools, "{}").await;
+    db.create_attribute("teams", Attribute::datetime("accessedAt")).await.unwrap();
+    let before = row(&db, "users", "u1").await;
+    let team = stored(&db, "team1").await;
+    let hooks = Arc::new(Defer(AtomicUsize::new(0)));
+    let platform =
+        support::platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, hooks.clone())
+            .await;
+    let answer = get(&platform, "/v1/teams/team1", &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(row(&db, "users", "u1").await.get("accessedAt"), before.get("accessedAt"));
+    assert_eq!(stored(&db, "team1").await, team);
+    assert_eq!(answer.body["$updatedAt"], Json::from(team.1));
+    assert_eq!(hooks.0.load(Ordering::Relaxed), 1);
+
+    // A recent user needs no decision, even if a team is still due.
+    let mut stamp = Document::default();
+    stamp.put("accessedAt", Value::from(recent().as_str()));
+    db.update_document("users", "u1", stamp).await.unwrap();
+    let fresh =
+        support::platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, hooks.clone())
+            .await;
+    assert_eq!(get(&fresh, "/v1/teams/team1", &[ADA]).await.status, 200);
+    assert_eq!(hooks.0.load(Ordering::Relaxed), 1);
+    remove_databases("access-deferred");
+}

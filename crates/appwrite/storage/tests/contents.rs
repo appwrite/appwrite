@@ -384,8 +384,20 @@ async fn resource_tokens() {
         claims.insert("tokenId".into(), id.into());
         appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900)
     };
-    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
+    let deferred = support::platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(support::DeferMaintenance),
+    )
+    .await;
     let closed = "/v1/storage/buckets/closed/files/shut";
+    assert_eq!(get(&deferred, &format!("{closed}/view?token={}", jwt("t1")), &[]).await.status, 200);
+    let token = db.get_document("resourceTokens", "t1", Vec::new(), false).await.unwrap();
+    assert!(matches!(token.get("accessedAt"), None | Some(Value::Null)));
+
+    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let answer = get(&platform, &format!("{closed}/download?token={}", jwt("t1")), &[]).await;
     assert_eq!((answer.status, answer.body.len()), (200, 100_000), "{}", answer.kind());
     assert_eq!(get(&platform, &format!("{closed}/view?token={}", jwt("t1")), &[]).await.status, 200);

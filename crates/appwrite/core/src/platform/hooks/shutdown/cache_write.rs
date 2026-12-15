@@ -226,6 +226,11 @@ impl Job {
     /// authorization skipped.
     pub(super) async fn cache_write(&self) {
         let Some(entry) = &self.cache else { return };
+        if self.route.method == http::Method::GET
+            && !self.state.hooks.project_maintenance(&self.state, &self.project, &self.scope).await
+        {
+            return;
+        }
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
         entry.write(&db, &self.state.config.storage_cache, &self.project.id).await;

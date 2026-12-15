@@ -160,8 +160,13 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         // Cached before this file existed: a deleted file with the same ID, whose
         // entries the deletes worker has not purged yet.
         if log.created_at().unwrap_or("") < file.created_at().unwrap_or("") {
-            authorization.skip(db.delete_document("cache", log.id())).await?;
-            cache.purge(&key, "").await.map_err(|e| Error::with_message(ErrorType::GeneralUnknown, e.to_string()))?;
+            if context.project_maintenance().await {
+                authorization.skip(db.delete_document("cache", log.id())).await?;
+                cache
+                    .purge(&key, "")
+                    .await
+                    .map_err(|e| Error::with_message(ErrorType::GeneralUnknown, e.to_string()))?;
+            }
             miss(context);
             return Ok(());
         }
@@ -169,7 +174,7 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         if !privileged {
             let now = Timestamp::now();
             let stale = file.datetime("transformedAt").is_none_or(|at| at < now.add_seconds(-PROJECT_ACCESS));
-            if stale {
+            if stale && context.project_maintenance().await {
                 let mut updates = Document::default();
                 updates.put("transformedAt", now.into());
                 let collection = format!("bucket_{}", file.string_or_empty("bucketInternalId"));
@@ -183,7 +188,9 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
     }
 
     let now = Timestamp::now();
-    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-CACHE_UPDATE)) {
+    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-CACHE_UPDATE))
+        && context.project_maintenance().await
+    {
         let mut updates = Document::default();
         updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("cache", log.id(), updates)).await?;

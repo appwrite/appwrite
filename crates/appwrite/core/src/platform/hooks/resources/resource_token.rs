@@ -66,6 +66,7 @@ pub(in crate::platform) async fn resource_token(context: &mut Context) -> Result
     };
     if !context.state.is_shadow()
         && token.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-RESOURCE_TOKEN_ACCESS))
+        && context.project_maintenance().await
     {
         let mut updates = Document::default();
         updates.put("accessedAt", now.into());

@@ -676,3 +676,16 @@ pub fn query(query: &str) -> String {
     }
     encoded
 }
+
+pub struct DeferMaintenance;
+
+impl Hooks for DeferMaintenance {
+    fn project_maintenance<'a>(
+        &'a self,
+        _: &'a State,
+        _: &'a appwrite_core::database::Project,
+        _: &'a str,
+    ) -> appwrite_core::platform::BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+}

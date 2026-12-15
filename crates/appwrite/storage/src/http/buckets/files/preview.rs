@@ -270,7 +270,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
 
     // A console user's view does not count as a transformation.
     if !privileged && !shadow {
-        transformed(&db, &file).await?;
+        transformed(context, &db, &file).await?;
     }
 
     let mut response = Response::new();
@@ -290,7 +290,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     response.stage(data.clone());
 
     // The shutdown's write, once the response is on its way.
-    if !shadow {
+    if !shadow && context.project_maintenance().await {
         let resource = format!("file/{file_id}");
         let resource_type = format!("bucket/{bucket_id}");
         let db = db.clone();
@@ -351,20 +351,24 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
             return Err(Error::new(ErrorType::StorageFileNotFound));
         }
         if log.created_at().unwrap_or("") < file.created_at().unwrap_or("") {
-            authorization.skip(db.delete_document("cache", log.id())).await?;
-            store.purge(key).await?;
+            if context.project_maintenance().await {
+                authorization.skip(db.delete_document("cache", log.id())).await?;
+                store.purge(key).await?;
+            }
             return Ok(None);
         }
         if cacheable_publicly(context, &bucket, &file, negotiated) {
             return Err(refuse(context, Unported::PublicCache));
         }
         if !privileged {
-            transformed(&db, &file).await?;
+            transformed(context, &db, &file).await?;
         }
     }
 
     let now = Timestamp::now();
-    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-response_cache::UPDATE)) {
+    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-response_cache::UPDATE))
+        && context.project_maintenance().await
+    {
         let mut updates = Document::default();
         updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("cache", log.id(), updates)).await?;
@@ -383,9 +387,11 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
 }
 
 /// Refreshes the file's `transformedAt` when it is older than [`PROJECT_ACCESS`].
-async fn transformed(db: &utopia_database::Database, file: &Document) -> Result<()> {
+async fn transformed(context: &mut Context, db: &utopia_database::Database, file: &Document) -> Result<()> {
     let now = Timestamp::now();
-    if file.datetime("transformedAt").is_none_or(|at| at < now.add_seconds(-PROJECT_ACCESS)) {
+    if file.datetime("transformedAt").is_none_or(|at| at < now.add_seconds(-PROJECT_ACCESS))
+        && context.project_maintenance().await
+    {
         let mut updates = Document::default();
         updates.put("transformedAt", now.into());
         let collection = format!("bucket_{}", file.string_or_empty("bucketInternalId"));
