@@ -273,6 +273,7 @@ shared:
   - '.env'
 
 rust:
+  - 'tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'
