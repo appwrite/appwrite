@@ -434,7 +434,7 @@ $container->set('databaseFactory', fn (Registry $register, Group $pools, Cache $
 $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
     APP_DATABASE_TIMEOUT_MILLISECONDS_API,
     APP_DATABASE_QUERY_MAX_VALUES,
-    ['host' => \gethostname(), 'project' => 'console']
+    ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
 
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {

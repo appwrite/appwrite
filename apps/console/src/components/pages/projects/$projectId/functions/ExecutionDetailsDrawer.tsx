@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useRef, useState, useEffect, useMemo } from 'react'
 import {
   ChevronUp,
   ChevronDown,
@@ -207,15 +207,6 @@ function getExecutionClientIp(execution: Models.Execution): string | undefined {
   return getRequestHeaderValue(execution.requestHeaders, 'x-real-ip')
 }
 
-function formatExecutionLogContent(
-  logs: Models.Execution['logs'],
-): string {
-  if (!logs) return ''
-  if (typeof logs === 'string') return logs
-  if (Array.isArray(logs)) return (logs as string[]).join('\n')
-  return JSON.stringify(logs, null, 2)
-}
-
 function filterLogLines(text: string, search: string): string {
   if (!search.trim()) return text
   const searchLower = search.toLowerCase()
@@ -273,8 +264,9 @@ export function ExecutionDetailsDrawer({
     return executions.findIndex((e) => e.$id === execution.$id)
   }, [execution, executions])
 
-  const isFirst = currentIndex === 0
-  const isLast = currentIndex === executions.length - 1
+  // An execution opened from a link can be outside the listed page, with no neighbours to step to.
+  const isFirst = currentIndex <= 0
+  const isLast = currentIndex === -1 || currentIndex === executions.length - 1
 
   // Parse query parameters
   const queryParams = useMemo(() => {
@@ -282,11 +274,12 @@ export function ExecutionDetailsDrawer({
     return parseQueryParams(execution.requestPath)
   }, [execution?.requestPath])
 
-  // Determine initial response tab when switching executions (avoid [execution] -
-  // parent often passes a new object reference each render and would retrigger this
-  // effect repeatedly, contributing to nested update limits).
+  // A refresh of the same execution must preserve the selected tab and search.
+  const previousExecutionId = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!execution) return
+    const changed = previousExecutionId.current !== execution?.$id
+    previousExecutionId.current = execution?.$id
+    if (!execution || !changed) return
     if (execution.errors) {
       setResponseTab('errors')
     } else if (execution.logs) {
@@ -305,7 +298,7 @@ export function ExecutionDetailsDrawer({
     setBodySearch('')
     setCopiedLogs(false)
     setCopiedErrors(false)
-  }, [execution?.$id])
+  }, [execution])
 
   const requestHeaderCount = execution?.requestHeaders?.length ?? 0
 
@@ -320,7 +313,7 @@ export function ExecutionDetailsDrawer({
 
   // Live timer for processing/waiting executions
   useEffect(() => {
-    if (!execution || !execution.$createdAt) return
+    if (!execution?.$createdAt) return
     if (execution.status !== 'processing' && execution.status !== 'waiting') {
       setElapsedTime(0)
       return
@@ -339,20 +332,14 @@ export function ExecutionDetailsDrawer({
     return () => clearInterval(interval)
   }, [execution?.$id, execution?.$createdAt, execution?.status])
 
-  const executionLogsText = useMemo(
-    () => formatExecutionLogContent(execution?.logs),
-    [execution?.logs],
-  )
+  const executionLogsText = execution?.logs ?? ''
 
   const displayedLogsText = useMemo(
     () => filterLogLines(executionLogsText, logsSearch),
     [executionLogsText, logsSearch],
   )
 
-  const executionErrorsText = useMemo(
-    () => formatExecutionLogContent(execution?.errors),
-    [execution?.errors],
-  )
+  const executionErrorsText = execution?.errors ?? ''
 
   const displayedErrorsText = useMemo(
     () => filterLogLines(executionErrorsText, errorsSearch),
@@ -395,7 +382,7 @@ export function ExecutionDetailsDrawer({
   }
 
   const handleNext = () => {
-    if (currentIndex < executions.length - 1) {
+    if (currentIndex !== -1 && currentIndex < executions.length - 1) {
       onNavigate(executions[currentIndex + 1].$id)
     }
   }

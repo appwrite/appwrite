@@ -334,6 +334,43 @@ async fn a_request_whose_client_leaves_still_runs_to_its_end() {
     server.await.unwrap().unwrap();
 }
 
+/// The App handler runs independently. Its pending response must still
+/// occupy a concurrency slot after the connection drops.
+#[utopia_async::test(threads = 2)]
+async fn disconnected_app_request_keeps_its_slot() {
+    use utopia_async::sync::Notify;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let started = Arc::new(Notify::new());
+    let finish = Arc::new(Notify::new());
+    let mut http = Http::default();
+    http.resources().set("started", started.clone());
+    http.resources().set("finish", finish.clone());
+    let _ = http.get("/wait").unwrap().inject("started").inject("finish").action(async |s| {
+        s.resource::<Notify>("started").unwrap().notify_one();
+        s.resource::<Notify>("finish").unwrap().notified().await;
+    });
+    let _ = http.get("/").unwrap();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let options = ServerOptions { max_concurrency: 1, ..ServerOptions::default() };
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(http)), options, async {
+        let _ = stopped.await;
+    }));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(b"GET /wait HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    utopia_async::timeout(Duration::from_secs(2), started.notified()).await.unwrap();
+    drop(stream);
+    utopia_async::sleep(Duration::from_millis(50)).await;
+    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
+
+    finish.notify_one();
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
 /// Records that its request started, then, after a pause long enough for the client to leave,
 /// that it ran to the end.
 #[derive(Clone)]

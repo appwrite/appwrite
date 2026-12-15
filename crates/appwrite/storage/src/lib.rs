@@ -9,7 +9,8 @@
 //! file's under file security, decides what is read; a download or view
 //! also takes a resource token (`?token=`) for the file.
 //!
-//! The writes, the preview (image transformations) and push stay on PHP.
+//! The preview serves cached previews and renders a resize; every other transformation is
+//! refused to PHP ([`unported`]). The writes and push stay on PHP.
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -28,7 +29,7 @@ const LABELS: Labels =
 
 /// A Storage route: `METHOD "path"`, then its labels by name (`usage`:
 /// `usage.resource`, empty for none). No Storage read has an alias, an
-/// event, an audit or an abuse limit.
+/// event, an audit or (but the preview) an abuse limit.
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -55,6 +56,8 @@ mod http;
 mod mimes;
 mod model;
 mod read_ahead;
+mod response_cache;
+pub mod unported;
 
 pub use device::{Credentials, Settings, UPLOADS};
 pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};
@@ -86,13 +89,14 @@ mod tests {
             ("GET", "/v1/storage/buckets/:bucketId/files", "listFiles", "listFiles"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/download", "getFileDownload", "getFileDownload"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/view", "getFileView", "getFileView"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "getFilePreview", "getFilePreview"),
         ];
         assert_eq!(routes, expected);
     }
 
     /// Every route is in the `api` and `storage` groups, carries
-    /// `resourceType` = `buckets` and names no event, audit, alias, cache or
-    /// abuse limit.
+    /// `resourceType` = `buckets` and names no event, audit, alias or cache
+    /// label (the preview keeps its own response cache).
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Storage.routes() {
@@ -101,7 +105,9 @@ mod tests {
             assert_eq!(route.labels.resource_type, Some("buckets"), "{}", route.path);
             assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
             assert!(route.aliases.is_empty(), "{}", route.path);
-            assert!(!route.labels.dry_run && !route.labels.cache && route.labels.abuse.is_empty(), "{}", route.path);
+            assert!(!route.labels.dry_run && !route.labels.cache, "{}", route.path);
+            // Only the preview has an abuse limit; it keeps its response cache itself.
+            assert_eq!(route.labels.abuse.is_empty(), route.name != "getFilePreview", "{}", route.path);
         }
     }
 }

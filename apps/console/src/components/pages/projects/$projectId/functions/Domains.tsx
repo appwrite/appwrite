@@ -117,7 +117,10 @@ export function View() {
     filterQueries,
   )
 
-  const rulesFromApi = domainsData?.rules || []
+  const rulesFromApi = useMemo(
+    () => domainsData?.rules ?? [],
+    [domainsData?.rules],
+  )
   const total = domainsData?.total || 0
 
   // Deleting the last domain on the last page leaves that page empty; step

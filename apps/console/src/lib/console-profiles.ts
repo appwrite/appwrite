@@ -248,7 +248,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       multiTenancy: false,
       orgRoles: false,
       systemStatus: false,
-      accountMfa: false,
+      accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
       accountPasskeys: false,
