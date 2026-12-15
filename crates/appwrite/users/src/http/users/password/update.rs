@@ -8,7 +8,7 @@ use utopia_database::{Document, Query, Value as DbValue};
 use utopia_http::Response;
 use utopia_validators::object::{AllOf, Validator};
 
-use appwrite_core::database::documents::{self, User};
+use appwrite_core::database::documents::User;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::response::UserModel;
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, uid};
@@ -105,10 +105,9 @@ async fn finish_password(context: &mut Context, user: &User, password: String, p
     let current = Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
 
     let limit = context.project.auth_int("passwordHistory", 0);
-    let mut history = user.password_history.clone();
     if limit > 0 {
         let candidate = password.clone();
-        let entries = history.clone();
+        let entries = user.history_strings();
         let reused = utopia_async::spawn_blocking(move || {
             if !(8..=256).contains(&candidate.len()) {
                 return true;
@@ -123,16 +122,11 @@ async fn finish_password(context: &mut Context, user: &User, password: String, p
         if reused {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
-        history.push(new_hash.clone());
-        let limit = limit as usize;
-        if history.len() > limit {
-            history.drain(..history.len() - limit);
-        }
     }
 
     let mut updates = Document::default();
     updates.put("password", DbValue::from(new_hash.as_str()));
-    updates.put("passwordHistory", documents::strings(&history));
+    user.update_history(&mut updates, &new_hash, limit);
     updates.put("passwordPwned", pwned.map(DbValue::Bool).unwrap_or(DbValue::Null));
     updates.put("passwordUpdate", Timestamp::now().into());
     updates.put("hash", DbValue::from(proof.name()));

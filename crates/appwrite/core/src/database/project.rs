@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType};
 
-use super::documents::Attributes;
+use super::documents::{Attributes, entries, json_fields};
 use crate::Result;
 
 /// A project API key (`keys` with `resourceType = projects`).
@@ -32,7 +32,17 @@ pub struct Key {
     pub secret: String,
     pub expire: Option<Timestamp>,
     pub accessed_at: Option<Timestamp>,
-    pub sdks: Vec<String>,
+    pub sdks: Vec<utopia_database::Value>,
+}
+
+impl Key {
+    pub(crate) fn with_new_sdk(&self, sdk: &str) -> Option<utopia_database::Value> {
+        let sdk = utopia_database::Value::from(sdk);
+        if self.sdks.contains(&sdk) {
+            return None;
+        }
+        Some(utopia_database::value::list(self.sdks.iter().cloned().chain([sdk])))
+    }
 }
 
 impl From<&Document> for Key {
@@ -45,7 +55,7 @@ impl From<&Document> for Key {
             secret: k.string_or_empty("secret"),
             expire: k.datetime("expire"),
             accessed_at: k.datetime("accessedAt"),
-            sdks: k.strings("sdks"),
+            sdks: entries(k, "sdks"),
         }
     }
 }
@@ -105,7 +115,7 @@ pub struct Project {
     pub services: Value,
     pub apis: Value,
     pub auths: Value,
-    pub onboarding: Value,
+    pub onboarding: Option<Map<String, Value>>,
     pub keys: Vec<Key>,
     pub platforms: Vec<Platform>,
     pub webhooks: Vec<Webhook>,
@@ -221,7 +231,7 @@ impl Project {
             services: Value::Array(Vec::new()),
             apis: Value::Array(Vec::new()),
             auths: Value::Object(auths),
-            onboarding: Value::Array(Vec::new()),
+            onboarding: Some(Map::new()),
             keys: Vec::new(),
             platforms: vec![Platform {
                 kind: "web".into(),
@@ -365,7 +375,10 @@ impl From<&Document> for Project {
             services: json_or_empty("services"),
             apis: json_or_empty("apis"),
             auths: json_or_empty("auths"),
-            onboarding: json_or_empty("onboarding"),
+            onboarding: match d.get("onboarding") {
+                None => Some(Map::new()),
+                Some(_) => json_fields(d, "onboarding"),
+            },
             keys: d.nested("keys").into_iter().map(Key::from).collect(),
             platforms: d
                 .nested("platforms")
@@ -590,6 +603,8 @@ mod tests {
         key.put("$id", "key".into());
         key.put("$sequence", "7".into());
         key.put("secret", "standard_00".into());
+        let sdks = vec![utopia_database::Value::Int(7), "php".into()];
+        key.put("sdks", utopia_database::value::list(sdks.clone()));
         key.put("scopes", utopia_database::value::list(["users.read".into()]));
         let mut platform = Document::default();
         platform.put("type", "flutter-ios".into());
@@ -605,6 +620,11 @@ mod tests {
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
         assert_eq!(p.keys[0].sequence, 7);
+        assert!(p.keys[0].with_new_sdk("php").is_none());
+        assert_eq!(
+            p.keys[0].with_new_sdk("rust"),
+            Some(utopia_database::value::list(sdks.into_iter().chain(["rust".into()])))
+        );
         assert_eq!(p.keys[0].scopes, vec!["users.read"]);
         assert_eq!(p.platforms[0].kind, "flutter-ios");
         assert_eq!(p.created_at, Timestamp::parse("2025-03-04 10:11:12.345"));
