@@ -5780,6 +5780,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-messaging"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "rand 0.10.4",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "utopia-async",
+ "utopia-client",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-mongo"
 version = "0.1.0"
 dependencies = [
