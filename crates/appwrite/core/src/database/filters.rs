@@ -330,7 +330,7 @@ fn format_options(attribute: &Document) -> Vec<(&'static str, Value)> {
 }
 
 /// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]).
-fn decode_format_options(attribute: &mut Document) {
+pub fn decode_format_options(attribute: &mut Document) {
     for (name, value) in format_options(attribute) {
         attribute.put(name, value);
     }

@@ -176,15 +176,19 @@ async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
         project.create(None).await.unwrap();
         let attributes = vec![
             Attribute::string("name", 128),
+            Attribute::string("search", 16384),
             sub_query("sessions", "subQuerySessions"),
             sub_query("targets", "subQueryTargets"),
         ];
-        project.create_collection(collection("users", attributes)).await.unwrap();
+        let search = vec![utopia_database::Index::fulltext("_key_search", ["search"])];
+        let users = Collection::create("users", "users", attributes, search, None, false, Default::default()).unwrap();
+        project.create_collection(users).await.unwrap();
         for owned in ["sessions", "targets"] {
             project.create_collection(collection(owned, vec![Attribute::string("userInternalId", 64)])).await.unwrap();
         }
         for user in ["u1", "u2", "u3"] {
-            let user = document(&[("$id", Value::from(user)), ("name", Value::from(user))]);
+            let user =
+                document(&[("$id", Value::from(user)), ("name", Value::from(user)), ("search", Value::from(user))]);
             let user = project.create_document("users", user).await.unwrap();
             let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
             for owned in ["sessions", "targets"] {
@@ -210,7 +214,7 @@ impl utopia_database::hook::Lifecycle for Finds {
     }
 }
 
-/// Holds the page of `users` back until its total is counted, for at most a few seconds: the
+/// Holds the page of `users` back until its total is counted, for at most a second: the
 /// page sees the count only when the two are read at once.
 #[derive(Default)]
 struct Overlap {
@@ -224,7 +228,7 @@ impl utopia_database::hook::Lifecycle for Overlap {
         match event {
             Domain::DocumentCounted { collection, .. } if collection == "users" => self.counted.notify_one(),
             Domain::DocumentFound { collection, .. } if collection == "users" => {
-                let counted = utopia_async::timeout(Duration::from_secs(5), self.counted.notified()).await;
+                let counted = utopia_async::timeout(Duration::from_secs(1), self.counted.notified()).await;
                 self.overlapped.store(counted.is_ok(), Ordering::SeqCst);
             }
             _ => {}
@@ -330,6 +334,14 @@ async fn a_users_list_counts_its_total_while_it_reads_the_page() {
     assert_eq!(body["total"], 3, "{body}");
     assert_eq!(body["users"].as_array().unwrap().len(), 3, "{body}");
     assert!(overlap.overlapped.load(Ordering::SeqCst), "the total was counted only after the page was read");
+
+    // A search, with the same room: one connection at a time.
+    let (status, body) = list(&platform, "search=u2").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["total"], 1, "{body}");
+    assert_eq!(body["users"][0]["$id"], "u2", "{body}");
+    assert!(!overlap.overlapped.load(Ordering::SeqCst), "a search read its page and its total at once");
 
     remove_databases("total");
 }

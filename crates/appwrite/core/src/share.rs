@@ -128,10 +128,13 @@ impl<F: Future + Send + 'static> Future for Finishing<F> {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
         self.started = true;
-        let Some(statement) = self.statement.as_mut() else { return Poll::Pending };
-        let output = std::task::ready!(statement.as_mut().poll(context));
-        self.statement = None;
-        Poll::Ready(output)
+        // Out while it is polled: one that panics is not here for the drop to run again.
+        let Some(mut statement) = self.statement.take() else { return Poll::Pending };
+        let polled = statement.as_mut().poll(context);
+        if polled.is_pending() {
+            self.statement = Some(statement);
+        }
+        polled
     }
 }
 

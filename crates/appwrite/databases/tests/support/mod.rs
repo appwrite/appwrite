@@ -598,6 +598,7 @@ async fn database_collections(db: &Database) {
         Attribute::boolean("signed"),
         Attribute::boolean("array"),
         Attribute::string("format", 64),
+        filtered("formatOptions", "json"),
         Attribute::string("filters", 64).array(true),
         filtered("options", "json"),
     ];
@@ -714,6 +715,10 @@ pub async fn collection_of(
             ("array", Value::Bool(column.attribute.array)),
         ];
         let mut attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        if let Some(format) = &column.attribute.format {
+            attribute.put("format", Value::from(format.name.as_str()));
+            attribute.put("formatOptions", Value::Array(format.options.clone()));
+        }
         if let Some(options) = &column.options {
             attribute.put("options", options.clone());
         }
