@@ -42,6 +42,7 @@ fn realtime(stack: &Stack) -> Vec<Json> {
 /// it, metered as one write against its database.
 #[utopia_async::test]
 async fn a_key_creates_a_document() {
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("create-document").await;
     let created = keyed(
         &stack,
@@ -68,6 +69,7 @@ async fn a_key_creates_a_document() {
     assert_eq!(writes.len(), 1, "{usage:?}");
     assert_eq!(writes[0].1, 1);
     assert_eq!((writes[0].2.as_str(), writes[0].3.as_str()), ("database", "legacy"));
+    assert!(log.lines().is_empty(), "self-hosted writes should not emit receipts");
     remove_databases("create-document");
 }
 
@@ -131,7 +133,7 @@ impl std::io::Write for ReceiptLog {
 #[utopia_async::test]
 async fn unique_ids_and_duplicates() {
     let (log, _guard) = ReceiptLog::capture();
-    let stack = stack("create-unique").await;
+    let stack = support::cloud_stack("create-unique").await;
     let created = keyed(&stack, "POST", BOOKS, json!({"documentId": "unique()", "data": {"title": "Emma"}})).await;
     assert_eq!(created.status, 201, "{}", created.raw);
     let id = created.body["$id"].as_str().unwrap();
@@ -202,7 +204,7 @@ async fn a_create_without_data_or_id_is_refused() {
 #[utopia_async::test]
 async fn bulk_and_staged_writes_are_left_to_php() {
     let (log, _guard) = ReceiptLog::capture();
-    let stack = stack("create-bulk").await;
+    let stack = support::cloud_stack("create-bulk").await;
     let bulk = keyed(&stack, "POST", BOOKS, json!({"documents": [{"$id": "b8", "title": "Dune"}]})).await;
     assert_eq!(bulk.status, 405, "{}", bulk.raw);
     assert_eq!(bulk.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
@@ -599,7 +601,7 @@ async fn a_key_deletes_a_document() {
 #[utopia_async::test]
 async fn rows_are_created_and_updated() {
     let (log, _guard) = ReceiptLog::capture();
-    let stack = stack("rows-write").await;
+    let stack = support::cloud_stack("rows-write").await;
     let created = keyed(&stack, "POST", PEOPLE, json!({"rowId": "r2", "data": {"name": "Grace"}})).await;
     assert_eq!(created.status, 201, "{}", created.raw);
     assert_eq!(created.body["$tableId"], "people");

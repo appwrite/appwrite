@@ -1290,7 +1290,7 @@ where
     with_commit_observer(adapter, &|_| {}, callback).await
 }
 
-/// Report an outer SQL commit or a lost acknowledgement before a retry
+/// Report an outer commit or an uncertain outcome before a retry
 /// can replace its result. The observer never controls the retry decision.
 pub(crate) async fn with_commit_observer<A, T, F, Fut>(
     adapter: &A,
@@ -1343,11 +1343,26 @@ async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
 }
 
 /// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
-async fn commit<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool) + Sync)>) -> Result<bool> {
     let started = std::time::Instant::now();
     let committed = adapter.commit_transaction().await;
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
+    if let Some(observer) = observer {
+        match &committed {
+            Err(error) if commit_rolled_back(error) => {}
+            Ok(true) => observer(true),
+            Ok(false) | Err(_) => observer(false),
+        }
+    }
     committed
+}
+
+/// A MySQL or MariaDB deadlock rolls back the transaction. Contention
+/// alone is insufficient: it also covers statement lock wait timeouts.
+fn commit_rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == Kind::Driver && cause.state() == Some("40001") && cause.driver_code() == Some(1213)
+    })
 }
 
 /// The attempts of [`with_transaction`] on `adapter`.
@@ -1362,7 +1377,15 @@ where
         TransactionStrategy::Savepoints => {}
         TransactionStrategy::Direct => return callback().await,
         TransactionStrategy::Sessions { conflict_code, conflict_retries, conflict_wait } => {
-            return with_session_transaction(adapter, callback, conflict_code, conflict_retries, conflict_wait).await;
+            return with_session_transaction(
+                adapter,
+                observer,
+                callback,
+                conflict_code,
+                conflict_retries,
+                conflict_wait,
+            )
+            .await;
         }
     }
     let (depth, enclosed) = {
@@ -1393,19 +1416,7 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            let result = commit(adapter).await;
-            if outermost {
-                match &result {
-                    Ok(true) => observer(true),
-                    Err(error)
-                        if std::iter::successors(Some(error), |e| e.previous()).any(crate::connection::is_lost) =>
-                    {
-                        observer(false)
-                    }
-                    _ => {}
-                }
-            }
-            result?;
+            commit(adapter, outermost.then_some(observer)).await?;
             Ok(value)
         }
         .await;
@@ -1451,6 +1462,7 @@ where
 /// [`TransactionStrategy::Sessions`]: PHP's `Mongo::withTransaction()` loop.
 async fn with_session_transaction<A, T, F, Fut>(
     adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
     mut callback: F,
     conflict_code: i64,
     conflict_retries: u32,
@@ -1477,7 +1489,8 @@ where
         let result: Result<T> = async {
             begin(adapter).await?;
             let value = callback().await?;
-            commit(adapter).await?;
+            // Nested session writes use TransactionStrategy::Direct.
+            commit(adapter, Some(observer)).await?;
             Ok(value)
         }
         .await;

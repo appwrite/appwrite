@@ -1,5 +1,7 @@
 //! Temporary recovery evidence for single document and row mutations. Never put a
 //! public identifier, request path, payload, or error in this log or its counter.
+//! DELETE identifies the direct target only. Cascades and other onDelete changes
+//! to related rows are outside this receipt.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -81,7 +83,10 @@ pub(crate) async fn record<T>(
     write: impl Future<Output = Result<T>>,
     readback: fn(&T) -> Option<&Document>,
 ) -> Result<T> {
-    if context.state.is_shadow() || appwrite_core::shadow::dry_run().is_some() {
+    if context.state.config.edition != "cloud"
+        || context.state.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
         return write.await;
     }
     let receipt = Arc::new(Receipt {

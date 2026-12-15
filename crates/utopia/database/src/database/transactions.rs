@@ -124,7 +124,7 @@ impl Context {
 pub enum CommitOutcome {
     /// The adapter confirmed commit.
     Committed,
-    /// The connection failed while committing.
+    /// The adapter did not confirm the commit or establish a rollback.
     Uncertain,
 }
 
@@ -137,7 +137,8 @@ pub(super) struct WriteObserver {
 
 impl Database {
     /// Observe the target of a single write, once the outer transaction ends and
-    /// before cache cleanup. Rollback and no-op writes send no notification.
+    /// before cache cleanup. A rolled-back write sends no confirmation. An
+    /// UPDATE that stores the same values still counts if it commits.
     /// The sequence is null if the adapter returns it only on readback.
     pub async fn observe_document_commit<F: Future>(
         &self,
@@ -393,7 +394,7 @@ impl Database {
                 Err(error)
             }
             Ok(value) => {
-                // Session and direct adapters do not use SQL's commit loop.
+                // Direct adapters have no explicit commit call.
                 if state.transaction_writes.is_some() {
                     self.notify_commit(state.observed.take(), CommitOutcome::Committed);
                 }

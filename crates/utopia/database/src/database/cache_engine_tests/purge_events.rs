@@ -280,24 +280,38 @@ fn commit_observation_survives_a_lost_ack_and_ignores_outer_rollback() {
         assert!(aborted.is_err());
         assert!(receipts.lock().unwrap().is_empty());
 
-        let mut armed = true;
-        adapter.once(move |op| {
-            (*op == Op::Commit && std::mem::take(&mut armed)).then(|| {
-                Box::pin(async {
-                    Err(Error::transaction("commit lost")
-                        .with_previous(Error::new(Kind::Driver, "disconnect").with_driver_code(2013)))
-                }) as BoxFuture<'static, Result<()>>
-            })
-        });
-        let saved = db
-            .observe_document_commit(COLLECTION, observer, db.update_document(COLLECTION, "first", titled("retried")))
-            .await
-            .unwrap();
-        let sequence = saved.sequence().unwrap().clone();
-        assert_eq!(
-            *receipts.lock().unwrap(),
-            [(CommitOutcome::Uncertain, sequence.clone()), (CommitOutcome::Committed, sequence),]
-        );
+        for (code, state, message, uncertain) in [
+            (2013, "HY000", "Lost connection to MySQL server during query", true),
+            (1927, "70100", "Connection was killed", true),
+            (1180, "HY000", "Got error during COMMIT", true),
+            (1205, "HY000", "Lock wait timeout exceeded", true),
+            (1213, "40001", "Deadlock detected", false),
+        ] {
+            adapter.once(move |op| {
+                (*op == Op::Commit).then(|| {
+                    Box::pin(async move {
+                        let driver =
+                            Error::new(Kind::Driver, message).with_string_code(state.as_bytes()).with_driver_code(code);
+                        Err(Error::transaction("Failed to commit transaction").with_previous(driver))
+                    }) as BoxFuture<'static, Result<()>>
+                })
+            });
+            let saved = db
+                .observe_document_commit(
+                    COLLECTION,
+                    observer.clone(),
+                    db.update_document(COLLECTION, "first", titled(&code.to_string())),
+                )
+                .await
+                .unwrap();
+            let sequence = saved.sequence().unwrap().clone();
+            let mut expected = Vec::new();
+            if uncertain {
+                expected.push((CommitOutcome::Uncertain, sequence.clone()));
+            }
+            expected.push((CommitOutcome::Committed, sequence));
+            assert_eq!(std::mem::take(&mut *receipts.lock().unwrap()), expected, "{message}");
+        }
     });
 }
 
