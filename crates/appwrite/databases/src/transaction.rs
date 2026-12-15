@@ -58,7 +58,7 @@ pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id
 }
 
 /// `isTransactionTypeMismatch()`: `getAttribute('type') ?: 'legacy'` outside the allowed types.
-fn mismatch(transaction: &Document) -> bool {
+pub(crate) fn mismatch(transaction: &Document) -> bool {
     match transaction.get("type") {
         Some(kind) if kind.truthy() => match kind {
             Value::Str(kind) => !ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()),

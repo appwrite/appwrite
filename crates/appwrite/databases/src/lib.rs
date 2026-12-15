@@ -1,6 +1,6 @@
-//! The Databases module (`src/Appwrite/Platform/Modules/Databases`): the document reads and the
-//! single document writes (create, update, delete) of the legacy Databases API
-//! (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
+//! The Databases module (`src/Appwrite/Platform/Modules/Databases`): the document reads, the
+//! single document writes (create, update, delete) and the transactions (create, get, delete) of
+//! the legacy Databases API (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
 //!
 //! PHP serves both APIs with the same actions: each TablesDB action extends the legacy one and
 //! only renames (`rows`, `tableId`, `rowId`), so each pair here is one implementation called
@@ -153,6 +153,30 @@ mod tests {
             ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "createRow", "tablesDB", "createRow"),
             ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "updateRow", "tablesDB", "updateRow"),
             ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "deleteRow", "tablesDB", "deleteRow"),
+            ("POST", "/v1/databases/transactions", "createDatabasesTransaction", "databases", "createTransaction"),
+            (
+                "GET",
+                "/v1/databases/transactions/:transactionId",
+                "getDatabasesTransaction",
+                "databases",
+                "getTransaction",
+            ),
+            (
+                "DELETE",
+                "/v1/databases/transactions/:transactionId",
+                "deleteDatabasesTransaction",
+                "databases",
+                "deleteTransaction",
+            ),
+            ("POST", "/v1/tablesdb/transactions", "createTransaction", "tablesDB", "createTransaction"),
+            ("GET", "/v1/tablesdb/transactions/:transactionId", "getTransaction", "tablesDB", "getTransaction"),
+            (
+                "DELETE",
+                "/v1/tablesdb/transactions/:transactionId",
+                "deleteTransaction",
+                "tablesDB",
+                "deleteTransaction",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -161,10 +185,12 @@ mod tests {
     fn every_route_is_of_the_database_group_and_only_writes_run_dry() {
         for route in Databases.routes() {
             let write = route.method.as_str() != "GET";
-            assert_eq!(route.groups, [Group::Api, Group::Database], "{}", route.path);
+            let transaction = route.groups.contains(&Group::Transactions);
+            assert_eq!(route.groups[..2], [Group::Api, Group::Database], "{}", route.path);
             assert_eq!(route.labels.resource_type, Some("databases"), "{}", route.path);
             assert_eq!(route.labels.dry_run, write, "{}", route.path);
-            assert_eq!(route.audit.is_some(), write, "{}", route.path);
+            // PHP audits no write of a transaction.
+            assert_eq!(route.audit.is_some(), write && !transaction, "{}", route.path);
             assert_eq!(!route.labels.abuse.is_empty(), write, "{}", route.path);
         }
     }

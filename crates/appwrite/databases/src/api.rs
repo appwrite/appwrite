@@ -35,6 +35,14 @@ impl Api {
         }
     }
 
+    /// `getDatabaseType()`: the type the API creates.
+    pub fn database_type(self) -> &'static str {
+        match self {
+            Api::Collections => "legacy",
+            Api::Tables => "tablesdb",
+        }
+    }
+
     /// `getContext()`: `document` or `row`.
     pub fn resource(self) -> &'static str {
         match self {

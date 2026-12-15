@@ -443,5 +443,25 @@
         "method": "DELETE",
         "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
         "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/databases/transactions",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/databases/transactions/:transactionId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/tablesdb/transactions",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/tablesdb/transactions/:transactionId",
+        "aliases": []
     }
 ]

@@ -1,47 +1,17 @@
 //! `GET .../documents/:documentId?transactionId=` as its callers see it: the document as the
 //! transaction's staged operations leave it (`TransactionState::getDocument()`), with the
-//! transaction checks of `Get.php:109-124`.
+//! transaction checks of `Get.php:109-124`; and the transactions' own create, get and delete
+//! (`Http/Databases/Transactions`), whose cases mirror `tests/e2e/Services/Databases/Transactions`.
 
 mod support;
 
 use serde_json::json;
-use support::{ADA, Answer, BOB, Stack, document, key, remove_databases, stack};
-use utopia_database::{Attribute, Collection, Query, Value};
+use support::{
+    ADA, Answer, BOB, Stack, document, key, messages, remove_databases, send_json, stack, transaction_collections,
+};
+use utopia_database::{Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
-
-/// `projects.php`'s `transactions` and `transactionLogs`, in the project's database.
-async fn transactions(stack: &Stack) {
-    let db = &stack.seeded.db;
-    let mut data = Attribute::string("data", 5_000_000);
-    data.filters.push("json".to_owned());
-    for (id, attributes) in [
-        (
-            "transactions",
-            vec![
-                Attribute::string("status", 16),
-                Attribute::integer("operations"),
-                Attribute::string("expiresAt", 64),
-                Attribute::string("type", 32),
-            ],
-        ),
-        (
-            "transactionLogs",
-            vec![
-                Attribute::string("transactionInternalId", 255),
-                Attribute::string("databaseInternalId", 255),
-                Attribute::string("collectionInternalId", 255),
-                Attribute::string("documentId", 255),
-                Attribute::string("action", 32),
-                data,
-            ],
-        ),
-    ] {
-        db.create_collection(Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap())
-            .await
-            .unwrap();
-    }
-}
 
 /// Transaction `id`, `status`, readable by `readers`, with its staged `operations` on `books`
 /// (`action`, `documentId`, `data`), in order.
@@ -95,7 +65,7 @@ async fn stage_in(
 
 async fn serving(test: &str) -> Stack {
     let stack = stack(test).await;
-    transactions(&stack).await;
+    transaction_collections(&stack.seeded.db).await;
     stack
 }
 
@@ -654,4 +624,114 @@ async fn staged_lists_through_tablesdb_answer_rows() {
         assert!(row.get("$collectionId").is_none(), "{}", listed.raw);
     }
     remove_databases("tx-staged-rows");
+}
+
+const TRANSACTIONS: [&str; 2] = ["/v1/databases/transactions", "/v1/tablesdb/transactions"];
+
+/// `Transactions/Create.php`: a key's transaction, of either API, is answered with the model's
+/// attributes alone and expires `ttl` seconds after it was made; `ttl` is 60 to 3600.
+#[utopia_async::test]
+async fn a_key_creates_reads_and_deletes_a_transaction() {
+    let stack = serving("tx-lifecycle").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for (path, kind) in TRANSACTIONS.into_iter().zip(["legacy", "tablesdb"]) {
+        for (body, ttl) in [(json!({}), 300), (json!({"ttl": 900}), 900), (json!({"ttl": "60"}), 60)] {
+            let created = send_json(&stack.platform, "POST", path, &keyed, Some(&body)).await;
+            assert_eq!(created.status, 201, "{path} {body}: {}", created.raw);
+            let names: Vec<&String> = created.body.as_object().unwrap().keys().collect();
+            assert_eq!(names.len(), 6, "{}", created.raw);
+            assert!(created.raw.starts_with(r#"{"$id":""#), "{}", created.raw);
+            assert_eq!(
+                (created.body["status"].clone(), created.body["operations"].clone()),
+                (json!("pending"), json!(0))
+            );
+            let at = |name: &str| {
+                let text = created.body[name].as_str().unwrap();
+                assert!(text.ends_with("+00:00"), "{name}: {text}");
+                utopia_database::datetime::Timestamp::parse(text).unwrap().unix()
+            };
+            assert!((ttl - 1..=ttl + 1).contains(&(at("expiresAt") - at("$createdAt"))), "{}", created.raw);
+
+            let id = created.body["$id"].as_str().unwrap();
+            let db = &stack.seeded.db;
+            let stored = db.authorization().skip(db.get_document("transactions", id, Vec::new(), false)).await.unwrap();
+            assert_eq!(stored.get("type"), Some(&Value::from(kind)));
+            assert!(stored.permissions().unwrap().is_empty());
+
+            // Each API serves the other's transactions.
+            for path in TRANSACTIONS {
+                let read = stack.get(&format!("{path}/{id}"), &keyed).await;
+                assert_eq!((read.status, &read.raw), (200, &created.raw));
+            }
+        }
+        for ttl in [59, 3601] {
+            let refused = send_json(&stack.platform, "POST", path, &keyed, Some(&json!({"ttl": ttl}))).await;
+            assert_eq!((refused.status, refused.kind()), (400, "general_argument_invalid"), "{}", refused.raw);
+        }
+    }
+    remove_databases("tx-lifecycle");
+}
+
+/// `Transactions/Delete.php`: the transaction is gone and the deletes worker is told its
+/// `$sequence`, by which it finds what it staged. One that is missing, or of another product, is
+/// not found.
+#[utopia_async::test]
+async fn a_deleted_transaction_is_queued_for_the_worker() {
+    let stack = serving("tx-delete").await;
+    let db = &stack.seeded.db;
+    stage(&stack, "t1", "pending", &[], &[("delete", Some("b1"), json!({}))]).await;
+    let fields = [("status", Value::from("pending")), ("type", Value::from("documentsdb"))];
+    db.create_document("transactions", document("docs", &[], &fields)).await.unwrap();
+    let stored = db.get_document("transactions", "t1", Vec::new(), false).await.unwrap();
+    let sequence = utopia_database::value::to_text(stored.sequence().unwrap());
+
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let deleted = send_json(&stack.platform, "DELETE", &format!("{}/t1", TRANSACTIONS[1]), &keyed, None).await;
+    assert_eq!((deleted.status, deleted.raw.as_str()), (204, ""));
+    support::settle().await;
+    let queued = messages(&stack.sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+    let [message] = &queued[..] else { panic!("{queued:?}") };
+    let payload = &message["payload"];
+    assert_eq!((payload["type"].clone(), payload["project"]["$id"].clone()), (json!("document"), json!("p1")));
+    let document = &payload["document"];
+    assert_eq!(
+        (document["$id"].clone(), document["$collection"].clone(), document["$sequence"].clone()),
+        (json!("t1"), json!("transactions"), json!(sequence))
+    );
+
+    for id in ["t1", "docs", "nope"] {
+        for path in TRANSACTIONS {
+            for method in ["GET", "DELETE"] {
+                let missing = send_json(&stack.platform, method, &format!("{path}/{id}"), &keyed, None).await;
+                assert_eq!(
+                    (missing.status, missing.kind()),
+                    (404, "transaction_not_found"),
+                    "{method} {path}/{id}: {}",
+                    missing.raw
+                );
+            }
+        }
+    }
+    remove_databases("tx-delete");
+}
+
+/// `Create.php`'s permissions: the user who made a transaction reads and deletes it, and it is
+/// missing for anyone else.
+#[utopia_async::test]
+async fn a_transaction_belongs_to_the_user_who_made_it() {
+    let stack = serving("tx-owner").await;
+    let path = TRANSACTIONS[0];
+    let created = send_json(&stack.platform, "POST", path, &[ADA], Some(&json!({}))).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let target = format!("{path}/{}", created.body["$id"].as_str().unwrap());
+    for method in ["GET", "DELETE"] {
+        let refused = send_json(&stack.platform, method, &target, &[BOB], None).await;
+        assert_eq!((refused.status, refused.kind()), (404, "transaction_not_found"), "{method}: {}", refused.raw);
+    }
+    assert_eq!(stack.get(&target, &[ADA]).await.status, 200);
+    assert_eq!(send_json(&stack.platform, "DELETE", &target, &[ADA], None).await.status, 204);
+    assert_eq!(stack.get(&target, &[ADA]).await.status, 404);
+    remove_databases("tx-owner");
 }
