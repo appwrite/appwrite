@@ -74,22 +74,24 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     drop(second);
     let mut users: Vec<User> = documents::all(&users);
 
-    if !users.is_empty() {
-        let sequences: Vec<String> = users.iter().map(|u| u.sequence.to_string()).collect();
+    let sequences: Vec<String> = users.iter().map(|u| u.sequence.to_string()).collect();
+    let targets = if users.is_empty() {
+        Vec::new()
+    } else {
         let of_users = vec![Query::equal("userInternalId", sequences.as_slice()), Query::limit(i64::MAX)];
         let authorization = db.authorization();
         let targets = find(&db, "targets", of_users, None);
-        let targets = run(share.as_ref(), async move { authorization.skip(targets).await }).await?;
-        // Nothing is read past here: the next list need not wait for this one's answer.
-        drop(share);
-        let mut positions: HashMap<&str, usize> = HashMap::with_capacity(sequences.len());
-        for (position, sequence) in sequences.iter().enumerate() {
-            positions.entry(sequence.as_str()).or_insert(position);
-        }
-        for target in documents::all::<Target>(&targets) {
-            if let Some(&position) = positions.get(target.user_internal_id.as_str()) {
-                users[position].targets.push(target);
-            }
+        run(share.as_ref(), async move { authorization.skip(targets).await }).await?
+    };
+    // Nothing is read past here: the next list need not wait for this one's answer.
+    drop(share);
+    let mut positions: HashMap<&str, usize> = HashMap::with_capacity(sequences.len());
+    for (position, sequence) in sequences.iter().enumerate() {
+        positions.entry(sequence.as_str()).or_insert(position);
+    }
+    for target in documents::all::<Target>(&targets) {
+        if let Some(&position) = positions.get(target.user_internal_id.as_str()) {
+            users[position].targets.push(target);
         }
     }
 
