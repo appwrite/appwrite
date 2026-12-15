@@ -11,6 +11,7 @@ use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event, Written};
+use crate::filter::Filter;
 use crate::operator::Operator;
 use crate::permission::PermissionType;
 use crate::query::Query;
@@ -22,7 +23,8 @@ use crate::value::{Ext, Str, Value};
 
 impl Database {
     /// Sets the attributes `keys` ([`undecoded`]) of the encoded `document` to what the stored row
-    /// of `old` holds: encoding a value that did not decode would lose what is stored.
+    /// of `old` holds: encoding a value that did not decode would lose what is stored. A key whose
+    /// stored value is null or absent is left as encoded.
     pub(crate) async fn keep_undecoded(
         &self,
         collection: &Collection,
@@ -48,8 +50,9 @@ impl Database {
         }
         let row = self.casting(collection, row)?;
         for key in keys {
-            let stored = row.raw(key).ok_or_else(|| Error::database("The stored value is missing"))?;
-            document.put(key.as_str(), stored.clone());
+            if let Some(stored) = row.raw(key).filter(|stored| !matches!(stored, Value::Null)) {
+                document.put(key.as_str(), stored.clone());
+            }
         }
         Ok(())
     }
@@ -709,19 +712,29 @@ pub(crate) fn reject_joins(queries: &[Query], message: &str) -> Result<()> {
 }
 
 /// The filtered attributes of `document` whose stored value did not decode (`false`, or a list
-/// with one) and that it leaves as `old` has them.
+/// with one) and that it leaves as `old` has them. One with both `json` and `encrypt` is also
+/// taken when it is an empty list, which is what `json` decodes any other text to.
 pub(crate) fn undecoded(collection: &Collection, old: &Document, document: &Document) -> Result<Vec<String>> {
     let failed = |value: &Value| match value {
         Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
         value => matches!(value, Value::Bool(false)),
     };
-    let kept = |key: &str| {
-        old.raw(key).is_some_and(|stored| failed(stored) && document.raw(key).is_some_and(|v| values_equal(v, stored)))
+    let filtered = |attribute: &Attribute, name: &str| attribute.filters.iter().any(|filter| filter == name);
+    let maybe_failed = |attribute: &Attribute, value: &Value| {
+        matches!(value, Value::Array(items) if items.is_empty())
+            && filtered(attribute, Filter::Json.as_str())
+            && filtered(attribute, "encrypt")
+    };
+    let kept = |attribute: &Attribute| {
+        old.raw(&attribute.key).is_some_and(|stored| {
+            (failed(stored) || maybe_failed(attribute, stored))
+                && document.raw(&attribute.key).is_some_and(|v| values_equal(v, stored))
+        })
     };
     Ok(collection
         .attributes()?
         .iter()
-        .filter(|attribute| !attribute.filters.is_empty() && kept(&attribute.key))
+        .filter(|attribute| !attribute.filters.is_empty() && kept(attribute))
         .map(|attribute| attribute.key.clone())
         .collect())
 }

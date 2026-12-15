@@ -795,3 +795,53 @@ async fn encrypted_values() {
     assert_eq!(replaced.body["secret"], "again", "{}", replaced.raw);
     remove_databases("encrypted-bytes");
 }
+
+/// An update leaves the stored value of a JSON and encrypted column exact, whether it holds an
+/// empty list or bytes that are not JSON, which read as one. A null column doesn't fail it, and
+/// setting the column replaces it.
+#[utopia_async::test]
+async fn encrypted_json_values_are_written_back_exactly() {
+    set_encryption_key();
+    let stack = stack("encrypted-json").await;
+    let db = &stack.seeded.platform;
+    // `p1` is there already, so its new columns are null.
+    for key in ["smtp", "oAuthProviders"] {
+        let attribute = Attribute::string(key, 16384).default(Value::Array(Default::default()));
+        let attribute = attribute.filters(["json", "encrypt"]);
+        db.create_attribute("projects", attribute).await.unwrap();
+    }
+    db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
+    let bytes = [("name", Value::from("old")), ("smtp", Value::Str(b"caf\xe9"[..].into()))];
+    db.create_document("projects", document("bytes", &[], &bytes)).await.unwrap();
+
+    let skipped = ["json".to_owned(), "encrypt".to_owned()];
+    let stored = async |id: &str, key: &str| {
+        let read = db.get_document("projects", id, Vec::new(), true);
+        db.skip_filters(Some(&skipped[..]), read).await.unwrap().raw(key).cloned().unwrap_or(Value::Null)
+    };
+    let empty = Value::Array(Default::default());
+    assert_eq!(stored("p1", "smtp").await, Value::Null);
+    for id in ["p1", "defaults", "bytes"] {
+        let before = [stored(id, "smtp").await, stored(id, "oAuthProviders").await];
+        if id != "p1" {
+            assert!(before.iter().all(|value| matches!(value, Value::Str(_))), "{id} {before:?}");
+            let read = db.get_document("projects", id, Vec::new(), true).await.unwrap();
+            assert_eq!(read.get("smtp"), Some(&empty), "{id}");
+        }
+        let mut updates = Document::default();
+        updates.put("name", Value::from("new"));
+        db.update_document("projects", id, updates).await.unwrap();
+        assert_eq!(stored(id, "name").await, Value::from("new"), "{id}");
+        if id != "p1" {
+            assert_eq!([stored(id, "smtp").await, stored(id, "oAuthProviders").await], before, "{id}");
+        }
+
+        let smtp = Value::Array([("host".into(), Value::from("mail.test"))].into_iter().collect());
+        let mut updates = Document::default();
+        updates.put("smtp", smtp.clone());
+        db.update_document("projects", id, updates).await.unwrap();
+        let read = db.get_document("projects", id, Vec::new(), true).await.unwrap();
+        assert_eq!(read.get("smtp"), Some(&smtp), "{id}");
+    }
+    remove_databases("encrypted-json");
+}
