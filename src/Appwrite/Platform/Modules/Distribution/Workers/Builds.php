@@ -1080,6 +1080,10 @@ class Builds extends Action
             return $locks(DistributionSubmissions::storeLock($connection, $identifier), self::LOCK_TTL, function () use ($build, $target, $connection, $identifier, $distributionBuilds, $submissions): ?Document {
                 try {
                     $latest = $submissions->latest($connection, $identifier);
+                } catch (Contention) {
+                    Span::add('build.version.contended', true);
+
+                    return null;
                 } catch (\Throwable $error) {
                     Span::add('build.version.error', $error->getMessage());
 
