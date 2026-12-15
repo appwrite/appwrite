@@ -588,6 +588,28 @@ Http::init()
             throw new AppwriteException(AppwriteException::GENERAL_API_DISABLED);
         }
 
+        // Step 8c: Check app integrity
+        // One mode covers every platform: a client picks its own Origin, so a switch per platform would
+        // let it claim one without a check. Keys, privileged users and JWTs (minted from a session that
+        // was itself checked) are trusted, as are routes a browser opens without headers: OAuth2
+        // redirects and file or avatar URLs, and routes outside the SDKs.
+        $integrity = Mode::tryFrom($project->getAttribute('auths', [])['integrity'] ?? '') ?? Mode::Disabled;
+        if (
+            $integrity !== Mode::Disabled
+            && $method instanceof Method
+            && ! \in_array($method->getType(), [MethodType::WEBAUTH, MethodType::LOCATION], true)
+            && $route->getLabel('integrity', true) !== false
+            && $request->getHeaderLine('x-appwrite-jwt') === ''
+            && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
+            && ! IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project->getId())
+        ) {
+            if ($integrity === Mode::Enforced) {
+                throw new Exception(Exception::INTEGRITY_TOKEN_INVALID);
+            }
+
+            $usage->addMetric(METRIC_INTEGRITY_UNVERIFIED, 1);
+        }
+
         // Step 9: Validate scope permissions
         $allowed = (array) $route->getLabel('scope', 'none');
         if (empty(\array_intersect($allowed, $scopes))) {
