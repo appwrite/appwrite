@@ -26,6 +26,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ext_php_rs::class::RegisteredClass;
@@ -715,8 +716,9 @@ impl<D: Dialect + Text> State<D> {
 
     /// A PHP `Query` as the crate's.
     fn query(&self, zval: &Zval) -> PhpResult<Query> {
-        let (method, attribute, values, alias, attribute_type, on_array) = parts(zval)
+        let held = parts(zval)
             .ok_or_else(|| PhpException::new(format!("A query must be of type {QUERY}"), 0, ce::type_error()))?;
+        let (method, attribute, values, alias, attribute_type, on_array) = held.get();
         let mut values = values.array().map(|values| self.array(values)).transpose()?.unwrap_or_default();
         if !D::JSON && names_columns(method) {
             values = rewritten(&values, &|text| wide(text).into_owned().into_bytes());
@@ -1019,13 +1021,20 @@ pub trait Native: RegisteredClass {
     type Dialect: Dialect + Text;
 
     /// The builder of an object of the class.
-    fn state(&self) -> &State<Self::Dialect>;
+    fn state(&self) -> &Rc<State<Self::Dialect>>;
 
     /// An object of the class with a new builder.
     fn fresh() -> Self;
 
     /// Where the class keeps ext-php-rs's handler for a pointer to a property.
     fn pointers() -> &'static std::sync::atomic::AtomicUsize;
+}
+
+/// Clones the handle to the builder state and releases the `ZendClassObject` borrow immediately,
+/// so PHP callbacks and property setters triggered during a build never conflict with an outer
+/// borrow of `this`.
+fn state_of<C: Native>(this: &ZendClassObject<C>) -> PhpResult<Rc<State<C::Dialect>>> {
+    Ok(Rc::clone(this.try_borrow()?.state()))
 }
 
 /// A pointer to a property of a builder, for PHP to write through. ext-php-rs has none to give for a
@@ -1051,8 +1060,10 @@ unsafe extern "C" fn pointer<C: Native>(
     }
     // SAFETY: as above.
     let (object, name) = unsafe { (&*object, (*member).as_bytes()) };
-    match (ZendClassObject::<C>::from_zend_obj(object), Property::named(name)) {
-        (Some(builder), Some(property)) => builder.state().share(property),
+    let state = ZendClassObject::<C>::from_zend_obj(object)
+        .and_then(|builder| builder.try_borrow().ok().map(|builder| Rc::clone(builder.state())));
+    match (state, Property::named(name)) {
+        (Some(state), Some(property)) => state.share(property),
         _ => found,
     }
 }
@@ -1075,12 +1086,14 @@ pub(super) fn prepare<C: Native>() {
 /// Creates an object of `C`, or of a PHP subclass, with its builder already in it. A subclass may
 /// declare a constructor that never calls the parent's, which PHP's own classes have none of.
 extern "C" fn create<C: Native>(class: *mut ClassEntry) -> *mut ZendObject {
-    // SAFETY: PHP passes the class it is creating an object of, and the object is initialised below.
-    let mut held = unsafe { ZendClassObject::<C>::new_uninit(class.as_ref()) };
-    held.initialize(C::fresh());
+    // SAFETY: PHP passes the class it is creating an object of.
+    let mut held = ZendClassObject::<C>::new_uninit(unsafe { class.as_ref() });
+    let fresh = C::fresh();
+    let state = Rc::clone(fresh.state());
+    let _ = held.initialize(fresh);
     let object = std::ptr::from_mut(held.get_mut_zend_obj());
     // The builder knows its owner from the start, whichever method PHP calls first.
-    held.state().running(object);
+    state.running(object);
     // PHP owns the object from here.
     std::mem::forget(held);
     object
@@ -1100,7 +1113,7 @@ impl<C: Native> Overrides for Subclass<C> {
             return None;
         }
         // SAFETY: as above.
-        let state = ZendClassObject::<C>::from_zend_obj(unsafe { &*object })?.state();
+        let state = Rc::clone(ZendClassObject::<C>::from_zend_obj(unsafe { &*object })?.try_borrow().ok()?.state());
         // The override reaches the builder through the pointer the crate lent for this call.
         let before = state.lent.replace(builder.cast());
         let returned = state.overridden(object, function, step, arguments);
@@ -1680,7 +1693,11 @@ fn this(owner: usize) -> Option<Zval> {
 /// A `beforeBuild()` callback: `$callback($this)`, with the builder lent to it.
 fn before<C: Native>(builder: &mut Builder<C::Dialect>, callback: &Held) -> Result<(), Error> {
     let Some(this) = this(builder.owner()) else { return Ok(()) };
-    let Some(state) = this.object().and_then(ZendClassObject::<C>::from_zend_obj).map(|object| object.state()) else {
+    let Some(state) = this
+        .object()
+        .and_then(ZendClassObject::<C>::from_zend_obj)
+        .and_then(|object| object.try_borrow().ok().map(|object| Rc::clone(object.state())))
+    else {
         return Ok(());
     };
     let before = state.lent.replace(std::ptr::from_mut(builder));
@@ -1693,7 +1710,11 @@ fn before<C: Native>(builder: &mut Builder<C::Dialect>, callback: &Held) -> Resu
 fn after<C: Native>(owner: usize, statement: Statement, callback: &Held) -> Result<Statement, Error> {
     let failed = || Error::Validation("afterBuild() failed".to_owned());
     let Some(this) = this(owner) else { return Ok(statement) };
-    let Some(state) = this.object().and_then(ZendClassObject::<C>::from_zend_obj).map(|object| object.state()) else {
+    let Some(state) = this
+        .object()
+        .and_then(ZendClassObject::<C>::from_zend_obj)
+        .and_then(|object| object.try_borrow().ok().map(|object| Rc::clone(object.state())))
+    else {
         return Ok(statement);
     };
     // A callback before this one may have returned a statement of its own.
@@ -1748,66 +1769,71 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "compileSearchExpression", vis = "protected")]
             pub fn compile_search_expression(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 not: bool,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (attribute, values) = (self_.0.text(attribute.bytes()), self_.0.values(&values)?);
-                self_.0.step(Step::CompileSearchExpression, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (attribute, values) = (state.text(attribute.bytes()), state.values(&values)?);
+                state.step(Step::CompileSearchExpression, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
             }
 
             #[php(name = "compileJsonContainsExpression", vis = "protected")]
             pub fn compile_json_contains_expression(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 not: bool,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (attribute, values) = (self_.0.text(attribute.bytes()), self_.0.values(&values)?);
-                self_.0.step(Step::CompileJsonContainsExpression, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (attribute, values) = (state.text(attribute.bytes()), state.values(&values)?);
+                state.step(Step::CompileJsonContainsExpression, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
             }
 
             #[php(name = "compileJsonOverlapsExpression", vis = "protected")]
             pub fn compile_json_overlaps_expression(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (attribute, values) = (self_.0.text(attribute.bytes()), self_.0.values(&values)?);
-                self_.0.step(Step::CompileJsonOverlapsExpression, &[Arg::Str(&attribute), Arg::Values(&values)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (attribute, values) = (state.text(attribute.bytes()), state.values(&values)?);
+                state.step(Step::CompileJsonOverlapsExpression, &[Arg::Str(&attribute), Arg::Values(&values)])
             }
 
             #[php(name = "compileSpatialFilter", vis = "protected")]
             pub fn compile_spatial_filter(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 method: MethodArgument,
                 attribute: PhpString<'_>,
                 query: QueryArgument<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (attribute, query) = (self_.0.text(attribute.bytes()), self_.0.query(query.0)?);
-                self_.0.step(Step::CompileSpatialFilter, &[Arg::Method(method.0), Arg::Str(&attribute), Arg::Query(&query)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (attribute, query) = (state.text(attribute.bytes()), state.query(query.0)?);
+                state.step(Step::CompileSpatialFilter, &[Arg::Method(method.0), Arg::Str(&attribute), Arg::Query(&query)])
             }
 
             #[php(name = "compileArrayFilter", vis = "protected")]
             pub fn compile_array_filter(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 method: MethodArgument,
                 attribute: PhpString<'_>,
                 query: QueryArgument<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (attribute, query) = (self_.0.text(attribute.bytes()), self_.0.query(query.0)?);
-                self_.0.step(Step::CompileArrayFilter, &[Arg::Method(method.0), Arg::Str(&attribute), Arg::Query(&query)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (attribute, query) = (state.text(attribute.bytes()), state.query(query.0)?);
+                state.step(Step::CompileArrayFilter, &[Arg::Method(method.0), Arg::Str(&attribute), Arg::Query(&query)])
             }
         }, $($rest,)*);
     };
@@ -1838,13 +1864,14 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "selectRaw", defaults(bindings = "Arr::Empty"))]
             pub fn select_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let expression = self_.0.text(expression.bytes());
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let expression = state.text(expression.bytes());
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.select_raw(expression, bound);
                 });
                 Ok(self_)
@@ -1852,13 +1879,14 @@ macro_rules! builder_class {
 
             #[php(name = "whereRaw", defaults(bindings = "Arr::Empty"))]
             pub fn where_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let expression = self_.0.text(expression.bytes());
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let expression = state.text(expression.bytes());
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.where_raw(expression, bound);
                 });
                 Ok(self_)
@@ -1866,13 +1894,14 @@ macro_rules! builder_class {
 
             #[php(name = "orderByRaw", defaults(bindings = "Arr::Empty"))]
             pub fn order_by_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let expression = self_.0.text(expression.bytes());
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let expression = state.text(expression.bytes());
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.order_by_raw(expression, bound);
                 });
                 Ok(self_)
@@ -1880,13 +1909,14 @@ macro_rules! builder_class {
 
             #[php(name = "groupByRaw", defaults(bindings = "Arr::Empty"))]
             pub fn group_by_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let expression = self_.0.text(expression.bytes());
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let expression = state.text(expression.bytes());
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.group_by_raw(expression, bound);
                 });
                 Ok(self_)
@@ -1894,13 +1924,14 @@ macro_rules! builder_class {
 
             #[php(name = "havingRaw", defaults(bindings = "Arr::Empty"))]
             pub fn having_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let expression = self_.0.text(expression.bytes());
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let expression = state.text(expression.bytes());
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.having_raw(expression, bound);
                 });
                 Ok(self_)
@@ -1908,14 +1939,15 @@ macro_rules! builder_class {
 
             #[php(name = "setRaw", defaults(bindings = "Arr::Empty"))]
             pub fn set_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let (column, expression) = (self_.0.text(column.bytes()), self_.0.text(expression.bytes()));
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (column, expression) = (state.text(column.bytes()), state.text(expression.bytes()));
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.set_raw(column, expression, bound);
                 });
                 Ok(self_)
@@ -1923,14 +1955,15 @@ macro_rules! builder_class {
 
             #[php(name = "conflictSetRaw", defaults(bindings = "Arr::Empty"))]
             pub fn conflict_set_raw<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 expression: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let (column, expression) = (self_.0.text(column.bytes()), self_.0.text(expression.bytes()));
-                let bound: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (column, expression) = (state.text(column.bytes()), state.text(expression.bytes()));
+                let bound: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.conflict_set_raw(column, expression, bound);
                 });
                 Ok(self_)
@@ -1938,14 +1971,15 @@ macro_rules! builder_class {
 
             #[php(name = "insertColumnExpression", defaults(extraBindings = "Arr::Empty"))]
             pub fn insert_column_expression<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 expression: PhpString<'_>,
                 extraBindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let (column, expression) = (self_.0.text(column.bytes()), self_.0.text(expression.bytes()));
-                let bound: Vec<Value> = self_.0.values(&extraBindings)?.values().cloned().collect();
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (column, expression) = (state.text(column.bytes()), state.text(expression.bytes()));
+                let bound: Vec<Value> = state.values(&extraBindings)?.values().cloned().collect();
+                state.with(|builder| {
                     builder.insert_column_expression(column, expression, bound);
                 });
                 Ok(self_)
@@ -1956,19 +1990,21 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "forUpdate")]
-            pub fn for_update(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn for_update(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.for_update();
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "forShare")]
-            pub fn for_share(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn for_share(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.for_share();
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -1976,11 +2012,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "upsert")]
-            pub fn upsert(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::upsert);
-                self_.0.statement(built)
+            pub fn upsert(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::upsert);
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -1988,11 +2025,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "upsertSelect")]
-            pub fn upsert_select(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::upsert_select);
-                self_.0.statement(built)
+            pub fn upsert_select(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::upsert_select);
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -2000,11 +2038,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "insertOrIgnore")]
-            pub fn insert_or_ignore(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::insert_or_ignore);
-                self_.0.statement(built)
+            pub fn insert_or_ignore(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::insert_or_ignore);
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -2013,17 +2052,18 @@ macro_rules! builder_class {
             $($methods)*
             #[php(defaults(columns = "Returned::Star"))]
             pub fn returning<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 columns: Returned<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let columns = match columns {
-                    Returned::Given(columns) => self_.0.strings(&Arr::Given(columns)),
+                    Returned::Given(columns) => state.strings(&Arr::Given(columns)),
                     Returned::Star => vec!["*".to_owned()],
                 };
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.returning(columns);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2032,36 +2072,36 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "updateJoin", defaults(alias = "\"\""))]
             pub fn update_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 left: PhpString<'_>,
                 right: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
                 let (left, right) = (state.text(left.bytes()), state.text(right.bytes()));
                 state.with(|builder| {
                     builder.update_join(table, left, right, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "deleteJoin")]
             pub fn delete_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 alias: PhpString<'_>,
                 table: PhpString<'_>,
                 left: PhpString<'_>,
                 right: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
                 let (left, right) = (state.text(left.bytes()), state.text(right.bytes()));
                 state.with(|builder| {
                     builder.delete_join(alias, table, left, right);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2070,27 +2110,29 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "updateFrom", defaults(alias = "\"\""))]
             pub fn update_from<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (table, alias) = (self_.0.text(table.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.update_from(table, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "deleteUsing")]
             pub fn delete_using<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 condition: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let (table, condition) = (self_.0.text(table.bytes()), self_.0.text(condition.bytes()));
-                let bound = bindings.iter().map(|binding| self_.0.value(binding)).collect::<PhpResult<Vec<Value>>>()?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (table, condition) = (state.text(table.bytes()), state.text(condition.bytes()));
+                let bound = bindings.iter().map(|binding| state.value(binding)).collect::<PhpResult<Vec<Value>>>()?;
+                state.with(|builder| {
                     builder.delete_using(table, condition, bound);
                 });
                 Ok(self_)
@@ -2101,11 +2143,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(defaults(analyze = "Bool(false)"))]
-            pub fn explain(self_: &mut ZendClassObject<$class>, analyze: Bool) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(|builder| builder.explain(analyze.0));
-                self_.0.statement(built)
+            pub fn explain(self_: &ZendClassObject<$class>, analyze: Bool) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(|builder| builder.explain(analyze.0));
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -2113,12 +2156,13 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(defaults(analyze = "Bool(false)", format = "\"\""))]
-            pub fn explain(self_: &mut ZendClassObject<$class>, analyze: Bool, format: PhpString<'_>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let options = ExplainOptions { format: self_.0.text(format.bytes()), ..ExplainOptions::default() };
-                let built = self_.0.with(|builder| builder.explain_with(analyze.0, &options));
-                self_.0.statement(built)
+            pub fn explain(self_: &ZendClassObject<$class>, analyze: Bool, format: PhpString<'_>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let options = ExplainOptions { format: state.text(format.bytes()), ..ExplainOptions::default() };
+                let built = state.with(|builder| builder.explain_with(analyze.0, &options));
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -2126,12 +2170,13 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(defaults(analyze = "Bool(false)", verbose = "Bool(false)", buffers = "Bool(false)", format = "\"\""))]
-            pub fn explain(self_: &mut ZendClassObject<$class>, analyze: Bool, verbose: Bool, buffers: Bool, format: PhpString<'_>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let options = ExplainOptions { verbose: verbose.0, buffers: buffers.0, format: self_.0.text(format.bytes()) };
-                let built = self_.0.with(|builder| builder.explain_with(analyze.0, &options));
-                self_.0.statement(built)
+            pub fn explain(self_: &ZendClassObject<$class>, analyze: Bool, verbose: Bool, buffers: Bool, format: PhpString<'_>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let options = ExplainOptions { verbose: verbose.0, buffers: buffers.0, format: state.text(format.bytes()) };
+                let built = state.with(|builder| builder.explain_with(analyze.0, &options));
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -2140,30 +2185,32 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "crossJoin", defaults(alias = "\"\""))]
             pub fn cross_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let table = self_.0.text(table.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.cross_join(table, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "naturalJoin", defaults(alias = "\"\""))]
             pub fn natural_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let table = self_.0.text(table.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.natural_join(table, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2172,22 +2219,23 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "fullOuterJoin", defaults(operator = "\"=\"", alias = "\"\""))]
             pub fn full_outer_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 left: PhpString<'_>,
                 right: PhpString<'_>,
                 operator: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let table = self_.0.text(table.bytes());
-                let left = self_.0.text(left.bytes());
-                let right = self_.0.text(right.bytes());
-                let operator = self_.0.text(operator.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                let left = state.text(left.bytes());
+                let right = state.text(right.bytes());
+                let operator = state.text(operator.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.full_outer_join(table, &left, &right, &operator, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2195,35 +2243,39 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "forUpdateSkipLocked")]
-            pub fn for_update_skip_locked(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn for_update_skip_locked(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.for_update_skip_locked();
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "forUpdateNoWait")]
-            pub fn for_update_no_wait(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn for_update_no_wait(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.for_update_no_wait();
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "forShareSkipLocked")]
-            pub fn for_share_skip_locked(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn for_share_skip_locked(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.for_share_skip_locked();
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "forShareNoWait")]
-            pub fn for_share_no_wait(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn for_share_no_wait(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.for_share_no_wait();
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2232,86 +2284,92 @@ macro_rules! builder_class {
             $($methods)*
             #[php(defaults(alias = "\"\""))]
             pub fn stddev<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.stddev(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "stddevPop", defaults(alias = "\"\""))]
             pub fn stddev_pop<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.stddev_pop(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "stddevSamp", defaults(alias = "\"\""))]
             pub fn stddev_samp<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.stddev_samp(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn variance<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.variance(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "varPop", defaults(alias = "\"\""))]
             pub fn var_pop<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.var_pop(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "varSamp", defaults(alias = "\"\""))]
             pub fn var_samp<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.var_samp(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2320,86 +2378,92 @@ macro_rules! builder_class {
             $($methods)*
             #[php(defaults(alias = "\"\""))]
             pub fn stddev<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.stddev(&attribute, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.stddev(&attribute, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "stddevPop", defaults(alias = "\"\""))]
             pub fn stddev_pop<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.stddev_pop(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "stddevSamp", defaults(alias = "\"\""))]
             pub fn stddev_samp<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.stddev_samp(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn variance<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.variance(&attribute, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.variance(&attribute, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "varPop", defaults(alias = "\"\""))]
             pub fn var_pop<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.var_pop(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "varSamp", defaults(alias = "\"\""))]
             pub fn var_samp<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.var_samp(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2408,44 +2472,47 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "bitAnd", defaults(alias = "\"\""))]
             pub fn bit_and<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.bit_and(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "bitOr", defaults(alias = "\"\""))]
             pub fn bit_or<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.bit_or(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "bitXor", defaults(alias = "\"\""))]
             pub fn bit_xor<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.bit_xor(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2454,33 +2521,35 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "selectCast", defaults(alias = "\"\""))]
             pub fn select_cast<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 r#type: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let r#type = self_.0.text(r#type.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.select_cast(&column, &r#type, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let r#type = state.text(r#type.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.select_cast(&column, &r#type, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "whereColumn")]
             pub fn where_column<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 left: PhpString<'_>,
                 operator: PhpString<'_>,
                 right: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let left = self_.0.text(left.bytes());
-                let operator = self_.0.text(operator.bytes());
-                let right = self_.0.text(right.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.where_column(&left, &operator, &right).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let left = state.text(left.bytes());
+                let operator = state.text(operator.bytes());
+                let right = state.text(right.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.where_column(&left, &operator, &right).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2489,11 +2558,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "withRollup")]
-            pub fn with_rollup(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn with_rollup(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.with_rollup();
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2501,11 +2571,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "withCube")]
-            pub fn with_cube(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn with_cube(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.with_cube();
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2513,11 +2584,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "withTotals")]
-            pub fn with_totals(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn with_totals(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.with_totals();
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2525,13 +2597,14 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             pub fn hint<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 hint: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let hint = self_.0.text(hint.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.hint(&hint).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let hint = state.text(hint.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.hint(&hint).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2541,89 +2614,94 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "countWhen", defaults(alias = "\"\""), optional = bindings)]
             pub fn count_when<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 condition: PhpString<'_>,
                 alias: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let condition = self_.0.text(condition.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.count_when(&condition, &alias, bindings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let condition = state.text(condition.bytes());
+                let alias = state.text(alias.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.count_when(&condition, &alias, bindings).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "sumWhen", defaults(alias = "\"\""), optional = bindings)]
             pub fn sum_when<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 condition: PhpString<'_>,
                 alias: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let condition = self_.0.text(condition.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.sum_when(&column, &condition, &alias, bindings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let condition = state.text(condition.bytes());
+                let alias = state.text(alias.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.sum_when(&column, &condition, &alias, bindings).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "avgWhen", defaults(alias = "\"\""), optional = bindings)]
             pub fn avg_when<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 condition: PhpString<'_>,
                 alias: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let condition = self_.0.text(condition.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.avg_when(&column, &condition, &alias, bindings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let condition = state.text(condition.bytes());
+                let alias = state.text(alias.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.avg_when(&column, &condition, &alias, bindings).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "minWhen", defaults(alias = "\"\""), optional = bindings)]
             pub fn min_when<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 condition: PhpString<'_>,
                 alias: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let condition = self_.0.text(condition.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.min_when(&column, &condition, &alias, bindings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let condition = state.text(condition.bytes());
+                let alias = state.text(alias.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.min_when(&column, &condition, &alias, bindings).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "maxWhen", defaults(alias = "\"\""), optional = bindings)]
             pub fn max_when<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 condition: PhpString<'_>,
                 alias: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let condition = self_.0.text(condition.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.max_when(&column, &condition, &alias, bindings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let condition = state.text(condition.bytes());
+                let alias = state.text(alias.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.max_when(&column, &condition, &alias, bindings).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2633,31 +2711,33 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "jsonArrayAgg", defaults(alias = "\"\""))]
             pub fn json_array_agg<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.json_array_agg(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.json_array_agg(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "jsonObjectAgg", defaults(alias = "\"\""))]
             pub fn json_object_agg<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 keyColumn: PhpString<'_>,
                 valueColumn: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let keyColumn = self_.0.text(keyColumn.bytes());
-                let valueColumn = self_.0.text(valueColumn.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.json_object_agg(&keyColumn, &valueColumn, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let keyColumn = state.text(keyColumn.bytes());
+                let valueColumn = state.text(valueColumn.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.json_object_agg(&keyColumn, &valueColumn, &alias).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2667,13 +2747,14 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "filterJsonContains")]
             pub fn filter_json_contains<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let value = self_.0.value(value)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let value = state.value(value)?;
+                state.with(|builder| {
                     builder.filter_json_contains(attribute, value);
                 });
                 Ok(self_)
@@ -2681,13 +2762,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterJsonNotContains")]
             pub fn filter_json_not_contains<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let value = self_.0.value(value)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let value = state.value(value)?;
+                state.with(|builder| {
                     builder.filter_json_not_contains(attribute, value);
                 });
                 Ok(self_)
@@ -2695,13 +2777,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterJsonOverlaps")]
             pub fn filter_json_overlaps<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let values = self_.0.values(&values)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let values = state.values(&values)?;
+                state.with(|builder| {
                     builder.filter_json_overlaps(attribute, values);
                 });
                 Ok(self_)
@@ -2709,17 +2792,18 @@ macro_rules! builder_class {
 
             #[php(name = "filterJsonPath")]
             pub fn filter_json_path<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 path: PhpString<'_>,
                 operator: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let path = self_.0.text(path.bytes());
-                let operator = self_.0.text(operator.bytes());
-                let value = self_.0.value(value)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let path = state.text(path.bytes());
+                let operator = state.text(operator.bytes());
+                let value = state.value(value)?;
+                state.with(|builder| {
                     builder.filter_json_path(attribute, &path, &operator, value);
                 });
                 Ok(self_)
@@ -2727,115 +2811,123 @@ macro_rules! builder_class {
 
             #[php(name = "setJsonAppend")]
             pub fn set_json_append<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 values: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let values = self_.0.values(&values)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_append(&column, values).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let values = state.values(&values)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_append(&column, values).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonPrepend")]
             pub fn set_json_prepend<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 values: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let values = self_.0.values(&values)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_prepend(&column, values).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let values = state.values(&values)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_prepend(&column, values).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonInsert")]
             pub fn set_json_insert<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 index: Int,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
                 let index = index.0;
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_insert(&column, index, value).map(|_| ()))?;
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_insert(&column, index, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonRemove")]
             pub fn set_json_remove<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_remove(&column, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_remove(&column, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonIntersect")]
             pub fn set_json_intersect<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 values: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let values = self_.0.values(&values)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_intersect(&column, values).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let values = state.values(&values)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_intersect(&column, values).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonDiff")]
             pub fn set_json_diff<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 values: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let values = self_.0.values(&values)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_diff(&column, values).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let values = state.values(&values)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_diff(&column, values).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonUnique")]
             pub fn set_json_unique<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_unique(&column).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_unique(&column).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "setJsonPath")]
             pub fn set_json_path<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 path: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let path = self_.0.text(path.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set_json_path(&column, &path, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let path = state.text(path.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set_json_path(&column, &path, value).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2845,15 +2937,16 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "filterSearch")]
             pub fn filter_search<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 value: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let value = self_.0.text(value.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.filter_search(&attribute, &value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let value = state.text(value.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.filter_search(&attribute, &value).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2863,16 +2956,17 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "filterNotSearch")]
             pub fn filter_not_search<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 value: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                let value = self_.0.text(value.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let value = state.text(value.bytes());
+                state.with(|builder| {
                     builder.filter_not_search(&attribute, &value);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -2881,15 +2975,16 @@ macro_rules! builder_class {
             $($methods)*
             #[php(defaults(method = "\"BERNOULLI\""))]
             pub fn tablesample<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 percent: Float,
                 method: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let percent = percent.0;
-                let method = self_.0.text(method.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.tablesample(percent, &method).map(|_| ()))?;
+                let method = state.text(method.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.tablesample(percent, &method).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2899,29 +2994,31 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "nextVal", defaults(alias = "\"\""))]
             pub fn next_val<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 sequence: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let sequence = self_.0.text(sequence.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.next_val(&sequence, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let sequence = state.text(sequence.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.next_val(&sequence, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "currVal", defaults(alias = "\"\""))]
             pub fn curr_val<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 sequence: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let sequence = self_.0.text(sequence.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.curr_val(&sequence, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let sequence = state.text(sequence.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.curr_val(&sequence, &alias).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -2931,33 +3028,35 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "filterDistance", defaults(meters = "Bool(false)"))]
             pub fn filter_distance<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 point: Arr<'_>,
                 operator: PhpString<'_>,
                 distance: Float,
                 meters: Bool,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let point = self_.0.values(&point)?;
-                let operator = self_.0.text(operator.bytes());
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let point = state.values(&point)?;
+                let operator = state.text(operator.bytes());
                 let distance = distance.0;
                 let meters = meters.0;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.filter_distance(attribute, &point, &operator, distance, meters).map(|_| ()))?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.filter_distance(attribute, &point, &operator, distance, meters).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "filterIntersects")]
             pub fn filter_intersects<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_intersects(attribute, geometry);
                 });
                 Ok(self_)
@@ -2965,13 +3064,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterNotIntersects")]
             pub fn filter_not_intersects<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_not_intersects(attribute, geometry);
                 });
                 Ok(self_)
@@ -2979,13 +3079,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterCrosses")]
             pub fn filter_crosses<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_crosses(attribute, geometry);
                 });
                 Ok(self_)
@@ -2993,13 +3094,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterNotCrosses")]
             pub fn filter_not_crosses<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_not_crosses(attribute, geometry);
                 });
                 Ok(self_)
@@ -3007,13 +3109,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterOverlaps")]
             pub fn filter_overlaps<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_overlaps(attribute, geometry);
                 });
                 Ok(self_)
@@ -3021,13 +3124,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterNotOverlaps")]
             pub fn filter_not_overlaps<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_not_overlaps(attribute, geometry);
                 });
                 Ok(self_)
@@ -3035,13 +3139,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterTouches")]
             pub fn filter_touches<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_touches(attribute, geometry);
                 });
                 Ok(self_)
@@ -3049,13 +3154,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterNotTouches")]
             pub fn filter_not_touches<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_not_touches(attribute, geometry);
                 });
                 Ok(self_)
@@ -3063,13 +3169,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterCovers")]
             pub fn filter_covers<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_covers(attribute, geometry);
                 });
                 Ok(self_)
@@ -3077,13 +3184,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterNotCovers")]
             pub fn filter_not_covers<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_not_covers(attribute, geometry);
                 });
                 Ok(self_)
@@ -3091,13 +3199,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterSpatialEquals")]
             pub fn filter_spatial_equals<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_spatial_equals(attribute, geometry);
                 });
                 Ok(self_)
@@ -3105,13 +3214,14 @@ macro_rules! builder_class {
 
             #[php(name = "filterNotSpatialEquals")]
             pub fn filter_not_spatial_equals<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 geometry: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let geometry = self_.0.values(&geometry)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let geometry = state.values(&geometry)?;
+                state.with(|builder| {
                     builder.filter_not_spatial_equals(attribute, geometry);
                 });
                 Ok(self_)
@@ -3122,59 +3232,65 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             pub fn begin(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let built = self_.0.with(|builder| Ok(builder.begin()));
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let built = state.with(|builder| Ok(builder.begin()));
+                state.statement(built)
             }
 
             pub fn commit(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let built = self_.0.with(|builder| Ok(builder.commit()));
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let built = state.with(|builder| Ok(builder.commit()));
+                state.statement(built)
             }
 
             pub fn rollback(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let built = self_.0.with(|builder| Ok(builder.rollback()));
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let built = state.with(|builder| Ok(builder.rollback()));
+                state.statement(built)
             }
 
             pub fn savepoint(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 name: PhpString<'_>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let name = self_.0.text(name.bytes());
-                let built = self_.0.with(|builder| builder.savepoint(&name));
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let name = state.text(name.bytes());
+                let built = state.with(|builder| builder.savepoint(&name));
+                state.statement(built)
             }
 
             #[php(name = "releaseSavepoint")]
             pub fn release_savepoint(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 name: PhpString<'_>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let name = self_.0.text(name.bytes());
-                let built = self_.0.with(|builder| builder.release_savepoint(&name));
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let name = state.text(name.bytes());
+                let built = state.with(|builder| builder.release_savepoint(&name));
+                state.statement(built)
             }
 
             #[php(name = "rollbackToSavepoint")]
             pub fn rollback_to_savepoint(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 name: PhpString<'_>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let name = self_.0.text(name.bytes());
-                let built = self_.0.with(|builder| builder.rollback_to_savepoint(&name));
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let name = state.text(name.bytes());
+                let built = state.with(|builder| builder.rollback_to_savepoint(&name));
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -3183,13 +3299,14 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "updateFromWhere")]
             pub fn update_from_where<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 condition: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let condition = self_.0.text(condition.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let condition = state.text(condition.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                state.with(|builder| {
                     builder.update_from_where(condition, bindings);
                 });
                 Ok(self_)
@@ -3197,180 +3314,193 @@ macro_rules! builder_class {
 
             #[php(name = "distinctOn")]
             pub fn distinct_on<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 columns: Arr<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let columns = self_.0.strings(&columns);
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let columns = state.strings(&columns);
+                state.with(|builder| {
                     builder.distinct_on(columns);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "forUpdateOf")]
             pub fn for_update_of<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let table = self_.0.text(table.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                state.with(|builder| {
                     builder.for_update_of(table);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "forShareOf")]
             pub fn for_share_of<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let table = self_.0.text(table.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                state.with(|builder| {
                     builder.for_share_of(table);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "selectAggregateFilter", defaults(alias = "\"\"", bindings = "Arr::Empty"))]
             pub fn select_aggregate_filter<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 aggregateExpr: PhpString<'_>,
                 filterCondition: PhpString<'_>,
                 alias: PhpString<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let aggregateExpr = self_.0.text(aggregateExpr.bytes());
-                let filterCondition = self_.0.text(filterCondition.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let bindings: Vec<Value> = self_.0.values(&bindings)?.values().cloned().collect();
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.select_aggregate_filter(&aggregateExpr, &filterCondition, &alias, bindings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let aggregateExpr = state.text(aggregateExpr.bytes());
+                let filterCondition = state.text(filterCondition.bytes());
+                let alias = state.text(alias.bytes());
+                let bindings: Vec<Value> = state.values(&bindings)?.values().cloned().collect();
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.select_aggregate_filter(&aggregateExpr, &filterCondition, &alias, bindings).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "arrayAgg", defaults(alias = "\"\""))]
             pub fn array_agg<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.array_agg(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.array_agg(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "boolAnd", defaults(alias = "\"\""))]
             pub fn bool_and<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.bool_and(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.bool_and(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "boolOr", defaults(alias = "\"\""))]
             pub fn bool_or<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.bool_or(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.bool_or(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn every_<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.every(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.every(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn mode_<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.mode(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.mode(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "percentileCont", defaults(alias = "\"\""))]
             pub fn percentile_cont<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 fraction: Float,
                 orderColumn: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let fraction = fraction.0;
-                let orderColumn = self_.0.text(orderColumn.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.percentile_cont(fraction, &orderColumn, &alias).map(|_| ()))?;
+                let orderColumn = state.text(orderColumn.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.percentile_cont(fraction, &orderColumn, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "percentileDisc", defaults(alias = "\"\""))]
             pub fn percentile_disc<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 fraction: Float,
                 orderColumn: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let fraction = fraction.0;
-                let orderColumn = self_.0.text(orderColumn.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.percentile_disc(fraction, &orderColumn, &alias).map(|_| ()))?;
+                let orderColumn = state.text(orderColumn.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.percentile_disc(fraction, &orderColumn, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "mergeInto")]
             pub fn merge_into<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 target: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let target = self_.0.text(target.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let target = state.text(target.bytes());
+                state.with(|builder| {
                     builder.merge_into(target);
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn on_<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 condition: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let condition = self_.0.text(condition.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let condition = state.text(condition.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                state.with(|builder| {
                     builder.on(condition, bindings);
                 });
                 Ok(self_)
@@ -3378,13 +3508,14 @@ macro_rules! builder_class {
 
             #[php(name = "whenMatched")]
             pub fn when_matched<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 action: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let action = self_.0.text(action.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let action = state.text(action.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                state.with(|builder| {
                     builder.when_matched(action, bindings);
                 });
                 Ok(self_)
@@ -3392,13 +3523,14 @@ macro_rules! builder_class {
 
             #[php(name = "whenNotMatched")]
             pub fn when_not_matched<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 action: PhpString<'_>,
                 bindings: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let action = self_.0.text(action.bytes());
-                let bindings = bindings.iter().map(|value| self_.0.value(value)).collect::<PhpResult<Vec<Value>>>()?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let action = state.text(action.bytes());
+                let bindings = bindings.iter().map(|value| state.value(value)).collect::<PhpResult<Vec<Value>>>()?;
+                state.with(|builder| {
                     builder.when_not_matched(action, bindings);
                 });
                 Ok(self_)
@@ -3406,12 +3538,13 @@ macro_rules! builder_class {
 
             #[php(name = "executeMerge")]
             pub fn execute_merge(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(|builder| builder.execute_merge());
-                self_.0.statement(built)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(|builder| builder.execute_merge());
+                state.statement(built)
             }
         }, $($rest,)*);
     };
@@ -3420,13 +3553,14 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "maxExecutionTime")]
             pub fn max_execution_time<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 ms: Int,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let ms = ms.0;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.max_execution_time(ms).map(|_| ()))?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.max_execution_time(ms).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -3434,371 +3568,398 @@ macro_rules! builder_class {
     (@add $metas:tt $class:ident, $dialect:ty, {$($methods:tt)*}, clickhouse_more, $($rest:ident,)*) => {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
-            pub fn final_(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn final_(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.final_();
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn sample<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 fraction: Float,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let fraction = fraction.0;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.sample(fraction).map(|_| ()))?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.sample(fraction).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "useNamedBindings", defaults(enabled = "Bool(true)"))]
             pub fn use_named_bindings<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 enabled: Bool,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let enabled = enabled.0;
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.use_named_bindings(enabled);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "withParamType")]
             pub fn with_param_type<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 r#type: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let r#type = self_.0.text(r#type.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.with_param_type(column, &r#type).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let r#type = state.text(r#type.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.with_param_type(column, &r#type).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "withParamTypes")]
             pub fn with_param_types<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 types: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let types = self_.0.pairs(&types);
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.with_param_types(types).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let types = state.pairs(&types);
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.with_param_types(types).map(|_| ()))?;
                 Ok(self_)
             }
 
             pub fn settings<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 settings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let settings = self_.0.pairs(&settings);
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.settings(settings).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let settings = state.pairs(&settings);
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.settings(settings).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "insertFormat", defaults(columns = "Arr::Empty"))]
             pub fn insert_format<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 format: PhpString<'_>,
                 columns: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let format = self_.0.text(format.bytes());
-                let columns = self_.0.strings(&columns);
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.insert_format(&format, columns).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let format = state.text(format.bytes());
+                let columns = state.strings(&columns);
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.insert_format(&format, columns).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "deleteMode")]
             pub fn delete_mode<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 mode: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let mode = self_.0.text(mode.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| (match utopia_query::builder::DeleteMode::parse(&mode) { Ok(mode) => { builder.delete_mode(mode); Ok(()) } Err(error) => Err(error) }).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let mode = state.text(mode.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| (match utopia_query::builder::DeleteMode::parse(&mode) { Ok(mode) => { builder.delete_mode(mode); Ok(()) } Err(error) => Err(error) }).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn quantile<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 level: Float,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let level = level.0;
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.quantile(level, &column, &alias).map(|_| ()))?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.quantile(level, &column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "quantileExact", defaults(alias = "\"\""))]
             pub fn quantile_exact<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 level: Float,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let level = level.0;
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.quantile_exact(level, &column, &alias).map(|_| ()))?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.quantile_exact(level, &column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn median<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.median(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.median(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn uniq<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.uniq(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.uniq(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "uniqExact", defaults(alias = "\"\""))]
             pub fn uniq_exact<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.uniq_exact(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.uniq_exact(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "uniqCombined", defaults(alias = "\"\""))]
             pub fn uniq_combined<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.uniq_combined(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.uniq_combined(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "argMin", defaults(alias = "\"\""))]
             pub fn arg_min<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 valueColumn: PhpString<'_>,
                 argColumn: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let valueColumn = self_.0.text(valueColumn.bytes());
-                let argColumn = self_.0.text(argColumn.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.arg_min(&valueColumn, &argColumn, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let valueColumn = state.text(valueColumn.bytes());
+                let argColumn = state.text(argColumn.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.arg_min(&valueColumn, &argColumn, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "argMax", defaults(alias = "\"\""))]
             pub fn arg_max<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 valueColumn: PhpString<'_>,
                 argColumn: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let valueColumn = self_.0.text(valueColumn.bytes());
-                let argColumn = self_.0.text(argColumn.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.arg_max(&valueColumn, &argColumn, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let valueColumn = state.text(valueColumn.bytes());
+                let argColumn = state.text(argColumn.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.arg_max(&valueColumn, &argColumn, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "topK", defaults(alias = "\"\""))]
             pub fn top_k<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 k: Int,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let k = k.0;
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.top_k(k, &column, &alias).map(|_| ()))?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.top_k(k, &column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "topKWeighted", defaults(alias = "\"\""))]
             pub fn top_k_weighted<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 k: Int,
                 column: PhpString<'_>,
                 weightColumn: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let k = k.0;
-                let column = self_.0.text(column.bytes());
-                let weightColumn = self_.0.text(weightColumn.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.top_k_weighted(k, &column, &weightColumn, &alias).map(|_| ()))?;
+                let column = state.text(column.bytes());
+                let weightColumn = state.text(weightColumn.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.top_k_weighted(k, &column, &weightColumn, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "anyValue", defaults(alias = "\"\""))]
             pub fn any_value<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.any_value(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.any_value(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "anyLastValue", defaults(alias = "\"\""))]
             pub fn any_last_value<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.any_last_value(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.any_last_value(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "groupUniqArray", defaults(alias = "\"\""))]
             pub fn group_uniq_array<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.group_uniq_array(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.group_uniq_array(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "groupArrayMovingAvg", defaults(alias = "\"\""))]
             pub fn group_array_moving_avg<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.group_array_moving_avg(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.group_array_moving_avg(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "groupArrayMovingSum", defaults(alias = "\"\""))]
             pub fn group_array_moving_sum<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.group_array_moving_sum(&column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.group_array_moving_sum(&column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "arrayJoin", defaults(alias = "\"\""))]
             pub fn array_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.array_join(column, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "leftArrayJoin", defaults(alias = "\"\""))]
             pub fn left_array_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.left_array_join(column, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "limitBy")]
             pub fn limit_by<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 count: Int,
                 columns: Arr<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let count = count.0;
-                let columns = self_.0.strings(&columns);
-                self_.0.with(|builder| {
+                let columns = state.strings(&columns);
+                state.with(|builder| {
                     builder.limit_by(count, columns);
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn prewhere<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 queries: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let queries = self_.0.queries(&queries)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let queries = state.queries(&queries)?;
+                state.with(|builder| {
                     builder.prewhere(queries);
                 });
                 Ok(self_)
@@ -3806,21 +3967,22 @@ macro_rules! builder_class {
 
             #[php(name = "orderWithFill", defaults(direction = "\"ASC\""), optional = direction)]
             pub fn order_with_fill<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 direction: PhpString<'_>,
                 from: Option<&Zval>,
                 to: Option<&Zval>,
                 step: Option<&Zval>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let direction = self_.0.text(direction.bytes());
-                let from = from.filter(|from| !from.is_null()).map(|from| self_.0.value(from)).transpose()?;
-                let to = to.filter(|to| !to.is_null()).map(|to| self_.0.value(to)).transpose()?;
-                let step = step.filter(|step| !step.is_null()).map(|step| self_.0.value(step)).transpose()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.order_with_fill(&column, &direction, from, to, step).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let direction = state.text(direction.bytes());
+                let from = from.filter(|from| !from.is_null()).map(|from| state.value(from)).transpose()?;
+                let to = to.filter(|to| !to.is_null()).map(|to| state.value(to)).transpose()?;
+                let step = step.filter(|step| !step.is_null()).map(|step| state.value(step)).transpose()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.order_with_fill(&column, &direction, from, to, step).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -3829,192 +3991,206 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             pub fn push<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.push(&field, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.push(&field, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             pub fn pull<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.pull(&field, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.pull(&field, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "addToSet")]
             pub fn add_to_set<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.add_to_set(&field, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.add_to_set(&field, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "unsetFields")]
             pub fn unset_fields<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 fields: &[&Zval],
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let fields: Vec<String> = fields.iter().filter_map(|value| value.zend_str()).map(|value| self_.0.text(value.as_bytes())).collect();
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.unset_fields(fields).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let fields: Vec<String> = fields.iter().filter_map(|value| value.zend_str()).map(|value| state.text(value.as_bytes())).collect();
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.unset_fields(fields).map(|_| ()))?;
                 Ok(self_)
             }
 
             pub fn rename_<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 oldField: PhpString<'_>,
                 newField: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let oldField = self_.0.text(oldField.bytes());
-                let newField = self_.0.text(newField.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.rename(&oldField, &newField).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let oldField = state.text(oldField.bytes());
+                let newField = state.text(newField.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.rename(&oldField, &newField).map(|_| ()))?;
                 Ok(self_)
             }
 
             pub fn multiply<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 factor: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let factor = self_.0.value(factor)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.multiply(&field, factor).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let factor = state.value(factor)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.multiply(&field, factor).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "popFirst")]
             pub fn pop_first<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.pop_first(&field).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.pop_first(&field).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "popLast")]
             pub fn pop_last<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.pop_last(&field).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.pop_last(&field).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "pullAll")]
             pub fn pull_all<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 values: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let values = self_.0.values(&values)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.pull_all(&field, values).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let values = state.values(&values)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.pull_all(&field, values).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "updateMin")]
             pub fn update_min<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.update_min(&field, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.update_min(&field, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "updateMax")]
             pub fn update_max<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let value = self_.0.value(value)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.update_max(&field, value).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let value = state.value(value)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.update_max(&field, value).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "currentDate", defaults(r#type = "\"date\""))]
             pub fn current_date<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 r#type: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let r#type = self_.0.text(r#type.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.current_date(&field, &r#type).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let r#type = state.text(r#type.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.current_date(&field, &r#type).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "pushEach", optional = position)]
             pub fn push_each<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 values: Arr<'_>,
                 position: Option<Int>,
                 slice: Option<Int>,
                 sort: Option<Arr<'_>>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let values = self_.0.values(&values)?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let values = state.values(&values)?;
                 let position = position.map(|position| position.0);
                 let slice = slice.map(|slice| slice.0);
-                let sort = sort.map(|sort| self_.0.values(&sort)).transpose()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.push_each(&field, values, position, slice, sort).map(|_| ()))?;
+                let sort = sort.map(|sort| state.values(&sort)).transpose()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.push_each(&field, values, position, slice, sort).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "arrayFilter")]
             pub fn array_filter<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 identifier: PhpString<'_>,
                 condition: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let identifier = self_.0.text(identifier.bytes());
-                let condition = self_.0.values(&condition)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let identifier = state.text(identifier.bytes());
+                let condition = state.values(&condition)?;
+                state.with(|builder| {
                     builder.array_filter(&identifier, condition);
                 });
                 Ok(self_)
@@ -4026,17 +4202,18 @@ macro_rules! builder_class {
             $($methods)*
             #[php(defaults(output = "Arr::Empty"), optional = defaultBucket)]
             pub fn bucket<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 groupBy: PhpString<'_>,
                 boundaries: Arr<'_>,
                 defaultBucket: Option<PhpString<'_>>,
                 output: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let groupBy = self_.0.text(groupBy.bytes());
-                let boundaries = self_.0.values(&boundaries)?;
-                let defaultBucket = defaultBucket.map(|defaultBucket| self_.0.text(defaultBucket.bytes()));
-                let output = self_.0.values(&output)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let groupBy = state.text(groupBy.bytes());
+                let boundaries = state.values(&boundaries)?;
+                let defaultBucket = defaultBucket.map(|defaultBucket| state.text(defaultBucket.bytes()));
+                let output = state.values(&output)?;
+                state.with(|builder| {
                     builder.bucket(&groupBy, boundaries, defaultBucket.as_deref(), output);
                 });
                 Ok(self_)
@@ -4044,15 +4221,16 @@ macro_rules! builder_class {
 
             #[php(name = "bucketAuto", defaults(output = "Arr::Empty"))]
             pub fn bucket_auto<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 groupBy: PhpString<'_>,
                 buckets: Int,
                 output: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let groupBy = self_.0.text(groupBy.bytes());
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let groupBy = state.text(groupBy.bytes());
                 let buckets = buckets.0;
-                let output = self_.0.values(&output)?;
-                self_.0.with(|builder| {
+                let output = state.values(&output)?;
+                state.with(|builder| {
                     builder.bucket_auto(&groupBy, buckets, output);
                 });
                 Ok(self_)
@@ -4060,7 +4238,7 @@ macro_rules! builder_class {
 
             #[php(name = "graphLookup", optional = maxDepth)]
             pub fn graph_lookup<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 from: PhpString<'_>,
                 startWith: PhpString<'_>,
                 connectFromField: PhpString<'_>,
@@ -4068,33 +4246,35 @@ macro_rules! builder_class {
                 r#as: PhpString<'_>,
                 maxDepth: Option<Int>,
                 depthField: Option<PhpString<'_>>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let from = self_.0.text(from.bytes());
-                let startWith = self_.0.text(startWith.bytes());
-                let connectFromField = self_.0.text(connectFromField.bytes());
-                let connectToField = self_.0.text(connectToField.bytes());
-                let r#as = self_.0.text(r#as.bytes());
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let from = state.text(from.bytes());
+                let startWith = state.text(startWith.bytes());
+                let connectFromField = state.text(connectFromField.bytes());
+                let connectToField = state.text(connectToField.bytes());
+                let r#as = state.text(r#as.bytes());
                 let maxDepth = maxDepth.map(|maxDepth| maxDepth.0);
-                let depthField = depthField.map(|depthField| self_.0.text(depthField.bytes()));
-                self_.0.with(|builder| {
+                let depthField = depthField.map(|depthField| state.text(depthField.bytes()));
+                state.with(|builder| {
                     builder.graph_lookup(&from, &startWith, &connectFromField, &connectToField, &r#as, maxDepth, depthField.as_deref());
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "mergeIntoCollection", optional = on)]
             pub fn merge_into_collection<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 collection: PhpString<'_>,
                 on: Option<Arr<'_>>,
                 whenMatched: Option<Arr<'_>>,
                 whenNotMatched: Option<Arr<'_>>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let collection = self_.0.text(collection.bytes());
-                let on = on.map(|on| self_.0.values(&on)).transpose()?;
-                let whenMatched = whenMatched.map(|whenMatched| self_.0.values(&whenMatched)).transpose()?;
-                let whenNotMatched = whenNotMatched.map(|whenNotMatched| self_.0.values(&whenNotMatched)).transpose()?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let collection = state.text(collection.bytes());
+                let on = on.map(|on| state.values(&on)).transpose()?;
+                let whenMatched = whenMatched.map(|whenMatched| state.values(&whenMatched)).transpose()?;
+                let whenNotMatched = whenNotMatched.map(|whenNotMatched| state.values(&whenNotMatched)).transpose()?;
+                state.with(|builder| {
                     builder.merge_into_collection(&collection, on, whenMatched, whenNotMatched);
                 });
                 Ok(self_)
@@ -4102,39 +4282,42 @@ macro_rules! builder_class {
 
             #[php(name = "outputToCollection", optional = database)]
             pub fn output_to_collection<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 collection: PhpString<'_>,
                 database: Option<PhpString<'_>>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let collection = self_.0.text(collection.bytes());
-                let database = database.map(|database| self_.0.text(database.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let collection = state.text(collection.bytes());
+                let database = database.map(|database| state.text(database.bytes()));
+                state.with(|builder| {
                     builder.output_to_collection(&collection, database.as_deref());
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "replaceRoot")]
             pub fn replace_root<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 newRootExpression: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let newRootExpression = self_.0.text(newRootExpression.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let newRootExpression = state.text(newRootExpression.bytes());
+                state.with(|builder| {
                     builder.replace_root(&newRootExpression);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(optional = index)]
             pub fn search_<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 searchDefinition: Arr<'_>,
                 index: Option<PhpString<'_>>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let searchDefinition = self_.0.values(&searchDefinition)?;
-                let index = index.map(|index| self_.0.text(index.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let searchDefinition = state.values(&searchDefinition)?;
+                let index = index.map(|index| state.text(index.bytes()));
+                state.with(|builder| {
                     builder.search(searchDefinition, index.as_deref());
                 });
                 Ok(self_)
@@ -4142,13 +4325,14 @@ macro_rules! builder_class {
 
             #[php(name = "searchMeta", optional = index)]
             pub fn search_meta<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 searchDefinition: Arr<'_>,
                 index: Option<PhpString<'_>>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let searchDefinition = self_.0.values(&searchDefinition)?;
-                let index = index.map(|index| self_.0.text(index.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let searchDefinition = state.values(&searchDefinition)?;
+                let index = index.map(|index| state.text(index.bytes()));
+                state.with(|builder| {
                     builder.search_meta(searchDefinition, index.as_deref());
                 });
                 Ok(self_)
@@ -4156,21 +4340,22 @@ macro_rules! builder_class {
 
             #[php(name = "vectorSearch", optional = index)]
             pub fn vector_search<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 path: PhpString<'_>,
                 queryVector: Arr<'_>,
                 numCandidates: Int,
                 limit: Int,
                 index: Option<PhpString<'_>>,
                 filter: Option<Arr<'_>>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let path = self_.0.text(path.bytes());
-                let queryVector = self_.0.values(&queryVector)?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let path = state.text(path.bytes());
+                let queryVector = state.values(&queryVector)?;
                 let numCandidates = numCandidates.0;
                 let limit = limit.0;
-                let index = index.map(|index| self_.0.text(index.bytes()));
-                let filter = filter.map(|filter| self_.0.values(&filter)).transpose()?;
-                self_.0.with(|builder| {
+                let index = index.map(|index| state.text(index.bytes()));
+                let filter = filter.map(|filter| state.values(&filter)).transpose()?;
+                state.with(|builder| {
                     builder.vector_search(&path, queryVector, numCandidates, limit, index.as_deref(), filter);
                 });
                 Ok(self_)
@@ -4188,19 +4373,20 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             pub fn facet<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 facets: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let mut named = Vec::new();
                 for (name, builder) in facets.table().into_iter().flatten() {
                     let builder = BuilderArgument::from_zval(builder)
                         .ok_or_else(|| PhpException::new("A facet must be a builder".to_owned(), 0, ce::type_error()))?;
-                    named.push((self_.0.text(name.to_string().as_bytes()), Foreign::of::<$dialect>(&builder)));
+                    named.push((state.text(name.to_string().as_bytes()), Foreign::of::<$dialect>(&builder)));
                 }
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let facets = named.iter_mut().map(|(name, builder)| (name.as_str(), builder as &mut dyn AnyBuilder));
-                self_.0.change(|builder| builder.facet(facets).map(|_| ()))?;
+                state.change(|builder| builder.facet(facets).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -4210,32 +4396,34 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "joinLateral", defaults(r#type = "Join(JoinType::Inner)"))]
             pub fn join_lateral<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 subquery: BuilderArgument<'_>,
                 alias: PhpString<'_>,
                 r#type: Join,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let subquery: Box<dyn AnyBuilder> = Box::new(Foreign::of::<$dialect>(&subquery));
-                let alias = self_.0.text(alias.bytes());
+                let alias = state.text(alias.bytes());
                 let r#type = r#type.0;
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.join_lateral(subquery, alias, r#type);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "leftJoinLateral")]
             pub fn left_join_lateral<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 subquery: BuilderArgument<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let subquery: Box<dyn AnyBuilder> = Box::new(Foreign::of::<$dialect>(&subquery));
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.left_join_lateral(subquery, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -4243,16 +4431,17 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             pub fn using_<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 source: BuilderArgument<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let source: Box<dyn AnyBuilder> = Box::new(Foreign::of::<$dialect>(&source));
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.using(source, alias);
                 });
-                self_
+                Ok(self_)
             }
         }, $($rest,)*);
     };
@@ -4261,15 +4450,16 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "orderByVectorDistance", defaults(metric = "Metric(VectorMetric::Cosine)"))]
             pub fn order_by_vector_distance<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 vector: Arr<'_>,
                 metric: Metric,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let attribute = self_.0.text(attribute.bytes());
-                let vector = self_.0.values(&vector)?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                let vector = state.values(&vector)?;
                 let metric = metric.0;
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.order_by_vector_distance(attribute, vector, metric);
                 });
                 Ok(self_)
@@ -4281,45 +4471,47 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "asofJoin", defaults(alias = "\"\""))]
             pub fn asof_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 equiPairs: Arr<'_>,
                 leftInequality: PhpString<'_>,
                 operator: Asof,
                 rightInequality: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let table = self_.0.text(table.bytes());
-                let equiPairs = self_.0.pairs(&equiPairs);
-                let leftInequality = self_.0.text(leftInequality.bytes());
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                let equiPairs = state.pairs(&equiPairs);
+                let leftInequality = state.text(leftInequality.bytes());
                 let operator = operator.0;
-                let rightInequality = self_.0.text(rightInequality.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.asof_join(&table, equiPairs, &leftInequality, operator, &rightInequality, &alias).map(|_| ()))?;
+                let rightInequality = state.text(rightInequality.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.asof_join(&table, equiPairs, &leftInequality, operator, &rightInequality, &alias).map(|_| ()))?;
                 Ok(self_)
             }
 
             #[php(name = "asofLeftJoin", defaults(alias = "\"\""))]
             pub fn asof_left_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 equiPairs: Arr<'_>,
                 leftInequality: PhpString<'_>,
                 operator: Asof,
                 rightInequality: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let table = self_.0.text(table.bytes());
-                let equiPairs = self_.0.pairs(&equiPairs);
-                let leftInequality = self_.0.text(leftInequality.bytes());
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                let equiPairs = state.pairs(&equiPairs);
+                let leftInequality = state.text(leftInequality.bytes());
                 let operator = operator.0;
-                let rightInequality = self_.0.text(rightInequality.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.asof_left_join(&table, equiPairs, &leftInequality, operator, &rightInequality, &alias).map(|_| ()))?;
+                let rightInequality = state.text(rightInequality.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.asof_left_join(&table, equiPairs, &leftInequality, operator, &rightInequality, &alias).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -4329,17 +4521,18 @@ macro_rules! builder_class {
             $($methods)*
             #[php(defaults(alias = "\"\""))]
             pub fn quantiles<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 levels: Arr<'_>,
                 column: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let levels: Vec<f64> = self_.0.values(&levels)?.values().map(number).collect();
-                let column = self_.0.text(column.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.quantiles(&levels, &column, &alias).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let levels: Vec<f64> = state.values(&levels)?.values().map(number).collect();
+                let column = state.text(column.bytes());
+                let alias = state.text(alias.bytes());
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.quantiles(&levels, &column, &alias).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -4349,19 +4542,20 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "groupConcat", defaults(separator = "\",\"", alias = "\"\""), optional = separator)]
             pub fn group_concat<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 separator: PhpString<'_>,
                 alias: PhpString<'_>,
                 orderBy: Option<Arr<'_>>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let column = self_.0.text(column.bytes());
-                let separator = self_.0.text(separator.bytes());
-                let alias = self_.0.text(alias.bytes());
-                let orderBy = orderBy.map(|orderBy| self_.0.strings(&orderBy));
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.group_concat(&column, &separator, &alias, orderBy.as_deref()).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let column = state.text(column.bytes());
+                let separator = state.text(separator.bytes());
+                let alias = state.text(alias.bytes());
+                let orderBy = orderBy.map(|orderBy| state.strings(&orderBy));
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.group_concat(&column, &separator, &alias, orderBy.as_deref()).map(|_| ()))?;
                 Ok(self_)
             }
         }, $($rest,)*);
@@ -4371,24 +4565,26 @@ macro_rules! builder_class {
             $($methods)*
             #[php(optional = amount)]
             pub fn increment<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 field: PhpString<'_>,
                 amount: Option<&Zval>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let field = self_.0.text(field.bytes());
-                let amount = amount.filter(|amount| !amount.is_null()).map(|amount| self_.0.value(amount)).transpose()?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.increment(&field, amount.unwrap_or(Value::Int(1))).map(|_| ()))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let field = state.text(field.bytes());
+                let amount = amount.filter(|amount| !amount.is_null()).map(|amount| state.value(amount)).transpose()?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.increment(&field, amount.unwrap_or(Value::Int(1))).map(|_| ()))?;
                 Ok(self_)
             }
 
             pub fn hint<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 hint: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let hint = self_.0.value(hint)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let hint = state.value(hint)?;
+                state.with(|builder| {
                     builder.hint(hinted(hint));
                 });
                 Ok(self_)
@@ -4400,11 +4596,12 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "selectCase")]
             pub fn select_case<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 case: CaseArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let case = self_.0.case(&case)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let case = state.case(&case)?;
+                state.with(|builder| {
                     builder.select_case(case);
                 });
                 Ok(self_)
@@ -4412,12 +4609,13 @@ macro_rules! builder_class {
 
             #[php(name = "setCase")]
             pub fn set_case<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 case: CaseArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let (column, case) = (self_.0.text(column.bytes()), self_.0.case(&case)?);
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (column, case) = (state.text(column.bytes()), state.case(&case)?);
+                state.with(|builder| {
                     builder.set_case(column, case);
                 });
                 Ok(self_)
@@ -4429,11 +4627,12 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "bulkInsert", defaults(columns = "Arr::Empty"))]
             pub fn bulk_insert(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 format: Formats,
                 rows: &Zval,
                 columns: Arr<'_>,
             ) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
                 // `iterable`: an array, or what a `Traversable` yields.
                 let listed;
                 let rows = if rows.is_array() {
@@ -4444,18 +4643,19 @@ macro_rules! builder_class {
                     &listed
                 };
                 let rows = rows.array().into_iter().flat_map(ZendHashTable::values);
-                let rows = rows.map(|row| self_.0.value(row)).collect::<PhpResult<Vec<Value>>>()?;
-                let columns = self_.0.strings(&columns);
-                let built = self_.0.with(|builder| builder.bulk_insert(format.0, rows, columns));
-                self_.0.formatted(&built.map_err(|error| raised(&error))?)
+                let rows = rows.map(|row| state.value(row)).collect::<PhpResult<Vec<Value>>>()?;
+                let columns = state.strings(&columns);
+                let built = state.with(|builder| builder.bulk_insert(format.0, rows, columns));
+                state.formatted(&built.map_err(|error| raised(&error))?)
             }
 
             #[php(name = "bulkInsertSparse")]
             pub fn bulk_insert_sparse(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 format: Formats,
                 rows: &Zval,
             ) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
                 // `iterable`: an array, or what a `Traversable` yields.
                 let listed;
                 let rows = if rows.is_array() {
@@ -4466,9 +4666,9 @@ macro_rules! builder_class {
                     &listed
                 };
                 let rows = rows.array().into_iter().flat_map(ZendHashTable::values);
-                let rows = rows.map(|row| self_.0.value(row)).collect::<PhpResult<Vec<Value>>>()?;
-                let built = self_.0.with(|builder| builder.bulk_insert_sparse(format.0, rows));
-                self_.0.formatted(&built.map_err(|error| raised(&error))?)
+                let rows = rows.map(|row| state.value(row)).collect::<PhpResult<Vec<Value>>>()?;
+                let built = state.with(|builder| builder.bulk_insert_sparse(format.0, rows));
+                state.formatted(&built.map_err(|error| raised(&error))?)
             }
         }, $($rest,)*);
     };
@@ -4476,11 +4676,12 @@ macro_rules! builder_class {
         builder_class!(@add $metas $class, $dialect, {
             $($methods)*
             #[php(name = "toAst")]
-            pub fn to_ast(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
+            pub fn to_ast(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
                 // A CTE is read with a subclass's own tokenizer.
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let select = self_.0.with(Builder::to_ast).map_err(|error| raised(&error))?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let select = state.with(Builder::to_ast).map_err(|error| raised(&error))?;
                 super::ast::nodes(&select)
             }
 
@@ -4502,8 +4703,12 @@ macro_rules! builder_class {
                 };
                 let mut built = built.map_err(|error| raised(&error))?;
                 built.set_overrides(Arc::new(Subclass::<$class>(PhantomData)));
-                if let Some(state) = object.object().and_then(ZendClassObject::<$class>::from_zend_obj) {
-                    state.0.with(|builder| *builder = built);
+                if let Some(state) = object
+                    .object()
+                    .and_then(ZendClassObject::<$class>::from_zend_obj)
+                    .and_then(|object| object.try_borrow().ok().map(|object| Rc::clone(object.state())))
+                {
+                    state.with(|builder| *builder = built);
                 }
                 Ok(object)
             }
@@ -4514,158 +4719,172 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "compileRandom", vis = "protected")]
             pub fn compile_random(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::CompileRandom, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::CompileRandom, &[])
             }
 
             #[php(name = "buildTableClause", vis = "protected")]
             pub fn build_table_clause(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::BuildTableClause, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::BuildTableClause, &[])
             }
 
             #[php(name = "buildAfterGroupByClause", vis = "protected")]
             pub fn build_after_group_by_clause(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::BuildAfterGroupByClause, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::BuildAfterGroupByClause, &[])
             }
 
             #[php(name = "buildAfterOrderByClause", vis = "protected")]
             pub fn build_after_order_by_clause(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::BuildAfterOrderByClause, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::BuildAfterOrderByClause, &[])
             }
 
             #[php(name = "buildSettingsClause", vis = "protected")]
             pub fn build_settings_clause(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::BuildSettingsClause, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::BuildSettingsClause, &[])
             }
 
             #[php(name = "wrapUnionMember", vis = "protected")]
             pub fn wrap_union_member(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 sql: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let sql = self_.0.text(sql.bytes());
-                self_.0.step(Step::WrapUnionMember, &[Arg::Str(&sql)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let sql = state.text(sql.bytes());
+                state.step(Step::WrapUnionMember, &[Arg::Str(&sql)])
             }
 
             // `?int` parameters that are required: ext-php-rs makes an `Option` optional, so they are
             // taken as they come and typed where the classes are finished.
             #[php(name = "shouldEmitOffset", vis = "protected")]
             pub fn should_emit_offset(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 offset: &Zval,
                 limit: &Zval,
             ) -> PhpResult<bool> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step_bool(Step::ShouldEmitOffset, &[Arg::Int(offset.long()), Arg::Int(limit.long())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step_bool(Step::ShouldEmitOffset, &[Arg::Int(offset.long()), Arg::Int(limit.long())])
             }
 
             #[php(name = "compileHavingCondition", vis = "protected")]
             pub fn compile_having_condition(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 query: QueryArgument<'_>,
                 expression: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let query = self_.0.query(query.0)?;
-                let expression = self_.0.text(expression.bytes());
-                self_.0.step(Step::CompileHavingCondition, &[Arg::Query(&query), Arg::Str(&expression)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let query = state.query(query.0)?;
+                let expression = state.text(expression.bytes());
+                state.step(Step::CompileHavingCondition, &[Arg::Query(&query), Arg::Str(&expression)])
             }
 
             #[php(name = "compileGroupByTimeBucket", vis = "protected")]
             pub fn compile_group_by_time_bucket(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 interval: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                let interval = self_.0.text(interval.bytes());
-                self_.0.step(Step::CompileGroupByTimeBucket, &[Arg::Str(&attribute), Arg::Str(&interval)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                let interval = state.text(interval.bytes());
+                state.step(Step::CompileGroupByTimeBucket, &[Arg::Str(&attribute), Arg::Str(&interval)])
             }
 
             #[php(name = "compileLikePredicate", vis = "protected", defaults(not = "Bool(false)"))]
             pub fn compile_like_predicate(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 not: Bool,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
                 let not = not.0;
-                self_.0.step(Step::CompileLikePredicate, &[Arg::Str(&attribute), Arg::Bool(not)])
+                state.step(Step::CompileLikePredicate, &[Arg::Str(&attribute), Arg::Bool(not)])
             }
 
             #[php(name = "likeEscape", vis = "protected")]
             pub fn like_escape(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::LikeEscape, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::LikeEscape, &[])
             }
 
             #[php(name = "compileComparison", vis = "protected", optional = column)]
             pub fn compile_comparison(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 operator: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                let operator = self_.0.text(operator.bytes());
-                let values = self_.0.values(&values)?;
-                let column = column.map(|column| self_.0.text(column.bytes()));
-                self_.0.step(Step::CompileComparison, &[Arg::Str(&attribute), Arg::Str(&operator), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                let operator = state.text(operator.bytes());
+                let values = state.values(&values)?;
+                let column = column.map(|column| state.text(column.bytes()));
+                state.step(Step::CompileComparison, &[Arg::Str(&attribute), Arg::Str(&operator), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(vis = "protected")]
             pub fn enclose(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 condition: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let condition = self_.0.text(condition.bytes());
-                self_.0.step(Step::Enclose, &[Arg::Str(&condition)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let condition = state.text(condition.bytes());
+                state.step(Step::Enclose, &[Arg::Str(&condition)])
             }
 
             #[php(name = "escapeLikeValue", vis = "protected")]
             pub fn escape_like_value(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 value: &Zval,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let value = self_.0.value(value)?;
-                self_.0.step(Step::EscapeLikeValue, &[Arg::Value(&value)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let value = state.value(value)?;
+                state.step(Step::EscapeLikeValue, &[Arg::Value(&value)])
             }
         }, $($rest,)*);
     };
@@ -4674,106 +4893,114 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "compileSpatialDistance", vis = "protected")]
             pub fn compile_spatial_distance(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 method: MethodArgument,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let method = method.0;
-                let attribute = self_.0.text(attribute.bytes());
-                let values = self_.0.values(&values)?;
-                self_.0.step(Step::CompileSpatialDistance, &[Arg::Method(method), Arg::Str(&attribute), Arg::Values(&values)])
+                let attribute = state.text(attribute.bytes());
+                let values = state.values(&values)?;
+                state.step(Step::CompileSpatialDistance, &[Arg::Method(method), Arg::Str(&attribute), Arg::Values(&values)])
             }
 
             #[php(name = "compileSpatialPredicate", vis = "protected")]
             pub fn compile_spatial_predicate(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 function: PhpString<'_>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 not: Bool,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let function = self_.0.text(function.bytes());
-                let attribute = self_.0.text(attribute.bytes());
-                let values = self_.0.values(&values)?;
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let function = state.text(function.bytes());
+                let attribute = state.text(attribute.bytes());
+                let values = state.values(&values)?;
                 let not = not.0;
-                self_.0.step(Step::CompileSpatialPredicate, &[Arg::Str(&function), Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
+                state.step(Step::CompileSpatialPredicate, &[Arg::Str(&function), Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
             }
 
             #[php(name = "compileSpatialCoversPredicate", vis = "protected")]
             pub fn compile_spatial_covers_predicate(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 not: Bool,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                let values = self_.0.values(&values)?;
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                let values = state.values(&values)?;
                 let not = not.0;
-                self_.0.step(Step::CompileSpatialCoversPredicate, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
+                state.step(Step::CompileSpatialCoversPredicate, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not)])
             }
 
             #[php(name = "compileJsonPathExpression", vis = "protected")]
             pub fn compile_json_path_expression(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                let values = self_.0.values(&values)?;
-                self_.0.step(Step::CompileJsonPathExpression, &[Arg::Str(&attribute), Arg::Values(&values)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                let values = state.values(&values)?;
+                state.step(Step::CompileJsonPathExpression, &[Arg::Str(&attribute), Arg::Values(&values)])
             }
 
             #[php(name = "compileJsonFilter", vis = "protected")]
             pub fn compile_json_filter(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 method: MethodArgument,
                 attribute: PhpString<'_>,
                 query: QueryArgument<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let method = method.0;
-                let attribute = self_.0.text(attribute.bytes());
-                let query = self_.0.query(query.0)?;
-                self_.0.step(Step::CompileJsonFilter, &[Arg::Method(method), Arg::Str(&attribute), Arg::Query(&query)])
+                let attribute = state.text(attribute.bytes());
+                let query = state.query(query.0)?;
+                state.step(Step::CompileJsonFilter, &[Arg::Method(method), Arg::Str(&attribute), Arg::Query(&query)])
             }
 
             #[php(name = "compileConflictHeader", vis = "protected")]
             pub fn compile_conflict_header(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::CompileConflictHeader, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::CompileConflictHeader, &[])
             }
 
             #[php(name = "compileConflictAssignment", vis = "protected")]
             pub fn compile_conflict_assignment(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 wrapped: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let wrapped = self_.0.text(wrapped.bytes());
-                self_.0.step(Step::CompileConflictAssignment, &[Arg::Str(&wrapped)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let wrapped = state.text(wrapped.bytes());
+                state.step(Step::CompileConflictAssignment, &[Arg::Str(&wrapped)])
             }
 
             #[php(name = "compileConflictClause", vis = "protected")]
             pub fn compile_conflict_clause(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.step(Step::CompileConflictClause, &[])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.step(Step::CompileConflictClause, &[])
             }
         }, $($rest,)*);
     };
@@ -4782,39 +5009,42 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "groupConcatExpr", vis = "protected")]
             pub fn group_concat_expr(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 column: PhpString<'_>,
                 orderBy: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let column = self_.0.text(column.bytes());
-                let orderBy = self_.0.text(orderBy.bytes());
-                self_.0.step(Step::GroupConcatExpr, &[Arg::Str(&column), Arg::Str(&orderBy)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let column = state.text(column.bytes());
+                let orderBy = state.text(orderBy.bytes());
+                state.step(Step::GroupConcatExpr, &[Arg::Str(&column), Arg::Str(&orderBy)])
             }
 
             #[php(name = "jsonArrayAggExpr", vis = "protected")]
             pub fn json_array_agg_expr(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 column: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let column = self_.0.text(column.bytes());
-                self_.0.step(Step::JsonArrayAggExpr, &[Arg::Str(&column)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let column = state.text(column.bytes());
+                state.step(Step::JsonArrayAggExpr, &[Arg::Str(&column)])
             }
 
             #[php(name = "jsonObjectAggExpr", vis = "protected")]
             pub fn json_object_agg_expr(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 keyColumn: PhpString<'_>,
                 valueColumn: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let keyColumn = self_.0.text(keyColumn.bytes());
-                let valueColumn = self_.0.text(valueColumn.bytes());
-                self_.0.step(Step::JsonObjectAggExpr, &[Arg::Str(&keyColumn), Arg::Str(&valueColumn)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let keyColumn = state.text(keyColumn.bytes());
+                let valueColumn = state.text(valueColumn.bytes());
+                state.step(Step::JsonObjectAggExpr, &[Arg::Str(&keyColumn), Arg::Str(&valueColumn)])
             }
         }, $($rest,)*);
     };
@@ -4823,13 +5053,14 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "geomFromText", vis = "protected")]
             pub fn geom_from_text(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 srid: Int,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let srid = srid.0;
-                self_.0.step(Step::GeomFromText, &[Arg::Int(Some(srid))])
+                state.step(Step::GeomFromText, &[Arg::Int(Some(srid))])
             }
         }, $($rest,)*);
     };
@@ -4838,41 +5069,44 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "compileObjectFilter", vis = "protected")]
             pub fn compile_object_filter(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 query: QueryArgument<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let query = self_.0.query(query.0)?;
-                self_.0.step(Step::CompileObjectFilter, &[Arg::Query(&query)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let query = state.query(query.0)?;
+                state.step(Step::CompileObjectFilter, &[Arg::Query(&query)])
             }
 
             #[php(name = "compileJsonbContainment", vis = "protected")]
             pub fn compile_jsonb_containment(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 not: Bool,
                 wrapScalars: Bool,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                let values = self_.0.values(&values)?;
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                let values = state.values(&values)?;
                 let not = not.0;
                 let wrapScalars = wrapScalars.0;
-                self_.0.step(Step::CompileJsonbContainment, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not), Arg::Bool(wrapScalars)])
+                state.step(Step::CompileJsonbContainment, &[Arg::Str(&attribute), Arg::Values(&values), Arg::Bool(not), Arg::Bool(wrapScalars)])
             }
 
             #[php(name = "buildJsonbPath", vis = "protected")]
             pub fn build_jsonb_path(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 path: PhpString<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let path = self_.0.text(path.bytes());
-                self_.0.step(Step::BuildJsonbPath, &[Arg::Str(&path)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let path = state.text(path.bytes());
+                state.step(Step::BuildJsonbPath, &[Arg::Str(&path)])
             }
         }, $($rest,)*);
     };
@@ -4881,31 +5115,34 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "validateTable", vis = "protected")]
             pub fn validate_table(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.base(Step::ValidateTable, &[]).map(drop)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.base(Step::ValidateTable, &[]).map(drop)
             }
 
             #[php(name = "validateRows", vis = "protected")]
             pub fn validate_rows(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 operation: PhpString<'_>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let operation = self_.0.text(operation.bytes());
-                self_.0.base(Step::ValidateRows, &[Arg::Str(&operation)]).map(drop)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let operation = state.text(operation.bytes());
+                state.base(Step::ValidateRows, &[Arg::Str(&operation)]).map(drop)
             }
 
             #[php(name = "validateAndGetColumns", vis = "protected")]
             pub fn validate_and_get_columns(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let Ret::Columns(columns) = self_.0.base(Step::ValidateAndGetColumns, &[])? else { return Ok(empty()) };
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let Ret::Columns(columns) = state.base(Step::ValidateAndGetColumns, &[])? else { return Ok(empty()) };
                 let columns: Vec<Zval> = columns
                     .iter()
                     .map(|column| match column {
@@ -4922,100 +5159,108 @@ macro_rules! builder_class {
 
             #[php(name = "addBindings", vis = "protected")]
             pub fn add_bindings(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 bindings: Arr<'_>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let bindings = self_.0.values(&bindings)?;
-                self_.0.base(Step::AddBindings, &[Arg::Values(&bindings)]).map(drop)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let bindings = state.values(&bindings)?;
+                state.base(Step::AddBindings, &[Arg::Values(&bindings)]).map(drop)
             }
 
             #[php(name = "compileCase", vis = "protected")]
             pub fn compile_case(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 case: CaseArgument<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let case = self_.0.case(&case)?;
-                self_.0.step(Step::CompileCase, &[Arg::Case(&case)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let case = state.case(&case)?;
+                state.step(Step::CompileCase, &[Arg::Case(&case)])
             }
 
             #[php(name = "compileInsertBody", vis = "protected")]
             pub fn compile_insert_body(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let Ret::InsertBody(sql, bindings) = self_.0.base(Step::CompileInsertBody, &[])? else { return Ok(empty()) };
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let Ret::InsertBody(sql, bindings) = state.base(Step::CompileInsertBody, &[])? else { return Ok(empty()) };
                 let json = <$dialect as Text>::JSON;
                 let bindings = bindings.iter().map(|binding| zval(json, binding)).collect::<PhpResult<Vec<_>>>()?;
                 let bindings = if bindings.is_empty() { empty() } else { bindings.into_zval(false).map_err(PhpException::from)? };
-                vec![string(&self_.0.written(&sql)?), bindings].into_zval(false).map_err(PhpException::from)
+                vec![string(&state.written(&sql)?), bindings].into_zval(false).map_err(PhpException::from)
             }
 
             #[php(name = "compileAssignments", vis = "protected")]
             pub fn compile_assignments(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let Ret::Strings(assignments) = self_.0.base(Step::CompileAssignments, &[])? else { return Ok(empty()) };
-                self_.0.listed(&assignments)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let Ret::Strings(assignments) = state.base(Step::CompileAssignments, &[])? else { return Ok(empty()) };
+                state.listed(&assignments)
             }
 
             #[php(name = "compileWhereClauses", vis = "protected", optional = grouped)]
             pub fn compile_where_clauses(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 parts: &mut Zval,
                 grouped: Option<Grouped>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 // `$parts` is taken by reference, and the clauses are appended to it. The builder
                 // groups its own queries, whatever it is handed.
                 let _ = grouped;
-                let Ret::Strings(clauses) = self_.0.base(Step::CompileWhereClauses, &[Arg::Strings(&[]), Arg::Parsed(None)])? else {
+                let Ret::Strings(clauses) = state.base(Step::CompileWhereClauses, &[Arg::Strings(&[]), Arg::Parsed(None)])? else {
                     return Ok(());
                 };
-                self_.0.append(parts, &clauses)
+                state.append(parts, &clauses)
             }
 
             #[php(name = "compileOrderAndLimit", vis = "protected", optional = grouped)]
             pub fn compile_order_and_limit(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 parts: &mut Zval,
                 grouped: Option<Grouped>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let _ = grouped;
-                let Ret::Strings(clauses) = self_.0.base(Step::CompileOrderAndLimit, &[Arg::Strings(&[]), Arg::Parsed(None)])? else {
+                let Ret::Strings(clauses) = state.base(Step::CompileOrderAndLimit, &[Arg::Strings(&[]), Arg::Parsed(None)])? else {
                     return Ok(());
                 };
-                self_.0.append(parts, &clauses)
+                state.append(parts, &clauses)
             }
 
             #[php(name = "buildAfterJoinsClause", vis = "protected")]
             pub fn build_after_joins_clause(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 grouped: Grouped,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let _ = grouped;
                 let grouped = utopia_query::ParsedQuery::default();
-                self_.0.step(Step::BuildAfterJoinsClause, &[Arg::Parsed(Some(&grouped))])
+                state.step(Step::BuildAfterJoinsClause, &[Arg::Parsed(Some(&grouped))])
             }
 
             #[php(name = "compileVectorOrderExpression", vis = "protected")]
             pub fn compile_vector_order_expression(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let Ret::Condition(Some(found)) = self_.0.base(Step::CompileVectorOrderExpression, &[])? else { return Ok(null()) };
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let Ret::Condition(Some(found)) = state.base(Step::CompileVectorOrderExpression, &[])? else { return Ok(null()) };
                 let json = <$dialect as Text>::JSON;
                 let bindings = found.bindings.iter().map(|binding| zval(json, binding)).collect::<PhpResult<Vec<_>>>()?;
                 let bindings = if bindings.is_empty() { empty() } else { bindings.into_zval(false).map_err(PhpException::from)? };
@@ -5025,14 +5270,15 @@ macro_rules! builder_class {
 
             #[php(name = "resolveJoinFilterPlacement", vis = "protected")]
             pub fn resolve_join_filter_placement(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 requested: PlacementArgument,
                 isCrossJoin: Bool,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let arguments = [Arg::Placement(requested.0), Arg::Bool(isCrossJoin.0)];
-                match self_.0.base(Step::ResolveJoinFilterPlacement, &arguments)? {
+                match state.base(Step::ResolveJoinFilterPlacement, &arguments)? {
                     Ret::Placement(placement) => placed(placement),
                     _ => placed(requested.0),
                 }
@@ -5057,25 +5303,27 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "appendReturning", vis = "protected")]
             pub fn append_returning(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 result: StatementArgument<'_>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let statement = self_.0.read(result.0).unwrap_or_else(|| Statement::new(String::new(), Vec::new()));
-                match self_.0.base(Step::AppendReturning, &[Arg::Statement(&statement)])? {
-                    Ret::Statement(statement) => self_.0.statement_object(&statement),
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let statement = state.read(result.0).unwrap_or_else(|| Statement::new(String::new(), Vec::new()));
+                match state.base(Step::AppendReturning, &[Arg::Statement(&statement)])? {
+                    Ret::Statement(statement) => state.statement_object(&statement),
                     _ => Ok(null()),
                 }
             }
 
             #[php(name = "resetReturning", vis = "protected")]
             pub fn reset_returning(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.base(Step::ResetReturning, &[]).map(drop)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.base(Step::ResetReturning, &[]).map(drop)
             }
         }, $($rest,)*);
     };
@@ -5084,11 +5332,12 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "resetGroupByModifier", vis = "protected")]
             pub fn reset_group_by_modifier(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.base(Step::ResetGroupByModifier, &[]).map(drop)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.base(Step::ResetGroupByModifier, &[]).map(drop)
             }
         }, $($rest,)*);
     };
@@ -5113,14 +5362,15 @@ macro_rules! builder_class {
             $($methods)*
             #[php(name = "applyNamedTypedBindings", vis = "protected")]
             pub fn apply_named_typed_bindings(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 stmt: StatementArgument<'_>,
             ) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let statement = self_.0.read(stmt.0).unwrap_or_else(|| Statement::new(String::new(), Vec::new()));
-                match self_.0.base(Step::ApplyNamedTypedBindings, &[Arg::Statement(&statement)])? {
-                    Ret::Statement(statement) => self_.0.statement_object(&statement),
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let statement = state.read(stmt.0).unwrap_or_else(|| Statement::new(String::new(), Vec::new()));
+                match state.base(Step::ApplyNamedTypedBindings, &[Arg::Statement(&statement)])? {
+                    Ret::Statement(statement) => state.statement_object(&statement),
                     _ => Ok(null()),
                 }
             }
@@ -5129,18 +5379,23 @@ macro_rules! builder_class {
     // FEATURES
     (@add [$(#[$meta:meta])*] $class:ident, $dialect:ty, {$($methods:tt)*},) => {
         $(#[$meta])*
-        #[derive(Clone)]
-        pub struct $class(State<$dialect>);
+        pub struct $class(Rc<State<$dialect>>);
+
+        impl Clone for $class {
+            fn clone(&self) -> Self {
+                Self(Rc::new((*self.0).clone()))
+            }
+        }
 
         impl Native for $class {
             type Dialect = $dialect;
 
-            fn state(&self) -> &State<$dialect> {
+            fn state(&self) -> &Rc<State<$dialect>> {
                 &self.0
             }
 
             fn fresh() -> Self {
-                Self(State::new::<$class>())
+                Self(Rc::new(State::new::<$class>()))
             }
 
             fn pointers() -> &'static std::sync::atomic::AtomicUsize {
@@ -5187,37 +5442,39 @@ macro_rules! builder_class {
             }
 
             pub fn __construct() -> Self {
-                Self(State::new::<$class>())
+                Self(Rc::new(State::new::<$class>()))
             }
 
             #[php(defaults(table = "\"\"", alias = "\"\""))]
             pub fn from<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (table, alias) = (self_.0.text(table.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.from(table, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "fromNone")]
-            pub fn from_none(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn from_none(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.from_none();
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(bindings = "Arr::Empty"))]
             pub fn select<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 columns: Columns<'_>,
                 bindings: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 match columns.0.zend_str() {
                     // One string is a raw expression, with its bindings.
                     Some(expression) => {
@@ -5237,41 +5494,45 @@ macro_rules! builder_class {
                 Ok(self_)
             }
 
-            pub fn distinct(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn distinct(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.distinct();
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn filter<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 queries: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let queries = self_.0.queries(&queries)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let queries = state.queries(&queries)?;
+                state.with(|builder| {
                     builder.filter(queries);
                 });
                 Ok(self_)
             }
 
             pub fn queries<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 queries: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let queries = self_.0.queries(&queries)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let queries = state.queries(&queries)?;
+                state.with(|builder| {
                     builder.queries(queries);
                 });
                 Ok(self_)
             }
 
             pub fn having<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 queries: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let queries = self_.0.queries(&queries)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let queries = state.queries(&queries)?;
+                state.with(|builder| {
                     builder.having(queries);
                 });
                 Ok(self_)
@@ -5279,79 +5540,87 @@ macro_rules! builder_class {
 
             #[php(name = "sortAsc", optional = nulls)]
             pub fn sort_asc<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 nulls: Option<Nulls>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                state.with(|builder| {
                     builder.sort_asc(attribute, nulls.map(|nulls| nulls.0));
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "sortDesc", optional = nulls)]
             pub fn sort_desc<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 nulls: Option<Nulls>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let attribute = state.text(attribute.bytes());
+                state.with(|builder| {
                     builder.sort_desc(attribute, nulls.map(|nulls| nulls.0));
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "sortRandom")]
-            pub fn sort_random(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn sort_random(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.sort_random();
                 });
-                self_
+                Ok(self_)
             }
 
-            pub fn limit(self_: &mut ZendClassObject<$class>, value: Int) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn limit(self_: &ZendClassObject<$class>, value: Int) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.limit(value.0);
                 });
-                self_
+                Ok(self_)
             }
 
-            pub fn offset(self_: &mut ZendClassObject<$class>, value: Int) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn offset(self_: &ZendClassObject<$class>, value: Int) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.offset(value.0);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(withTies = "Bool(false)"))]
-            pub fn fetch(self_: &mut ZendClassObject<$class>, count: Int, withTies: Bool) -> &mut ZendClassObject<$class> {
-                self_.0.with(|builder| {
+            pub fn fetch(self_: &ZendClassObject<$class>, count: Int, withTies: Bool) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                state.with(|builder| {
                     builder.fetch(count.0, withTies.0);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(perPage = "Int(25)"))]
             pub fn page(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 page: Int,
                 perPage: Int,
-            ) -> PhpResult<&mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.page(page.0, perPage.0).map(drop))?;
+            ) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.page(page.0, perPage.0).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "cursorAfter")]
             pub fn cursor_after<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let value = self_.0.cursor(value)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let value = state.cursor(value)?;
+                state.with(|builder| {
                     builder.cursor_after(value);
                 });
                 Ok(self_)
@@ -5359,11 +5628,12 @@ macro_rules! builder_class {
 
             #[php(name = "cursorBefore")]
             pub fn cursor_before<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 value: &Zval,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let value = self_.0.cursor(value)?;
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let value = state.cursor(value)?;
+                state.with(|builder| {
                     builder.cursor_before(value);
                 });
                 Ok(self_)
@@ -5371,496 +5641,533 @@ macro_rules! builder_class {
 
             #[php(defaults(attribute = "\"*\"", alias = "\"\""))]
             pub fn count<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (attribute, alias) = (self_.0.text(attribute.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (attribute, alias) = (state.text(attribute.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.count(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "countDistinct", defaults(alias = "\"\""))]
             pub fn count_distinct<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (attribute, alias) = (self_.0.text(attribute.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (attribute, alias) = (state.text(attribute.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.count_distinct(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn sum<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (attribute, alias) = (self_.0.text(attribute.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (attribute, alias) = (state.text(attribute.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.sum(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn avg<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (attribute, alias) = (self_.0.text(attribute.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (attribute, alias) = (state.text(attribute.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.avg(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn min<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (attribute, alias) = (self_.0.text(attribute.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (attribute, alias) = (state.text(attribute.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.min(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(defaults(alias = "\"\""))]
             pub fn max<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (attribute, alias) = (self_.0.text(attribute.bytes()), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (attribute, alias) = (state.text(attribute.bytes()), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.max(attribute, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "groupBy")]
             pub fn group_by<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 columns: Arr<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let columns = self_.0.strings(&columns);
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let columns = state.strings(&columns);
+                state.with(|builder| {
                     builder.group_by(columns);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "groupByTimeBucket")]
             pub fn group_by_time_bucket<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 interval: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (attribute, interval) = (self_.0.text(attribute.bytes()), self_.0.text(interval.bytes()));
-                self_.0.change(|builder| builder.group_by_time_bucket(attribute, &interval).map(drop))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (attribute, interval) = (state.text(attribute.bytes()), state.text(interval.bytes()));
+                state.change(|builder| builder.group_by_time_bucket(attribute, &interval).map(drop))?;
                 Ok(self_)
             }
 
             #[php(defaults(operator = "\"=\"", alias = "\"\""))]
             pub fn join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 left: PhpString<'_>,
                 right: PhpString<'_>,
                 operator: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
                 let (left, right) = (state.text(left.bytes()), state.text(right.bytes()));
                 let operator = state.text(operator.bytes());
                 state.with(|builder| {
                     builder.join(table, &left, &right, &operator, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "leftJoin", defaults(operator = "\"=\"", alias = "\"\""))]
             pub fn left_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 left: PhpString<'_>,
                 right: PhpString<'_>,
                 operator: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
                 let (left, right) = (state.text(left.bytes()), state.text(right.bytes()));
                 let operator = state.text(operator.bytes());
                 state.with(|builder| {
                     builder.left_join(table, &left, &right, &operator, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "rightJoin", defaults(operator = "\"=\"", alias = "\"\""))]
             pub fn right_join<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 left: PhpString<'_>,
                 right: PhpString<'_>,
                 operator: PhpString<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
                 let (left, right) = (state.text(left.bytes()), state.text(right.bytes()));
                 let operator = state.text(operator.bytes());
                 state.with(|builder| {
                     builder.right_join(table, &left, &right, &operator, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn into<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let table = self_.0.text(table.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let table = state.text(table.bytes());
+                state.with(|builder| {
                     builder.into(table);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "insertAs")]
             pub fn insert_as<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let alias = self_.0.text(alias.bytes());
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let alias = state.text(alias.bytes());
+                state.with(|builder| {
                     builder.insert_as(alias);
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn set<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 row: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let row = self_.0.row(&row)?;
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.set(row).map(drop))?;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let row = state.row(&row)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.set(row).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "onConflict")]
             pub fn on_conflict<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 keys: Arr<'_>,
                 updateColumns: Arr<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (keys, columns) = (self_.0.strings(&keys), self_.0.strings(&updateColumns));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (keys, columns) = (state.strings(&keys), state.strings(&updateColumns));
+                state.with(|builder| {
                     builder.on_conflict(keys, columns);
                 });
-                self_
+                Ok(self_)
             }
 
-            pub fn reset(self_: &mut ZendClassObject<$class>) -> &mut ZendClassObject<$class> {
+            pub fn reset(self_: &ZendClassObject<$class>) -> PhpResult<&ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 // A dialect's reset runs steps a subclass may override.
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.with(|builder| {
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.with(|builder| {
                     builder.reset();
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "getBindings")]
-            pub fn get_bindings(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.bindings(true)
+            pub fn get_bindings(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.bindings(true)
             }
 
             #[php(name = "toRawSql")]
-            pub fn to_raw_sql(self_: &mut ZendClassObject<$class>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.raw()
+            pub fn to_raw_sql(self_: &ZendClassObject<$class>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.raw()
             }
 
-            pub fn insert(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                if let Some(formatted) = self_.0.with(<$dialect as Text>::formatted).map_err(|error| raised(&error))? {
-                    return self_.0.formatted(&formatted);
+            pub fn insert(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                if let Some(formatted) = state.with(<$dialect as Text>::formatted).map_err(|error| raised(&error))? {
+                    return state.formatted(&formatted);
                 }
-                let built = self_.0.with(Builder::insert);
-                self_.0.statement(built)
+                let built = state.with(Builder::insert);
+                state.statement(built)
             }
 
             #[php(name = "insertDefaultValues")]
-            pub fn insert_default_values(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::insert_default_values);
-                self_.0.statement(built)
+            pub fn insert_default_values(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::insert_default_values);
+                state.statement(built)
             }
 
-            pub fn update(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::update);
-                self_.0.statement(built)
+            pub fn update(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::update);
+                state.statement(built)
             }
 
-            pub fn delete(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::delete);
-                self_.0.statement(built)
+            pub fn delete(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::delete);
+                state.statement(built)
             }
 
             #[php(name = "fromSub")]
             pub fn from_sub<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 subquery: BuilderArgument<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (subquery, alias) = (Box::new(Foreign::of::<$dialect>(&subquery)), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (subquery, alias) = (Box::new(Foreign::of::<$dialect>(&subquery)), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.from_sub_boxed(subquery, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "selectSub")]
             pub fn select_sub<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 subquery: BuilderArgument<'_>,
                 alias: PhpString<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (subquery, alias) = (Box::new(Foreign::of::<$dialect>(&subquery)), self_.0.text(alias.bytes()));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (subquery, alias) = (Box::new(Foreign::of::<$dialect>(&subquery)), state.text(alias.bytes()));
+                state.with(|builder| {
                     builder.select_sub(subquery, alias);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "filterWhereIn")]
             pub fn filter_where_in<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 subquery: BuilderArgument<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (column, subquery) = (self_.0.text(column.bytes()), Box::new(Foreign::of::<$dialect>(&subquery)));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (column, subquery) = (state.text(column.bytes()), Box::new(Foreign::of::<$dialect>(&subquery)));
+                state.with(|builder| {
                     builder.filter_where_in(column, subquery);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "filterWhereNotIn")]
             pub fn filter_where_not_in<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 column: PhpString<'_>,
                 subquery: BuilderArgument<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (column, subquery) = (self_.0.text(column.bytes()), Box::new(Foreign::of::<$dialect>(&subquery)));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (column, subquery) = (state.text(column.bytes()), Box::new(Foreign::of::<$dialect>(&subquery)));
+                state.with(|builder| {
                     builder.filter_where_not_in(column, subquery);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "filterExists")]
             pub fn filter_exists<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 subquery: BuilderArgument<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let subquery = Box::new(Foreign::of::<$dialect>(&subquery));
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.filter_exists(subquery);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "filterNotExists")]
             pub fn filter_not_exists<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 subquery: BuilderArgument<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let subquery = Box::new(Foreign::of::<$dialect>(&subquery));
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.filter_not_exists(subquery);
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn union<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 other: BuilderArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let mut other = Foreign::of::<$dialect>(&other);
-                self_.0.change(|builder| builder.union(&mut other).map(drop))?;
+                state.change(|builder| builder.union(&mut other).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "unionAll")]
             pub fn union_all<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 other: BuilderArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let mut other = Foreign::of::<$dialect>(&other);
-                self_.0.change(|builder| builder.union_all(&mut other).map(drop))?;
+                state.change(|builder| builder.union_all(&mut other).map(drop))?;
                 Ok(self_)
             }
 
             pub fn intersect<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 other: BuilderArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let mut other = Foreign::of::<$dialect>(&other);
-                self_.0.change(|builder| builder.intersect(&mut other).map(drop))?;
+                state.change(|builder| builder.intersect(&mut other).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "intersectAll")]
             pub fn intersect_all<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 other: BuilderArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let mut other = Foreign::of::<$dialect>(&other);
-                self_.0.change(|builder| builder.intersect_all(&mut other).map(drop))?;
+                state.change(|builder| builder.intersect_all(&mut other).map(drop))?;
                 Ok(self_)
             }
 
             pub fn except<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 other: BuilderArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let mut other = Foreign::of::<$dialect>(&other);
-                self_.0.change(|builder| builder.except(&mut other).map(drop))?;
+                state.change(|builder| builder.except(&mut other).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "exceptAll")]
             pub fn except_all<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 other: BuilderArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
                 let mut other = Foreign::of::<$dialect>(&other);
-                self_.0.change(|builder| builder.except_all(&mut other).map(drop))?;
+                state.change(|builder| builder.except_all(&mut other).map(drop))?;
                 Ok(self_)
             }
 
             #[php(defaults(columns = "Arr::Empty"))]
             pub fn with<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 name: PhpString<'_>,
                 query: BuilderArgument<'_>,
                 columns: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (name, columns) = (self_.0.text(name.bytes()), self_.0.strings(&columns));
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (name, columns) = (state.text(name.bytes()), state.strings(&columns));
                 let mut query = Foreign::of::<$dialect>(&query);
-                self_.0.change(|builder| builder.with(name, &mut query, columns).map(drop))?;
+                state.change(|builder| builder.with(name, &mut query, columns).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "withRecursive", defaults(columns = "Arr::Empty"))]
             pub fn with_recursive<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 name: PhpString<'_>,
                 query: BuilderArgument<'_>,
                 columns: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (name, columns) = (self_.0.text(name.bytes()), self_.0.strings(&columns));
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (name, columns) = (state.text(name.bytes()), state.strings(&columns));
                 let mut query = Foreign::of::<$dialect>(&query);
-                self_.0.change(|builder| builder.with_recursive(name, &mut query, columns).map(drop))?;
+                state.change(|builder| builder.with_recursive(name, &mut query, columns).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "withRecursiveSeedStep", defaults(columns = "Arr::Empty"))]
             pub fn with_recursive_seed_step<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 name: PhpString<'_>,
                 seed: BuilderArgument<'_>,
                 step: BuilderArgument<'_>,
                 columns: Arr<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (name, columns) = (self_.0.text(name.bytes()), self_.0.strings(&columns));
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (name, columns) = (state.text(name.bytes()), state.strings(&columns));
                 let (mut seed, mut step) = (Foreign::of::<$dialect>(&seed), Foreign::of::<$dialect>(&step));
-                self_.0.change(|builder| builder.with_recursive_seed_step(name, &mut seed, &mut step, columns).map(drop))?;
+                state.change(|builder| builder.with_recursive_seed_step(name, &mut seed, &mut step, columns).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "fromSelect")]
             pub fn from_select<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 columns: Arr<'_>,
                 source: BuilderArgument<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let (columns, source) = (self_.0.strings(&columns), Box::new(Foreign::of::<$dialect>(&source)));
-                self_.0.with(|builder| {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                let (columns, source) = (state.strings(&columns), Box::new(Foreign::of::<$dialect>(&source)));
+                state.with(|builder| {
                     builder.from_select(columns, source);
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "insertSelect")]
-            pub fn insert_select(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::insert_select);
-                self_.0.statement(built)
+            pub fn insert_select(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::insert_select);
+                state.statement(built)
             }
 
             #[php(name = "joinWhere", defaults(r#type = "Join(JoinType::Inner)", alias = "\"\""))]
             pub fn join_where<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 table: PhpString<'_>,
                 callback: Callback<'_>,
                 r#type: Join,
                 alias: PhpString<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 // The conditions are written on the package's own `JoinBuilder`, which checks them.
                 let join = construct(class(JOIN_BUILDER)?, &mut [])?.into_zval(false).map_err(PhpException::from)?;
                 ZendCallable::new(callback.0).map_err(PhpException::from)?.try_call(vec![&join]).map(drop).or_else(|_| thrown())?;
                 thrown()?;
                 let written = join_of(<$dialect as Text>::JSON, &join);
-                let (table, alias) = (self_.0.text(table.bytes()), self_.0.text(alias.bytes()));
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| {
+                let (table, alias) = (state.text(table.bytes()), state.text(alias.bytes()));
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| {
                     builder
                         .join_where(
                             table,
@@ -5878,9 +6185,10 @@ macro_rules! builder_class {
 
             #[php(name = "addHook")]
             pub fn add_hook<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 hook: HookArgument<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let object = hook.0.object();
                 let is = |name: &str| ClassEntry::try_find(name).is_some_and(|class| object.is_some_and(|object| object.instance_of(class)));
                 let held = Arc::new(Hooked { object: hook.0.shallow_clone(), json: <$dialect as Text>::JSON });
@@ -5889,23 +6197,23 @@ macro_rules! builder_class {
                     attribute: is("Utopia\\Query\\Hook\\Attribute").then(|| held.clone() as Arc<dyn hook::Attribute>),
                     join_filter: is("Utopia\\Query\\Hook\\Join\\Filter").then(|| held.clone() as Arc<dyn hook::JoinFilter>),
                 };
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.change(|builder| builder.add_hook(hook).map(drop))?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.change(|builder| builder.add_hook(hook).map(drop))?;
                 Ok(self_)
             }
 
             #[php(name = "selectWindow", optional = partitionBy)]
             pub fn select_window<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 function: PhpString<'_>,
                 alias: PhpString<'_>,
                 partitionBy: Option<Arr<'_>>,
                 orderBy: Option<Arr<'_>>,
                 windowName: Option<PhpString<'_>>,
                 frame: Option<Frame>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let (function, alias) = (state.text(function.bytes()), state.text(alias.bytes()));
                 let (partition, order) = (partitionBy.map(|by| state.strings(&by)), orderBy.map(|by| state.strings(&by)));
                 let name = state.maybe(windowName.as_ref());
@@ -5915,29 +6223,28 @@ macro_rules! builder_class {
 
             #[php(optional = partitionBy)]
             pub fn window<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 name: PhpString<'_>,
                 partitionBy: Option<Arr<'_>>,
                 orderBy: Option<Arr<'_>>,
                 frame: Option<Frame>,
-            ) -> &'a mut ZendClassObject<$class> {
-                let state = &self_.0;
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let name = state.text(name.bytes());
                 let (partition, order) = (partitionBy.map(|by| state.strings(&by)), orderBy.map(|by| state.strings(&by)));
                 state.with(|builder| {
                     builder.window(name, partition, order, frame.map(|frame| frame.0));
                 });
-                self_
+                Ok(self_)
             }
 
             pub fn when<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 condition: bool,
                 callback: Callback<'_>,
-            ) -> PhpResult<&'a mut ZendClassObject<$class>> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
                 if condition {
-                    let mut this = Zval::new();
-                    this.set_object(&mut self_.std);
+                    let this = self_.into_zval(false).map_err(PhpException::from)?;
                     ZendCallable::new(callback.0).map_err(PhpException::from)?.try_call(vec![&this]).map(drop).or_else(|_| thrown())?;
                 }
                 Ok(self_)
@@ -5945,42 +6252,45 @@ macro_rules! builder_class {
 
             #[php(name = "beforeBuild")]
             pub fn before_build<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 callback: Callback<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let callback = Held(callback.0.shallow_clone());
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.before_build(move |builder| before::<$class>(builder, &callback));
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "afterBuild")]
             pub fn after_build<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 callback: Callback<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
                 let callback = Held(callback.0.shallow_clone());
-                self_.0.with(|builder| {
+                state.with(|builder| {
                     builder.after_build_owned(move |owner, statement| after::<$class>(owner, statement, &callback));
                 });
-                self_
+                Ok(self_)
             }
 
             #[php(name = "setExecutor")]
             pub fn set_executor<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 executor: Callback<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                if self_.0.foreign() {
-                    return busy::<$dialect, _>(|_| self_);
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                let state = state_of(self_)?;
+                if state.foreign() {
+                    return Ok(busy::<$dialect, _>(|_| self_));
                 }
-                *self_.0.executor.borrow_mut() = Some(executor.0.shallow_clone());
-                self_
+                *state.executor.borrow_mut() = Some(executor.0.shallow_clone());
+                Ok(self_)
             }
 
             /// `$this->build()->execute()`: `build()` is the object's own, which a subclass may override.
-            pub fn execute(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
+            pub fn execute(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
                 let built = self_.std.try_call_method("build", vec![]);
                 thrown()?;
                 let executed = built.map_err(PhpException::from)?.object().map(|built| built.try_call_method("execute", vec![]));
@@ -5988,193 +6298,211 @@ macro_rules! builder_class {
                 executed.transpose().map_err(PhpException::from).map(|result| result.unwrap_or_else(Zval::new))
             }
 
-            pub fn clone(self_: &mut ZendClassObject<$class>) -> Zval {
-                let mut this = Zval::new();
-                this.set_object(&mut self_.std);
-                clone_object(&this)
+            pub fn clone(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let this = self_.into_zval(false).map_err(PhpException::from)?;
+                Ok(clone_object(&this))
             }
 
-            pub fn build(self_: &mut ZendClassObject<$class>) -> PhpResult<Zval> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let built = self_.0.with(Builder::build);
-                self_.0.statement(built)
+            pub fn build(self_: &ZendClassObject<$class>) -> PhpResult<Zval> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let built = state.with(Builder::build);
+                state.statement(built)
             }
 
             #[php(name = "compileFilter")]
-            pub fn compile_filter(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let query = self_.0.query(query.0)?;
-                self_.0.step(Step::CompileFilter, &[Arg::Query(&query)])
+            pub fn compile_filter(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let query = state.query(query.0)?;
+                state.step(Step::CompileFilter, &[Arg::Query(&query)])
             }
 
             #[php(name = "compileOrder")]
-            pub fn compile_order(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileOrder, query.0)
+            pub fn compile_order(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileOrder, query.0)
             }
 
             #[php(name = "compileLimit")]
-            pub fn compile_limit(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileLimit, query.0)
+            pub fn compile_limit(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileLimit, query.0)
             }
 
             #[php(name = "compileOffset")]
-            pub fn compile_offset(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileOffset, query.0)
+            pub fn compile_offset(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileOffset, query.0)
             }
 
             #[php(name = "compileSelect")]
-            pub fn compile_select(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileSelect, query.0)
+            pub fn compile_select(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileSelect, query.0)
             }
 
             #[php(name = "compileCursor")]
-            pub fn compile_cursor(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileCursor, query.0)
+            pub fn compile_cursor(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileCursor, query.0)
             }
 
             #[php(name = "compileAggregate")]
-            pub fn compile_aggregate(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileAggregate, query.0)
+            pub fn compile_aggregate(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileAggregate, query.0)
             }
 
             #[php(name = "compileGroupBy")]
-            pub fn compile_group_by(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileGroupBy, query.0)
+            pub fn compile_group_by(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileGroupBy, query.0)
             }
 
             #[php(name = "compileJoin")]
-            pub fn compile_join(self_: &mut ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                self_.0.compile(Step::CompileJoin, query.0)
+            pub fn compile_join(self_: &ZendClassObject<$class>, query: QueryArgument<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                state.compile(Step::CompileJoin, query.0)
             }
 
             #[php(name = "compileIn", vis = "protected", optional = column)]
             pub fn compile_in(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::CompileIn, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::CompileIn, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(name = "compileNotIn", vis = "protected", optional = column)]
             pub fn compile_not_in(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::CompileNotIn, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::CompileNotIn, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(name = "compileRegex", vis = "protected", optional = column)]
             pub fn compile_regex(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::CompileRegex, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::CompileRegex, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(name = "compileContains", vis = "protected", optional = column)]
             pub fn compile_contains(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::CompileContains, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::CompileContains, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(name = "compileContainsAll", vis = "protected", optional = column)]
             pub fn compile_contains_all(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::CompileContainsAll, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::CompileContainsAll, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(name = "compileNotContains", vis = "protected", optional = column)]
             pub fn compile_not_contains(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::CompileNotContains, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::CompileNotContains, &[Arg::Str(&attribute), Arg::Values(&values), Arg::MaybeStr(column.as_deref())])
             }
 
             #[php(name = "compileJoinWithBuilder", vis = "protected")]
             pub fn compile_join_with_builder(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 query: QueryArgument<'_>,
                 joinBuilder: Joined<'_>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (query, join) = (self_.0.query(query.0)?, join_of(<$dialect as Text>::JSON, joinBuilder.0));
-                self_.0.step(Step::CompileJoinWithBuilder, &[Arg::Query(&query), Arg::Join(&join)])
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (query, join) = (state.query(query.0)?, join_of(<$dialect as Text>::JSON, joinBuilder.0));
+                state.step(Step::CompileJoinWithBuilder, &[Arg::Query(&query), Arg::Join(&join)])
             }
 
             #[php(name = "resolveAttribute", vis = "protected")]
-            pub fn resolve_attribute(self_: &mut ZendClassObject<$class>, attribute: PhpString<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::ResolveAttribute, &[Arg::Str(&attribute)])
+            pub fn resolve_attribute(self_: &ZendClassObject<$class>, attribute: PhpString<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::ResolveAttribute, &[Arg::Str(&attribute)])
             }
 
             #[php(name = "resolveAndWrap", vis = "protected")]
-            pub fn resolve_and_wrap(self_: &mut ZendClassObject<$class>, attribute: PhpString<'_>) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let attribute = self_.0.text(attribute.bytes());
-                self_.0.step(Step::ResolveAndWrap, &[Arg::Str(&attribute)])
+            pub fn resolve_and_wrap(self_: &ZendClassObject<$class>, attribute: PhpString<'_>) -> PhpResult<Bytes> {
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let attribute = state.text(attribute.bytes());
+                state.step(Step::ResolveAndWrap, &[Arg::Str(&attribute)])
             }
 
             #[php(vis = "protected")]
@@ -6199,7 +6527,7 @@ macro_rules! builder_class {
 
             #[php(name = "compileLike", vis = "protected", optional = column)]
             pub fn compile_like(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 attribute: PhpString<'_>,
                 values: Arr<'_>,
                 prefix: PhpString<'_>,
@@ -6207,12 +6535,13 @@ macro_rules! builder_class {
                 not: bool,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<Bytes> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (values, column) = (self_.0.values(&values)?, self_.0.maybe(column.as_ref()));
-                let attribute = self_.0.text(attribute.bytes());
-                let (prefix, suffix) = (self_.0.text(prefix.bytes()), self_.0.text(suffix.bytes()));
-                self_.0.step(
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (values, column) = (state.values(&values)?, state.maybe(column.as_ref()));
+                let attribute = state.text(attribute.bytes());
+                let (prefix, suffix) = (state.text(prefix.bytes()), state.text(suffix.bytes()));
+                state.step(
                     Step::CompileLike,
                     &[
                         Arg::Str(&attribute),
@@ -6227,14 +6556,15 @@ macro_rules! builder_class {
 
             #[php(name = "addBinding", vis = "protected", optional = column)]
             pub fn add_binding(
-                self_: &mut ZendClassObject<$class>,
+                self_: &ZendClassObject<$class>,
                 value: &Zval,
                 column: Option<PhpString<'_>>,
             ) -> PhpResult<()> {
-                let object = std::ptr::from_mut(&mut self_.std);
-                self_.0.running(object);
-                let (value, column) = (self_.0.value(value)?, self_.0.maybe(column.as_ref()));
-                self_.0.step(Step::AddBinding, &[Arg::Value(&value), Arg::MaybeStr(column.as_deref())]).map(drop)
+                let state = state_of(self_)?;
+                let object = std::ptr::from_ref(&self_.std).cast_mut();
+                state.running(object);
+                let (value, column) = (state.value(value)?, state.maybe(column.as_ref()));
+                state.step(Step::AddBinding, &[Arg::Value(&value), Arg::MaybeStr(column.as_deref())]).map(drop)
             }
 
             $($methods)*
