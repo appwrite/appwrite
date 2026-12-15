@@ -9,6 +9,7 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
+use Utopia\Migration\Destinations\OnDuplicate;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Resources\Database\Column;
 use Utopia\Migration\Resources\Database\Columns\Text;
@@ -26,6 +27,10 @@ use Utopia\Migration\Resources\Database\Table;
 final class AppwriteColumnPermissionTest extends TestCase
 {
     use TransfersColumns;
+
+    private const string OLDER_UPDATED_AT = '2020-01-01T00:00:00.000+00:00';
+
+    private const string NEWER_UPDATED_AT = '2030-01-01T00:00:00.000+00:00';
 
     #[\Override]
     protected function setUp(): void
@@ -126,6 +131,56 @@ final class AppwriteColumnPermissionTest extends TestCase
 
         $this->assertSame([Permission::read(Role::any())], $row->getPermissions());
         $this->assertSame([Permission::read(Role::any(), 'name')], $row->getAttribute('columnPermissions'));
+    }
+
+    /**
+     * The collection is where a read is gated. An overwrite that wrote only the project-side
+     * metadata row would report the source's grants while the table kept enforcing its old
+     * ones, so narrowing a whole-row grant to one column would advertise a restriction that
+     * nothing applies.
+     */
+    public function testAnOverwriteNarrowsTheCollectionAndNotOnlyTheRow(): void
+    {
+        $database = $this->projectDatabase();
+
+        [, $first] = $this->transferColumn(
+            static fn (Table $table): Column => new Text('name', $table, size: 128),
+            $database,
+            OnDuplicate::Fail,
+            self::OLDER_UPDATED_AT,
+            [Permission::read(Role::any())],
+            tableUpdatedAt: self::OLDER_UPDATED_AT,
+        );
+
+        $this->assertSame([], $this->errorMessages($first));
+        $this->assertSame(
+            [Permission::read(Role::any())],
+            $this->tableCollection($database)->declaredPermissions(),
+            'The table starts out readable in whole',
+        );
+
+        [, $second] = $this->transferColumn(
+            static fn (Table $table): Column => new Text('name', $table, size: 128),
+            $database,
+            OnDuplicate::Overwrite,
+            self::NEWER_UPDATED_AT,
+            [Permission::read(Role::any(), 'name')],
+            tableUpdatedAt: self::NEWER_UPDATED_AT,
+        );
+
+        $this->assertSame([], $this->errorMessages($second));
+
+        $permissions = $this->tableCollection($database)->declaredPermissions();
+        $this->assertSame(
+            [Permission::read(Role::any(), 'name')],
+            $permissions,
+            'The collection must enforce the narrowed grant, not merely report it',
+        );
+        $this->assertNotContains(
+            Permission::read(Role::any()),
+            $permissions,
+            'The whole-row grant the overwrite replaced must be gone',
+        );
     }
 
     private function tableCollection(UtopiaDatabase $database): Collection

@@ -931,11 +931,19 @@ class Appwrite extends Destination
                     $resource->setStatus(Resource::STATUS_SKIPPED, 'Already exists on destination');
                     return false;
                 })(),
-                SchemaAction::Overwrite => (function () use ($resource, $existing, $database, $updatedAt): bool {
+                SchemaAction::Overwrite => (function () use ($resource, $existing, $database, $dbForDatabases, $updatedAt): bool {
                     // Kept in the two forms the row wants -- see the create path below for why
                     // they differ. Without the split this write is refused outright: the library
                     // does not allow a row permission that names a column.
                     $permissions = array_values(Permission::aggregate($resource->getPermissions()) ?? []);
+
+                    // The collection before the row, and not the row alone. The collection is
+                    // where a read is gated, so updating only the row would report the source's
+                    // grants while the table went on enforcing the ones it already had -- an
+                    // overwrite that narrows read("any") to read("any", "name") would advertise
+                    // a restriction nothing applies. Written first for the reason the create
+                    // path gives in reverse: if this is refused, nothing has been promised yet.
+                    $this->applyTablePermissions($database, $existing, $dbForDatabases, $permissions);
 
                     $this->dbForProject->updateDocument(
                         $this->databaseCollectionId($database),
@@ -1365,10 +1373,6 @@ class Appwrite extends Destination
      * at that point and {@see UtopiaDatabase::createCollection()} judges every grant against
      * the columns the collection has. So the verbatim list is parked on the metadata row and
      * replayed from here, each time a column it names comes into being.
-     *
-     * The whole applicable set is written rather than the one grant, because a permission set
-     * is replaced, not appended to. Grants whose columns have not arrived yet stay out of it
-     * and land with their own column later.
      */
     private function applyColumnPermissions(
         UtopiaDocument $database,
@@ -1389,6 +1393,28 @@ class Appwrite extends Destination
             return;
         }
 
+        $this->applyTablePermissions($database, $table, $dbForDatabases, \array_values($declared));
+    }
+
+    /**
+     * Put the grants a table is meant to have onto the collection behind it.
+     *
+     * The collection is where a read is gated, so it is the half that has to be written: the
+     * metadata row alone reports the grants without applying any of them.
+     *
+     * Only the grants the collection can judge are written. One naming a column the table does
+     * not have is refused outright, taking the rest of the set with it, so a pending grant is
+     * left out and lands later through its own createField(). The whole applicable set goes in
+     * one write, because a permission set is replaced rather than appended to.
+     *
+     * @param  list<string>  $declared  the table's grants as the source wrote them
+     */
+    private function applyTablePermissions(
+        UtopiaDocument $database,
+        UtopiaDocument $table,
+        UtopiaDatabase $dbForDatabases,
+        array $declared,
+    ): void {
         $collectionId = $this->tableCollectionId($database, $table);
 
         $columns = \array_map(
