@@ -290,7 +290,8 @@ class Plausible extends Source
                 $response = $this->call('POST', '/api/v2/query', [], ['site_id' => $this->siteId, ...$body], $headers);
             } catch (\Exception $error) {
                 $status = (int) $error->getCode();
-                $wait = \is_numeric($headers['retry-after'] ?? null) ? (int) $headers['retry-after'] : self::RETRY_DEFAULT;
+                // At least a second each, so a Retry-After of 0 cannot retry forever
+                $wait = \is_numeric($headers['retry-after'] ?? null) ? \max(1, (int) $headers['retry-after']) : self::RETRY_DEFAULT;
 
                 if ($status === Exception::CODE_RATE_LIMITED && $waited + $wait <= self::RETRY_LIMIT) {
                     $waited += $wait;
