@@ -144,16 +144,12 @@ async function buildRouter() {
     // Do not reload on the event alone (Firefox cancels intent preloads with
     // the same signal). tryReloadForStaleChunk only reloads after MIME / 404
     // confirmation on a hashed /assets/ URL.
+    // Never preventDefault: Vite then resolves the import to `undefined`, and
+    // the caller crashes reading its export instead of seeing the load error.
+    // A failed CSS dependency therefore fails the import too (Vite's default).
     const onVitePreloadError = (event: Event) => {
       const payload = (event as Event & { payload?: unknown }).payload
-      if (
-        tryReloadForStaleChunk(payload, {
-          event,
-          fromVitePreload: true,
-        })
-      ) {
-        event.preventDefault()
-      }
+      tryReloadForStaleChunk(payload, { event, fromVitePreload: true })
     }
     window.addEventListener('unhandledrejection', onUnhandledRejection)
     window.addEventListener('error', onWindowError, true)
