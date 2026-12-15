@@ -205,7 +205,7 @@ export function View({ initialData }: ViewProps = {}) {
     return queryParamToMap(
       getQueryParam(url) ?? (search.query as string | undefined) ?? null,
     )
-  }, [isRecordsIndex, location.pathname, location.search, search?.query])
+  }, [isRecordsIndex, location, search])
   const recordsSortParams = useMemo(() => {
     if (!isRecordsIndex || typeof search !== 'object' || !search) return null
     const url = urlFromRouterLocation(location, window.location.origin)
@@ -216,7 +216,7 @@ export function View({ initialData }: ViewProps = {}) {
         sortOrder: DNS_RECORDS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
       }
     )
-  }, [isRecordsIndex, search?.sort, location.pathname, location.search])
+  }, [isRecordsIndex, search, location])
   const recordsSortBy = recordsSortParams?.sortBy ?? DNS_RECORDS_DEFAULT_SORT_BY
   const recordsSortOrder =
     recordsSortParams?.sortOrder ?? DNS_RECORDS_DEFAULT_SORT_ORDER
@@ -275,11 +275,11 @@ export function View({ initialData }: ViewProps = {}) {
     !hasRecordFilters &&
     !recordsLoaded &&
     !recordsFromHook?.length
-  const rawRecords =
-    canUseInitialRecords && initialData?.records
-      ? initialData.records.dnsRecords
-      : (recordsFromHook ?? [])
   const dnsRecords = useMemo(() => {
+    const rawRecords =
+      canUseInitialRecords && initialData?.records
+        ? initialData.records.dnsRecords
+        : (recordsFromHook ?? [])
     if (rawRecords.length === 0) return rawRecords
 
     const lockedRecords: Models.DnsRecord[] = []
@@ -300,7 +300,7 @@ export function View({ initialData }: ViewProps = {}) {
     }
 
     return [...lockedRecords, ...unlockedRecords]
-  }, [rawRecords])
+  }, [canUseInitialRecords, initialData?.records, recordsFromHook])
   const recordsTotal =
     canUseInitialRecords && initialData?.records
       ? initialData.records.total
@@ -336,7 +336,7 @@ export function View({ initialData }: ViewProps = {}) {
     : 'text-yellow-600 dark:text-yellow-500'
 
   useEffect(() => {
-    if (!domain) return
+    if (!domain?.$id) return
     setAutoRenewalEnabled(!!domain.autoRenewal)
   }, [domain?.$id, domain?.autoRenewal])
 

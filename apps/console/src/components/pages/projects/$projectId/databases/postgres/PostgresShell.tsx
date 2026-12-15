@@ -112,11 +112,7 @@ function PostgresShellLayout({
 }: PostgresShellLayoutProps) {
   const selectedTableId = databaseTab ? undefined : tableId
   const sqlHome = postgresNav({ projectId, databaseId }).sql()
-  useRedirectIfDedicatedDatabaseProvisioning(
-    database.status,
-    sqlHome.to,
-    sqlHome.params,
-  )
+  useRedirectIfDedicatedDatabaseProvisioning(database.status, sqlHome)
   const [databaseHeaderSlot, setDatabaseHeaderSlotState] =
     useState<PostgresDatabaseHeaderSlotProps>({})
   const setDatabaseHeaderSlot = useCallback(

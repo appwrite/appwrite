@@ -157,9 +157,8 @@ export function isLaunchEventDayLocked(
 }
 
 /** Launch event prepared for display with day-based visibility applied. */
-export type InitDisplayEvent = LaunchEvent & {
+export type InitDisplayEvent = LaunchEvent<LaunchEventDayView> & {
   currentDay: number
-  days: LaunchEventDayView[]
   /** True after the launch week ends - all days unlocked, no live state. */
   isRecapMode: boolean
 }
@@ -385,7 +384,7 @@ export interface LaunchEventPromoBanner {
   after: string
 }
 
-export interface LaunchEvent {
+export interface LaunchEvent<Day extends LaunchEventDayView = LaunchEventDay> {
   id: string
   slug: string
   name: string
@@ -401,7 +400,7 @@ export interface LaunchEvent {
   presenceEnabled?: boolean
   /** Ticket type rules and matchers for this event's pass artwork. */
   tickets: InitEventTicketConfig
-  days: LaunchEventDay[]
+  days: Day[]
   schedule: LaunchEventScheduleItem[]
   liveActivities: LaunchEventActivity[]
   onlineUsers: LaunchEventOnlineUser[]
