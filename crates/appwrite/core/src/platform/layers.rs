@@ -382,6 +382,8 @@ where
         let method = request.method().to_owned();
         let scheme = request.protocol();
         let request_size = request.size();
+        let graphql =
+            tracing::enabled!(tracing::Level::DEBUG) && request.header("x-appwrite-source") == Some("graphql");
         let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
         let mut unfinished = Unfinished {
             slow,
@@ -417,6 +419,12 @@ where
                 forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
                 auth: &auth,
             };
+            if graphql
+                && served.forwarded.is_none()
+                && let Some(route) = served.route
+            {
+                tracing::debug!("served GraphQL field {} {} {}", served.method, route, served.status);
+            }
             http.ended(&served);
             http.write_ended(&served, &pools);
             if served.status == 408 && http.list_timeouts_enabled() {

@@ -1343,6 +1343,7 @@ jobs:
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
+      _APP_RUST_LOG: info,appwrite_core::platform::layers=debug
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -1434,6 +1435,12 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+          served=$(docker compose logs --no-log-prefix appwrite-rust | grep -Fc 'served GraphQL field GET /v1/users 200' || true)
+          echo "GraphQL GET /v1/users answered by Rust: ${served}"
+          if [ "${served}" -eq 0 ]; then
+            echo "::error::Rust did not answer any GraphQL Users list reads"
+            exit 1
+          fi
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
