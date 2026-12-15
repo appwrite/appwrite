@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useWebGLAvailable } from '@/hooks/use-webgl-available'
 import {
-  Color,
+  MeshPhongMaterial,
   PerspectiveCamera,
   Vector3,
   type Group,
@@ -31,6 +31,12 @@ extend({ ThreeGlobe: ThreeGlobe })
 const RING_PROPAGATION_SPEED = 3
 const CAMERA_Z = 300
 const ARC_STROKE = 0.3
+/**
+ * three-globe builds its layers (the land hexes are the heavy one) in a task
+ * debounced 1ms after their props change. Timers run in expiry order, so one
+ * set after the props fires once that build is done, even if it blocked.
+ */
+const LAYER_BUILD_WAIT_MS = 50
 
 /** Points and rings take one color: a gradient arc lends its first. */
 function arcStartColor(color: string | string[]): string {
@@ -72,7 +78,7 @@ interface WorldProps {
   /** When false, pauses the WebGL render loop (e.g. globe scrolled off-screen). */
   active?: boolean
   maxPixelRatio?: number
-  /** Fires once after the first rendered frame. */
+  /** Fires once, on the first frame drawn with the land and markers in place. */
   onReady?: () => void
 }
 
@@ -193,9 +199,12 @@ export function Globe({
   markers = [],
   active = true,
   instances,
+  onLayersBuilt,
 }: WorldProps & {
   /** Live globes, so `World` can destroy them when its canvas unmounts. */
   instances?: GlobeInstances
+  /** Fires once three-globe has built the layers set at first mount. */
+  onLayersBuilt?: () => void
 }) {
   const globeRef = useRef<ThreeGlobe | null>(null)
   const groupRef = useRef<Group | null>(null)
@@ -207,6 +216,8 @@ export function Globe({
   dataRef.current = data
   const markersRef = useRef(markers)
   markersRef.current = markers
+  const onLayersBuiltRef = useRef(onLayersBuilt)
+  onLayersBuiltRef.current = onLayersBuilt
 
   useEffect(() => {
     // A canvas root can finish setting up after `World` has gone: build nothing then.
@@ -243,16 +254,13 @@ export function Globe({
   useEffect(() => {
     if (!globeRef.current || !isInitialized) return
 
-    const globeMaterial = globeRef.current.globeMaterial() as unknown as {
-      color: Color
-      emissive: Color
-      emissiveIntensity: number
-      shininess: number
+    const globeMaterial = globeRef.current.globeMaterial()
+    if (globeMaterial instanceof MeshPhongMaterial) {
+      globeMaterial.color.set(resolved.globeColor)
+      globeMaterial.emissive.set(resolved.emissive)
+      globeMaterial.emissiveIntensity = resolved.emissiveIntensity
+      globeMaterial.shininess = resolved.shininess
     }
-    globeMaterial.color = new Color(resolved.globeColor)
-    globeMaterial.emissive = new Color(resolved.emissive)
-    globeMaterial.emissiveIntensity = resolved.emissiveIntensity
-    globeMaterial.shininess = resolved.shininess
 
     globeRef.current
       .showAtmosphere(resolved.showAtmosphere)
@@ -336,24 +344,24 @@ export function Globe({
 
     globeRef.current
       .arcsData(arcs)
-      .arcStartLat((entry) => (entry as GlobeArc).startLat)
-      .arcStartLng((entry) => (entry as GlobeArc).startLng)
-      .arcEndLat((entry) => (entry as GlobeArc).endLat)
-      .arcEndLng((entry) => (entry as GlobeArc).endLng)
-      .arcColor((entry) => (entry as GlobeArc).color)
-      .arcAltitude((entry: object) => (entry as GlobeArc).arcAlt)
+      .arcStartLat('startLat')
+      .arcStartLng('startLng')
+      .arcEndLat('endLat')
+      .arcEndLng('endLng')
+      .arcColor('color')
+      .arcAltitude('arcAlt')
       .arcStroke(() => ARC_STROKE)
       .arcDashLength(arcLength)
-      .arcDashInitialGap((entry) => (entry as GlobeArc).order)
+      .arcDashInitialGap('order')
       .arcDashGap(15)
       .arcDashAnimateTime(() => arcTime)
 
     globeRef.current
       .pointsData(filteredPoints)
-      .pointColor((entry) => (entry as { color: string }).color)
+      .pointColor('color')
       .pointsMerge(countryMarkers.length === 0)
-      .pointAltitude((entry) => (entry as { altitude: number }).altitude)
-      .pointRadius((entry) => (entry as { radius: number }).radius)
+      .pointAltitude('altitude')
+      .pointRadius('radius')
 
     if (countryMarkers.length > 0) {
       const ringMarkers = countryMarkers.filter(
@@ -362,8 +370,8 @@ export function Globe({
 
       globeRef.current
         .ringsData(ringMarkers.map(markerToRingEntry))
-        .ringColor((entry) => (entry as { color: string }).color)
-        .ringMaxRadius((entry) => (entry as GlobeRingEntry).ringMaxRadius)
+        .ringColor('color')
+        .ringMaxRadius('ringMaxRadius')
         .ringPropagationSpeed(RING_PROPAGATION_SPEED)
         .ringRepeatPeriod((arcTime * arcLength) / rings)
     } else {
@@ -375,6 +383,16 @@ export function Globe({
         .ringRepeatPeriod((arcTime * arcLength) / rings)
     }
   }, [data, isInitialized, markers])
+
+  // After the effects above have set every layer, so it outlasts their build.
+  useEffect(() => {
+    if (!isInitialized) return
+    const timer = window.setTimeout(
+      () => onLayersBuiltRef.current?.(),
+      LAYER_BUILD_WAIT_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [isInitialized])
 
   useEffect(() => {
     if (!active || !globeRef.current || !isInitialized) return
@@ -404,7 +422,7 @@ export function Globe({
 
         globeRef.current
           .ringsData(ringIndexes.map((index) => markerToRingEntry(ringMarkers[index])))
-          .ringMaxRadius((entry) => (entry as GlobeRingEntry).ringMaxRadius)
+          .ringMaxRadius('ringMaxRadius')
         return
       }
 
@@ -483,9 +501,9 @@ export function World({
   maxPixelRatio = 1.5,
   onReady,
 }: WorldProps) {
-  const eventSourceRef = useRef<HTMLDivElement>(null)
   const webglAvailable = useWebGLAvailable()
   const skippedReadyRef = useRef(false)
+  const [layersBuilt, setLayersBuilt] = useState(false)
   const [globes] = useState<GlobeInstances>(() => ({
     live: new Set(),
     closed: false,
@@ -519,10 +537,9 @@ export function World({
   }
 
   return (
-    <div ref={eventSourceRef} className="h-full w-full">
+    <div className="h-full w-full">
       <Canvas
         className="h-full w-full"
-        eventSource={eventSourceRef}
         dpr={[1, maxPixelRatio]}
         frameloop={active ? 'always' : 'never'}
         gl={{
@@ -539,7 +556,8 @@ export function World({
       >
         <WebGLRendererConfig maxPixelRatio={maxPixelRatio} />
         <CameraSync />
-        <FirstFrameNotifier onReady={onReady} />
+        {/* A frame before the land is built shows a bare sphere: wait for it. */}
+        <FirstFrameNotifier onReady={layersBuilt ? onReady : undefined} />
         <GlobeRenderControl active={active} />
         <GlobeLights
           key={`${globeConfig.evenLighting ? 'even' : 'dir'}-${globeConfig.ambientLight}-${globeConfig.directionalLeftLight}-${globeConfig.pointLight}`}
@@ -551,6 +569,7 @@ export function World({
           markers={markers}
           active={active}
           instances={globes}
+          onLayersBuilt={() => setLayersBuilt(true)}
         />
         <OrbitControls
           enablePan={false}

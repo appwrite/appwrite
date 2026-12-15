@@ -82,6 +82,9 @@ pub struct Redis {
     /// Cache key prefix (defaults to `v2:` when `_APP_EDITION=cloud`, else empty).
     #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace")]
     pub cache_namespace: Option<String>,
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when unset.
+    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec")]
+    pub cache_codec: Option<String>,
     #[key(env = "_APP_CONNECTIONS_PUBSUB", path = "pubsub.dsn")]
     pub pubsub_dsn: Option<Secret<String>>,
     #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
@@ -313,10 +316,13 @@ impl Config {
         let scheme = match self.database.adapter.trim().to_ascii_lowercase().as_str() {
             "mariadb" | "mysql" => "mysql",
             "postgresql" | "postgres" | "pgsql" => "postgresql",
+            "mongodb" | "mongo" => "mongodb",
             _ => {
                 let host_lower = self.database.host.to_ascii_lowercase();
                 if host_lower.contains("mariadb") || host_lower.contains("mysql") || self.database.port == 3306 {
                     "mysql"
+                } else if host_lower.contains("mongo") || self.database.port == 27017 {
+                    "mongodb"
                 } else {
                     "postgresql"
                 }
@@ -556,5 +562,27 @@ mod tests {
         .unwrap();
         assert_eq!(overridden.platform_namespace(), "_custom");
         assert_eq!(overridden.cache_namespace(), "v3:");
+    }
+
+    #[test]
+    fn resolves_mongodb_fallback_dsn() {
+        let by_adapter = Config::load(&[&Environment::from_iter([
+            ("_APP_DB_ADAPTER", "mongodb"),
+            ("_APP_DB_HOST", "mongodb"),
+            ("_APP_DB_PORT", "27017"),
+            ("_APP_DB_USER", "user"),
+            ("_APP_DB_PASS", "p@ss"),
+            ("_APP_DB_SCHEMA", "appwrite"),
+        ])])
+        .unwrap();
+        assert_eq!(by_adapter.platform_db_dsn(), "mongodb://user:p%40ss@mongodb:27017/appwrite");
+
+        let by_host = Config::load(&[&Environment::from_iter([
+            ("_APP_DB_HOST", "mongodb"),
+            ("_APP_DB_PORT", "27017"),
+            ("_APP_DB_SCHEMA", "appwrite"),
+        ])])
+        .unwrap();
+        assert_eq!(by_host.platform_db_dsn(), "mongodb://mongodb:27017/appwrite");
     }
 }

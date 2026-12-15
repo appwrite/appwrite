@@ -80,7 +80,7 @@ jobs:
   changes:
     name: Console / Changes
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     outputs:
       preview: ${{ steps.changes.outputs.preview }}
     steps:

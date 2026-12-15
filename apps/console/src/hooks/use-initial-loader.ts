@@ -1,5 +1,16 @@
-import { useEffect, useState, useRef, useMemo, useReducer } from 'react'
-import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import {
+  useIsFetching,
+  useIsMutating,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useRouterState, useLocation, useMatches } from '@tanstack/react-router'
 import { isOptionalAuthPage } from '@/components/global/auth/RequireAuth'
 import {
@@ -26,40 +37,34 @@ import { useInitialLoaderShellGatesReady } from '@/hooks/use-initial-loader-shel
 function useProjectQueryShellGateBypass(pathname: string): boolean {
   const queryClient = useQueryClient()
   const projectId = getProjectIdFromPathname(pathname)
-  const [cacheTick, bumpCache] = useReducer((n: number) => n + 1, 0)
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!projectId) return () => {}
+      return queryClient.getQueryCache().subscribe(({ query }) => {
+        if (
+          query.queryKey[0] === 'project' &&
+          query.queryKey[1] === projectId
+        ) {
+          notify()
+        }
+      })
+    },
+    [projectId, queryClient],
+  )
 
-  useEffect(() => {
-    if (!projectId) return
-    const lastBypassRef = { current: false }
-    return queryClient.getQueryCache().subscribe((event) => {
-      const query = event?.query
-      if (
-        query &&
-        (query.queryKey[0] !== 'project' || query.queryKey[1] !== projectId)
-      ) {
-        return
-      }
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (!projectId) return false
       const state = queryClient.getQueryState(['project', projectId])
-      const next =
+      return (
         state?.status === 'error' &&
         (isHttpProjectAccessError(state.error) ||
           isHttpPaymentRequiredError(state.error))
-      if (next !== lastBypassRef.current) {
-        lastBypassRef.current = next
-        bumpCache()
-      }
-    })
-  }, [queryClient, projectId])
-
-  return useMemo(() => {
-    if (!projectId) return false
-    const state = queryClient.getQueryState(['project', projectId])
-    return (
-      state?.status === 'error' &&
-      (isHttpProjectAccessError(state.error) ||
-        isHttpPaymentRequiredError(state.error))
-    )
-  }, [queryClient, projectId, cacheTick])
+      )
+    },
+    () => false,
+  )
 }
 
 const AUTH_LOADER_SKIP_PATHS = new Set([
@@ -80,12 +85,16 @@ const LOADER_ROUTE_PREFIXES = [
   '/projects',
   '/console',
   '/account',
-  '/generator',
 ] as const
 
 export function isInitialLoaderSkippedRoute(
   pathname: string,
-  matches: Array<{ routeId?: string; staticData?: unknown }>,
+  matches?: Array<{
+    routeId?: string
+    status?: string
+    loaderData?: unknown
+    staticData?: unknown
+  }>,
 ): boolean {
   return (
     AUTH_LOADER_SKIP_PATHS.has(pathname) ||
@@ -108,16 +117,25 @@ export function shouldShowInitialLoaderForPath(
 
 export function useInitialLoader() {
   const routerStatus = useRouterState({ select: (s) => s.status })
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname,
+  })
   const location = useLocation()
   const matches = useMatches()
+  // `matches` describes the currently rendered route, not an in-flight target
+  // (e.g. clicking Console from a marketing page). Ignore stale matches while
+  // navigating so the branded loader can arm immediately on click.
+  const effectiveMatches =
+    resolvedPathname !== undefined && resolvedPathname !== location.pathname
+      ? undefined
+      : matches
   const projectShellGateBypass = useProjectQueryShellGateBypass(
     location.pathname,
   )
   const shellGatesReadyFromSelector = useInitialLoaderShellGatesReady(
     location.pathname,
   )
-  const shellGatesReady =
-    shellGatesReadyFromSelector || projectShellGateBypass
+  const shellGatesReady = shellGatesReadyFromSelector || projectShellGateBypass
 
   // Only queries that have not produced data yet. Cached refetches and intent
   // preloads of already-warmed keys must not re-arm the branded overlay.
@@ -152,8 +170,12 @@ export function useInitialLoader() {
   )
 
   const isMarketingRoute = useMemo(
-    () => isMarketingPage({ pathname: location.pathname, matches }),
-    [location.pathname, matches],
+    () =>
+      isMarketingPage({
+        pathname: location.pathname,
+        matches: effectiveMatches,
+      }),
+    [location.pathname, effectiveMatches],
   )
 
   const skipStaticLoader =
@@ -172,8 +194,7 @@ export function useInitialLoader() {
         location.pathname.startsWith('/organizations') ||
         location.pathname.startsWith('/projects') ||
         location.pathname.startsWith('/console') ||
-        location.pathname.startsWith('/account') ||
-        location.pathname.startsWith('/generator')),
+        location.pathname.startsWith('/account')),
     [location.pathname, skipStaticLoader],
   )
 

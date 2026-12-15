@@ -1,5 +1,34 @@
 # Change Log
 
+## 25.1.0
+
+* Updated the ESM build so bundlers can omit unused SDK services and enums.
+* When manually vendoring `dist/esm/sdk.js`, copy the entire `dist/esm` directory.
+
+## 25.0.0
+
+* Breaking: Removed `poolerCpuRequest`, `poolerCpuLimit`, `poolerMemoryRequest` and `poolerMemoryLimit` from `mysql.updatePooler` and `postgresql.updatePooler`, and the matching fields from `DedicatedDatabasePooler`
+* Breaking: `analytics.listMetrics` takes `goalId` before `dateRange`, so positional calls passing `dateRange` or later arguments shift
+* Breaking: `functions.update` takes `providerComments`, `providerDeployments` and `providerStatuses` before `emailEnabled`, so positional calls passing `emailEnabled` shift
+* Breaking: `waf.createChallengeRule` and `updateChallengeRule` take `password`, `attempts` and `attemptsInterval` before `schedule`, so positional calls passing `schedule` shift
+* Added: `analytics.listGoals`, `createGoal`, `getGoal`, `updateGoal` and `deleteGoal`, the `AnalyticsGoal` and `AnalyticsGoalList` models and the `AnalyticsGoalType` enum
+* Added: `goalId` on `analytics.listMetrics`, `AnalyticsDimension.Goal`, and `goalId`, `conversions`, `conversionEvents`, `conversionRate`, `firstSeen` and `lastSeen` on `AnalyticsMetric`
+* Added: `analytics.listAnnotations`, `createAnnotation`, `getAnnotation`, `updateAnnotation` and `deleteAnnotation`, and the `AnalyticsAnnotation` and `AnalyticsAnnotationList` models
+* Added: `transformUrl` option on `AnalyticsTracking` to rewrite the page, referrer and link URLs it sends; automated browsers no longer send events
+* Added: `teams.listSSOProviders`, `getSSOProvider`, `createOidcSsoProvider`, `updateOidcSsoProvider`, `deleteSSOProvider`, `listSSODomains`, `getSSODomain`, `createSSODomain`, `updateSSODomainStatus` and `deleteSSODomain`
+* Added: `account.listSSOProviders`, `createSSOToken` and `createSSOSession`, the `SsoProvider`, `SsoDomain` and `SsoSignInProvider` models, and the `SsoProviderType` and `SsoDomainStatus` enums
+* Added: `organizations.createSSOAddon`, `projects.createSSOAddon` and `projects.createLDAPAddon`, and `Sso`, `Ssoorg` and `Ldap` on `AddonKey`
+* Added: `logs` service with `list` and `get` for function and site runtime logs, and the `RuntimeLog` model
+* Added: `project.updateOAuth2Atlassian`, `Bird`, `Clerk`, `Instagram`, `Line`, `Linear`, `Netlify`, `Patreon`, `Railway`, `Reddit`, `Roblox`, `Strava`, `Supabase`, `Vercel`, `VK` and `WorkOS`, their models and `OAuthProvider` values
+* Added: `messaging.createBirdEmailProvider`, `updateBirdEmailProvider`, `createBirdSMSProvider` and `updateBirdSMSProvider`
+* Added: `account.createReward`, `apps.getUsage`, `avatars.getTeamPhoto` and `deleteTeamPhoto`, and `vcs.createInstallation`
+* Added: `providerComments`, `providerDeployments` and `providerStatuses` on `functions.create`, `functions.update`, `sites.create`, `sites.update`, `Function` and `Site`
+* Added: `mutableContent` on `messaging.createPush` and `updatePush`, `shared` on `vcs.listInstallations`, and `password`, `attempts` and `attemptsInterval` on `waf.createChallengeRule` and `updateChallengeRule`
+* Added: `sandboxes` service to create, list, get and delete sandboxes, run executions and processes, and manage their files, with the `Sandbox*` models and the `SandboxImage` enum
+* Added: the `AIRegion` enum, `ai.generations.*` and `sandboxes.*` key scopes, `ProjectPolicyId.Aidata`, AI usage metrics on `UsageEventMetric`, and more metrics on `AlertMetric`
+* Updated: `page` and `perPage` on `Query` must be integers
+* Updated: requests send `X-Appwrite-Response-Format: 2.8.0`
+
 ## 24.0.0
 
 * Breaking: Replaced `userId` with `tokenId` on `createSession` and `updateRecoveryOTP`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`

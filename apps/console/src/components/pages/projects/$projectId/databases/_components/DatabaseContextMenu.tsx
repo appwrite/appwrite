@@ -128,7 +128,7 @@ export function DatabaseContextMenu({
 
   const navigateToTab = (
     path:
-      | '/projects/$projectId/databases/$dbKind/$databaseId/'
+      | '/projects/$projectId/databases/$dbKind/$databaseId'
       | '/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
       | '/projects/$projectId/databases/$dbKind/$databaseId/monitor'
       | '/projects/$projectId/databases/$dbKind/$databaseId/settings/security'
@@ -150,7 +150,7 @@ export function DatabaseContextMenu({
           <ContextMenuItem
             onSelect={() =>
               navigateToTab(
-                '/projects/$projectId/databases/$dbKind/$databaseId/',
+                '/projects/$projectId/databases/$dbKind/$databaseId',
               )
             }
           >

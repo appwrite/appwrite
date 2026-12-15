@@ -14,6 +14,9 @@ use crate::platform::hooks::resources::string_param;
 use crate::response::Version;
 use crate::{Result, VERSION};
 
+/// The server's version, parsed once: the response formats before it get the older filters.
+static SERVER_VERSION: std::sync::LazyLock<Option<Version>> = std::sync::LazyLock::new(|| Version::parse(VERSION));
+
 /// The response format (`X-Appwrite-Response-Format`) and the locale.
 pub(in crate::platform) fn formats(context: &mut Context) {
     let state = context.state.clone();
@@ -35,7 +38,7 @@ pub(in crate::platform) fn formats(context: &mut Context) {
                 ),
             ));
         }
-        if f < Version::parse(VERSION).expect("valid version") {
+        if SERVER_VERSION.is_some_and(|server| f < server) {
             context.format = Some(f);
         }
     }

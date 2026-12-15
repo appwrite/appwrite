@@ -754,9 +754,7 @@ fn statement<S: Dialect>(
 }
 
 /// `new Table\<Dialect>($this, $name)`.
-fn table_of<S: Dialect>(this: &mut ZendObject, name: &PhpString<'_>) -> PhpResult<Zval> {
-    let mut schema = Zval::new();
-    schema.set_object(this);
+fn table_of<S: Dialect>(schema: Zval, name: &PhpString<'_>) -> PhpResult<Zval> {
     construct(known(S::TABLE)?, &mut [schema, string(name.bytes())])?.into_zval(false).map_err(PhpException::from)
 }
 
@@ -833,15 +831,16 @@ macro_rules! schema_methods {
 
             #[php(name = "setExecutor")]
             pub fn set_executor<'a>(
-                self_: &'a mut ZendClassObject<$class>,
+                self_: &'a ZendClassObject<$class>,
                 executor: Executor<'_>,
-            ) -> &'a mut ZendClassObject<$class> {
-                self_.0.executor = Some(executor.0.shallow_clone());
-                self_
+            ) -> PhpResult<&'a ZendClassObject<$class>> {
+                self_.try_borrow_mut()?.0.executor = Some(executor.0.shallow_clone());
+                Ok(self_)
             }
 
-            pub fn table(self_: &mut ZendClassObject<$class>, name: PhpString<'_>) -> PhpResult<Zval> {
-                table_of::<$schema>(&mut self_.std, &name)
+            pub fn table(self_: &ZendClassObject<$class>, name: PhpString<'_>) -> PhpResult<Zval> {
+                let schema = self_.into_zval(false).map_err(PhpException::from)?;
+                table_of::<$schema>(schema, &name)
             }
 
             #[php(name = "compileCreate", defaults(ifNotExists = "Bool(false)"))]
@@ -898,7 +897,7 @@ macro_rules! schema_methods {
                 unique = "Bool(false)", r#type = "\"\"", method = "\"\"", operatorClass = "\"\"",
                 lengths = "Arr::Empty", orders = "Arr::Empty", collations = "Arr::Empty", rawColumns = "Arr::Empty"
             ))]
-            #[allow(clippy::too_many_arguments)]
+            #[expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
             pub fn create_index(
                 &self,
                 table: PhpString<'_>,
@@ -928,7 +927,7 @@ macro_rules! schema_methods {
             $($methods)*
 
             #[php(name = "addForeignKey")]
-            #[allow(clippy::too_many_arguments)]
+            #[expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
             pub fn add_foreign_key(
                 &self,
                 table: PhpString<'_>,
@@ -1350,7 +1349,7 @@ schema_methods!(
                 concurrently = "Bool(false)"
             )
         )]
-        #[allow(clippy::too_many_arguments)]
+        #[expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
         pub fn create_index(
             &self,
             table: PhpString<'_>,

@@ -1,4 +1,10 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
 import { useMatches, useRouterState } from '@tanstack/react-router'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { StandaloneCommandCenterScope } from '@/components/global/providers/StandaloneCommandCenterScope'
@@ -24,13 +30,29 @@ const DocsMarketingSiteLayoutLazy = lazy(() =>
   })),
 )
 
-const InitOrgPromoBannerLazy = lazy(() =>
-  import(
+// The Init banner sits above the header, so arriving late drops the whole page.
+// Routes that show it await this in their loader; once loaded it renders
+// straight away on client navigation instead of suspending to an empty slot.
+let loadedInitOrgPromoBanner: ComponentType | undefined
+export function preloadInitOrgPromoBanner() {
+  return import(
     '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
-  ).then((m) => ({
-    default: m.InitOrgPromoBanner,
+  ).then((m) => (loadedInitOrgPromoBanner = m.InitOrgPromoBanner))
+}
+const InitOrgPromoBannerLazy = lazy(() =>
+  preloadInitOrgPromoBanner().then((InitOrgPromoBanner) => ({
+    default: InitOrgPromoBanner,
   })),
 )
+
+function InitOrgPromoBannerSlot() {
+  // Chosen once per mount: switching from the lazy wrapper to the loaded
+  // module later would remount the banner and restart its animation.
+  const [Banner] = useState(
+    () => loadedInitOrgPromoBanner ?? InitOrgPromoBannerLazy,
+  )
+  return <Banner />
+}
 
 type MarketingSiteLayoutProps = {
   children: ReactNode
@@ -67,7 +89,7 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
   const headerBanner =
     shellOptions.headerBanner === 'init-org-promo' ? (
       <Suspense fallback={null}>
-        <InitOrgPromoBannerLazy />
+        <InitOrgPromoBannerSlot />
       </Suspense>
     ) : undefined
 

@@ -19,7 +19,14 @@ import { getLocalePrefetchScript } from '@/lib/locale/prefetch-locale'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { ThemeProvider, useTheme } from 'next-themes'
 import {
   applyFaviconHref,
@@ -60,6 +67,7 @@ import {
   linkSignUpSources,
   saveReferrerAndUtmSource,
 } from '@/lib/marketing/utm'
+import { recordVisitorAbTests } from '@/lib/ab-test-visitor'
 import { PreLaunchRedirect } from '@/components/global/auth/PreLaunchRedirect'
 import { MarketingDisabledRedirect } from '@/components/global/auth/MarketingDisabledRedirect'
 import { SelfHostedRouteRedirect } from '@/components/global/auth/SelfHostedRouteRedirect'
@@ -83,7 +91,12 @@ import { PageDirectionProvider } from '@/lib/layout/page-direction'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
 import { DynamicFavicon } from '@/components/global/shared/DynamicFavicon'
-import { useLocation, useMatches, useRouter, useRouterState } from '@tanstack/react-router'
+import {
+  useLocation,
+  useMatches,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import { useGlobalAnalyticsTracker } from '@/hooks/use-global-analytics-tracker'
 import {
   getConsoleRouteIds,
@@ -98,11 +111,7 @@ import {
   MARKETING_DOCUMENT_SCROLL_CLASS,
   setMarketingDocumentScroll,
 } from '@/lib/layout/marketing-document-scroll'
-import {
-  isConsoleAreaPath,
-  isExcludedMarketingSiteLayoutPath,
-  shouldUseMarketingDocumentScroll,
-} from '@/lib/marketing/marketing-route-shell'
+import { shouldUseMarketingDocumentScroll } from '@/lib/marketing/marketing-route-shell'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
 import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
 import { MarketingSiteLayoutGate } from '@/lib/marketing/MarketingSiteLayoutGate'
@@ -110,7 +119,7 @@ import { DevConstructionStripe } from '@/components/global/layout/DevConstructio
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
-  isRootRedirectPath,
+  ROOT_HOME_ROUTE_ID,
 } from '@/lib/root-guest-redirect'
 import { cn } from '@/lib/utils'
 
@@ -287,12 +296,24 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
           : []),
         {
           rel: 'icon',
-          href: import.meta.env.DEV ? '/logo-theme.svg' : '/logo.svg',
+          href: import.meta.env.DEV ? '/logo-theme.svg' : '/favicon.svg',
           type: 'image/svg+xml',
         },
         ...(import.meta.env.DEV
           ? []
           : [
+              {
+                rel: 'icon' as const,
+                href: '/favicon-96x96.png',
+                type: 'image/png',
+                sizes: '96x96',
+              },
+              {
+                rel: 'icon' as const,
+                href: '/favicon-48x48.png',
+                type: 'image/png',
+                sizes: '48x48',
+              },
               {
                 rel: 'shortcut icon' as const,
                 href: '/favicon.ico',
@@ -302,6 +323,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
           rel: 'apple-touch-icon',
           href: '/apple-touch-icon.png',
           sizes: '180x180',
+        },
+        {
+          rel: 'manifest',
+          href: '/manifest.json',
         },
         ...getHeadFontPreloads(),
         // TanStack Start dev manifest omits CSS assets (styles load only after JS).
@@ -361,9 +386,11 @@ function MigrateRemovedThemes() {
 /** Swap favicon to the classic Appwrite mark while the legacy debug theme is active. */
 function LegacyThemeFavicon() {
   const { theme, resolvedTheme } = useTheme()
+  const wasLegacyRef = useRef(false)
 
   useEffect(() => {
     if (isLegacyTheme(theme, resolvedTheme)) {
+      wasLegacyRef.current = true
       applyFaviconHref(LEGACY_ICON_SRC, {
         cacheBust: false,
         source: 'legacy-theme',
@@ -372,6 +399,9 @@ function LegacyThemeFavicon() {
       })
       return
     }
+
+    if (!wasLegacyRef.current) return
+    wasLegacyRef.current = false
 
     const variant = getDefaultFaviconVariant()
     applyFaviconVariant(variant, {
@@ -437,9 +467,7 @@ function ClientOnly({ children }: { children: React.ReactNode }) {
 function ContextualDocumentTitle() {
   const location = useLocation()
   const queryClient = useQueryClient()
-  const [previousContextPart, setPreviousContextPart] = useState<
-    string | undefined
-  >()
+  const previousContextPart = useRef<string | undefined>(undefined)
   useMatches()
 
   useEffect(() => {
@@ -471,14 +499,12 @@ function ContextualDocumentTitle() {
     const nextTitle = withPageTitleNameContext(document.title, {
       projectName: project?.name,
       organizationName,
-      previousContextPart,
+      previousContextPart: previousContextPart.current,
     })
     if (document.title !== nextTitle) {
       document.title = nextTitle
     }
-    if (previousContextPart !== contextPart) {
-      setPreviousContextPart(contextPart)
-    }
+    previousContextPart.current = contextPart
   })
 
   return null
@@ -488,17 +514,24 @@ function ContextualDocumentTitle() {
 function RootAppShell({ children }: { children: React.ReactNode }) {
   // Use the rendered location, not the pending one. During `/` -> org the
   // desired path can already be the destination while the outlet is still
-  // the blank hop; wrapping that hop would flash the footer.
+  // the blank hop (and `resolvedLocation` is still undefined on initial load);
+  // wrapping that hop would flash the marketing header and footer.
   const renderedPathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
   const rootHome = useRouterState({
     select: (s) => isRootHomeMatch(s.matches),
   })
+  const unresolvedRootHop = useRouterState({
+    select: (s) =>
+      !isRootHomeMatch(s.matches) &&
+      s.matches.some((m) => m.routeId === ROOT_HOME_ROUTE_ID),
+  })
   const marketingRoute =
     rootHome || isMarketingPage({ pathname: renderedPathname })
   if (
     isEmbedPlayerPath(renderedPathname) ||
+    unresolvedRootHop ||
     (isConsoleRedirectHopPath(renderedPathname) && !rootHome)
   ) {
     return <>{children}</>
@@ -537,7 +570,7 @@ function RootFullscreenLoaderController({
 }) {
   const { isLoading, skipStaticLoader } = useInitialLoader()
   const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+    select: (s) => s.location.pathname,
   })
   const embedPlayer = isEmbedPlayerPath(pathname)
   const [clientMounted, setClientMounted] = useState(false)
@@ -564,6 +597,16 @@ function RootFullscreenLoaderController({
   }, [isLoaderVisible])
 
   useEffect(() => subscribeScreenshotMode(setScreenshotModeOpen), [])
+
+  useEffect(() => {
+    const el = shellRef.current
+    return () => {
+      if (el && !shellRevealedRef.current) {
+        el.classList.remove('pointer-events-none')
+        el.style.opacity = '1'
+      }
+    }
+  }, [shellRef])
 
   useEffect(() => {
     const el = shellRef.current
@@ -633,9 +676,7 @@ function RootFullscreenLoaderController({
   return (
     <FullscreenLoader
       isVisible={loaderVisible}
-      statusBanner={
-        clientMounted && isLoaderVisible ? statusBanner : undefined
-      }
+      statusBanner={clientMounted && isLoaderVisible ? statusBanner : undefined}
     />
   )
 }
@@ -645,15 +686,30 @@ function RootInitialLoadCoordinator({
 }: {
   children: React.ReactNode
 }) {
+  // Follow the pending navigation target (`s.location.pathname`) rather than
+  // `resolvedLocation`: clicking Console from a marketing page should arm the
+  // fullscreen loader immediately instead of waiting for chunks + loaders.
   const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+    select: (s) => s.location.pathname,
+  })
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname,
   })
   const matches = useMatches()
   const { showFullscreenLoader } = useDebugOverrides()
   const embedPlayer = isEmbedPlayerPath(pathname)
-  const skipStaticLoader = isInitialLoaderSkippedRoute(pathname, matches)
+  const effectiveMatches =
+    resolvedPathname !== undefined && resolvedPathname !== pathname
+      ? undefined
+      : matches
+  const skipStaticLoader = isInitialLoaderSkippedRoute(
+    pathname,
+    effectiveMatches,
+  )
   const needsController =
-    !embedPlayer && (showFullscreenLoader || !skipStaticLoader)
+    !embedPlayer &&
+    (showFullscreenLoader ||
+      (!skipStaticLoader && !isConsoleRedirectHopPath(pathname)))
   const initialHidden =
     needsController &&
     (showFullscreenLoader ||
@@ -714,6 +770,14 @@ function RootAcquisitionSource() {
     landingUrl,
   ])
 
+  // A new account records the homepage tests it saw as a guest; retried when
+  // the email is verified, in case Cloud rejects the write before.
+  const prefs = account?.prefs
+  useEffect(() => {
+    if (!accountId || impersonating || !createdAt) return
+    void recordVisitorAbTests({ $createdAt: createdAt, prefs })
+  }, [accountId, createdAt, emailVerified, impersonating, prefs])
+
   return null
 }
 
@@ -762,23 +826,15 @@ const useIsomorphicLayoutEffect =
  * during dev hydration cannot clamp `window.scrollY` back to 0.
  */
 function MarketingDocumentScrollSync() {
-  const pendingPathname = useRouterState({
-    select: (s) => s.location.pathname,
-  })
+  // Match `<MarketingSiteLayoutGate>`: follow the rendered route, not the
+  // pending target, so clicking Console/Auth does not flip `html` scroll mode
+  // while the old marketing page is still mounted.
   const resolvedPathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
   const matches = useMatches()
   const { features } = useConsoleProfile()
-  const rootHome = isRootHomeMatch(matches)
-  const pendingRootUndecided =
-    isRootRedirectPath(pendingPathname) && pendingPathname !== resolvedPathname
-  const leavingMarketingShell =
-    !pendingRootUndecided &&
-    (isExcludedMarketingSiteLayoutPath(pendingPathname, { rootHome }) ||
-      isConsoleAreaPath(pendingPathname))
   const enabled =
-    !leavingMarketingShell &&
     !isEmbedPlayerPath(resolvedPathname) &&
     shouldUseMarketingDocumentScroll({
       marketingEnabled: features.marketing,
@@ -809,7 +865,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
     if (isEmbedPlayerPath(pathname)) return undefined
     return shouldUseMarketingDocumentScroll({
-      marketingEnabled: getActiveProfileWithoutDebugOverride().features.marketing,
+      marketingEnabled:
+        getActiveProfileWithoutDebugOverride().features.marketing,
       pathname,
       matches: state.matches,
     })

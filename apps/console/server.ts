@@ -670,7 +670,7 @@ async function initializeStaticRoutes(
           continue
         }
         if (isEmptyModuleAsset) {
-          log.warn(
+          log.warning(
             `Serving empty build asset ${route} (${file.size} bytes). Prefer fixing the empty chunk in the bundle.`,
           )
         }
@@ -943,7 +943,8 @@ function internalServerErrorResponse(): Response {
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Appwrite Console</title>
-<link rel="icon" href="/logo.svg" type="image/svg+xml"/>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
+<link rel="icon" href="/favicon-96x96.png" type="image/png" sizes="96x96"/>
 <link rel="shortcut icon" href="/favicon.ico"/>
 </head>
 <body style="font-family:system-ui,sans-serif;margin:2rem">
