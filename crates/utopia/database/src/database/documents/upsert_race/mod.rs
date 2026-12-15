@@ -24,6 +24,7 @@
 //! PHP: `tests/unit/Documents/UpsertRaceTest.php`, and its harness
 //! `tests/unit/Documents/Interleaving/{Interleaves,Peer,Read,SQLite}.php`.
 
+mod creates;
 mod harness;
 mod writes;
 
