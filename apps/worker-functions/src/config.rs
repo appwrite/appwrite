@@ -360,12 +360,11 @@ impl Config {
 }
 
 /// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables, which decrypt stored values, and
-/// resolves the key tokens are signed with.
+/// the key tokens are signed with, which must be set.
 #[derive(Debug, Clone)]
 pub struct OpenSslKeys {
     pub versions: HashMap<String, String>,
-    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>` when it is set,
-    /// otherwise `_APP_OPENSSL_KEY_V<_APP_OPENSSL_KEY_CURRENT>`.
+    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, required.
     pub signing: String,
 }
 
@@ -393,13 +392,14 @@ impl OpenSslKeys {
                 signing_version = v;
             }
         }
-        let current = versions
+        versions
             .get(current_version)
             .or_else(|| versions.get("1"))
-            .cloned()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("missing _APP_OPENSSL_KEY_V{current_version}"))?;
-        let signing = signing_versions.remove(&signing_version).unwrap_or(current);
+        let signing = signing_versions
+            .remove(&signing_version)
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{signing_version} is not set. Set it to sign tokens."))?;
         Ok(Self { versions, signing })
     }
 }
@@ -610,14 +610,13 @@ mod tests {
     }
 
     #[test]
-    fn loads_openssl_keys_and_selects_current_version() {
-        let keys = OpenSslKeys::from_iter(
+    fn refuses_to_start_without_a_signing_key() {
+        let error = OpenSslKeys::from_iter(
             "2",
             vec![("_APP_OPENSSL_KEY_V1".into(), "key-one".into()), ("_APP_OPENSSL_KEY_V2".into(), "key-two".into())],
         )
-        .unwrap();
-        assert_eq!(keys.versions.get("1").map(String::as_str), Some("key-one"));
-        assert_eq!(keys.signing, "key-two", "Without a signing key the current encryption key signs");
+        .unwrap_err();
+        assert_eq!(error, "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
     }
 
     #[test]
