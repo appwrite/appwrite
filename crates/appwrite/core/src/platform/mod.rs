@@ -13,6 +13,7 @@
 
 mod context;
 mod hooks;
+pub(crate) use hooks::init::router::Declined as HostDeclined;
 mod layers;
 mod lifecycle;
 mod read_ahead;
@@ -436,6 +437,13 @@ impl ProjectPhase<'_> {
     pub fn serve_project(&mut self, project: Arc<Project>) {
         *self.project = project;
         *self.found = true;
+    }
+
+    /// Serve no project for the rest of the request, as for an ID no project has (PHP's empty
+    /// `project`): the named project's users and keys open nothing.
+    pub fn serve_unknown(&mut self) {
+        *self.project = Arc::new(Project::empty());
+        *self.found = false;
     }
 }
 

@@ -154,7 +154,9 @@ async fn a_key_reads_the_staged_state() {
 }
 
 /// An upsert of a document that is not stored reads as its data, increments added; over a
-/// stored one it merges. A bulk create stages each document by its `$id`.
+/// stored one it merges, and over a staged create it keeps the create's other values. After a
+/// delete, a bulk upsert reads as a new document, without the deleted one's values. A bulk
+/// create stages each document by its `$id`.
 #[utopia_async::test]
 async fn upserts_and_bulk_creates_read_as_staged() {
     let stack = serving("tx-upsert").await;
@@ -168,6 +170,10 @@ async fn upserts_and_bulk_creates_read_as_staged() {
             ("increment", Some("u9"), json!({"attribute": "pages", "value": 4})),
             ("upsert", Some("b1"), json!({"$id": "b1", "title": "Over"})),
             ("bulkCreate", None, json!([{"$id": "k1", "title": "One"}, {"$id": "k2", "title": "Two"}])),
+            ("create", Some("c1"), json!({"$id": "c1", "title": "Kept", "pages": 2})),
+            ("upsert", Some("c1"), json!({"pages": 3})),
+            ("delete", Some("b2"), json!({})),
+            ("bulkUpsert", None, json!([{"$id": "b2", "title": "Again"}])),
         ],
     )
     .await;
@@ -184,6 +190,15 @@ async fn upserts_and_bulk_creates_read_as_staged() {
     );
     let bulk = stack.get(&format!("{BOOKS}/k2?transactionId=t1"), &keyed).await;
     assert_eq!((bulk.status, bulk.body["title"].clone()), (200, json!("Two")), "{}", bulk.raw);
+    let kept = stack.get(&format!("{BOOKS}/c1?transactionId=t1"), &keyed).await;
+    assert_eq!((kept.body["title"].clone(), kept.body["pages"].clone()), (json!("Kept"), json!(3)), "{}", kept.raw);
+    let recreated = stack.get(&format!("{BOOKS}/b2?transactionId=t1"), &keyed).await;
+    assert_eq!(
+        (recreated.status, recreated.body["title"].clone(), recreated.body["pages"].clone()),
+        (200, json!("Again"), json!(null)),
+        "{}",
+        recreated.raw
+    );
     remove_databases("tx-upsert");
 }
 
