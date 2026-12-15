@@ -97,7 +97,7 @@ async fn shadow_database_writes_run_dry() {
     let seeded = seed(&pools).await;
     transaction_collections(&seeded.db).await;
     let pending = [("status", Value::from("pending")), ("type", Value::from("legacy"))];
-    for id in ["t1", "t2"] {
+    for id in ["t1", "t2", "t3"] {
         seeded.db.create_document("transactions", document(id, &[], &pending)).await.unwrap();
     }
     let before = rows(&seeded).await;
@@ -111,7 +111,7 @@ async fn shadow_database_writes_run_dry() {
     }});
     let operated = serde_json::json!([414, 9.5, false, ["novel", "classic", "new"]]);
     let fields = |row: &serde_json::Value| ["pages", "price", "available", "tags"].map(|key| row[key].clone());
-    let writes: [(&str, &str, serde_json::Value, u16, &str); 12] = [
+    let writes: [(&str, &str, serde_json::Value, u16, &str); 14] = [
         (
             "POST",
             "/v1/databases/legacy/collections/books/documents",
@@ -154,6 +154,22 @@ async fn shadow_database_writes_run_dry() {
         ("POST", "/v1/tablesdb/transactions", serde_json::json!({"ttl": 60}), 201, "create"),
         ("DELETE", "/v1/databases/transactions/t1", serde_json::json!({}), 204, "delete"),
         ("DELETE", "/v1/tablesdb/transactions/t2", serde_json::json!({}), 204, "delete"),
+        (
+            "PATCH",
+            "/v1/databases/legacy/collections/books/documents/b1",
+            serde_json::json!({"data": {"title": "Dune Messiah"}, "transactionId": "t3"}),
+            200,
+            "create",
+        ),
+        (
+            "POST",
+            "/v1/tablesdb/transactions/t3/operations",
+            serde_json::json!({"operations": [
+                {"action": "delete", "databaseId": "tables", "tableId": "people", "rowId": "r1"},
+            ]}),
+            201,
+            "create",
+        ),
     ];
 
     let settled = |row: &serde_json::Value| {

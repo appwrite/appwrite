@@ -1006,7 +1006,8 @@ pub async fn stack_of(test: &str, size: usize) -> Stack {
     stack_over(pools_of(test, size).await, Arc::new(Memory::new())).await
 }
 
-async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
+/// [`stack`] over `pools` and `cache`.
+pub async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
