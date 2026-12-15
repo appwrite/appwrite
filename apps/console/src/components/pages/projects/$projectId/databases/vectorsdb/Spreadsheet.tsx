@@ -1,3 +1,4 @@
+import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
 import { resolveRowSaveTarget } from '@/lib/database-row-save'
@@ -242,7 +243,7 @@ const ROWS_TABLE_EDGE_COL_PX = 40
 interface RowData {
   $id: string
   /** Server-provided sequence (stable); fallback to computed rowNumber when absent */
-  $sequence?: number
+  $sequence?: string | number
   rowNumber: number
   data: Record<string, FormFieldValue>
   $createdAt?: string
@@ -284,7 +285,7 @@ function buildInlineDocumentJsonObjectForCreate(
     $createdAt: now,
     $updatedAt: now,
   }
-  columns.forEach((col: unknown) => {
+  columns.forEach((col) => {
     const c = col as {
       key?: string
       name?: string
@@ -380,7 +381,7 @@ interface RowEditDrawerProps {
   focusedField?: string | null
   /** When set, drawer opens with this tab selected (e.g. 'data' for Update row, 'permissions' from context menu) */
   initialTab?: 'data' | 'permissions'
-  columns?: unknown[]
+  columns: TableColumn[]
   /** Fixed embedding dimension for the VectorsDB collection */
   collectionDimension?: number | null
   onSave: (
@@ -783,7 +784,7 @@ function RowEditDrawer({
   row,
   focusedField,
   initialTab,
-  columns = [],
+  columns,
   collectionDimension = null,
   onSave,
   isSaving = false,
@@ -839,7 +840,7 @@ function RowEditDrawer({
         dateKeys.push(key)
         continue
       }
-      const columnInfo = columns.find((col: unknown) => {
+      const columnInfo = columns.find((col) => {
         const colKey = getTableColumnKey(col)
         return colKey === key
       }) as { type?: string } | undefined
@@ -928,7 +929,17 @@ function RowEditDrawer({
   }, [presentation, open, row?.$id, columns, row])
 
   // Update form data when row changes - only when row actually changes
+  const initializedRow = useRef<{
+    id: string | undefined
+    columns: typeof columns
+  } | null>(null)
   useEffect(() => {
+    // Refetches of the same row must not replace an in-progress draft.
+    const previous = initializedRow.current
+    if (previous && previous.id === row?.$id && previous.columns === columns)
+      return
+    initializedRow.current = { id: row?.$id, columns }
+
     if (row) {
       // Preserve null values explicitly; normalize array columns (e.g. comma-separated string → array)
       const initialData: Record<string, FormFieldValue> = {}
@@ -937,16 +948,10 @@ function RowEditDrawer({
         if (!key || key.startsWith('$')) return
 
         const value = row.data[key]
-        const columnInfo = getColumnInfo(key)
-        const colType = (columnInfo as { type?: string } | undefined)?.type
-        if (colType === 'object') {
-          initialData[key] = normalizeMetadataObjectValue(value)
-        } else {
-          initialData[key] =
-            value === null || value === undefined
-              ? null
-              : (normalizeValueForColumn(value, columnInfo) as FormFieldValue)
-        }
+        initialData[key] =
+          column.type === 'object'
+            ? normalizeMetadataObjectValue(value)
+            : normalizeValueForColumn(value, column)
       })
       initialData['$createdAt'] = row.$createdAt ?? null
       initialData['$updatedAt'] = row.$updatedAt ?? null
@@ -964,7 +969,7 @@ function RowEditDrawer({
     } else {
       // Initialize form data from columns when creating a new row
       const initialData: Record<string, FormFieldValue> = {}
-      columns.forEach((col: unknown) => {
+      columns.forEach((col) => {
         const colKey = getTableColumnKey(col)
         if (!colKey) return
         initialData[colKey] = defaultFormValueForColumn(col)
@@ -978,8 +983,7 @@ function RowEditDrawer({
       setCustomRowId(undefined)
       setEmbeddingGenerateIntents({})
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row?.$id, columns]) // Re-run when row ID changes or columns change
+  }, [row, columns])
 
   // Switch to data tab when a field is focused (cell clicked)
   // Also set initial tab when drawer opens (unless parent passed initialTab e.g. "Update permissions")
@@ -1104,7 +1108,7 @@ function RowEditDrawer({
 
   // Get column info for a field
   const getColumnInfo = (key: string) => {
-    return columns.find((col: unknown) => {
+    return columns.find((col) => {
       const colKey = getTableColumnKey(col)
       return colKey === key
     })
@@ -1127,7 +1131,7 @@ function RowEditDrawer({
   const handleArrayItemChange = (
     key: string,
     index: number,
-    value: string | number | boolean | null,
+    value: string | number | bigint | boolean | null,
   ) => {
     const currentArray = (formData[key] as unknown[]) || []
     const newArray = [...currentArray]
@@ -1370,7 +1374,7 @@ function RowEditDrawer({
       expectedDimension: number | null
     }[] = []
 
-    columns.forEach((col: unknown) => {
+    columns.forEach((col) => {
       const columnInfo = col as Record<string, unknown>
       const colKey =
         columnInfo.key ||
@@ -1555,7 +1559,7 @@ function RowEditDrawer({
     return 'string'
   }
 
-  const getEnumOptions = (columnInfo?: unknown): string[] => {
+  const getEnumOptions = (columnInfo?: TableColumn): string[] => {
     if (columnInfo?.elements && Array.isArray(columnInfo.elements)) {
       return columnInfo.elements
     }
@@ -2078,12 +2082,12 @@ function RowEditDrawer({
                                   min={
                                     fieldType === 'bigint'
                                       ? undefined
-                                      : columnInfo?.min
+                                      : columnInfo?.min?.toString()
                                   }
                                   max={
                                     fieldType === 'bigint'
                                       ? undefined
-                                      : columnInfo?.max
+                                      : columnInfo?.max?.toString()
                                   }
                                   step={fieldType === 'double' ? 'any' : 1}
                                   placeholder={isRequired ? undefined : 'NULL'}
@@ -2879,13 +2883,7 @@ export function DocumentsRowCreateBridge({
     DB_KIND,
     table.$id,
   )
-  const collectionDimension =
-    typeof tableMeta?.dimension === 'number'
-      ? tableMeta.dimension
-      : typeof (table as unknown as { dimension?: unknown }).dimension ===
-          'number'
-        ? (table as unknown as { dimension: number }).dimension
-        : null
+  const collectionDimension = tableMeta?.dimension ?? table.dimension ?? null
 
   const saveRowMutation = useMutation({
     mutationFn: async ({
@@ -2972,7 +2970,8 @@ export function DocumentsRowCreateBridge({
     setDrawerInitialTab(null)
     setEditDrawerOpen(true)
     navigate({
-      search: (prev: Record<string, unknown>) => {
+      to: '.',
+      search: (prev) => {
         const next = { ...prev }
         delete next.openRowCreate
         return next
@@ -3066,10 +3065,7 @@ export function RowsSpreadsheet({
   const isMobileViewport = useIsMobile()
   const isDocumentsStackedLayout = useInlineDocumentPane && isMobileViewport
   const tableId = table.$id
-  const collectionDimension =
-    typeof (table as unknown as { dimension?: unknown }).dimension === 'number'
-      ? (table as unknown as { dimension: number }).dimension
-      : null
+  const collectionDimension = table.dimension ?? null
 
   const urlDriven = onNavigateToRowsList != null
 
@@ -3473,7 +3469,8 @@ export function RowsSpreadsheet({
     setDrawerInitialTab(null)
     setEditDrawerOpen(true)
     navigate({
-      search: (prev: Record<string, unknown>) => {
+      to: '.',
+      search: (prev) => {
         const next = { ...prev }
         delete next.openRowCreate
         return next
@@ -3484,17 +3481,15 @@ export function RowsSpreadsheet({
 
   // Check if table has relationship columns
   const hasRelationshipColumns = apiColumns.some(
-    (col: unknown) => col.type === 'relationship',
+    (col) => col.type === 'relationship',
   )
 
   // Map API rows to RowData format (normalize array columns: comma-separated string → array)
-  const rows: RowData[] = apiRows.map((row: unknown, index: number) => {
-    const rowObj = row as Record<string, unknown>
+  const rows: RowData[] = apiRows.map((rowObj, index) => {
     const data: Record<string, FormFieldValue> =
       {}
-    Object.keys(rowObj).forEach((key) => {
+    Object.entries(rowObj).forEach(([key, value]) => {
       if (!key.startsWith('$')) {
-        const value = rowObj[key]
         const col = apiColumns.find(
           (c: Record<string, unknown>) =>
             c.key === key ||
@@ -3528,7 +3523,7 @@ export function RowsSpreadsheet({
   const columns = useInlineDocumentPane
     ? []
     : apiColumns.length > 0
-      ? apiColumns.map((col: unknown) => col.key || col.name || col.$id)
+      ? apiColumns.map((col) => col.key)
       : rows[0]
         ? Object.keys(rows[0].data)
         : []
@@ -3776,13 +3771,7 @@ export function RowsSpreadsheet({
           Object.keys(rowObj).forEach((key) => {
             if (!key.startsWith('$')) {
               const value = rowObj[key]
-              const col = columnsForNormalize.find(
-                (c: Record<string, unknown>) =>
-                  c.key === key ||
-                  c.name === key ||
-                  c.$id === key ||
-                  c.attribute === key,
-              )
+              const col = columnsForNormalize.find((c) => getTableColumnKey(c) === key)
               data[key] = normalizeValueForColumn(value, col) as
                 | string
                 | number
@@ -3813,7 +3802,7 @@ export function RowsSpreadsheet({
   useEffect(() => {
     const hash = window.location.hash
     if (hash) openRowDrawerFromHash(hash, rows, apiColumns)
-  }, [rows, openRowDrawerFromHash])
+  }, [rows, apiColumns, openRowDrawerFromHash])
 
   useEffect(() => {
     const onHashChange = () => {
@@ -3826,7 +3815,7 @@ export function RowsSpreadsheet({
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [rows, openRowDrawerFromHash])
+  }, [rows, apiColumns, openRowDrawerFromHash])
 
   // Create/Update row mutation
   const saveRowMutation = useMutation({
@@ -4018,17 +4007,17 @@ export function RowsSpreadsheet({
   const sampleDataMutation = useMutation({
     mutationFn: async (rowCount: number) => {
       const columns: Column[] = apiColumns
-        .filter((col: unknown) => {
+        .filter((col) => {
           const colKey =
             (col as Record<string, unknown>).key ||
             (col as Record<string, unknown>).name ||
             (col as Record<string, unknown>).$id
           return colKey && !String(colKey).startsWith('$')
         })
-        .map((col: unknown) => {
+        .map((col) => {
           const c = col as Record<string, unknown>
           return {
-            key: c.key || c.name || c.$id,
+            key: c.key,
             type: c.type || 'string',
             size: c.size ?? null,
             required: c.required || false,
@@ -4188,7 +4177,7 @@ export function RowsSpreadsheet({
   }
 
   // Check if table has custom columns (non-system columns)
-  const hasCustomColumns = apiColumns.some((col: unknown) => {
+  const hasCustomColumns = apiColumns.some((col) => {
     const colKey =
       (col as Record<string, unknown>).key ||
       (col as Record<string, unknown>).name ||
@@ -4200,7 +4189,7 @@ export function RowsSpreadsheet({
   const hasColumns = apiColumns.length > 0
 
   // Sample data requires at least one non-relationship column (API rejects empty row data)
-  const hasDataProducingColumns = apiColumns.some((col: unknown) => {
+  const hasDataProducingColumns = apiColumns.some((col) => {
     const c = col as Record<string, unknown>
     const colKey = c.key || c.name || c.$id
     const type = (c.type as string) || 'string'
@@ -4680,9 +4669,9 @@ export function RowsSpreadsheet({
               </th>
               {columns.map((col: string) => {
                 // Get column info to determine icon
-                const columnInfo = apiColumns.find((c: unknown) => {
+                const columnInfo = apiColumns.find((c) => {
                   const colKey =
-                    c.key || c.name || c.$id || c.attribute || c.attributeId
+                    c.key
                   return colKey === col
                 })
                 const columnType = columnInfo?.type || 'string'
@@ -5608,6 +5597,7 @@ export function TableSettings({
   table,
 }: Pick<SpreadsheetProps, 'table'>) {
   const t = useT()
+  const dbLabels = getLocalizedDatabaseConsoleLabels(t, DB_KIND)
   const params = useParams({
     strict: false,
   })
@@ -5849,18 +5839,18 @@ export function TableSettings({
 
   // Get valid text-type columns for display names (string, varchar, text, mediumtext, longtext; not array)
   const validStringColumns = tableColumns.filter(
-    (col: unknown) => isTextType(col.type) && col.array === false,
+    (col) => isTextType(col.type) && col.array === false,
   )
 
   // Filter display name options (exclude already selected except current)
   const getDisplayNameOptions = (index: number) => {
     return validStringColumns
-      .filter((col: unknown) => {
+      .filter((col) => {
         const key = col.key
         // Include if not selected elsewhere, or if it's the current selection
         return !displayNames.some((name, idx) => name === key && idx !== index)
       })
-      .map((col: unknown) => ({
+      .map((col) => ({
         value: col.key,
         label: col.key,
       }))
@@ -6072,7 +6062,7 @@ export function TableSettings({
               disabled={
                 (() => {
                   try {
-                    const saved = (account?.prefs as unknown)?.displayNames?.[
+                    const saved = account?.prefs?.displayNames?.[
                       tableId
                     ] as string[] | undefined
                     const savedNames =

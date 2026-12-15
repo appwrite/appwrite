@@ -56,10 +56,7 @@ export function RetryDomainDialog({
         ruleId: rule.$id,
         organizationDomainId,
       })
-      if (
-        updatedRule.status === 'created' ||
-        updatedRule.status === 'unverified'
-      ) {
+      if (updatedRule.status === 'unverified') {
         setVerificationError(dnsPendingVerificationError(t))
         toast.info(notVerifiedYetMessage(t, rule))
       } else if (updatedRule.status === 'verified') {
