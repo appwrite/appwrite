@@ -1409,22 +1409,19 @@ fn a_failed_junction_index_rename_is_an_incomplete_rollback_when_every_rollback_
         db.delete_index(&junction, "_index_works").await.unwrap();
 
         let renames: Arc<Mutex<Vec<String>>> = Arc::default();
-        let rollbacks: Arc<Mutex<Vec<String>>> = Arc::default();
+        let steps: Arc<Mutex<Vec<String>>> = Arc::default();
         let definitions = Definitions::of(&db, &["books", "authors", &junction]).await;
         {
-            let (renames, rollbacks) = (renames.clone(), rollbacks.clone());
+            let (renames, steps) = (renames.clone(), steps.clone());
             adapter.on(move |call| {
                 if let Some(reply) = failing_undo(&renames, call) {
                     return Some(reply);
                 }
                 match call {
-                    Call::RenameIndex { old, new, .. } if new == "_index_writers" => {
-                        let step = format!("index {old}->{new}");
-                        let mut rollbacks = rollbacks.lock().unwrap();
-                        if rollbacks.last() != Some(&step) {
-                            rollbacks.push(step);
-                        }
-                        Some(Reply::Error(runtime("the index rename could not be reversed")))
+                    Call::RenameIndex { old, new, .. } => {
+                        steps.lock().unwrap().push(format!("index {old}->{new}"));
+                        (new == "_index_writers")
+                            .then(|| Reply::Error(runtime("the index rename could not be reversed")))
                     }
                     Call::UpdateDocument { collection, id, document, .. } if collection.id() == METADATA => {
                         let replaced = definitions.replaced(id, document);
@@ -1433,9 +1430,9 @@ fn a_failed_junction_index_rename_is_an_incomplete_rollback_when_every_rollback_
                             return None;
                         };
                         let step = format!("{} {replaced}", if id.starts_with('_') { "junction" } else { id });
-                        let mut rollbacks = rollbacks.lock().unwrap();
-                        if rollbacks.last() != Some(&step) {
-                            rollbacks.push(step);
+                        let mut steps = steps.lock().unwrap();
+                        if steps.last() != Some(&step) {
+                            steps.push(step);
                         }
                         Some(Reply::Error(runtime("the definition could not be restored")))
                     }
@@ -1459,15 +1456,18 @@ fn a_failed_junction_index_rename_is_an_incomplete_rollback_when_every_rollback_
 
         assert_eq!(*renames.lock().unwrap(), ["writers->authors_of", "authors_of->writers"]);
         assert_eq!(
-            *rollbacks.lock().unwrap(),
+            *steps.lock().unwrap(),
             [
+                "index _index_writers->_index_authors_of",
+                "index _index_authors_of->_index_writers",
+                "index _index_writers->_index_authors_of",
                 "index _index_authors_of->_index_writers",
                 "books authors_of",
                 "authors written",
                 "junction authors_of",
                 "junction written",
             ],
-            "every rollback step runs although each one fails"
+            "after the forward index rename, the index is renamed back once, with the round trip completePriorIndexRename() makes when that fails, then every rollback step runs although each one fails"
         );
     });
 }
