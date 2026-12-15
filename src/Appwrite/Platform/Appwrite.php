@@ -12,6 +12,7 @@ use Appwrite\Platform\Modules\Databases;
 use Appwrite\Platform\Modules\Functions;
 use Appwrite\Platform\Modules\GraphQL;
 use Appwrite\Platform\Modules\Health;
+use Appwrite\Platform\Modules\Integrity;
 use Appwrite\Platform\Modules\Locale;
 use Appwrite\Platform\Modules\Messaging;
 use Appwrite\Platform\Modules\Migrations;
