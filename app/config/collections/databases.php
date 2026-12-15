@@ -16,11 +16,17 @@ return [
             Attribute::string(key: 'description', size: 1024, default: ''),
             Attribute::boolean(key: 'enabled', required: true),
             Attribute::boolean(key: 'documentSecurity', required: true),
-            // The table's permissions as the caller wrote them, kept only when one of them names
-            // a column. $permissions holds the same grants with every column dropped, because that
-            // is the form the read gate matches -- a column stored there would hide the table from
-            // the role it was granted to. So this is the list to report and to replay onto the
-            // collection; $permissions is a derived index of it.
+            // Schema only in this release: nothing writes or reads it yet, so every table keeps
+            // the [] default. Declared ahead of the code because the migration that adds it to
+            // collections created earlier can only run in the release that adds the attribute --
+            // wait for the code and every upgraded host is left without it.
+            //
+            // What it is for, once the create and update actions land: the table's permissions as
+            // the caller wrote them, kept only when one of them names a column. $permissions then
+            // holds the same grants with every column dropped, because that is the form the read
+            // gate matches -- a column stored there would hide the table from the role it was
+            // granted to. So this is the list to report and to replay onto the collection;
+            // $permissions is a derived index of it.
             Attribute::string(key: 'columnPermissions', size: 1000000, default: [], filters: ['json']),
             Attribute::string(key: 'attributes', size: 1000000, filters: ['subQueryAttributes']),
             Attribute::string(key: 'indexes', size: 1000000, filters: ['subQueryIndexes']),
