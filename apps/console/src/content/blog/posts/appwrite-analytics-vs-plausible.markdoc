@@ -12,7 +12,7 @@ featured: false
 unlisted: false
 faqs:
   - question: "Is Appwrite Analytics a good alternative to Plausible?"
-    answer: "Yes, especially for developers. Appwrite Analytics counts visitors the same cookieless way as Plausible, with no cookies, no stored IP addresses, and visitor IDs that rotate daily. It adds a free plan with 50,000 events a month, custom event properties on every plan, labeled bot and AI agent traffic, mobile app SDKs, and analytics that live in the same project as your hosting, backend, and Firewall."
+    answer: "Yes. Appwrite Analytics counts visitors the same cookieless way as Plausible, with no cookies, no stored IP addresses, and visitor IDs that rotate daily. It adds a free plan with 50,000 events a month, custom event properties on every plan, labeled bot and AI agent traffic, mobile app SDKs, and analytics that live in the same project as your hosting, backend, and Firewall."
   - question: "Does Appwrite Analytics have a free plan?"
     answer: "Yes. The Appwrite Free plan includes one analytics property per project and 50,000 events per organization per month, with 30 days of data retention. Pro includes 100,000 events per project, then $3 per additional 100,000 events. Plausible has no free cloud plan; it starts with a 30-day trial, then paid plans from $9 a month for 10,000 pageviews."
   - question: "Is Appwrite Analytics as private as Plausible?"
