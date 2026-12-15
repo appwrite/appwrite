@@ -3,7 +3,6 @@
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Targets;
 
 use Appwrite\Distribution\Builds;
-use Appwrite\Distribution\Platform;
 use Appwrite\Distribution\Stores;
 use Appwrite\Distribution\Submission\Status as SubmissionStatus;
 use Appwrite\Distribution\Submissions;
@@ -16,7 +15,6 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
-use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
@@ -122,10 +120,8 @@ class Delete extends Action
      */
     private function deleteCache(Device $deviceForDistribution, Document $project, Document $target): void
     {
-        $cache = Builds::cache($project, $target->getId(), Config::getParam('distribution')['images'][Platform::Android->value]);
-
         try {
-            $deviceForDistribution->deletePath(\dirname($cache));
+            $deviceForDistribution->deletePath(Builds::caches($project, $target->getId()));
         } catch (\Throwable) {
             return;
         }

@@ -39,6 +39,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Queue\Queue;
+use Utopia\Storage\Device\Local;
 
 final class BuildsTest extends TestCase
 {
@@ -771,10 +772,43 @@ final class BuildsTest extends TestCase
         $this->assertSame($cache, Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.0'));
         $this->assertStringStartsWith('cache/', $cache);
         $this->assertStringEndsWith('/cache.sqfs', $cache);
-        $this->assertSame(48, \strlen(\substr($cache, \strlen('cache/'), -\strlen('/cache.sqfs'))));
         $this->assertNotSame($cache, Builds::cache($this->project, 'target2', 'appwrite/distribution-android:1.0.0'));
         $this->assertNotSame($cache, Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.1'));
         $this->assertNotSame($cache, Builds::cache(new Document(['$id' => 'project2']), 'target1', 'appwrite/distribution-android:1.0.0'));
+    }
+
+    public function testCachesHoldTheCacheOfEveryImage(): void
+    {
+        $caches = Builds::caches($this->project, 'target1');
+
+        $this->assertStringStartsWith('cache/', $caches);
+        $this->assertStringStartsWith("{$caches}/", Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.0'));
+        $this->assertStringStartsWith("{$caches}/", Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.1'));
+        $this->assertStringStartsNotWith("{$caches}/", Builds::cache($this->project, 'target2', 'appwrite/distribution-android:1.0.0'));
+        $this->assertStringStartsNotWith("{$caches}/", Builds::cache(new Document(['$id' => 'project2']), 'target1', 'appwrite/distribution-android:1.0.0'));
+    }
+
+    public function testDeletingTheCachesRemovesTheCacheOfAPreviousImage(): void
+    {
+        $root = LocalBuilds::root('project1');
+        $previous = "{$root}/" . Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.0');
+        $current = "{$root}/" . Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.1');
+        $other = "{$root}/" . Builds::cache($this->project, 'target2', 'appwrite/distribution-android:1.0.0');
+
+        foreach ([$previous, $current, $other] as $cache) {
+            @\mkdir(\dirname($cache), 0o777, true);
+            \file_put_contents($cache, 'squashfs');
+        }
+
+        try {
+            (new Local($root))->deletePath(Builds::caches($this->project, 'target1'));
+
+            $this->assertFileDoesNotExist($previous, 'the cache of the previous image is deleted');
+            $this->assertFileDoesNotExist($current, 'the cache of the current image is deleted');
+            $this->assertFileExists($other, 'another target keeps its cache');
+        } finally {
+            (new Local($root))->deletePath(Builds::caches($this->project, 'target2'));
+        }
     }
 
     public function testEveryBuildErrorHasAMessage(): void
