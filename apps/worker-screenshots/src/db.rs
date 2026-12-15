@@ -1083,4 +1083,68 @@ mod tests {
         assert_eq!(doc_str(&fresh, "screenshotLight"), "light1");
         assert_eq!(doc_str(&fresh, "screenshotDark"), "dark1");
     }
+
+    #[tokio::test]
+    async fn shared_tables_supports_non_numeric_tenant_ids() {
+        assert_eq!(sequence_value("42"), DbValue::Int(42));
+        assert_eq!(sequence_value("65a1b2c3d4e5f60708090a0b"), DbValue::Str(DbStr::from("65a1b2c3d4e5f60708090a0b")));
+
+        let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
+        let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
+        let tenant_a = "65a1b2c3d4e5f60708090a0b";
+        let tenant_b = "65a1b2c3d4e5f60708090a0c";
+
+        // Initialize shared-table global collection schema once with no tenant, matching Appwrite shard setup.
+        let setup_db = build_database(adapter.clone(), cache.clone(), "appwrite", "_1", None).unwrap();
+        setup_db.set_shared_tables(true);
+        setup_db.create(None).await.unwrap();
+        setup_db
+            .create_collection(
+                Collection::create(
+                    "deployments",
+                    "deployments",
+                    vec![
+                        Attribute::string("resourceId", 64),
+                        Attribute::string("buildLogs", 100_000),
+                        Attribute::string("screenshotLight", 32),
+                        Attribute::string("screenshotDark", 32),
+                    ],
+                    Vec::new(),
+                    None,
+                    true,
+                    DbArray::new(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let db_a =
+            build_database(adapter.clone(), cache.clone(), "appwrite", "_1", Some(sequence_value(tenant_a))).unwrap();
+        db_a.create_document(
+            "deployments",
+            Document::from_pairs([("$id", DbValue::from("dep1")), ("resourceId", DbValue::from("site1"))]).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        // Tenant A reads and updates its own shared-table deployment.
+        let found = get_deployment_on(&db_a, "dep1").await.unwrap().unwrap();
+        assert_eq!(found.resource_id, "site1");
+
+        let updated = update_deployment_screenshots_on(&db_a, "dep1", "light1", "dark1").await.unwrap().unwrap();
+        assert_eq!(updated.payload["screenshotLight"], "light1");
+        assert_eq!(updated.payload["screenshotDark"], "dark1");
+
+        // Another ObjectId tenant on the same shared table cannot see tenant A's deployment.
+        let db_b =
+            build_database(adapter.clone(), cache.clone(), "appwrite", "_1", Some(sequence_value(tenant_b))).unwrap();
+        assert!(get_deployment_on(&db_b, "dep1").await.unwrap().is_none());
+
+        // Switching back to tenant A still reads the updated deployment.
+        let db_a_reopened = build_database(adapter, cache, "appwrite", "_1", Some(sequence_value(tenant_a))).unwrap();
+        let reopened = get_deployment_on(&db_a_reopened, "dep1").await.unwrap().unwrap();
+        assert_eq!(reopened.payload["screenshotLight"], "light1");
+        assert_eq!(reopened.payload["screenshotDark"], "dark1");
+    }
 }
