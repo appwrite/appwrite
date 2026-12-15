@@ -3511,6 +3511,31 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertNotEmpty($runtimes['body']['runtimes']);
     }
 
+    public function testListRuntimesWithQueries(): void
+    {
+        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/runtimes', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+
+        // Test for SUCCESS: filtered by key
+        $runtimes = $list([Query::equal('key', ['node'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertNotEmpty($runtimes['body']['runtimes']);
+        $this->assertSame(['node'], \array_unique(\array_column($runtimes['body']['runtimes'], 'key')));
+        $this->assertSame(\count($runtimes['body']['runtimes']), $runtimes['body']['total']);
+
+        // Test for SUCCESS: a runtime missing from the allowlist stays hidden
+        $runtimes = $list([Query::equal('$id', ['java-25'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertSame(0, $runtimes['body']['total']);
+
+        // Test for FAILURE: attributes outside the model are not queryable
+        $runtimes = $list([Query::equal('startCommand', ['bash helpers/server.sh'])]);
+        $this->assertSame(400, $runtimes['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $runtimes['body']['type']);
+    }
+
     public function testListRuntimesAndSpecificationsTotal(): void
     {
         $headers = [
