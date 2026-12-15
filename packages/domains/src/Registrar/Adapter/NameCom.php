@@ -673,6 +673,7 @@ class NameCom extends Adapter
             $expiresAt = isset($result['expireDate']) ? new DateTime($result['expireDate']) : null;
             $autoRenew = isset($result['autorenewEnabled']) && (bool) $result['autorenewEnabled'];
             $nameservers = $result['nameservers'] ?? [];
+            $locks = $result['locks'] ?? [];
 
             return new Domain(
                 domain: $domain,
@@ -680,6 +681,7 @@ class NameCom extends Adapter
                 expiresAt: $expiresAt,
                 autoRenew: $autoRenew,
                 nameservers: $nameservers,
+                locks: \is_array($locks) ? array_values(array_filter($locks, \is_string(...))) : [],
             );
         } catch (RateLimitException $e) {
             throw $e;

@@ -14,6 +14,8 @@ final readonly class Domain
         public ?DateTime $expiresAt = null,
         public ?bool $autoRenew = null,
         public ?array $nameservers = null,
+        /** @var list<string> Registry and registrar locks, such as clientHold or a verification hold */
+        public array $locks = [],
     ) {
     }
 }
