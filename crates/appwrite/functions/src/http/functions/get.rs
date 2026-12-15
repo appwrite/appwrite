@@ -6,7 +6,7 @@ use appwrite_core::Result;
 use appwrite_core::platform::{Context, Route};
 
 use crate::READ;
-use crate::model::{self, FUNCTION};
+use appwrite_compute::model::{self, FUNCTION};
 
 pub const ROUTE: Route = route!(
     GET "/v1/functions/:functionId",

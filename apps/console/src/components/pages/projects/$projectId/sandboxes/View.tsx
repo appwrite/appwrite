@@ -136,7 +136,6 @@ export function View() {
     try {
       const sandbox = await createMutation.mutateAsync({
         sandboxId: data.sandboxId || ID.unique(),
-        image: data.image,
         specification: data.specification,
         variables:
           Object.keys(data.variables).length > 0 ? data.variables : undefined,
@@ -392,6 +391,8 @@ export function View() {
       </div>
 
       <CreateSandbox
+        projectId={projectId}
+        orgId={project?.teamId}
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreate={handleCreate}

@@ -4,8 +4,10 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
-use std::sync::OnceLock;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+use lru::LruCache;
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
 use utopia_database::value::{Array, as_document, to_long, to_text};
@@ -728,8 +730,70 @@ pub async fn get<T: for<'a> From<&'a Document>>(db: &Database, collection: &str,
 }
 
 /// Loads a user with its sessions, memberships, targets and authenticators.
+///
+/// The typed user is kept in process for the cached copy it was read from ([`typed_user`]), so a
+/// request reading the same copy again skips `User::from`.
 pub async fn load_user(db: &Database, id: &str) -> Result<Option<User>> {
-    get::<User>(db, "users", id).await
+    let document = db.get_document("users", id, Vec::new(), false).await.map_err(Error::from)?;
+    Ok(if document.is_empty() { None } else { Some(typed_user(&document)) })
+}
+
+/// Typed users kept at most: the database keeps the documents it built for at most 512 cached
+/// copies, and a typed user is only found again while its copy is one of them.
+const TYPED_USERS: usize = 512;
+
+/// Users with more sessions than this are typed on every read and never kept: their sessions'
+/// list stays shared with the cached copy only while the cache keeps that copy, so a kept typed
+/// user holds at most this many sessions alive after the copy is gone (until the next one is kept).
+const TYPED_USER_SESSIONS: usize = 32;
+
+/// A typed user and the cached copy it was read from, which the entry does not keep alive.
+type TypedUser = (php_std::types::WeakArray<utopia_database::value::Ext>, Arc<User>);
+
+/// Typed users by tenant and ID, least recently read first out.
+static TYPED: LazyLock<Mutex<LruCache<String, TypedUser>>> =
+    LazyLock::new(|| Mutex::new(LruCache::new(NonZeroUsize::new(TYPED_USERS).unwrap_or(NonZeroUsize::MIN))));
+
+/// `User::from(document)`, kept for `document`'s cached copy: a document the cache keeps is
+/// shared by every read of it (the decoded payload, then the database's built document), so the
+/// same elements mean the same stored user, and a purge or a new write means new elements. A
+/// document no other value shares (read from the database, or in a transaction) is typed and not
+/// kept, nor is a user with more than [`TYPED_USER_SESSIONS`] sessions.
+pub fn typed_user(document: &Document) -> User {
+    let attributes = document.as_array();
+    if !attributes.is_shared() {
+        return User::from(document);
+    }
+    let key = format!("{}\0{}", document.tenant().map(|t| format!("{t:?}")).unwrap_or_default(), document.id());
+    let kept = {
+        let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+        typed.get(&key).filter(|(source, _)| source.is(attributes)).map(|(_, user)| Arc::clone(user))
+    };
+    // Cloned outside the lock, so requests reading other users never wait on this copy.
+    if let Some(user) = kept {
+        return User::clone(&user);
+    }
+    let user = User::from(document);
+    if user.sessions.count() <= TYPED_USER_SESSIONS {
+        let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+        // A user whose copy the cache no longer keeps is never found again: it goes, so what is
+        // kept stays within what the cache keeps.
+        let gone: Vec<String> =
+            typed.iter().filter(|(_, (source, _))| !source.is_alive()).map(|(key, _)| key.clone()).collect();
+        for key in gone {
+            typed.pop(&key);
+        }
+        typed.put(key, (attributes.downgrade(), Arc::new(user.clone())));
+    }
+    user
+}
+
+/// Whether a typed user is kept for `document`'s cached copy.
+#[cfg(test)]
+pub(crate) fn typed_user_kept(document: &Document) -> bool {
+    let key = format!("{}\0{}", document.tenant().map(|t| format!("{t:?}")).unwrap_or_default(), document.id());
+    let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+    typed.get(&key).is_some_and(|(source, _)| source.is(document.as_array()))
 }
 
 /// The values of a list as documents' typed views.
@@ -762,6 +826,21 @@ pub fn query_value(value: Option<&Value>) -> utopia_query::Value {
 /// The `$sequence` of a document as text.
 pub fn sequence_text(document: &Document) -> String {
     document.sequence().map(to_text).unwrap_or_default()
+}
+
+/// `$document->getAttribute($key) === $text`: a string equal to `text`.
+pub fn is_text(document: &Document, key: &str, text: &str) -> bool {
+    matches!(document.get(key), Some(Value::Str(value)) if value.as_bytes() == text.as_bytes())
+}
+
+/// `Query::equal('resourceInternalId', [$resource->getSequence()])`, as PHP casts it.
+pub fn resource_internal_id(resource: &Document) -> utopia_database::Query {
+    utopia_database::Query::equal("resourceInternalId", [sequence_text(resource)])
+}
+
+/// A query value as text (`(string)`).
+pub fn query_text(value: &utopia_query::Value) -> String {
+    to_text(&utopia_database::value::from_query(value))
 }
 
 impl User {
@@ -966,6 +1045,47 @@ mod tests {
         assert_eq!(changed.sessions.count(), 4);
         assert_eq!(typed.sessions.count(), 3);
         assert_eq!(user.nested("sessions").len(), 3, "the user read is unchanged");
+    }
+
+    /// A user read from a copy only it holds is typed and not kept; one the cache keeps is kept,
+    /// unless it has more than `TYPED_USER_SESSIONS` sessions.
+    #[test]
+    fn a_typed_user_is_kept_only_for_a_shared_copy_with_few_sessions() {
+        let user = |id: &str, sessions: usize| {
+            let session = |n: usize| {
+                let mut d = Document::default();
+                d.put("$id", Value::from(format!("s{n}").as_str()));
+                Value::from(d)
+            };
+            let mut d = Document::default();
+            d.put("$id", Value::from(id));
+            d.put("name", Value::from("Ada"));
+            d.put("sessions", utopia_database::value::list((0..sessions).map(session)));
+            d
+        };
+        let alone = user("typed-alone", 1);
+        assert_eq!(typed_user(&alone).name.as_deref(), Some("Ada"));
+        assert!(!typed_user_kept(&alone), "a copy nothing shares is not kept");
+
+        let kept = user("typed-kept", TYPED_USER_SESSIONS);
+        let cached = kept.clone();
+        let typed = typed_user(&kept);
+        assert!(typed_user_kept(&cached), "the cache's copy");
+        let again = typed_user(&cached);
+        assert_eq!((again.id.as_str(), again.sessions.count()), ("typed-kept", TYPED_USER_SESSIONS));
+        assert_eq!(again.name, typed.name);
+
+        let many = user("typed-many", TYPED_USER_SESSIONS + 1);
+        let many_cached = many.clone();
+        assert_eq!(typed_user(&many).sessions.count(), TYPED_USER_SESSIONS + 1);
+        assert!(!typed_user_kept(&many_cached), "more sessions than the cap are typed every time");
+
+        drop((kept, cached, again, many, many_cached));
+        let next = user("typed-next", 1);
+        let _shared = next.clone();
+        typed_user(&next);
+        let typed = TYPED.lock().unwrap();
+        assert!(!typed.contains("\0typed-kept"), "a copy the cache let go is not kept");
     }
 
     #[test]

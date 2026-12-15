@@ -110,6 +110,7 @@ impl Job {
             return None;
         }
         let db = self.state.databases.project(&self.project, Databases::unchecked()).ok()?;
+        Databases::scope(&db, &self.scope);
         Some(format!(
             "{}-cache-{}:{}:{}:project:{}:functions:events",
             db.cache_name(),
@@ -126,6 +127,7 @@ impl Job {
     async fn function_events(&self) -> Vec<String> {
         let Some(key) = self.function_events_key().await else { return Vec::new() };
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return Vec::new() };
+        Databases::scope(&db, &self.scope);
         // `v2` held a PHP array; `v3` is a native `Vec<String>`.
         const FIELD: &str = "rust:functions:events:v3";
         if let Ok(Some(cached)) = self.state.cache.load_native::<Vec<String>>(&key, 3600, FIELD).await {

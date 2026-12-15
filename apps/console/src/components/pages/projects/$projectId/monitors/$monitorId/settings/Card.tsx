@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useRef, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -129,12 +129,19 @@ export function useMonitorDraft(
       : null
 
   // Starts from the saved monitor, and again whenever it is saved.
+  const initialized = useRef<typeof monitor>(undefined)
   useEffect(() => {
+    const previous = initialized.current
+    initialized.current = monitor
     if (!monitor) return
+    if (
+      previous?.$id === monitor.$id &&
+      previous.$updatedAt === monitor.$updatedAt
+    )
+      return
     if (probeMonitor) setProbe(probeFormFromMonitor(probeMonitor))
     else setForm(ruleFormFromMonitor(monitor))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [monitor?.$updatedAt, monitor?.$id])
+  }, [monitor, probeMonitor])
 
   const changes = useMemo(() => {
     if (!monitor) return {}

@@ -106,7 +106,10 @@ final class Probe
 
     public function isMissingRoute(array $response): bool
     {
-        return $this->status($response) === 404 && $this->type($response) === 'general_route_not_found';
+        $body = $response['body'] ?? null;
+        $html = \is_string($body) && \str_contains($body, 'general_route_not_found');
+
+        return $this->status($response) === 404 && ($html || $this->type($response) === 'general_route_not_found');
     }
 
     /**

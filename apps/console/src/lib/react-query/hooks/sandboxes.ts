@@ -16,7 +16,6 @@ import { sdk } from '@/lib/appwrite/sdk'
 import type {
   Sandbox,
   SandboxFileList,
-  SandboxImage,
   SandboxList,
   SandboxPortList,
   SandboxStatus,
@@ -274,7 +273,6 @@ export function useCreateSandbox(projectId: string | null | undefined) {
   return useMutation({
     mutationFn: (params: {
       sandboxId: string
-      image: SandboxImage
       specification?: string
       idleTimeout?: number
       variables?: Record<string, string>

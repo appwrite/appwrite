@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useTheme } from 'next-themes'
 import { useEffect, useRef } from 'react'
 import {
@@ -27,57 +28,86 @@ export function Init5Storm({
   const stormRef = useRef<InitStorm | null>(null)
   const { resolvedTheme } = useTheme()
   const isDark = dark || isDarkChrome(resolvedTheme)
+  const initialPalette = useEventCallback((surface: HTMLElement) =>
+    readPalette(surface, isDark),
+  )
 
   useEffect(() => {
     const canvas = canvasRef.current
     const surface = canvas?.parentElement
     if (!canvas || !surface) return
-    const reducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches
-    const storm = createInitStorm(canvas, {
-      palette: readPalette(surface, isDark),
-      reducedMotion,
-      edges,
-    })
-    if (!storm) return
-    stormRef.current = storm
 
-    const layout = () => {
-      const box = canvas.getBoundingClientRect()
-      storm.resize(box.width, box.height)
+    let disposed = false
+    let cleanup: (() => void) | null = null
+    let idleId: number | undefined
+
+    // Defer WebGL storm compilation and palette reads until after initial paint
+    // so the decorative banner canvas never blocks hydration or forces reflow.
+    const startStorm = () => {
+      if (disposed || !canvas.isConnected) return
+      const reducedMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+      ).matches
+      const storm = createInitStorm(canvas, {
+        palette: initialPalette(surface),
+        reducedMotion,
+        edges,
+      })
+      if (!storm) return
+      stormRef.current = storm
+
+      const resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0]
+        if (!entry) return
+        storm.resize(entry.contentRect.width, entry.contentRect.height)
+      })
+      resizeObserver.observe(canvas)
+      const visibility = new IntersectionObserver(([entry]) =>
+        storm.setActive(Boolean(entry?.isIntersecting)),
+      )
+      visibility.observe(canvas)
+
+      cleanup = () => {
+        resizeObserver.disconnect()
+        visibility.disconnect()
+        storm.dispose()
+        stormRef.current = null
+        // Free the context once the canvas has left the page, so storms that come
+        // and go never pile up live contexts. A development remount keeps the
+        // same canvas, and its context, attached.
+        queueMicrotask(() => {
+          if (canvas.isConnected) return
+          canvas
+            .getContext('webgl')
+            ?.getExtension('WEBGL_lose_context')
+            ?.loseContext()
+        })
+      }
     }
-    layout()
-    const resizeObserver = new ResizeObserver(layout)
-    resizeObserver.observe(canvas)
-    const visibility = new IntersectionObserver(([entry]) =>
-      storm.setActive(Boolean(entry?.isIntersecting)),
-    )
-    visibility.observe(canvas)
+
+    const timeoutId = window.setTimeout(() => {
+      if ('requestIdleCallback' in window) {
+        idleId = window.requestIdleCallback(startStorm, { timeout: 1500 })
+      } else {
+        startStorm()
+      }
+    }, 300)
 
     return () => {
-      resizeObserver.disconnect()
-      visibility.disconnect()
-      storm.dispose()
-      stormRef.current = null
-      // Free the context once the canvas has left the page, so storms that come
-      // and go never pile up live contexts. A development remount keeps the
-      // same canvas, and its context, attached.
-      queueMicrotask(() => {
-        if (canvas.isConnected) return
-        canvas
-          .getContext('webgl')
-          ?.getExtension('WEBGL_lose_context')
-          ?.loseContext()
-      })
+      disposed = true
+      window.clearTimeout(timeoutId)
+      if (idleId !== undefined && 'cancelIdleCallback' in window) {
+        window.cancelIdleCallback(idleId)
+      }
+      cleanup?.()
     }
     // The storm is built once per edge layout; theme changes repaint it below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edges])
+  }, [edges, initialPalette])
 
   useEffect(() => {
+    const storm = stormRef.current
     const surface = canvasRef.current?.parentElement
-    if (surface) stormRef.current?.setPalette(readPalette(surface, isDark))
+    if (storm && surface) storm.setPalette(readPalette(surface, isDark))
   }, [isDark, resolvedTheme])
 
   return (
