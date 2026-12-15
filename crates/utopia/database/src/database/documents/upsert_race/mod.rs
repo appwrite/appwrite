@@ -25,6 +25,7 @@
 //! `tests/unit/Documents/Interleaving/{Interleaves,Peer,Read,SQLite}.php`.
 
 mod harness;
+mod relationships;
 mod writes;
 
 use std::sync::atomic::{AtomicBool, Ordering};
