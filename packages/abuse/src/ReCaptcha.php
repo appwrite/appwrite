@@ -27,7 +27,7 @@ final readonly class ReCaptcha
      *
      * @throws ClientExceptionInterface
      */
-    public function verify(string $response, string $ip, float $score = 0.5): bool
+    public function verify(string $response, string $ip, float $score = 0.5, string $hostname = ''): bool
     {
         $request = new Factory()->form(Method::POST, self::URL, [
             'secret' => $this->secret,
