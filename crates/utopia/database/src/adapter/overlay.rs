@@ -980,7 +980,7 @@ impl Upserts for Overlay {
                     row.put(attribute, total);
                     row.put(document::UPDATED_AT, document.get_or(document::UPDATED_AT, &Value::Null).clone());
                 }
-                // The conflict update leaves these columns as they are.
+                // A stored document keeps its id, sequence and creation date.
                 for key in [document::ID, document::SEQUENCE, document::CREATED_AT] {
                     row.put(key, stored.get_or(key, &Value::Null).clone());
                 }
