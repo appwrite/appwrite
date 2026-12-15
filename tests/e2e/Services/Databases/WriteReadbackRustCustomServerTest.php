@@ -140,6 +140,8 @@ final class WriteReadbackRustCustomServerTest extends Scope
         }
         $this->compare($a, $b, $secrets, $initial);
 
+        $this->checkUnpaddedSecret($a, $b, $write, $secrets['r10']);
+
         $before = [$this->raw($a), $this->raw($b)];
         foreach ([
             ['label' => '123456789'],
@@ -169,6 +171,35 @@ final class WriteReadbackRustCustomServerTest extends Scope
             $write('PATCH', "/$id", ['data' => ['secret' => $secrets[$id]], 'permissions' => []], 200);
         }
         $this->compare($a, $b, $secrets, []);
+    }
+
+    private function checkUnpaddedSecret(string $a, string $b, callable $write, string $expected): void
+    {
+        $sql = $this->writer();
+        foreach ([$a, $b] as $table) {
+            $value = $sql->query("SELECT secret FROM $table WHERE _uid = 'r10'")->fetchColumn();
+            $box = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+            $this->assertStringEndsWith('=', $box['data']);
+            $box['data'] = rtrim($box['data'], '=');
+            $unpadded = json_encode($box, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $update = $sql->prepare("UPDATE $table SET secret = ? WHERE _uid = 'r10'");
+            $update->execute([$unpadded]);
+            $stored = $sql->query("SELECT secret FROM $table WHERE _uid = 'r10'")->fetchColumn();
+            $this->assertSame($unpadded, $stored);
+            $matches = $expected === $this->plaintext($stored);
+            $this->assertTrue($matches, "$table/r10 unpadded fixture");
+        }
+
+        // PHP can re-encrypt with a fresh IV and padding. Compare authenticated
+        // plaintext even when the PATCH response cannot decode the old value.
+        $write('PATCH', '/r10', ['data' => ['label' => 'changed']], 200);
+        $db = $this->writer();
+        foreach ([$a, $b] as $table) {
+            $row = $db->query("SELECT label, secret FROM $table WHERE _uid = 'r10'")->fetch();
+            $this->assertSame('changed', $row['label']);
+            $matches = $expected === $this->plaintext($row['secret']);
+            $this->assertTrue($matches, "$table/r10 plaintext changed");
+        }
     }
 
     private function checkCorruption(string $a, string $b, array $secrets, array $changed): void
