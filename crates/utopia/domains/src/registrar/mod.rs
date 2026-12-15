@@ -367,3 +367,65 @@ pub trait Registrar: Send + Sync {
     /// Cancel pending orders where supported.
     async fn cancel_purchase(&self) -> Result<bool>;
 }
+
+mod namecom;
+pub use namecom::NameCom;
+
+use std::time::Duration;
+use utopia_client::{Adapter, Bytes, HyperAdapter, Request, Response};
+
+struct Http {
+    endpoint: String,
+    client: Arc<dyn Adapter>,
+    timeout: Duration,
+}
+impl Http {
+    fn new(endpoint: &str) -> Self {
+        Self { endpoint: endpoint.into(), client: Arc::new(HyperAdapter::new()), timeout: Duration::from_secs(10) }
+    }
+    fn endpoint(&mut self, endpoint: &str) {
+        let host = endpoint.strip_prefix("http://").or_else(|| endpoint.strip_prefix("https://")).unwrap_or(endpoint);
+        self.endpoint = format!("https://{host}");
+    }
+    async fn send(&self, op: Operation, request: Request<Bytes>) -> Result<Response<Bytes>> {
+        self.client.send(request, Some(self.timeout)).await.map_err(|error| {
+            let reason = match error {
+                utopia_client::Error::Timeout(_) => "Request timed out",
+                _ => "Failed to send request",
+            };
+            op.unclear(0, reason)
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Read,
+    Purchase,
+    Transfer,
+    Renew,
+    Update,
+    Nameservers,
+    Resend,
+}
+impl Operation {
+    fn unclear(self, code: u16, message: &str) -> Error {
+        let operation = match self {
+            Self::Read => return Kind::Domain.error(code, message),
+            Self::Purchase => "purchase",
+            Self::Transfer => "transfer",
+            Self::Renew => "renew",
+            Self::Update => "updateDomain",
+            Self::Nameservers => "updateNameservers",
+            Self::Resend => "resendVerification",
+        };
+        Error::Unconfirmed { operation, code, message: message.into(), order_id: None }
+    }
+    fn missing_order(self) -> Error {
+        let mut error = self.unclear(0, "Missing order ID");
+        if let Error::Unconfirmed { order_id, .. } = &mut error {
+            *order_id = Some(String::new());
+        }
+        error
+    }
+}

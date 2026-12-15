@@ -1142,6 +1142,7 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-circuit-breaker",
+ "utopia-client",
  "utopia-compression",
  "utopia-database",
  "utopia-domains",
@@ -5634,6 +5635,7 @@ dependencies = [
  "time",
  "tokio",
  "utopia-cache",
+ "utopia-client",
  "utopia-php-std",
  "utopia-validators",
 ]

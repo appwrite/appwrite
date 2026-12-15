@@ -18,7 +18,12 @@ final class Adapter implements \Tests\Compat\Adapter, Benchmarks
 
     public function benchmarks(): array
     {
-        return [
+        $cases = json_decode(file_get_contents(__DIR__ . '/fixtures.json'), true, flags: JSON_THROW_ON_ERROR);
+        $benches = [];
+        foreach ($cases as $name => $case) {
+            $benches[$name] = [$name, static fn () => self::replay($name, $case)];
+        }
+        return $benches + [
             'public' => ['Check the host of a public URL', static function () {
                 $validator = new PublicDomain();
                 return self::checked(static fn () => $validator->isValid('https://shop.example.co.uk/path'));
@@ -41,11 +46,56 @@ final class Adapter implements \Tests\Compat\Adapter, Benchmarks
         ];
     }
 
+    private static function replay(string $name, array $case): callable
+    {
+        $client = new Replay($name, $case);
+        $provider = new \Utopia\Domains\Registrar\Adapter\NameCom('user', 'test', client: $client);
+        $domains = array_map(static fn ($i) => "d$i.example.org", range(1, $case['count']));
+        $call = static function () use ($provider, $domains) {
+            try {
+                return $provider->available($domains);
+            } catch (\Exception $e) {
+                return $e->getCode();
+            }
+        };
+        if ($call() !== $case['expected']) {
+            throw new \LogicException("Unexpected result for $name");
+        }
+        $client->check = false;
+        return $call;
+    }
+
     private static function checked(callable $check): callable
     {
         if (!$check()) {
             throw new \RuntimeException('Expected a valid domain');
         }
         return $check;
+    }
+}
+
+final class Replay implements \Psr\Http\Client\ClientInterface
+{
+    private ?\Utopia\Client\Client $client = null;
+    public bool $check = true;
+
+    public function __construct(private string $name, private array $case)
+    {
+        if (str_ends_with($name, '_loopback')) {
+            $this->client = (new \Utopia\Client\Client(new \Utopia\Client\Adapter\Curl\Client()))->withConnectionReuse();
+        }
+    }
+
+    public function sendRequest(\Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\ResponseInterface
+    {
+        $body = (string) $request->getBody();
+        if ($this->check && hash('sha256', $body) !== $this->case['hash']) {
+            throw new \LogicException('Unexpected request bytes');
+        }
+        if ($this->client) {
+            $local = (new \Utopia\Psr7\Request\Factory())->createRequest('POST', "http://127.0.0.1:18996/$this->name");
+            return $this->client->sendRequest($local->withBody($request->getBody()));
+        }
+        return new \Utopia\Psr7\Response($this->case['status'], body: new \Utopia\Psr7\Stream($this->case['reply']));
     }
 }

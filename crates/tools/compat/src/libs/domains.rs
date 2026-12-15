@@ -8,6 +8,11 @@ use crate::adapter::Fault;
 use crate::bench::Bench;
 
 pub const BENCHES: &[(&str, &str)] = &[
+    ("namecom_one", "Name.com build and parse one available name"),
+    ("namecom_full", "Name.com build and parse 50 available names"),
+    ("namecom_mixed", "Name.com build and parse two names, one unavailable"),
+    ("namecom_error", "Name.com build and parse rate limit refusal"),
+    ("namecom_loopback", "Name.com build and parse one lookup over loopback HTTP"),
     ("public", "Check the host of a public URL"),
     ("registrable", "Check a subdomain under a multi-label suffix"),
     ("price_cache", "Read a warm premium price from the memory cache"),
@@ -41,6 +46,82 @@ pub async fn bench(name: &str) -> Result<Bench, Fault> {
                 }
             }))
         }
+        n if n.starts_with("namecom_") => replay(n).await,
         _ => Err(Fault::new(format!("domains: unknown benchmark {name}"))),
     }
+}
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use utopia_client::{
+    Adapter, Bytes, HyperAdapter, Request, Response,
+    adapter::{BoxFuture, ChunkSink, ResponseHook, TransportConfig},
+};
+use utopia_domains::registrar::{Error, NameCom};
+
+#[derive(Clone, Debug)]
+struct Replay {
+    case: Value,
+    check: Arc<AtomicBool>,
+    local: Option<(Arc<HyperAdapter>, utopia_client::Uri)>,
+}
+type Reply = Result<Response<Bytes>, utopia_client::Error>;
+impl Adapter for Replay {
+    fn send(&self, r: Request<Bytes>, timeout: Option<Duration>) -> BoxFuture<'_, Reply> {
+        if self.check.load(Ordering::Relaxed) {
+            assert_eq!(hex::encode(Sha256::digest(r.body())), self.case["hash"]);
+        }
+        if let Some((client, uri)) = &self.local {
+            let request = Request::post(uri.clone()).body(r.into_body()).unwrap();
+            return client.send(request, timeout);
+        }
+        let bytes = Bytes::copy_from_slice(self.case["reply"].as_str().unwrap().as_bytes());
+        let reply = Response::builder().status(self.case["status"].as_u64().unwrap() as u16).body(bytes).unwrap();
+        Box::pin(async move { Ok(reply) })
+    }
+    fn stream<'a, 'b>(
+        &'a self,
+        _: Request<Bytes>,
+        _: Option<Duration>,
+        _: Option<ResponseHook<'b>>,
+        _: ChunkSink<'b>,
+    ) -> BoxFuture<'b, Reply>
+    where
+        'a: 'b,
+    {
+        panic!("unexpected streaming request")
+    }
+    fn with_config(&self, _: TransportConfig) -> Arc<dyn Adapter> {
+        Arc::new(self.clone())
+    }
+}
+
+async fn replay(name: &str) -> Result<Bench, Fault> {
+    let cases: Value = serde_json::from_str(include_str!("../../../../../tests/compat/domains/fixtures.json")).unwrap();
+    let case = &cases[name];
+    let check = Arc::new(AtomicBool::new(true));
+    let local = name
+        .ends_with("_loopback")
+        .then(|| (Arc::new(HyperAdapter::new()), format!("http://127.0.0.1:18996/{name}").parse().unwrap()));
+    let client = Replay { case: case.clone(), check: check.clone(), local };
+    let provider = NameCom::new("user", "test").with_client(client);
+    let names: Vec<_> = (1..=case["count"].as_u64().unwrap()).map(|i| format!("d{i}.example.org")).collect();
+    let actual = match provider.available(&names).await {
+        Ok(results) => Value::Object(results.into_iter().map(|(k, v)| (k, v.into())).collect()),
+        Err(Error::Failed { code, .. }) => code.into(),
+        Err(e) => return Err(Fault::new(e.to_string())),
+    };
+    assert_eq!(actual, case["expected"], "{name}");
+    check.store(false, Ordering::Relaxed);
+    let state = Arc::new((provider, names));
+    Ok(Bench::future(move || {
+        let s = state.clone();
+        async move {
+            let _ = black_box(s.0.available(&s.1).await);
+        }
+    }))
 }

@@ -11,6 +11,7 @@ publish.workspace = true
 [features]
 validators = ["dep:utopia-validators", "dep:serde_json", "php-std/filter"]
 registrar = [
+    "dep:utopia-client", "dep:serde_json",
     "dep:async-trait", "dep:indexmap", "dep:serde", "dep:time", "dep:utopia-cache",
     "php-std/filter", "php-std/hash",
 ]
@@ -20,7 +21,8 @@ async-trait = { workspace = true, optional = true }
 indexmap = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-time = { workspace = true, optional = true }
+time = { workspace = true, features = ["parsing"], optional = true }
+utopia-client = { workspace = true, optional = true }
 utopia-cache = { workspace = true, optional = true }
 utopia-validators = { workspace = true, features = ["object"], optional = true }
 php-std.workspace = true
