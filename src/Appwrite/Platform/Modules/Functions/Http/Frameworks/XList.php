@@ -2,27 +2,16 @@
 
 namespace Appwrite\Platform\Modules\Functions\Http\Frameworks;
 
-use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionFrameworks;
 use Appwrite\Utopia\Response;
-use Utopia\Cache\Adapter\None;
-use Utopia\Cache\Cache;
 use Utopia\Config\Config;
-use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Attribute;
-use Utopia\Database\Collection;
-use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Order as OrderException;
-use Utopia\Database\Exception\Query as QueryException;
-use Utopia\Database\Permission;
-use Utopia\Database\Query;
-use Utopia\Database\Role;
-use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
@@ -72,34 +61,13 @@ class XList extends Base
      */
     public function action(array $queries, bool $includeTotal, Response $response)
     {
-        try {
-            $queries = Query::parseQueries($queries);
-        } catch (QueryException $error) {
-            throw new Exception(Exception::GENERAL_QUERY_INVALID, $error->getMessage());
-        }
+        $list = new StaticList('frameworks', [
+            ...FunctionFrameworks::attributes(),
+            Attribute::string(key: 'entrypoint', size: 2048),
+            Attribute::string(key: 'installCommand', size: 2048),
+        ], $this->frameworks());
 
-        $database = $this->database();
-
-        $cursor = Query::getCursorQueries($queries, false);
-        $cursor = \reset($cursor);
-
-        if ($cursor !== false) {
-            $frameworkId = $cursor->getValue();
-            $cursorDocument = $database->getDocument('frameworks', $frameworkId);
-
-            if ($cursorDocument->isEmpty()) {
-                throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Framework '{$frameworkId}' for the 'cursor' value not found.");
-            }
-
-            $cursor->setValue($cursorDocument);
-        }
-
-        try {
-            $frameworks = $database->find('frameworks', $queries);
-            $total = $includeTotal ? $database->count('frameworks', Query::groupByType($queries)->filters, APP_LIMIT_COUNT) : 0;
-        } catch (OrderException $error) {
-            throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$error->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
-        }
+        ['documents' => $frameworks, 'total' => $total] = $list->find($queries, $includeTotal);
 
         $response->dynamic(new Document([
             'total' => $total,
@@ -108,29 +76,12 @@ class XList extends Base
     }
 
     /**
-     * Frameworks are config, not rows: an in-memory database lets queries filter,
-     * order and page them like any other list.
+     * The configured frameworks, limited to the runtimes this server allows.
+     *
+     * @return list<Document>
      */
-    private function database(): Database
+    private function frameworks(): array
     {
-        $database = new Database(new Memory(), new Cache(new None()));
-        $database
-            ->setAuthorization(new Authorization())
-            ->setDatabase('functions')
-            ->setNamespace('functions');
-        $database->create();
-        // Nobody but this request reaches the database, so anyone may read it.
-        $database->createCollection(Collection::create(
-            id: 'frameworks',
-            attributes: [
-                ...FunctionFrameworks::attributes(),
-                Attribute::string(key: 'entrypoint', size: 2048),
-                Attribute::string(key: 'installCommand', size: 2048),
-            ],
-            permissions: [Permission::read(Role::any())],
-            documentSecurity: false,
-        ));
-
         $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''))));
 
         $frameworks = [];
@@ -156,8 +107,7 @@ class XList extends Base
                 'installCommand' => $framework['installCommand'],
             ]);
         }
-        $database->getAuthorization()->skip(fn () => $database->createDocuments('frameworks', $frameworks));
 
-        return $database;
+        return $frameworks;
     }
 }
