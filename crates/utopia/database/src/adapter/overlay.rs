@@ -1036,6 +1036,19 @@ mod tests {
         assert!(skip.skip(leave(1)).await.unwrap_err().is_a(crate::error::Kind::Limit));
 
         assert_eq!(buffer.writes().len(), 3);
+
+        // An operator of a bulk update is applied to each row's own value.
+        assert_eq!(skip.skip(visits(5, 9)).await.unwrap().get("visits"), Some(&Value::Int(5)));
+        let mut updates = Document::default();
+        updates.put("visits", Value::from(Operator::increment(2, None)));
+        let queries = vec![Query::equal("$id", ["ada", "bob"])];
+        assert_eq!(skip.skip(dry.update_documents("people", updates, queries, 10, None)).await.unwrap(), 2);
+        for (id, visits) in [("ada", 7), ("bob", 2)] {
+            let person = skip.skip(dry.get_document("people", id, vec![], false)).await.unwrap();
+            assert_eq!(person.get("visits"), Some(&Value::Int(visits)), "{id}");
+            let written = buffer.writes().into_iter().rfind(|write| write.id == id).unwrap();
+            assert_eq!(written.document.unwrap().get("visits"), Some(&Value::Int(visits)), "{id}");
+        }
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
     }
