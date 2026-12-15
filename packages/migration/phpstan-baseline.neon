@@ -6991,6 +6991,18 @@ parameters:
 			path: tests/Destinations/AppwriteColumnOverwriteTest.php
 
 		-
+			message: '#^Parameter \#1 \$callback of function array_map expects \(callable\(mixed\)\: mixed\)\|null, Closure\(Throwable\)\: string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Destinations/AppwriteColumnPermissionTest.php
+
+		-
+			message: '#^Parameter \#2 \$values of static method Utopia\\Query\\NativeQuery\:\:equal\(\) expects array\<array\<mixed\>\|bool\|float\|int\|string\|null\>, array\<int, mixed\> given\.$#'
+			identifier: argument.type
+			count: 2
+			path: tests/Destinations/AppwriteColumnPermissionTest.php
+
+		-
 			message: '#^Method Utopia\\Migration\\Tests\\Destinations\\AppwriteDatabaseStatusTest\:\:errorMessages\(\) should return list\<string\> but returns array\<string\>\.$#'
 			identifier: return.type
 			count: 1
