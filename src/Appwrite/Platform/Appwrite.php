@@ -49,6 +49,7 @@ class Appwrite extends Platform
         $this->addModule(new Functions\Module());
         $this->addModule(new GraphQL\Module());
         $this->addModule(new Health\Module());
+        $this->addModule(new Integrity\Module());
         $this->addModule(new Locale\Module());
         $this->addModule(new Messaging\Module());
         $this->addModule(new Mock\Module());
