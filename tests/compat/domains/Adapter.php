@@ -6,7 +6,7 @@ use Tests\Compat\Benchmarks;
 use Utopia\Cache\Adapter\Memory;
 use Utopia\Domains\Cache;
 use Utopia\Domains\Registrar\Adapter\Mock;
-use Utopia\Domains\Validator\ApexDomain;
+use Utopia\Domains\Validator\PublicDomain;
 use Utopia\Domains\Validator\RegistrableDomain;
 
 final class Adapter implements \Tests\Compat\Adapter, Benchmarks
@@ -19,9 +19,9 @@ final class Adapter implements \Tests\Compat\Adapter, Benchmarks
     public function benchmarks(): array
     {
         return [
-            'apex' => ['Check the public apex of a URL', static function () {
-                $validator = new ApexDomain();
-                return self::checked(static fn () => $validator->isValid('https://example.co.uk/path'));
+            'public' => ['Check the host of a public URL', static function () {
+                $validator = new PublicDomain();
+                return self::checked(static fn () => $validator->isValid('https://shop.example.co.uk/path'));
             }],
             'registrable' => ['Check a subdomain under a multi-label suffix', static function () {
                 $validator = new RegistrableDomain();

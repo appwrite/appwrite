@@ -2,22 +2,22 @@
 use std::hint::black_box;
 use std::sync::Arc;
 use utopia_domains::registrar::{Cache, Mock, Registrar, Registration};
-use utopia_domains::validator::{apex_domain, registrable_domain};
+use utopia_domains::validator::{public_domain, registrable_domain};
 
 use crate::adapter::Fault;
 use crate::bench::Bench;
 
 pub const BENCHES: &[(&str, &str)] = &[
-    ("apex", "Check the public apex of a URL"),
+    ("public", "Check the host of a public URL"),
     ("registrable", "Check a subdomain under a multi-label suffix"),
     ("price_cache", "Read a warm premium price from the memory cache"),
 ];
 
 pub async fn bench(name: &str) -> Result<Bench, Fault> {
     match name {
-        "apex" | "registrable" => {
-            let check: fn() -> bool = if name == "apex" {
-                || apex_domain("https://example.co.uk/path", &[])
+        "public" | "registrable" => {
+            let check: fn() -> bool = if name == "public" {
+                || public_domain("https://shop.example.co.uk/path", &[])
             } else {
                 || registrable_domain("shop.example.co.uk")
             };

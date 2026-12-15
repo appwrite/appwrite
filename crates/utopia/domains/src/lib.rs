@@ -14,7 +14,7 @@
 //! `data/data.php` by `data/export.php`) and parsed once, on first use,
 //! unless a list is installed with [`PublicSuffixList::install`].
 //!
-//! Enable `validators` for apex and registrable domain checks, or `registrar`
+//! Enable `validators` for public and registrable domain checks, or `registrar`
 //! for registration operations and an in-memory registrar.
 
 #![warn(missing_docs)]

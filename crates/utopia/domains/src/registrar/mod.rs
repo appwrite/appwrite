@@ -351,7 +351,5 @@ pub trait Registrar: Send + Sync {
     /// Check transfer progress.
     async fn check_transfer_status(&self, domain: &str) -> Result<TransferStatus>;
     /// Cancel pending orders where supported.
-    async fn cancel_purchase(&self) -> Result<bool> {
-        Ok(true)
-    }
+    async fn cancel_purchase(&self) -> Result<bool>;
 }

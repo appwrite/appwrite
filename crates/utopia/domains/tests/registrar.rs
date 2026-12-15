@@ -6,6 +6,7 @@ use utopia_domains::registrar::*;
 async fn registration_lifecycle() {
     let mock = Mock::default();
     let registrar: &dyn Registrar = &mock;
+    assert!(registrar.cancel_purchase().await.unwrap());
     let domain = "example.com";
     let names = [domain.into(), "google.com".into(), domain.into()];
     let available = registrar.available(&names).await.unwrap();

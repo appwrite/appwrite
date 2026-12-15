@@ -108,6 +108,9 @@ fn extend(t: OffsetDateTime, years: u32) -> Result<OffsetDateTime> {
 
 #[async_trait]
 impl Registrar for Mock {
+    async fn cancel_purchase(&self) -> Result<bool> {
+        Ok(true)
+    }
     fn name(&self) -> &'static str {
         "mock"
     }

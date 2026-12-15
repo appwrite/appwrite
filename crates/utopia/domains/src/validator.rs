@@ -14,8 +14,8 @@ pub fn registrable_domain(value: &str) -> bool {
     crate::Domain::new(value).is_ok_and(|domain| domain.is_known() && domain.suffix() != value)
 }
 
-/// PHP ApexDomain accepts URLs and an explicit allowlist of additional public domains.
-pub fn apex_domain(value: &str, allowed: &[&str]) -> bool {
+/// PHP PublicDomain accepts URLs and an explicit allowlist of additional public domains.
+pub fn public_domain(value: &str, allowed: &[&str]) -> bool {
     let host;
     let value = if php_std::filter::validate_url(value.as_bytes(), 0, None).unwrap_or(false) {
         let Some(bytes) = php_std::url::parse_url(value.as_bytes()).and_then(|u| u.host()) else { return false };
@@ -24,17 +24,26 @@ pub fn apex_domain(value: &str, allowed: &[&str]) -> bool {
     } else {
         value
     };
-    crate::Domain::new(value).is_ok_and(|d| (d.is_known() || allowed.contains(&d.get())) && d.apex() == value)
+    crate::Domain::new(value).is_ok_and(|d| d.is_known() || allowed.contains(&d.get()))
 }
 
-#[test]
-fn suffixes_and_urls() {
-    assert!(registrable_domain("app.example.co.uk"));
-    for s in ["com", "github.io", "example.unknown", "EXAMPLE.com", "127.0.0.1", "https://example.com", "-a.com"] {
-        assert!(!registrable_domain(s), "{s}");
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn suffixes_and_urls() {
+        assert!(registrable_domain("app.example.co.uk"));
+        for s in ["com", "github.io", "example.unknown", "EXAMPLE.com", "127.0.0.1", "https://example.com", "-a.com"] {
+            assert!(!registrable_domain(s), "{s}");
+        }
     }
-    assert!(apex_domain("https://example.com/path", &[]));
-    assert!(!apex_domain("app.example.com", &[]));
-    // Allowlisting passes PublicDomain, but the unknown suffix still yields "example.".
-    assert!(!apex_domain("example.internal", &["example.internal"]));
+
+    #[test]
+    fn public_hosts_and_overrides() {
+        assert!(public_domain("https://app.example.com:8443/path", &[]));
+        assert!(public_domain("app.example.com", &[]));
+        assert!(!public_domain("example.internal", &[]));
+        assert!(public_domain("https://EXAMPLE.internal/path", &["example.internal"]));
+        assert!(!public_domain("sub.example.internal", &["example.internal"]));
+    }
 }
