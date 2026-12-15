@@ -552,6 +552,17 @@ final class TransactionStateTest extends TestCase
         $this->assertNull($document->getAttribute('total'), 'the deleted row\'s total is not merged back in');
     }
 
+    public function testJoinedCountAfterAStagedDeleteAndUpsertMatchesTheList(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'delete', 'bob', []);
+        $this->stage($transaction, 'upsert', 'bob', ['name' => 'Robert']);
+
+        $rows = $this->state->listDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers());
+
+        $this->assertSame(\count($rows), $this->state->countDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers()));
+    }
+
     public function testUpsertAfterAStagedCreateKeepsItsOtherAttributes(): void
     {
         $transaction = $this->shop();
