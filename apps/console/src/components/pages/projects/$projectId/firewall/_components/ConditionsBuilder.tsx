@@ -567,9 +567,10 @@ export function ConditionsBuilder({
                 <div className="rounded-xl border border-border bg-background p-2.5">
                   <div className="flex items-start gap-2">
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <ConditionAttributeSelect
                           value={condition.attribute}
+                          triggerClassName="min-w-[8rem]"
                           resourceType={resourceType}
                           disabled={disabled}
                           premiumGeoEnabled={premiumGeoEnabled}
@@ -587,7 +588,7 @@ export function ConditionsBuilder({
                             })
                           }
                         >
-                          <SelectTrigger className="h-9 w-[9.5rem] shrink-0">
+                          <SelectTrigger className="h-9 w-full shrink-0 sm:w-[9.5rem]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
