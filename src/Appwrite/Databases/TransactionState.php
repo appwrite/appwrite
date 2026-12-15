@@ -272,6 +272,8 @@ class TransactionState
             if (!$docState['exists']) {
                 $adjustedCount -= $committedRows[$docId] ?? 0;
             } elseif ($docState['action'] === 'create') {
+                // A create over a row the transaction deleted takes the place of its joined rows.
+                $adjustedCount -= $committedRows[$docId] ?? 0;
                 if ($this->documentMatchesFilters($docState['document'], $filters)) {
                     $adjustedCount++;
                 }
