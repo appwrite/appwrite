@@ -931,7 +931,7 @@ fn delegate<'a>(adapter: &'a Arc<dyn Adapter>, method: &'a str, a: &'a Args) -> 
 
 /// The `find()` options from PHP's parameters (`limit`, `offset`,
 /// `orderAttributes`, `orderTypes`, `cursor`, `cursorDirection`,
-/// `forPermission`).
+/// `forPermission`, `forUpdate`).
 fn find_options(a: &Args) -> R<Find> {
     let order_types = match a.raw("orderTypes") {
         Some(list) => {
@@ -947,6 +947,7 @@ fn find_options(a: &Args) -> R<Find> {
         cursor: a.array("cursor")?,
         cursor_direction: a.enum_::<CursorDirection>("cursorDirection")?.unwrap_or(CursorDirection::After),
         for_permission: a.enum_::<PermissionType>("forPermission")?.unwrap_or(PermissionType::Read),
+        for_update: a.bool_or("forUpdate", false)?,
     })
 }
 
@@ -1137,6 +1138,7 @@ async fn fuzz_find(adapter: &dyn Adapter, a: &Args) -> R<Obj> {
         cursor_direction: CursorDirection::try_from_value(&a.string_or("cursor_direction", "after")?)
             .unwrap_or(CursorDirection::After),
         for_permission: PermissionType::Read,
+        for_update: false,
     };
     ok(adapter.find(&collection_named("fz")?, queries, options).await)
 }

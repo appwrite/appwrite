@@ -60,7 +60,7 @@ pub(crate) struct Seen<'a> {
     pub(crate) name: Option<&'a str>,
     /// The document id the call is given, if any.
     pub(crate) id: Option<&'a str>,
-    /// Whether a `getDocument()` locks the row.
+    /// Whether a `getDocument()` or `find()` locks the rows it reads.
     pub(crate) for_update: bool,
     /// The permission a `find()` reads under.
     pub(crate) for_permission: Option<PermissionType>,
@@ -710,7 +710,11 @@ impl Adapter for Spy {
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         call!(
             self,
-            Seen { for_permission: Some(options.for_permission), ..Seen::of("find").on(collection) },
+            Seen {
+                for_update: options.for_update,
+                for_permission: Some(options.for_permission),
+                ..Seen::of("find").on(collection)
+            },
             self.inner.find(collection, queries, options)
         )
     }

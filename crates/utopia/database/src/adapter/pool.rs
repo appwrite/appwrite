@@ -1353,7 +1353,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
-        let decides_write = options.for_permission != PermissionType::Read;
+        let decides_write = options.for_permission != PermissionType::Read || options.for_update;
         let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }

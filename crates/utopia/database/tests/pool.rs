@@ -15,7 +15,8 @@
 //! `PoolDelegationTest::testQueryBuilderReadsTheRowsOfTheBorrowedAdapter`,
 //! `PoolHostnameTest::testADatabaseOverAPoolNamesThePoolsHostname`,
 //! `PoolAlterLockTest`, `PoolCastingTest`, `ReadWritePoolTest`'s database
-//! and cache tests, `ReadWritePoolMetadataTest`, `ReadWritePoolWriteDecisionTest`).
+//! and cache tests, `ReadWritePoolMetadataTest`, `ReadWritePoolWriteDecisionTest`
+//! but its locking find, ported over probes).
 //! `PoolParityTest` and `ReadWritePoolRoutingTest` scan PHP sources.
 //!
 //! Not matched: a capability question on a pool whose first checkout fails
@@ -1291,6 +1292,35 @@ async fn test_reads_that_decide_a_write_and_reads_after_a_transaction_go_to_the_
         "reads inside and right after a transaction stay on the primary: {:?}",
         read.calls()
     );
+}
+
+/// PHP: `ReadWritePoolWriteDecisionTest::testALockingFindReadsThePrimary`.
+#[utopia_async::test]
+async fn test_a_locking_find_reads_the_primary() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(false);
+    let sessions = collection("sessions");
+    for (probe, expiry) in [(&write, "2099"), (&read, "2025")] {
+        probe.memory().create_collection("sessions", &[], &[]).await.unwrap();
+        let mut session = Array::new();
+        session.set(ArrayKey::from("$id"), Value::Str(Str::from("session")));
+        session.set(ArrayKey::from("expiry"), Value::Str(Str::from(expiry)));
+        probe.memory().create_document(&sessions, Document::new(session).unwrap()).await.unwrap();
+    }
+    write.clear_calls();
+    read.clear_calls();
+
+    let options = Find { for_update: true, ..Find::default() };
+    let documents = pool.authorization().skip(pool.find(&sessions, vec![], options)).await.unwrap();
+
+    assert_eq!(documents.len(), 1, "The locking find should return the session");
+    assert_eq!(
+        documents[0].get("expiry").map(utopia_database::value::to_text).as_deref(),
+        Some("2099"),
+        "The locking find was routed to a replica that has not seen the renewal"
+    );
+    assert_eq!(write.calls(), ["find"]);
+    assert!(read.calls().is_empty(), "a locking find never reaches the replica: {:?}", read.calls());
 }
 
 #[utopia_async::test]

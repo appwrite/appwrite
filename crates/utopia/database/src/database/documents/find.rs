@@ -410,6 +410,7 @@ impl Database {
                             cursor: cursor.clone(),
                             cursor_direction,
                             for_permission,
+                            for_update: false,
                         };
                         let results = if self.replays_reads() {
                             let find = || {

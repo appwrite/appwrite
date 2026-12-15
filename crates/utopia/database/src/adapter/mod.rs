@@ -385,6 +385,9 @@ pub struct Find {
     pub cursor_direction: CursorDirection,
     /// The permission the rows are read under (`$forPermission`).
     pub for_permission: PermissionType,
+    /// Whether to lock the rows found until the transaction ends
+    /// (`$forUpdate`).
+    pub for_update: bool,
 }
 
 impl Default for Find {
@@ -397,6 +400,7 @@ impl Default for Find {
             cursor: Array::new(),
             cursor_direction: CursorDirection::After,
             for_permission: PermissionType::Read,
+            for_update: false,
         }
     }
 }

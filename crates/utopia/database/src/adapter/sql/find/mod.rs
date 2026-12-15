@@ -306,8 +306,16 @@ impl Sql {
             }
         }
 
-        let Find { limit, offset, mut order_attributes, order_types, mut cursor, cursor_direction, for_permission } =
-            options;
+        let Find {
+            limit,
+            offset,
+            mut order_attributes,
+            order_types,
+            mut cursor,
+            cursor_direction,
+            for_permission,
+            for_update: _,
+        } = options;
         let name = self.filter(collection.id());
         let authorization = self.authorization();
         let authorize = authorization.status();
