@@ -19,6 +19,8 @@ pub enum Unported {
     Join,
     /// A write of several documents at once (`documents` or `rows`).
     Bulk,
+    /// An adapter without upserts, including the shadow overlay.
+    UpsertAdapter,
     /// A list of a project with as many lists in flight in this process as its database's pool
     /// lends one project.
     ProjectLists,
@@ -27,11 +29,12 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 6] = [
+pub const ALL: [Unported; 7] = [
     Unported::Transaction,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
+    Unported::UpsertAdapter,
     Unported::ProjectLists,
     Unported::PoolWait,
 ];
@@ -43,6 +46,7 @@ impl Reason for Unported {
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
             Unported::Bulk => "bulk",
+            Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
             Unported::PoolWait => "poolWait",
         }
@@ -53,6 +57,7 @@ impl Reason for Unported {
             Unported::Transaction => "Reading within a transaction is not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
+            Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
@@ -85,6 +90,9 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["transaction", "dedicatedDatabase", "join", "bulk", "projectLists", "poolWait"]);
+        assert_eq!(
+            names,
+            ["transaction", "dedicatedDatabase", "join", "bulk", "upsertAdapter", "projectLists", "poolWait"]
+        );
     }
 }

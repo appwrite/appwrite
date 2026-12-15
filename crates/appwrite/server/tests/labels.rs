@@ -26,9 +26,23 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("POST", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
     ("PATCH", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
     ("DELETE", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    ("PUT", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    (
+        "PATCH",
+        "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+        "sdk.namespace",
+    ),
+    (
+        "PATCH",
+        "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+        "sdk.namespace",
+    ),
     ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
     ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
     ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment", "sdk.namespace"),
+    ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement", "sdk.namespace"),
     // The preview loads and writes its own response cache, which reads the storage device tier
     // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
     // `cache` labels stay off so those hooks do not run on it too.

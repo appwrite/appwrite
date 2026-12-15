@@ -1,6 +1,6 @@
 //! The single document writes as their callers see them: `POST .../documents`,
-//! `PATCH .../documents/:documentId` and `DELETE .../documents/:documentId`, and their TablesDB
-//! names (`Modules/Databases/Http/Databases/Collections/Documents/{Create,Update,Delete}.php`,
+//! single PUT, PATCH (including numeric changes) and DELETE, and their TablesDB
+//! names (`Modules/Databases/Http/Databases/Collections/Documents/*.php`,
 //! which `TablesDB/Tables/Rows/*.php` extend). Each case mirrors one of PHP's E2E cases
 //! (`tests/e2e/Services/Databases`).
 
@@ -298,7 +298,7 @@ async fn rows_are_created_and_updated() {
 /// `testOneToManyRelationship`: a nested related document is created with its parent, metered
 /// as two writes, and gets a generated ID.
 #[utopia_async::test]
-async fn a_nested_related_document_is_created_with_its_parent() {
+async fn nested_creates_and_upserts_commit_with_the_parent() {
     let stack = stack("nested-create").await;
     let created = keyed(
         &stack,
@@ -327,6 +327,20 @@ async fn a_nested_related_document_is_created_with_its_parent() {
             "Relationship value must be an object, document ID string, or associative array"
         )
     );
+    let target = "/v1/databases/legacy/collections/posts/documents/p8";
+    let saved =
+        keyed(&stack, "PUT", target, json!({"data": {"title": "Nested", "author": {"$id": "a8", "name": "Grace"}}}))
+            .await;
+    assert_eq!(saved.status, 200, "{}", saved.raw);
+    let author =
+        stack.get("/v1/databases/legacy/collections/authors/documents/a8", &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(author.body["name"], "Grace", "{}", author.raw);
+    let failed =
+        keyed(&stack, "PUT", target, json!({"data": {"title": 5, "author": {"$id": "a9", "name": "Rollback"}}})).await;
+    assert_eq!(failed.kind(), "document_invalid_structure", "{}", failed.raw);
+    let absent =
+        stack.get("/v1/databases/legacy/collections/authors/documents/a9", &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(absent.kind(), "document_not_found", "{}", absent.raw);
     remove_databases("nested-create");
 }
 
@@ -510,4 +524,81 @@ async fn a_write_nobody_can_read_publishes_no_realtime_message() {
     assert_eq!(published.len(), 1, "{published:?}");
     assert_eq!(published[0]["roles"], json!(["user:u1"]));
     remove_databases("realtime-unread");
+}
+
+#[utopia_async::test]
+async fn upsert_defaults_inherits_and_checks_only_supplied_permissions() {
+    let stack = stack("upsert-permissions").await;
+    support::grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
+    let target = format!("{NOTES}/n9");
+    let created = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"new"}})).await;
+    assert_eq!(created.status, 200, "{}", created.raw);
+    assert_eq!(
+        created.body["$permissions"],
+        json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"])
+    );
+    assert_eq!(created.body["$collectionId"], "notes");
+    let denied = call(&stack, "PUT", &target, &[BOB], json!({"data": {"text": "refused"}})).await;
+    assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
+    let grants = json!(["read(\"user:u2\")", "update(\"user:u1\")"]);
+    let granted = keyed(&stack, "PUT", &target, json!({"permissions":grants})).await;
+    assert_eq!(granted.status, 200, "{}", granted.raw);
+    let inherited = call(&stack, "PUT", &target, &[ADA], json!({"data":{"text":"changed"}})).await;
+    assert_eq!(inherited.status, 200, "{}", inherited.raw);
+    assert_eq!(inherited.body["$permissions"], grants);
+    let refused = call(&stack, "PUT", &target, &[ADA], json!({"permissions":grants})).await;
+    assert_eq!(refused.kind(), "user_unauthorized", "{}", refused.raw);
+    let row = format!("{PEOPLE}/r2");
+    for name in ["Ada", "Grace", "Grace"] {
+        let saved = keyed(&stack, "PUT", &row, json!({"data":{"name":name}})).await;
+        assert_eq!(saved.status, 200, "{}", saved.raw);
+        assert_eq!(saved.body["name"], name);
+        assert_eq!(saved.body["$tableId"], "people");
+        assert!(saved.body["$sequence"].is_string());
+    }
+    remove_databases("upsert-permissions");
+}
+
+#[utopia_async::test]
+async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
+    let stack = stack("numeric-changes").await;
+    let document = format!("{BOOKS}/b1");
+    let row = "/v1/tablesdb/legacy/tables/books/rows/b1";
+    let increment = format!("{document}/pages/increment");
+    let decrement = format!("{row}/pages/decrement");
+    let added = keyed(&stack, "PATCH", &increment, json!({})).await;
+    assert_eq!(added.status, 200, "{}", added.raw);
+    assert_eq!(added.body["pages"], 413);
+    assert_eq!(added.body["$collectionId"], "books");
+    let refused = keyed(&stack, "PATCH", &increment, json!({"max":413.9})).await;
+    assert_eq!(
+        refused.error(),
+        (400, "attribute_limit_exceeded", 400, "Attribute \"pages\" has reached the maximum value of 413")
+    );
+    let subtracted = keyed(&stack, "PATCH", &decrement, json!({"value":"1.5"})).await;
+    assert_eq!(subtracted.status, 200, "{}", subtracted.raw);
+    assert_eq!(subtracted.body["pages"], 411);
+    assert_eq!(subtracted.body["$tableId"], "books");
+    let refused = keyed(&stack, "PATCH", &decrement, json!({"min":410.1})).await;
+    assert_eq!(
+        refused.error(),
+        (400, "column_limit_exceeded", 400, "Column \"pages\" has reached the minimum value of 411")
+    );
+    let invalid = keyed(&stack, "PATCH", &format!("{row}/title/increment"), json!({})).await;
+    assert_eq!(invalid.kind(), "attribute_type_invalid", "{}", invalid.raw);
+    let missing = keyed(&stack, "PATCH", &format!("{row}/absent/increment"), json!({})).await;
+    assert_eq!(missing.kind(), "column_not_found", "{}", missing.raw);
+    let bad = keyed(&stack, "PATCH", &decrement, json!({"value":0})).await;
+    assert_eq!(bad.kind(), "general_argument_invalid", "{}", bad.raw);
+    let denied = call(&stack, "PATCH", &increment, &[ADA], json!({})).await;
+    assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
+    let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
+    assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
+    for (method, path) in [("PUT", &document), ("PATCH", &increment), ("PATCH", &decrement)] {
+        let staged = keyed(&stack, method, path, json!({"transactionId":"tx","data":{"pages":0}})).await;
+        assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    }
+    let read = stack.get(&document, &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(read.body["pages"], 411);
+    remove_databases("numeric-changes");
 }
