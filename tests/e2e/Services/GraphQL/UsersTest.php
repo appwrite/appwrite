@@ -159,6 +159,30 @@ final class UsersTest extends Scope
         ], $users['body']['data']['usersList']['users'][0]['targets']);
     }
 
+    public function testNullListArgumentsBehaveLikeOmittedArgumentsInBatch(): void
+    {
+        $users = $this->client->call(Client::METHOD_POST, '/graphql', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            ['query' => '{
+                omitted: usersList { total users { _id } }
+                explicit: usersList(queries: null, search: null, total: null) { total users { _id } }
+            }'],
+            [
+                'query' => 'query ($id: String!) { usersGet(userId: $id) { _id } }',
+                'variables' => ['id' => $this->getUser()['$id']],
+            ],
+        ]);
+
+        $this->assertCount(2, $users['body']);
+        [$lists, $user] = $users['body'];
+        $this->assertArrayNotHasKey('errors', $lists);
+        $this->assertSame($lists['data']['omitted'], $lists['data']['explicit']);
+        $this->assertArrayNotHasKey('errors', $user);
+        $this->assertSame($this->getUser()['$id'], $user['data']['usersGet']['_id']);
+    }
+
     public function testGetUser()
     {
         $projectId = $this->getProject()['$id'];

@@ -4,23 +4,96 @@ declare(strict_types=1);
 
 namespace Tests\Unit\GraphQL;
 
+use Appwrite\GraphQL\Exception as GQLException;
 use Appwrite\GraphQL\Resolvers;
+use Appwrite\GraphQL\RustResolver;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Http\Response as SwooleResponse;
+use Tests\Unit\Execution\CapturingClient;
+use Tests\Unit\Execution\FailingClient;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\Http\Http;
+use Utopia\Psr7\Response as HttpResponse;
+use Utopia\Psr7\Stream;
 
 use function Swoole\Coroutine\run;
 
 final class ResolversTest extends TestCase
 {
     private const float FIELD_SECONDS = 0.05;
+
+    public function testRustFieldForwardsRequestContextAndOnlyQueryArguments(): void
+    {
+        $incoming = new SwooleRequest();
+        $incoming->server = ['remote_addr' => '192.0.2.2'];
+        $incoming->get = ['project' => 'example', 'mode' => 'admin', 'query' => '{ usersList { total } }'];
+        $incoming->cookie = ['session' => 'example'];
+        $incoming->header = [
+            'host' => 'api.example.com',
+            'x-appwrite-key' => 'example',
+            'x-appwrite-response-format' => '1.6.0',
+            'x-forwarded-for' => '192.0.2.1',
+            'connection' => 'keep-alive, X-Hop',
+            'x-hop' => 'remove',
+            'x-appwrite-fallback' => '1',
+            'content-type' => 'application/json',
+            'content-length' => '45',
+            'accept-encoding' => 'gzip',
+        ];
+        $client = new CapturingClient([new HttpResponse(body: new Stream('{"prefs":{},"targets":[]}'))]);
+        $resolver = new RustResolver('http://rust.test/', $client);
+
+        $result = $resolver->resolve((new Request($incoming))->setPayload([]), 'GET', '/v1/users/:userId/targets/:targetId', [
+            'userId' => 'a/b',
+            'targetId' => 'x ?',
+            'queries' => ['a+b', 'second'],
+            'search' => null,
+            'total' => false,
+        ]);
+
+        $sent = $client->requests[0];
+        $this->assertSame('GET', $sent->getMethod());
+        $this->assertSame('/v1/users/a%2Fb/targets/x%20%3F', $sent->getUri()->getPath());
+        $this->assertSame('queries%5B0%5D=a%2Bb&queries%5B1%5D=second&total=0&project=example&mode=admin', $sent->getUri()->getQuery());
+        $this->assertSame('api.example.com', $sent->getHeaderLine('host'));
+        $this->assertSame('example', $sent->getHeaderLine('x-appwrite-key'));
+        $this->assertSame('1.6.0', $sent->getHeaderLine('x-appwrite-response-format'));
+        $this->assertSame('session=example', $sent->getHeaderLine('cookie'));
+        $this->assertSame('192.0.2.1, 192.0.2.2', $sent->getHeaderLine('x-forwarded-for'));
+        $this->assertSame('graphql', $sent->getHeaderLine('x-appwrite-source'));
+        foreach (['connection', 'x-hop', 'content-length', 'content-type', 'accept-encoding', 'x-appwrite-fallback'] as $name) {
+            $this->assertFalse($sent->hasHeader($name), $name);
+        }
+        $this->assertSame('{"prefs":{},"targets":[]}', \json_encode($result));
+    }
+
+    public static function rustErrors(): iterable
+    {
+        foreach ([400, 401, 403, 404, 429] as $status) {
+            yield (string)$status => [$status, \json_encode(['code' => $status, 'message' => 'API error']), $status, 'API error'];
+        }
+        yield 'invalid JSON' => [200, '<html>', 500, 'Failed to resolve GraphQL field.'];
+        yield 'missing message' => [404, '{}', 500, 'Failed to resolve GraphQL field.'];
+        yield 'unavailable' => [null, '', 500, 'Failed to resolve GraphQL field.'];
+    }
+
+    #[DataProvider('rustErrors')]
+    public function testRustFieldErrors(?int $status, string $body, int $code, string $message): void
+    {
+        $client = $status === null ? new FailingClient() : new CapturingClient([new HttpResponse($status, body: new Stream($body))]);
+        $this->expectException(GQLException::class);
+        $this->expectExceptionCode($code);
+        $this->expectExceptionMessage($message);
+
+        (new RustResolver('http://rust.test', $client))->resolve(new Request(new SwooleRequest()), 'GET', '/v1/users', []);
+    }
 
     /**
      * run() leaves every runtime hook enabled and a reactor behind, so it gets a process of its own.
