@@ -54,6 +54,10 @@ enum Stored<'a> {
 }
 
 impl Index {
+    /// The prefix of the key of the index generated for a relationship
+    /// (`RELATIONSHIP_PREFIX`).
+    pub const RELATIONSHIP_PREFIX: &str = "_index_";
+
     /// `Index::key($key, $attributes, $lengths, $orders)`.
     ///
     /// Fails ([`crate::Kind::Index`]) for a random order (`Index orders
@@ -275,6 +279,12 @@ impl Index {
         Index { key: key.into(), ..self.clone() }
     }
 
+    /// A copy with `attributes` (`withAttributes()`).
+    #[must_use]
+    pub fn with_attributes<S: Into<String>>(&self, attributes: impl IntoIterator<Item = S>) -> Self {
+        Index { attributes: strings(attributes), ..self.clone() }
+    }
+
     /// A copy with `lengths` (`withLengths()`).
     ///
     /// Fails ([`crate::Kind::Index`]) for lengths on a fulltext index (`A
@@ -413,7 +423,8 @@ fn stored_key(document: &Document) -> Option<&Value> {
     let id = document.id();
     match document.get(KEY) {
         Some(Value::Str(k))
-            if id.as_bytes() == [b"_", k.as_bytes()].concat().as_slice() && id.starts_with("_index_") =>
+            if id.as_bytes() == [b"_", k.as_bytes()].concat().as_slice()
+                && id.starts_with(Index::RELATIONSHIP_PREFIX) =>
         {
             document.get(document::ID)
         }

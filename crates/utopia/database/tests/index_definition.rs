@@ -1,5 +1,6 @@
 #![cfg(feature = "engine")]
-//! PHP: `tests/unit/Validator/IndexTest.php` (utopia-php/database 8.1.3).
+//! PHP: `tests/unit/Validator/IndexTest.php` (utopia-php/database 8.1.3,
+//! and the relationship and stored-index cases of 10.5.1).
 //!
 //! `testStoredIndexOfAnUnknownTypeIsReadLeniently` also checks
 //! `Validator\Queries\Indexed`, which is not ported yet: only its
@@ -10,8 +11,10 @@ mod common;
 use common::{P, assert_error, doc, dv};
 use utopia_database::adapter::Profile;
 use utopia_database::capability::Capability;
+use utopia_database::database::LENGTH_KEY;
+use utopia_database::relationship::{RelationshipSide, RelationshipType};
 use utopia_database::validator::index_definition::IndexDefinition;
-use utopia_database::{Attribute, Index, Kind};
+use utopia_database::{Attribute, Index, Kind, Relationship};
 use utopia_query::OrderDirection;
 use utopia_query::schema::IndexType;
 
@@ -424,4 +427,173 @@ fn order_on_an_array_attribute_is_rejected() {
         "{}",
         validator.description()
     );
+}
+
+const SCHEMALESS: [Capability; 3] = [Capability::IndexIdentical, Capability::IndexKey, Capability::IndexUnique];
+
+const JUNCTION: &str = "its value is stored in a junction collection.";
+
+const RELATED: &str = "its value is stored on the related collection.";
+
+const MISSING: &str = "its relationship definition is missing.";
+
+fn defined(capabilities: &[Capability]) -> Vec<Capability> {
+    let mut all = vec![Capability::DefinedAttributes];
+    all.extend_from_slice(capabilities);
+    all
+}
+
+fn relationship_validator(relationship: &Attribute, capabilities: &[Capability]) -> IndexDefinition {
+    IndexDefinition::new(vec![Attribute::string("title", 64), relationship.clone()], vec![], profile(capabilities))
+}
+
+fn relationship_attribute(kind: RelationshipType, side: RelationshipSide, two_way: bool) -> Attribute {
+    let definition = Relationship::new("authors", kind).two_way(two_way).two_way_key("books");
+    let parent = Attribute::relationship("writer", definition, RelationshipSide::Parent).unwrap();
+    if side == RelationshipSide::Parent {
+        return parent;
+    }
+    let inverse = parent.relationship.as_ref().unwrap().inverse("books");
+    Attribute::relationship("books", inverse, RelationshipSide::Child).unwrap()
+}
+
+/// PHP: `testAnIndexOnARelationshipIsAcceptedOnlyWhereItsValueIsStored`.
+#[test]
+fn an_index_on_a_relationship_is_accepted_only_where_its_value_is_stored() {
+    use RelationshipSide::{Child, Parent};
+    use RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
+    let cases = [
+        (OneToOne, Parent, true, None),
+        (OneToOne, Parent, false, None),
+        (OneToOne, Child, true, None),
+        (OneToOne, Child, false, Some(RELATED)),
+        (OneToMany, Parent, true, Some(RELATED)),
+        (OneToMany, Parent, false, Some(RELATED)),
+        (OneToMany, Child, true, None),
+        (OneToMany, Child, false, None),
+        (ManyToOne, Parent, true, None),
+        (ManyToOne, Parent, false, None),
+        (ManyToOne, Child, true, Some(RELATED)),
+        (ManyToOne, Child, false, Some(RELATED)),
+        (ManyToMany, Parent, true, Some(JUNCTION)),
+        (ManyToMany, Parent, false, Some(JUNCTION)),
+        (ManyToMany, Child, true, Some(JUNCTION)),
+        (ManyToMany, Child, false, Some(JUNCTION)),
+    ];
+    for (kind, side, two_way, reason) in cases {
+        let case = format!("{kind:?} {side:?} two way {two_way}");
+        let relationship = relationship_attribute(kind, side, two_way);
+        let indexes = [
+            key("by_relationship", &[&relationship.key]),
+            Index::unique(
+                "by_title_and_relationship",
+                ["title".to_owned(), relationship.key.to_uppercase()],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
+        ];
+        for index in &indexes {
+            let validator = relationship_validator(&relationship, &SCHEMALESS);
+            assert!(
+                valid(&validator, index),
+                "{case}: without defined attributes every relationship index must be accepted: {}",
+                validator.description()
+            );
+
+            let validator = relationship_validator(&relationship, &defined(&SCHEMALESS));
+            let Some(reason) = reason else {
+                assert!(
+                    valid(&validator, index),
+                    "{case}: an index on a side that stores its value must be accepted: {}",
+                    validator.description()
+                );
+                continue;
+            };
+            assert!(!valid(&validator, index), "{case}: an index on a side that stores no value must be refused");
+            assert_eq!(
+                validator.description(),
+                format!("Cannot index relationship \"{}\": {reason}", relationship.key),
+                "{case}"
+            );
+        }
+    }
+}
+
+/// PHP: `testAnIndexOnARelationshipWithoutADefinitionIsRefused`.
+#[test]
+fn an_index_on_a_relationship_without_a_definition_is_refused() {
+    let cases = [
+        ("no relationship", None, Some(RelationshipSide::Parent)),
+        ("no side", Some(Relationship::one_to_many("authors").key("writer").two_way(true).two_way_key("books")), None),
+    ];
+    for (case, definition, side) in cases {
+        let mut relationship =
+            Attribute::relationship("writer", Relationship::many_to_one("authors"), RelationshipSide::Parent).unwrap();
+        relationship.relationship = definition;
+        relationship.side = side;
+        let index = key("by_relationship", &["writer"]);
+
+        let validator = relationship_validator(&relationship, &SCHEMALESS);
+        assert!(
+            valid(&validator, &index),
+            "{case}: without defined attributes an undefined relationship index must be accepted: {}",
+            validator.description()
+        );
+
+        let validator = relationship_validator(&relationship, &defined(&SCHEMALESS));
+        assert!(!valid(&validator, &index), "{case}");
+        assert_eq!(validator.description(), format!("Cannot index relationship \"writer\": {MISSING}"), "{case}");
+    }
+}
+
+/// PHP: `testARelationshipCountsAtItsColumnWidthTowardsTheIndexLength`.
+#[test]
+fn a_relationship_counts_at_its_column_width_towards_the_index_length() {
+    for attributes in [["writer", "title"], ["title", "writer"]] {
+        let relationship = Attribute::relationship(
+            "writer",
+            Relationship::many_to_one("authors").two_way_key("books"),
+            RelationshipSide::Parent,
+        )
+        .unwrap();
+        let index = Index::unique("by_writer_and_title", attributes, vec![], vec![]).unwrap();
+
+        let validator = IndexDefinition::new(
+            vec![Attribute::string("title", 768 - LENGTH_KEY), relationship.clone()],
+            vec![],
+            standard(),
+        );
+        assert!(valid(&validator, &index), "{attributes:?}: {}", validator.description());
+
+        let validator = IndexDefinition::new(
+            vec![Attribute::string("title", 768 - LENGTH_KEY + 1), relationship],
+            vec![],
+            standard(),
+        );
+        assert!(!valid(&validator, &index), "{attributes:?}: a relationship must count at its column width");
+        assert_eq!(validator.description(), "Index length is longer than the maximum: 768", "{attributes:?}");
+    }
+}
+
+/// PHP: `testAStoredIndexSkipsTheIdenticalCheckButNotTheLengthCheck`.
+#[test]
+fn a_stored_index_skips_the_identical_check_but_not_the_length_check() {
+    let twin = key("twin", &["title"]);
+    let validator = IndexDefinition::new(
+        vec![Attribute::string("title", 64), Attribute::string("body", 1000)],
+        vec![twin.clone(), Index::unique("single", ["title"], vec![], vec![]).unwrap()],
+        profile(&[Capability::DefinedAttributes, Capability::IndexKey, Capability::IndexUnique]),
+    );
+
+    assert!(!valid(&validator, &twin));
+    assert_eq!(validator.description(), "There is already an index with the same attributes and orders");
+    assert!(validator.check_stored(&twin).unwrap(), "{}", validator.description());
+
+    assert!(!validator.is_valid(&dv(twin.to_document())).unwrap());
+    assert_eq!(validator.description(), "There is already an index with the same attributes and orders");
+    assert!(validator.is_valid_stored(&dv(twin.to_document())).unwrap(), "{}", validator.description());
+
+    assert!(!validator.check_stored(&key("by_body", &["body"])).unwrap());
+    assert_eq!(validator.description(), "Index length is longer than the maximum: 768");
 }
