@@ -1,0 +1,48 @@
+{
+  "results": [
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Signup"
+      ],
+      "metrics": [
+        2,
+        0,
+        3
+      ]
+    }
+  ],
+  "meta": {},
+  "query": {
+    "site_id": "example.com",
+    "metrics": [
+      "visitors",
+      "pageviews",
+      "events"
+    ],
+    "date_range": [
+      "2024-01-30T00:00:00+00:00",
+      "2024-01-31T23:59:59+00:00"
+    ],
+    "dimensions": [
+      "time:day",
+      "event:name"
+    ],
+    "filters": [],
+    "order_by": [
+      [
+        "time:day",
+        "asc"
+      ],
+      [
+        "visitors",
+        "desc"
+      ]
+    ],
+    "include": {},
+    "pagination": {
+      "limit": 10000,
+      "offset": 0
+    }
+  }
+}

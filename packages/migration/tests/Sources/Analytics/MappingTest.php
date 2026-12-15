@@ -1,0 +1,35 @@
+<?php
+
+namespace Utopia\Migration\Tests\Sources\Analytics;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Utopia\Migration\Resource;
+use Utopia\Migration\Sources\Analytics\Mapping;
+
+final class MappingTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function values(): iterable
+    {
+        yield 'mobile device' => [Resource::TYPE_ANALYTICS_DEVICES, 'Mobile', 'smartphone'];
+        yield 'laptop device' => [Resource::TYPE_ANALYTICS_DEVICES, 'Laptop', 'desktop'];
+        yield 'other device' => [Resource::TYPE_ANALYTICS_DEVICES, 'Tablet', 'tablet'];
+        yield 'direct source' => [Resource::TYPE_ANALYTICS_SOURCES, 'Direct / None', ''];
+        yield 'known source' => [Resource::TYPE_ANALYTICS_SOURCES, 'Google', 'google.com'];
+        yield 'twitter source' => [Resource::TYPE_ANALYTICS_SOURCES, 'Twitter', 't.co'];
+        yield 'x source' => [Resource::TYPE_ANALYTICS_SOURCES, 'X', 't.co'];
+        yield 'unknown source' => [Resource::TYPE_ANALYTICS_SOURCES, 'News.YCombinator.com', 'news.ycombinator.com'];
+        yield 'country' => [Resource::TYPE_ANALYTICS_COUNTRIES, 'EE', 'EE'];
+        yield 'page' => [Resource::TYPE_ANALYTICS_PAGES, '/Blog', '/Blog'];
+        yield 'utm source' => [Resource::TYPE_ANALYTICS_UTM_SOURCES, 'Google', 'Google'];
+    }
+
+    #[DataProvider('values')]
+    public function testMap(string $type, string $value, string $expected): void
+    {
+        $this->assertSame($expected, (new Mapping())->map($type, $value));
+    }
+}

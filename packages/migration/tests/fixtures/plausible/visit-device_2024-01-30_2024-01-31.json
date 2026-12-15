@@ -1,0 +1,82 @@
+{
+  "results": [
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Mobile"
+      ],
+      "metrics": [
+        7,
+        8,
+        15,
+        16,
+        50,
+        20
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Desktop"
+      ],
+      "metrics": [
+        4,
+        5,
+        12,
+        14,
+        40,
+        90
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Laptop"
+      ],
+      "metrics": [
+        1,
+        1,
+        3,
+        3,
+        0,
+        45
+      ]
+    }
+  ],
+  "meta": {},
+  "query": {
+    "site_id": "example.com",
+    "metrics": [
+      "visitors",
+      "visits",
+      "pageviews",
+      "events",
+      "bounce_rate",
+      "visit_duration"
+    ],
+    "date_range": [
+      "2024-01-30T00:00:00+00:00",
+      "2024-01-31T23:59:59+00:00"
+    ],
+    "dimensions": [
+      "time:day",
+      "visit:device"
+    ],
+    "filters": [],
+    "order_by": [
+      [
+        "time:day",
+        "asc"
+      ],
+      [
+        "visitors",
+        "desc"
+      ]
+    ],
+    "include": {},
+    "pagination": {
+      "limit": 10000,
+      "offset": 0
+    }
+  }
+}
