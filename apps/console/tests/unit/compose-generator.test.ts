@@ -21,7 +21,7 @@ const installations = databases.flatMap((database) =>
 
 describe('generateCompose', () => {
   test.each(installations)(
-    'limits orchestrator jobs to the builds volume (%o)',
+    'limits orchestrator jobs to the builds and distribution volumes (%o)',
     (options) => {
       const compose = yaml.load(generateCompose(options)) as Compose
 
@@ -30,9 +30,12 @@ describe('generateCompose', () => {
       )
 
       expect(allowed).toEqual([
-        'ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}',
+        'ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds},${_APP_DISTRIBUTION_VOLUME:-appwrite-distribution}',
       ])
       expect(compose.volumes['appwrite-builds']?.name).toBe('appwrite-builds')
+      expect(compose.volumes['appwrite-distribution']?.name).toBe(
+        'appwrite-distribution',
+      )
     },
   )
 })
