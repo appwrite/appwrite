@@ -322,6 +322,30 @@ trait StagesBase
         $this->assertSame(ACTOR_TYPE_GUEST, $stage['actorType']);
     }
 
+    public function testSkippingACompletedStageKeepsItCompleted(): void
+    {
+        $project = $this->getProject(fresh: true);
+        $projectId = $project['$id'];
+
+        $ping = $this->client->call(Client::METHOD_GET, '/ping', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertSame(200, $ping['headers']['status-code']);
+        $completed = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
+
+        // The skip reads the stage again under the onboarding lock, so it sees the completion.
+        $response = $this->updateStage($projectId, 'app.request', true);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(ONBOARDING_STATUS_COMPLETED, $response['body']['status']);
+        $this->assertSame(ACTOR_TYPE_GUEST, $response['body']['actorType']);
+
+        $stage = $this->getStage($projectId, 'app.request');
+        $this->assertSame(ONBOARDING_STATUS_COMPLETED, $stage['status']);
+        $this->assertSame($completed['at'], $stage['at']);
+    }
+
     public function testCreateProjectKeyFromConsoleCompletesStageOnPathProject(): void
     {
         $projectId = $this->getProject(fresh: true)['$id'];
