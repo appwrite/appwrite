@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Projects\Http\Stages;
 use Appwrite\Auth\Key;
 use Appwrite\Extend\Exception;
 use Appwrite\Locking\Lock;
+use Appwrite\Platform\Modules\Projects\Onboarding;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -12,7 +13,6 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
-use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
@@ -74,59 +74,11 @@ class Update extends Action
 
         $this->assertOnboardingMethod($stageId);
 
-        $row = $this->stageRow($project, $stageId);
-
-        if ($skip && ($row['status'] ?? '') !== ONBOARDING_STATUS_COMPLETED) {
-            // The api shutdown hook completes stages under this lock. Reading the map again
-            // inside it keeps a stage completed meanwhile (such as the app's first request,
-            // `app.request`) from being overwritten by this request's older copy.
-            $row = $lock->withKey(
-                'lock:platform:' . $project->getSequence() . ':onboarding',
-                function () use ($dbForPlatform, $projectId, $stageId, $apiKey, $user, $mode): ?array {
-                    $project = $dbForPlatform->getDocument('projects', $projectId);
-                    $byMethod = $project->getAttribute('onboarding', []);
-                    if (! \is_array($byMethod)) {
-                        $byMethod = [];
-                    }
-
-                    $row = $this->stageRow($project, $stageId);
-                    if (($row['status'] ?? '') === ONBOARDING_STATUS_COMPLETED) {
-                        return $row;
-                    }
-
-                    $byMethod[$stageId] = [
-                        'status' => ONBOARDING_STATUS_SKIPPED,
-                        'at' => DateTime::now(),
-                        'actorType' => $this->resolveActorType($apiKey, $user, $mode),
-                    ];
-
-                    $project = $dbForPlatform->skipFilters(
-                        fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                            'onboarding' => $byMethod,
-                        ])),
-                        APP_PROJECTS_SUBQUERIES
-                    );
-
-                    return $this->stageRow($project, $stageId);
-                },
-                target: 'projects',
-            );
-        }
+        $row = $skip
+            ? (new Onboarding($dbForPlatform, $lock))->skip($project, $stageId, $this->resolveActorType($apiKey, $user, $mode))
+            : Onboarding::row($project, $stageId);
 
         $response->dynamic(new Document($this->formatStageRow($stageId, $row)), Response::MODEL_STAGE);
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
-    private function stageRow(Document $project, string $stageId): ?array
-    {
-        $byMethod = $project->getAttribute('onboarding', []);
-        if (! \is_array($byMethod)) {
-            return null;
-        }
-
-        return \is_array($byMethod[$stageId] ?? null) ? $byMethod[$stageId] : null;
     }
 
     private function assertOnboardingMethod(string $method): void

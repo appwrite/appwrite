@@ -337,7 +337,7 @@ trait StagesBase
 
         // A skip never turns a completed stage back into skipped. The race with a request
         // that completes the stage while the skip waits for the lock is covered by the
-        // unit test Tests\Unit\Platform\Modules\Projects\StageUpdateTest.
+        // unit test Tests\Unit\Platform\Modules\Projects\OnboardingTest.
         $response = $this->updateStage($projectId, 'app.request', true);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame(ONBOARDING_STATUS_COMPLETED, $response['body']['status']);
