@@ -28,6 +28,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Queue\Message;
+use Utopia\Queue\PermanentFailure;
 use Utopia\Span\Span;
 use Utopia\Span\Storage\Memory as SpanMemory;
 use Utopia\Storage\Device;
@@ -154,6 +155,7 @@ final class JobsTest extends TestCase
         yield 'exit then complete' => [[$exit, $complete], 60];
         yield 'complete then exit' => [[$complete, $exit], 60];
         yield 'failed exit then complete' => [[$failed, $complete], 60];
+        yield 'failed output, exit, then complete' => [[[CallbackEvent::Artifact->value, ['jobId' => 'job-1', 'artifactId' => 'output', 'artifactType' => 'upload', 'status' => 'failed', 'error' => ['code' => 'upload_failed', 'message' => 'upload failed']], '2026-01-01T00:00:50.000000000Z'], $exit, $complete], 60];
         yield 'job that never started' => [[[CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => -1, 'image' => 'node', 'durationSeconds' => 0.0, 'error' => ['code' => 'job_failed', 'message' => 'job failed before it could start']], '2026-01-01T00:00:40.000000000Z']], 40];
     }
 
@@ -181,15 +183,19 @@ final class JobsTest extends TestCase
         $deviceForBuilds->method('getType')->willReturn(DeviceType::Local);
 
         foreach ($callbacks as [$callback, $data, $time]) {
-            $this->deliver(
-                message: $this->message($callback, $data, $project, $time),
-                project: $project,
-                dbForProject: $dbForProject,
-                dbForPlatform: $this->database('_console', []),
-                deviceForBuilds: $deviceForBuilds,
-                locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
-                realtime: $this->createStub(Realtime::class),
-            );
+            try {
+                $this->deliver(
+                    message: $this->message($callback, $data, $project, $time),
+                    project: $project,
+                    dbForProject: $dbForProject,
+                    dbForPlatform: $this->database('_console', []),
+                    deviceForBuilds: $deviceForBuilds,
+                    locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+                    realtime: $this->createStub(Realtime::class),
+                );
+            } catch (PermanentFailure) {
+                // A failed artifact is reported once the deployment is updated.
+            }
         }
 
         $this->assertSame($duration, $dbForProject->getDocument('deployments', 'dep-1')->getAttribute('buildDuration'));
