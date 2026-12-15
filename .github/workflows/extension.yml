@@ -110,25 +110,10 @@ jobs:
           STAMP: ${{ steps.version.outputs.stamp }}
         run: |
           docker run --rm -v "$PWD/out/utopia.so:/usr/local/lib/php/utopia.so:ro" \
+            -v "$PWD/crates/extension/tests/smoke.php:/smoke.php:ro" \
             -e STAMP="$STAMP" php:8.5-cli-alpine sh -euc "
               apk add --no-cache $RUNTIME_PACKAGES > /dev/null
-              php -d extension=/usr/local/lib/php/utopia.so -r '
-                extension_loaded(\"utopia\") || exit(\"utopia did not load\n\");
-                \$stamp = getenv(\"STAMP\");
-                if (\$stamp !== \"\" && phpversion(\"utopia\") !== \$stamp) {
-                    exit(\"phpversion(utopia) is \" . phpversion(\"utopia\") . \", expected \$stamp\n\");
-                }
-                \$checks = [
-                    \"domain\" => (new Utopia\Domains\Domain(\"www.example.co.uk\"))->getRegisterable() === \"example.co.uk\",
-                    \"email\" => (new Utopia\Emails\Email(\"someone@example.com\"))->getDomain() === \"example.com\",
-                    \"hash\" => (new ReflectionClass(Utopia\Auth\Hashes\Argon2::class))->isInternal(),
-                    \"validator\" => (new ReflectionClass(Utopia\Validator\Text::class))->isInternal(),
-                ];
-                foreach (\$checks as \$name => \$ok) {
-                    \$ok || exit(\"\$name check failed\n\");
-                }
-                echo \"utopia \", phpversion(\"utopia\"), \" loads on \", PHP_VERSION, \" (\", php_uname(\"m\"), \")\n\";
-              '
+              php -d extension=/usr/local/lib/php/utopia.so /smoke.php
             "
 
       - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
