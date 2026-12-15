@@ -7,13 +7,6 @@ import { canAccessBucketSecuritySettings } from '@/lib/console-rbac-loader'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/storage/$bucketId/settings',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.bucket?.name ?? 'Bucket', 'Storage'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -34,12 +27,20 @@ export const Route = createFileRoute(
       })
     }
 
-    await queryClient.fetchQuery({
+    const bucket = await queryClient.fetchQuery({
       queryKey: ['bucket', 'project', projectId, bucketId],
       queryFn: () => fetchBucket(projectId, bucketId),
       staleTime: 30 * 1000,
     })
+    return { bucket }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.bucket?.name ?? 'Bucket', 'Storage'),
+      },
+    ],
+  }),
   component: BucketSettingsPage,
 })
 

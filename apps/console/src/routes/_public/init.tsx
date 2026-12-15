@@ -35,7 +35,7 @@ export const Route = createFileRoute('/_public/init')({
 
 function InitPage() {
   return (
-    <Suspense fallback={<FullscreenLoader />}>
+    <Suspense fallback={<FullscreenLoader isVisible />}>
       <InitView />
     </Suspense>
   )

@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useTheme } from 'next-themes'
 import { useEffect, useRef } from 'react'
 import {
@@ -27,6 +28,9 @@ export function Init5Storm({
   const stormRef = useRef<InitStorm | null>(null)
   const { resolvedTheme } = useTheme()
   const isDark = dark || isDarkChrome(resolvedTheme)
+  const initialPalette = useEventCallback((surface: HTMLElement) =>
+    readPalette(surface, isDark),
+  )
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -45,7 +49,7 @@ export function Init5Storm({
         '(prefers-reduced-motion: reduce)',
       ).matches
       const storm = createInitStorm(canvas, {
-        palette: readPalette(surface, isDark),
+        palette: initialPalette(surface),
         reducedMotion,
         edges,
       })
@@ -98,8 +102,7 @@ export function Init5Storm({
       cleanup?.()
     }
     // The storm is built once per edge layout; theme changes repaint it below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edges])
+  }, [edges, initialPalette])
 
   useEffect(() => {
     const storm = stormRef.current

@@ -40,7 +40,12 @@ export function GitSilentModeCard({ func }: GitSilentModeCardProps) {
   const [settings, setSettings] = useState(saved)
 
   useEffect(() => {
-    setSettings(saved)
+    setSettings({
+      branch: saved.branch,
+      deployments: saved.deployments,
+      comments: saved.comments,
+      statuses: saved.statuses,
+    })
   }, [
     saved.branch,
     saved.deployments,
