@@ -4,11 +4,14 @@ title: Logs
 description: Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.
 ---
 
-Appwrite Cloud keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. That includes output from `context.log()` and `context.error()`, from `console.log()` or `print()`, from logging libraries, and from uncaught exceptions. These are your function's **runtime logs**. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API.
+Appwrite keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. These are your function's **runtime logs**. They include:
 
-{% info title="Appwrite Cloud only" %}
-Runtime logs are available on Appwrite Cloud. Self-hosted Appwrite instances don't collect them. On a self-hosted instance, use [execution logs](/docs/products/functions/executions).
-{% /info %}
+- Output from `context.log()` and `context.error()`.
+- Output from your language's own print and console functions, such as `console.log()` or `print()`.
+- Output from logging libraries.
+- Uncaught exceptions.
+
+You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API.
 
 # Runtime logs and execution logs {% #execution-logs %}
 
@@ -19,7 +22,6 @@ Appwrite Functions have two kinds of logs. [Execution logs](/docs/products/funct
 | Where to find them | **Executions** tab, inside each execution | **Logs** tab of the function, and the project **Logs** page |
 | What they hold | `context.log()` and `context.error()` output of one execution | Everything the deployment writes to stdout and stderr, across executions |
 | How to read them | One execution at a time | Newest first, with levels, filters, search, and live tail |
-| Self-hosted Appwrite | Yes | No |
 
 Use execution logs to see what happened in one request. Use runtime logs to follow a deployment over time, find the first error after a release, or see output written outside an execution, such as code that runs while your function starts.
 
@@ -131,11 +133,11 @@ The API applies the time range and stream filter. Search and the level filter ap
 
 Above the lines, a chart counts the lines written in each interval of the time range, with stdout and stderr stacked. A spike of stderr lines is usually the first sign of a problem.
 
-Drag across the chart to zoom the list to that window. Reset the zoom from the chart to go back to the full range. The chart's counts can trail the newest lines by about a minute.
+Drag across the chart to zoom the list to that window. Reset the zoom from the chart to go back to the full range. The chart's counts can trail the newest lines by a few minutes.
 
 # Live tail {% #live %}
 
-Turn on **Live** to follow new lines as they arrive. The viewer checks for new lines every 5 seconds and keeps the latest 1,000. It pauses while the browser tab is hidden. Live tail follows the clock, so turning it on clears a window you zoomed into on the chart.
+Turn on **Live** to follow new lines as they arrive. The viewer checks for new lines every 5 seconds and keeps up to 1,000 new lines. It pauses while the browser tab is hidden. Live tail follows the clock, so turning it on clears a window you zoomed into on the chart.
 
 # Line details {% #details %}
 
@@ -161,7 +163,7 @@ Select the download button in the toolbar to save the lines you're viewing, with
 
 # Project Logs page {% #project %}
 
-Your project's **Logs** page, under **Observe** in the project sidebar, lists runtime logs from every function, site, and dedicated database in the project in one place, newest first. Each line names the resource that wrote it, and you can open that resource from the line.
+Your project's **Logs** page, under **Observe** in the project sidebar, lists runtime logs from every function, site, and dedicated database in the project in one place, newest first. Each line names the resource that wrote it. To go to a function, site, or PostgreSQL or MySQL database from one of its lines, right-click the line and open the resource from the menu.
 
 {% only_dark %}
 ![The project Logs page with lines from functions, a site, and a database, and the resource picker open](/images/docs/functions/logs/dark/project-logs.avif)
@@ -170,15 +172,21 @@ Your project's **Logs** page, under **Observe** in the project sidebar, lists ru
 ![The project Logs page with lines from functions, a site, and a database, and the resource picker open](/images/docs/functions/logs/project-logs.avif)
 {% /only_light %}
 
-Use the resource picker to narrow the list to all functions, one function, all sites, one site, or all databases. The same filters, chart, live tail, and download work here.
+Use the resource picker to narrow the list to one kind of resource, such as all functions, or to a single function, site, or database. The same filters, chart, live tail, and download work here.
 
-Dedicated databases log what their engine writes, such as errors, crashes, checkpoints, and failed authentication attempts. They appear on the project **Logs** page only. Databases on the shared pool don't write logs of their own. Learn more in [PostgreSQL monitoring](/docs/products/databases/postgresql/monitoring#logs) and [MySQL monitoring](/docs/products/databases/mysql/monitoring#logs).
+Dedicated databases log what their engine writes, such as errors, warnings, and startup and crash recovery messages. They appear on the project **Logs** page only. Databases on the shared pool don't write logs of their own. Learn more in [PostgreSQL monitoring](/docs/products/databases/postgresql/monitoring#logs) and [MySQL monitoring](/docs/products/databases/mysql/monitoring#logs).
 
 # Read logs with the API {% #api %}
 
 Read runtime logs from your own code with the `list` and `get` methods of the Logs service. Create an [API key](/docs/partners/project/api-keys) with the `log.read` scope, which the Console lists under **Sites** when you choose scopes.
 
-To list a function's logs, pass `resourceType` as `functions`, the function ID as `resourceId`, and a `deploymentId` query. The example below lists the stderr lines a deployment wrote since a given time, newest first:
+To list a function's logs, pass:
+
+- `resourceType` set to `functions`.
+- The function ID as `resourceId`.
+- A `deploymentId` query for the deployment you want to read.
+
+This example lists the stderr lines a deployment wrote since a given time, newest first:
 
 {% multicode %}
 ```server-nodejs
@@ -480,7 +488,8 @@ curl -G https://<REGION>.cloud.appwrite.io/v1/logs \
 A few rules apply to these requests:
 
 - **Functions and sites** need a `deploymentId` equal query. Databases don't, since they have no deployments.
-- **Filters:** besides `deploymentId`, you can filter on `stream`, `region`, and `timestamp`, order by `timestamp`, and page with `Query.cursorAfter()`.
+- **Filters:** besides `deploymentId`, you can filter on `stream`, `region`, and `timestamp`.
+- **Order and paging:** results come newest first, 25 at a time. Change the order with `Query.orderAsc()` or `Query.orderDesc()`, and page with `Query.limit()` and `Query.cursorAfter()`.
 - **Whole project:** leave out both `resourceType` and `resourceId` to list every resource in the project. You can then filter on `resourceType` and `resourceId` in your queries, and `deploymentId` is optional.
 - **Retention:** results only go back as far as your plan's [retention](#retention). A `timestamp` lower bound older than that returns an error.
 

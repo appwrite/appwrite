@@ -41,7 +41,7 @@ export const functionsProductContent: ProductPageContent = {
     {
       question: 'How do I debug function executions?',
       answer:
-        'Open the Executions tab in the Console to review status, trigger, method, path, and duration for each run. Execution details include logs, errors, and headers. Request and response bodies are not logged by default for privacy. Use log() and error() in your handler for the output you want to retain. On Appwrite Cloud, the Logs tab shows everything a deployment writes to stdout and stderr across executions, with levels, filters, and live tail.',
+        'Open the Executions tab in the Console to review status, trigger, method, path, and duration for each run. Execution details include logs, errors, and headers. Request and response bodies are not logged by default for privacy. Use log() and error() in your handler for the output you want to retain. The Logs tab shows everything a deployment writes to stdout and stderr across executions, with levels, filters, and live tail.',
       links: [
         { label: 'Executions', href: '/docs/products/functions/executions' },
         { label: 'Runtime logs', href: '/docs/products/functions/logs' },

@@ -198,7 +198,7 @@ For the database lifecycle state (`ready`, `scaling`, `restoring`, and friends),
 
 # Engine logs {% #logs %}
 
-Appwrite Cloud keeps what MySQL writes to its own log, such as errors, crashes, checkpoints, and failed authentication attempts. To read it, open your project's **Logs** page under **Observe** in the project sidebar, then pick the database, or **All databases**, in the resource picker.
+Appwrite keeps what MySQL writes to its error log, such as errors, warnings, and startup, shutdown, and crash recovery messages. To read it, open your project's **Logs** page under **Observe** in the project sidebar, then pick the database, or **All databases**, in the resource picker.
 
 The project **Logs** page lists these lines newest first, next to your functions and sites, with level filters, search, a volume chart, and live tail. See [project Logs page](/docs/products/functions/logs#project) for how the viewer works.
 

@@ -6,14 +6,10 @@ description: Read what your Appwrite Site writes to stdout and stderr, and inspe
 
 Appwrite Sites keep two kinds of logs:
 
-- **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr), such as `console.log()` and `console.error()` output, your framework's server output, and uncaught errors. They are available on Appwrite Cloud, in your site's **Logs** tab.
-- **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. On Appwrite Cloud, they are in your site's **Requests** tab. On self-hosted Appwrite, they are in the **Logs** tab.
+- **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr). That includes `console.log()` and `console.error()` output, your framework's server output, and uncaught errors. They are in your site's **Logs** tab.
+- **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. They are in your site's **Requests** tab.
 
 # Runtime logs {% #runtime-logs %}
-
-{% info title="Appwrite Cloud only" %}
-Runtime logs are available on Appwrite Cloud. Self-hosted Appwrite instances don't collect them.
-{% /info %}
 
 Runtime logs come from your site's server-side code, so they apply to sites that use [SSR hosting](/docs/products/sites/rendering/ssr). A static site has no server-side code of its own to write them.
 
@@ -32,7 +28,7 @@ To read a site's runtime logs:
 
 Lines are listed newest first, and the tab opens on the last hour. Runtime logs for sites work the same way as [runtime logs for functions](/docs/products/functions/logs):
 
-- **Levels:** each line gets a debug, info, warn, or error level, read from JSON or logfmt lines written by common loggers, from words like `ERROR` or `[warn]`, or from uncaught exceptions. See [levels and structured logs](/docs/products/functions/logs#levels).
+- **Levels:** each line gets a debug, info, warn, or error level, read from the line itself. See [levels and structured logs](/docs/products/functions/logs#levels).
 - **Filters:** narrow the list by time range, level, and stream, search the loaded lines, or right-click a line to filter by its level or stream. See [filter and search](/docs/products/functions/logs#filter).
 - **Volume chart:** see how many lines were written over time, with stdout and stderr stacked, and drag across the chart to zoom into a window.
 - **Live tail:** turn on **Live** to check for new lines every 5 seconds.
@@ -54,7 +50,7 @@ To see your site's logs next to your functions and databases, open your project'
 
 # Request logs {% #request-logs %}
 
-Each time a URL path on an Appwrite Site is requested, a request log is created. Each log has a unique ID. On Appwrite Cloud, you can find request logs in your site's **Requests** tab. On self-hosted Appwrite, they are in the **Logs** tab.
+Each time a URL path on an Appwrite Site is requested, a request log is created. Each log has a unique ID. You can find request logs in your site's **Requests** tab.
 
 ## Request log table {% #request-log-table %}
 

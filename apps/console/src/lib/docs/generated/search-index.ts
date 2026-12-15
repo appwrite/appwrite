@@ -4926,7 +4926,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/executions",
     "title": "Execution",
     "description": "Learn how Appwrite handles serverless function executions. More specifically, execution status, details and function logging.",
-    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. On Appwrite Cloud, your function's **Logs** tab also shows everything a deployment writes to stdout and stderr across all of its executions. See runtime logs. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on…",
+    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. Your function's **Logs** tab also shows everything a deployment writes to stdout and stderr across all of its executions. See runtime logs. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on this table. -…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
@@ -4948,7 +4948,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/logs",
     "title": "Logs",
     "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
-    "excerpt": "Appwrite Cloud keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. That includes output from and , from or , from logging libraries, and from uncaught exceptions. These are your function's **runtime logs**. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API. Runtime logs are available on Appwrite Cloud. Self-hosted Appwrite instances don't collect them. On a self-hosted instance, use execution…",
+    "excerpt": "Appwrite keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. These are your function's **runtime logs**. They include: - Output from and . - Output from your language's own print and console functions, such as or . - Output from logging libraries. - Uncaught exceptions. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API. Runtime logs and execution logs Appwrite Functions…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
@@ -5662,7 +5662,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/sites/logs",
     "title": "Logs",
     "description": "Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.",
-    "excerpt": "Appwrite Sites keep two kinds of logs: - **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr), such as and output, your framework's server output, and uncaught errors. They are available on Appwrite Cloud, in your site's **Logs** tab. - **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. On Appwrite Cloud, they are in your site's **Requests** tab. On self-hosted Appwrite, they…",
+    "excerpt": "Appwrite Sites keep two kinds of logs: - **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr). That includes and output, your framework's server output, and uncaught errors. They are in your site's **Logs** tab. - **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. They are in your site's **Requests** tab. Runtime logs Runtime logs come from your site's server-side code, so…",
     "breadcrumbs": [
       "Sites",
       "Concepts",

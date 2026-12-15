@@ -1456,7 +1456,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Magic URL login",
     "description": "Add magic URL to your authentication in Appwrite. Explore the convenience of passwordless login and email-based authentication using magic links.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/auth/message-templates",
@@ -3175,7 +3175,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Logs",
     "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/functions/quick-start",
