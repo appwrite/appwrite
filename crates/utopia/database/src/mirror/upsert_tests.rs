@@ -250,3 +250,44 @@ fn a_batch_the_source_left_unchanged_before_a_later_batch_failed_repairs_the_des
         assert!(stored(&destination, "refused").await.is_empty(), "The refused batch does not reach it");
     });
 }
+
+/// Records the documents each upsert hands the destination.
+#[derive(Default)]
+struct Handed(std::sync::Mutex<Vec<Document>>);
+
+#[async_trait]
+impl Filter for Handed {
+    async fn before_create_or_update_document(
+        &self,
+        _source: &Database,
+        _destination: &Database,
+        _collection_id: &str,
+        document: Document,
+    ) -> Result<Document> {
+        self.0.lock().unwrap().push(document.clone());
+        Ok(document)
+    }
+}
+
+/// PHP: `upsertInBatches()` hands the mirror the very objects its batch then reads back into, so
+/// the destination is handed each document as the source returns it, not as it was encoded for
+/// the write.
+#[test]
+fn the_destination_is_handed_the_documents_as_the_source_reads_them_back() {
+    block_on(async {
+        let handed = Arc::new(Handed::default());
+        let (mirror, source, _) = mirror(vec![handed.clone()]).await;
+
+        mirror.upsert_documents(COLLECTION, vec![post("first", "renamed", None)], 100, None, None).await.unwrap();
+
+        let written = stored(&source, "first").await;
+        let handed = handed.0.lock().unwrap().clone();
+        assert_eq!(handed.len(), 1);
+        assert_eq!(handed[0].get("title"), Some(&Value::from("renamed")));
+        assert_eq!(
+            handed[0].updated_at(),
+            written.updated_at(),
+            "The destination is handed the update date as the source reads it back"
+        );
+    });
+}

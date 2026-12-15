@@ -48,4 +48,4 @@ mod upsert;
 #[cfg(all(test, feature = "sqlite"))]
 mod upsert_race;
 
-pub(crate) use upsert::Given;
+pub(crate) use upsert::{Given, Working};

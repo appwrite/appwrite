@@ -32,10 +32,44 @@ use crate::value::{Ext, Str, Value, to_text};
 const CREATE_RETRIES: usize = 2;
 
 /// Handed, as each batch of [`Database::upsert_in_batches`] is written, how
-/// many of the documents given the batches written so far hold, and each of
-/// the batch's documents as written, or the stored one it left unchanged, by
-/// its position among the documents given.
-pub(crate) type OnBatch<'a> = &'a mut (dyn FnMut(usize, &[(usize, Document)]) + Send);
+/// many of the documents given the batches written so far hold, and the
+/// batch's [`Working`] documents.
+pub(crate) type OnBatch<'a> = &'a mut (dyn FnMut(usize, &Working) + Send);
+
+/// A batch's documents as written, or the stored ones it left unchanged, by
+/// position among the documents given. Whoever keeps a clone reads them as
+/// the batch goes on to read them back, as PHP's batch hands out the very
+/// objects it then reads back into.
+#[derive(Clone)]
+pub(crate) struct Working(Arc<Mutex<Vec<(usize, Document)>>>);
+
+impl Working {
+    fn new(documents: Vec<(usize, Document)>) -> Working {
+        Working(Arc::new(Mutex::new(documents)))
+    }
+
+    /// The documents as they stand, by position among the documents given.
+    pub(crate) fn documents(&self) -> Vec<(usize, Document)> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<(usize, Document)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sets each changed document to the document the batch holds for it.
+    fn hold(&self, changes: &[(usize, Change)], batch: &[Document]) {
+        if batch.len() != changes.len() {
+            return;
+        }
+        let mut working = self.lock();
+        for ((position, _), document) in changes.iter().zip(batch) {
+            if let Ok(at) = working.binary_search_by_key(position, |(held, _)| *held) {
+                working[at].1 = document.clone();
+            }
+        }
+    }
+}
 
 /// Handed each stored document an upserted document leaves unchanged.
 type OnSkip<'a> = &'a mut (dyn FnMut(&Document) + Send);
@@ -202,8 +236,8 @@ impl Database {
     /// hold, in the order given, and what the batch wrote of each of its
     /// documents, or the stored one it left unchanged, by its position among
     /// those given: what the documents given hold once the write commits
-    /// (`upsertInBatches()`). It is handed the batch again once its documents
-    /// are read back as the write returns them.
+    /// (`upsertInBatches()`). The [`Working`] documents it is handed go on to
+    /// hold them as the write reads them back.
     pub(crate) async fn upsert_in_batches(
         &self,
         collection: &str,
@@ -316,11 +350,12 @@ impl Database {
         let mut resolved: HashSet<String> = HashSet::new();
         let mut count = 0;
         for input in input.chunks(batch_size as usize) {
-            let BatchWrite { changes, has_operators, batch, identities, skipped, mut working } =
+            let BatchWrite { changes, has_operators, batch, identities, skipped, working } =
                 self.upsert_batch(&upsert, input, &resolved).await?;
             resolved.extend(identities);
             count += input.len();
-            hold(&mut working, &changes, &batch);
+            let working = Working::new(working);
+            working.hold(&changes, &batch);
 
             if let Some(on_batch) = on_batch.as_deref_mut() {
                 on_batch(count, &working);
@@ -333,7 +368,7 @@ impl Database {
             }
 
             if changes.is_empty() {
-                self.return_written(given, working);
+                self.return_written(given, working.documents());
                 continue;
             }
 
@@ -373,7 +408,7 @@ impl Database {
 
             let refetched = has_operators && on_next.is_some();
             if refetched {
-                hold(&mut working, &changes, &batch);
+                working.hold(&changes, &batch);
                 batch = self.refetch_documents(&collection, batch, Vec::new()).await?;
             }
 
@@ -386,14 +421,11 @@ impl Database {
                 batch = decoded;
             }
             if !refetched {
-                hold(&mut working, &changes, &batch);
-            }
-            if let Some(on_batch) = on_batch.as_deref_mut() {
-                on_batch(count, &working);
+                working.hold(&changes, &batch);
             }
 
             let batch = self.decorate_documents(Event::DocumentsUpsert, &collection, batch).await?;
-            self.return_written(given, working);
+            self.return_written(given, working.documents());
 
             for (document, (_, change)) in batch.into_iter().zip(&changes) {
                 let mut old = change.old.clone();
@@ -959,19 +991,6 @@ fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'
                 && !upsert.attributes.iter().any(|declared| declared.key == key)
                 && !updates.iter().any(|(k, _)| *k == key)
         })
-}
-
-/// Sets each changed document of `working` to the document the batch holds
-/// for it, as PHP's batch holds the very objects it was given.
-fn hold(working: &mut [(usize, Document)], changes: &[(usize, Change)], batch: &[Document]) {
-    if batch.len() != changes.len() {
-        return;
-    }
-    for ((position, _), document) in changes.iter().zip(batch) {
-        if let Ok(at) = working.binary_search_by_key(position, |(p, _)| *p) {
-            working[at].1 = document.clone();
-        }
-    }
 }
 
 /// Adds `id` to the batch of `tenant`, keyed by the tenant's text (empty

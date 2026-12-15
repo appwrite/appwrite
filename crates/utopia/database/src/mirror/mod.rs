@@ -70,7 +70,7 @@ use async_trait::async_trait;
 
 use crate::attribute::{self, Attribute, Patch};
 use crate::collection::{self, Collection};
-use crate::database::{Callback, Database, Given, LENGTH_KEY, METADATA};
+use crate::database::{Callback, Database, Given, LENGTH_KEY, METADATA, Working};
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
 use crate::event::{Domain, Event};
@@ -1063,17 +1063,21 @@ impl Parts {
 
         let keys: Vec<HashSet<ArrayKey>> = documents.iter().map(given_keys).collect();
         let mut written = documents.clone();
+        let mut batches: Vec<Working> = Vec::new();
         let mut committed = 0;
-        let mut track = |count: usize, batch: &[(usize, Document)]| {
+        let mut track = |count: usize, batch: &Working| {
             committed = count;
-            for (position, document) in batch {
-                if let Some(slot) = written.get_mut(*position) {
-                    *slot = document.clone();
-                }
-            }
+            batches.push(batch.clone());
         };
         let result =
             self.source.upsert_in_batches(collection, documents, batch_size, on_next, increase, Some(&mut track)).await;
+        for batch in &batches {
+            for (position, document) in batch.documents() {
+                if let Some(slot) = written.get_mut(position) {
+                    *slot = document;
+                }
+            }
+        }
 
         match result {
             Ok(modified) => {
