@@ -141,7 +141,8 @@ async fn a_create_without_data_or_id_is_refused() {
     remove_databases("create-missing");
 }
 
-/// What is not ported yet goes to PHP: several documents at once, and a transaction's writes.
+/// What is not ported yet goes to PHP: several documents at once, and a staged write
+/// of a collection with relationships.
 #[utopia_async::test]
 async fn bulk_and_staged_writes_are_left_to_php() {
     let stack = stack("create-bulk").await;
@@ -150,8 +151,8 @@ async fn bulk_and_staged_writes_are_left_to_php() {
     assert_eq!(bulk.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
     let rows = keyed(&stack, "POST", PEOPLE, json!({"rows": [{"$id": "r8", "name": "Ada"}]})).await;
     assert_eq!(rows.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
-    let staged =
-        keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"data": {"title": "Dune"}, "transactionId": "t1"})).await;
+    let post = "/v1/databases/legacy/collections/posts/documents/p1";
+    let staged = keyed(&stack, "PATCH", post, json!({"data": {"title": "Hi"}, "transactionId": "t1"})).await;
     assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
     remove_databases("create-bulk");
 }

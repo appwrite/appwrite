@@ -187,6 +187,12 @@ impl OpenTelemetry {
         }
     }
 
+    /// Makes this the process's meter provider, so libraries that record into the global one
+    /// export here too. Instruments a library made earlier stay where they were.
+    pub fn install(&self) {
+        opentelemetry::global::set_meter_provider(self.inner.provider.clone());
+    }
+
     /// Exports what is left and stops the reader. Returns whether the export succeeded.
     pub fn shutdown(&self) -> bool {
         self.inner.provider.shutdown().is_ok()

@@ -2223,8 +2223,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   "We couldn't fetch usage data from the server. Check your connection and try again.":
     'לא הצלחנו לטעון נתוני שימוש מהשרת. בדקו את החיבור ונסו שוב.',
   'Restore to a point in time': 'שחזור לנקודת זמן',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'בחרו רגע בתוך חלון השחזור. מסד הנתונים היעד אינו זמין בזמן השחזור, וכל מה שאחרי הרגע הזה נמחק.',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'בחרו רגע בתוך חלון השחזור. מסד הנתונים אינו זמין בזמן השחזור, וכל מה שאחרי הרגע הזה נמחק.',
   'Recovery window': 'חלון שחזור',
   'Earliest': 'המוקדם ביותר',
   'Latest': 'המאוחר ביותר',

@@ -97,6 +97,8 @@ impl Connections {
 pub struct Databases {
     pools: HashMap<String, Connections>,
     cache: Arc<Cache>,
+    /// Same backend and namespace, with a refill grace window for dedicated compute only.
+    pub(crate) dedicated_cache: Option<Arc<Cache>>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
@@ -145,6 +147,7 @@ impl Databases {
         Self {
             pools,
             cache,
+            dedicated_cache: None,
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
             shared_tables,
@@ -472,6 +475,11 @@ impl Databases {
         database.set_shared_tables(false).set_tenant(Value::Null);
         database.set_namespace("");
         database.set_cache_name(cache_name);
+        if self.guard.is_none()
+            && let Some(cache) = &self.dedicated_cache
+        {
+            database.set_cache(cache.clone());
+        }
         database.set_replay_reads(true);
         let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
@@ -1030,14 +1038,9 @@ mod tests {
             use utopia_database::adapter::sql::{Engine, Sql};
             // No statement timeout: SQLite has none.
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-            let databases = Databases::new(
-                HashMap::new(),
-                cache,
-                "_console",
-                filters::FILTERS_PHP,
-                Vec::new(),
-                std::time::Duration::ZERO,
-            );
+            let mut databases = databases_with(cache.clone(), "_console", std::time::Duration::ZERO).await;
+            let dedicated = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            databases.dedicated_cache = Some(dedicated.clone());
             let host = "db-0123456789ab.fra.example.net";
             let config = utopia_database::adapter::sql::driver::Config::memory().hostname(host);
             let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, config).await.unwrap());
@@ -1049,6 +1052,16 @@ mod tests {
             let db = databases
                 .dedicated(adapter, Engine::MySql, "default", &cache_name, &project, Databases::unchecked())
                 .unwrap();
+            assert!(Arc::ptr_eq(&db.cache(), &dedicated));
+            // A project with its own namespace on a shared server still uses the ordinary cache.
+            for shared in [false, true] {
+                if shared {
+                    databases.shared_tables.push(project.database.clone());
+                }
+                let tenant = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+                assert_eq!(tenant.shared_tables(), shared);
+                assert!(Arc::ptr_eq(&tenant.cache(), &cache));
+            }
             assert_eq!(db.namespace(), "");
             assert!(!db.shared_tables());
             assert!(db.replays_reads(), "a dedicated database replays a read that lost its connection");

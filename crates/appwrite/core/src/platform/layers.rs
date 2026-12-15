@@ -653,6 +653,23 @@ mod tests {
     }
 
     #[utopia_async::test]
+    async fn a_late_header_cannot_forward_a_committed_request() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = fallback(&endpoint, &telemetry).unwrap();
+        let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
+        let mut response = Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "{}");
+        response.extensions_mut().insert(crate::fallback::Committed);
+        response.add_header(crate::fallback::HEADER, "extension");
+
+        let answer = fallback.forward(&request, response, Instant::now()).await;
+        assert_eq!(answer.status_code(), 500);
+        assert!(!answer.has_header(crate::fallback::HEADER));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(outcomes(&telemetry).is_empty());
+    }
+
+    #[utopia_async::test]
     async fn php_serves_a_declined_request_of_any_method() {
         let (endpoint, sent) = php();
         let telemetry = MemoryTelemetry::new();

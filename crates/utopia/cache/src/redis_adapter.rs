@@ -376,6 +376,10 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Adapter for Re
         true
     }
 
+    fn refill_blocked(&self, key: &str) -> impl Future<Output = Result<bool>> + Send {
+        versioned::refill_blocked(self, self.grace_ms, key)
+    }
+
     fn version(&self, key: &str) -> impl Future<Output = Result<String>> + Send {
         versioned::version(self, key)
     }

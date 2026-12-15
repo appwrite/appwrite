@@ -742,6 +742,38 @@ pub async fn collection_of(
     table
 }
 
+/// `projects.php`'s `transactions` and `transactionLogs`, in the project's database.
+pub async fn transaction_collections(db: &Database) {
+    let mut data = Attribute::string("data", 5_000_000);
+    data.filters.push("json".to_owned());
+    for (id, attributes) in [
+        (
+            "transactions",
+            vec![
+                Attribute::string("status", 16),
+                Attribute::integer("operations"),
+                Attribute::datetime("expiresAt"),
+                Attribute::string("type", 32),
+            ],
+        ),
+        (
+            "transactionLogs",
+            vec![
+                Attribute::string("transactionInternalId", 255),
+                Attribute::string("databaseInternalId", 255),
+                Attribute::string("collectionInternalId", 255),
+                Attribute::string("documentId", 255),
+                Attribute::string("action", 32),
+                data,
+            ],
+        ),
+    ] {
+        db.create_collection(Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap())
+            .await
+            .unwrap();
+    }
+}
+
 /// The databases' collections and documents every test reads.
 pub struct Seeded {
     pub platform: Database,
@@ -974,7 +1006,8 @@ pub async fn stack_of(test: &str, size: usize) -> Stack {
     stack_over(pools_of(test, size).await, Arc::new(Memory::new())).await
 }
 
-async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
+/// [`stack`] over `pools` and `cache`.
+pub async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());

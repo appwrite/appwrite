@@ -143,6 +143,8 @@ pub enum Group {
     Projects,
     Storage,
     Teams,
+    /// `transactions`: the databases' transactions.
+    Transactions,
     Users,
 }
 
@@ -895,6 +897,11 @@ impl Platform {
         };
         let fallback = match &state.config.fallback {
             Some(endpoint) if !state.is_shadow() => {
+                if state.config.edition == "cloud" && state.config.telemetry_endpoint.is_some() {
+                    let gauge = state.telemetry.gauge("fallback.retirement", None, None);
+                    gauge.record(self.routes.retired.len(), &[("status", "retired".into())]);
+                    gauge.record(self.routes.retired_unmatched.len(), &[("status", "unknown".into())]);
+                }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
                 Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
             }
