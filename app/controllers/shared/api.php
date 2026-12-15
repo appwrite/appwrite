@@ -34,6 +34,7 @@ use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict as ConflictException;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\PermissionType;
 use Utopia\Database\Query;
@@ -1439,11 +1440,6 @@ Http::shutdown()
             }
         }
 
-        $byMethod = $project->getAttribute('onboarding', []);
-        if (! \is_array($byMethod)) {
-            $byMethod = [];
-        }
-
         $actorType = ($apiKey !== null && $apiKey->getRole() === User::ROLE_KEYS)
             ? match ($apiKey->getType()) {
                 API_KEY_ACCOUNT => ACTOR_TYPE_KEY_ACCOUNT,
@@ -1456,39 +1452,64 @@ Http::shutdown()
             : ACTOR_TYPE_GUEST);
 
         $now = DateTime::now();
-        $dirty = false;
-        foreach (\array_keys($methods) as $method) {
-            $row = $byMethod[$method] ?? null;
-            $status = \is_array($row) ? ($row['status'] ?? null) : null;
-            // Skipped stages still upgrade to completed once the user actually performs the action.
-            if ($status === ONBOARDING_STATUS_COMPLETED) {
-                continue;
+        // The project's stages with this request's ones completed, or null when they already are.
+        $complete = function (Document $project) use ($methods, $now, $actorType): ?array {
+            $byMethod = $project->getAttribute('onboarding', []);
+            if (! \is_array($byMethod)) {
+                $byMethod = [];
             }
-            $byMethod[$method] = [
-                'status' => ONBOARDING_STATUS_COMPLETED,
-                'at' => $now,
-                'actorType' => $actorType,
-            ];
-            $dirty = true;
-        }
 
-        if (! $dirty) {
+            $dirty = false;
+            foreach (\array_keys($methods) as $method) {
+                $row = $byMethod[$method] ?? null;
+                $status = \is_array($row) ? ($row['status'] ?? null) : null;
+                // Skipped stages still upgrade to completed once the user actually performs the action.
+                if ($status === ONBOARDING_STATUS_COMPLETED) {
+                    continue;
+                }
+                $byMethod[$method] = [
+                    'status' => ONBOARDING_STATUS_COMPLETED,
+                    'at' => $now,
+                    'actorType' => $actorType,
+                ];
+                $dirty = true;
+            }
+
+            return $dirty ? $byMethod : null;
+        };
+
+        $byMethod = $complete($project);
+        if ($byMethod === null) {
             return;
         }
 
         try {
-            // last write overwriting the other's stage on multiple request
-            // onboarding is not a native array attribute, it is a string with json filter.
-            // we do not have a query operator for array merge keys
+            // The stages are one JSON attribute, written whole. Write only if the project is unchanged
+            // since it was read, so a skip or another request's stage written meanwhile is kept: on a
+            // conflict, read it again and complete this request's stages there.
             $lock->tryWithKey(
                 'lock:platform:' . $project->getSequence() . ':onboarding',
-                // updateDocument never uses cache, so skip the subqueries.
-                fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                    fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                        'onboarding' => $byMethod,
-                    ])),
-                    APP_PROJECTS_SUBQUERIES
-                )),
+                function () use ($dbForPlatform, $authorization, $project, $byMethod, $complete): void {
+                    for ($attempt = 0; $attempt < 3 && $byMethod !== null; $attempt++) {
+                        try {
+                            // updateDocument never uses cache, so skip the subqueries.
+                            $authorization->skip(fn () => $dbForPlatform->withRequestTimestamp(
+                                new \DateTime($project->getUpdatedAt() ?? 'now'),
+                                fn () => $dbForPlatform->skipFilters(
+                                    fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                                        'onboarding' => $byMethod,
+                                    ])),
+                                    APP_PROJECTS_SUBQUERIES
+                                )
+                            ));
+
+                            return;
+                        } catch (ConflictException) {
+                            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId()));
+                            $byMethod = $complete($project);
+                        }
+                    }
+                },
                 target: 'projects',
             );
         } catch (\Throwable) {
