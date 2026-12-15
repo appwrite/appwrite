@@ -39,7 +39,9 @@
 //!   state as the engines count theirs; no isolation from other
 //!   connections, and no locks.
 //! * `sum` over a collection the buffer holds documents of, schema
-//!   changes, raw statements, relationships and upserts are refused.
+//!   changes, raw statements and relationships are refused.
+//! * Upserts: when the adapter under it has them. A new document is
+//!   created and a stored one updated, by the rules above.
 //! * Tenants: a buffer holds the documents of one tenant. Over shared
 //!   tables it belongs to the tenant of its first read or write, and a
 //!   read or write under another tenant is refused.
@@ -69,6 +71,7 @@ use super::{
     Timeouts, Upserts,
 };
 use crate::attribute::Attribute;
+use crate::change::Change;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
@@ -319,6 +322,13 @@ fn operated(collection: &Collection, stored: &Document, key: &str, operator: &Op
     })
 }
 
+fn sum(a: &Value, b: &Value) -> Value {
+    match (a, b) {
+        (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_add(*b)),
+        _ => Value::Float(number(a).unwrap_or(0.0) + number(b).unwrap_or(0.0)),
+    }
+}
+
 fn same_sequence(a: &Value, b: &Value) -> bool {
     crate::value::to_text(a) == crate::value::to_text(b)
 }
@@ -476,7 +486,7 @@ impl Adapter for Overlay {
         self.inner.timeouts()
     }
     fn upserts(&self) -> Option<&dyn Upserts> {
-        None
+        self.inner.upserts().is_some().then_some(self as &dyn Upserts)
     }
     fn set_authorization(&self, authorization: Arc<crate::validator::authorization::Authorization>) {
         self.inner.set_authorization(authorization)
@@ -759,11 +769,7 @@ impl Adapter for Overlay {
         if !within(&max, true) || !within(&min, false) {
             return Ok(false);
         }
-        let sum = match (&current, &value) {
-            (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_add(*b)),
-            _ => Value::Float(number(&current).unwrap_or(0.0) + number(&value).unwrap_or(0.0)),
-        };
-        stored.put(attribute, sum);
+        stored.put(attribute, sum(&current, &value));
         stored.put(document::UPDATED_AT, Value::from(updated_at));
         self.buffer.write(Op::Update, collection.id(), id, Some(stored));
         Ok(true)
@@ -934,6 +940,61 @@ fn number(value: &Value) -> Option<f64> {
     }
 }
 
+#[async_trait]
+impl Upserts for Overlay {
+    async fn upsert_document(&self, collection: &Collection, change: Change) -> Result<Document> {
+        let mut documents = self.upsert_documents(collection, vec![change], None).await?;
+        Ok(documents.remove(0))
+    }
+
+    async fn upsert_documents(
+        &self,
+        collection: &Collection,
+        changes: Vec<Change>,
+        increase: Option<&str>,
+    ) -> Result<Vec<Document>> {
+        self.scope()?;
+        let mut upserted = Vec::with_capacity(changes.len());
+        for change in changes {
+            let document = change.new;
+            let stored = self.stored(collection, document.id()).await?;
+            let mut row = document.clone();
+            if stored.is_empty() {
+                // An operator of a new document is applied to its attribute's default.
+                for attribute in collection.attributes()? {
+                    if let Some(operator) = document.get(&attribute.key).and_then(as_operator) {
+                        let mut defaults = Document::default();
+                        defaults.put(attribute.key.as_str(), attribute.default.clone());
+                        row.put(attribute.key.as_str(), operated(collection, &defaults, &attribute.key, operator)?);
+                    }
+                }
+                self.insert(collection, row).await?;
+            } else {
+                if let Some(attribute) = increase.filter(|attribute| !attribute.is_empty()) {
+                    // As in SQL, nothing plus a number is nothing.
+                    let total = match (stored.get(attribute), document.get(attribute)) {
+                        (None | Some(Value::Null), _) | (_, None | Some(Value::Null)) => Value::Null,
+                        (Some(held), Some(added)) => sum(held, added),
+                    };
+                    row = Document::default();
+                    row.put(attribute, total);
+                    row.put(document::UPDATED_AT, document.get_or(document::UPDATED_AT, &Value::Null).clone());
+                }
+                // The conflict update leaves these columns as they are.
+                for key in [document::ID, document::SEQUENCE, document::CREATED_AT] {
+                    row.put(key, stored.get_or(key, &Value::Null).clone());
+                }
+                self.update_document(collection, stored.id(), row, false).await?;
+                if document.id() != stored.id() {
+                    self.buffer.alias(collection.id(), document.id(), stored.id());
+                }
+            }
+            upserted.push(document);
+        }
+        Ok(upserted)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use utopia_cache::{Cache, Memory as MemoryCache};
@@ -1048,6 +1109,19 @@ mod tests {
             assert_eq!(person.get("visits"), Some(&Value::Int(visits)), "{id}");
             let written = buffer.writes().into_iter().rfind(|write| write.id == id).unwrap();
             assert_eq!(written.document.unwrap().get("visits"), Some(&Value::Int(visits)), "{id}");
+        }
+
+        // An upsert that increases adds to the stored value, and to nothing gives nothing.
+        let collection = dry.get_collection("people").await.unwrap();
+        let overlay = Overlay::new(live.adapter().clone(), buffer.clone());
+        for (id, visits) in [("ada", Value::Int(10)), ("cy", Value::Null)] {
+            let old = overlay.get_document(&collection, id, vec![], false).await.unwrap();
+            assert!(!old.is_empty(), "{id}");
+            let mut new = old.clone();
+            new.put("visits", Value::Int(3));
+            overlay.upsert_documents(&collection, vec![Change::new(old, new)], Some("visits")).await.unwrap();
+            let person = overlay.get_document(&collection, id, vec![], false).await.unwrap();
+            assert_eq!(person.get("visits").unwrap_or(&Value::Null), &visits, "{id}");
         }
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
