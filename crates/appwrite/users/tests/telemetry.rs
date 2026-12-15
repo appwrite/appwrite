@@ -554,7 +554,7 @@ async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
 async fn a_committed_request_is_never_sent_to_php() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("commits", &*telemetry).await;
-    let php = fake_php();
+    let (php, _) = fake_php();
     let platform =
         platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| config.fallback = Some(php)).await;
     let platform = platform.module(&Commits);
