@@ -1065,7 +1065,7 @@ export const jaProjectMiscTranslations: Record<string, string> = {
   'URL is required': 'URL は必須です',
   'Update webhook': 'Webhook の更新',
   'Use a service account JSON key. In Firebase Console: Project Settings → Service Accounts → Create service account, then add keys and create a new JSON key. Required roles: Firebase Viewer (Database and Storage), Identity Toolkit Viewer (users).': 'サービスアカウント JSON キーを使用してください。Firebase Console で: プロジェクト設定 → サービスアカウント → サービスアカウントを作成し、キーを追加して新しい JSON キーを作成します。必要なロール: Firebase Viewer (Database and Storage)、Identity Toolkit Viewer (users)。',
-  'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature header.': 'X-Appwrite-Webhook-Signature ヘッダーで受信 Webhook ペイロードを検証するために使用されます。',
+  'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature-256 header.': 'X-Appwrite-Webhook-Signature-256 ヘッダーで受信 Webhook ペイロードを検証するために使用されます。',
   'Used to validate incoming webhook payloads.': '受信 Webhook ペイロードを検証するために使用されます。',
   'Users': 'ユーザー',
   'Verification': '検証',

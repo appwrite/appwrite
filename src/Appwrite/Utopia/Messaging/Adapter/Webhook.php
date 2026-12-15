@@ -3,6 +3,7 @@
 namespace Appwrite\Utopia\Messaging\Adapter;
 
 use Appwrite\Utopia\Messaging\Messages\Webhook as WebhookMessage;
+use Appwrite\Webhooks\Signatures;
 use Psr\Http\Client\ClientExceptionInterface;
 use Utopia\Client\Client;
 use Utopia\Messaging\Adapter;
@@ -18,8 +19,9 @@ class Webhook extends Adapter
     protected const TYPE = 'webhook';
     protected const MESSAGE_TYPE = WebhookMessage::class;
 
+    /** Legacy: "sha256=" + hex HMAC of "{timestamp}.{body}". Kept for existing receivers. */
     protected const SIGNATURE_HEADER = 'X-Appwrite-Webhook-Signature';
-    protected const TIMESTAMP_HEADER = 'X-Appwrite-Webhook-Timestamp';
+    protected const TIMESTAMP_HEADER = Signatures::TIMESTAMP_HEADER;
 
     public function __construct(
         private readonly Client $client,
@@ -61,16 +63,23 @@ class Webhook extends Adapter
         $response = new Response($this->getType());
         $body = \json_encode($message->getPayload(), JSON_THROW_ON_ERROR);
         $timestamp = (string) \time();
+        $deliveryId = $message->getDeliveryId() ?? \bin2hex(\random_bytes(16));
 
         $headers = [
             'Content-Type: application/json',
             self::TIMESTAMP_HEADER . ': ' . $timestamp,
+            Signatures::DELIVERY_ID_HEADER . ': ' . $deliveryId,
         ];
 
         $secret = $message->getSigningSecret();
         if ($secret !== null && $secret !== '') {
             $signature = \hash_hmac('sha256', $timestamp . '.' . $body, $secret);
             $headers[] = self::SIGNATURE_HEADER . ': sha256=' . $signature;
+
+            // The same signatures as project webhooks
+            foreach (Signatures::headers($secret, $deliveryId, $timestamp, $body) as $name => $value) {
+                $headers[] = $name . ': ' . $value;
+            }
         }
 
         foreach ($message->getHeaders() as $name => $value) {

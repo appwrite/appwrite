@@ -12,6 +12,7 @@ class Webhook implements Message
      * @param array<int, string> $urls
      * @param array<string, mixed> $payload
      * @param array<string, string> $headers
+     * @param string|null $deliveryId Identifies this delivery, the same on every retry; one is generated when null
      */
     public function __construct(
         protected array $urls,
@@ -19,6 +20,7 @@ class Webhook implements Message
         protected ?string $signingSecret = null,
         protected array $headers = [],
         protected int $timeout = 30,
+        protected ?string $deliveryId = null,
     ) {
     }
 
@@ -51,6 +53,11 @@ class Webhook implements Message
     public function getSigningSecret(): ?string
     {
         return $this->signingSecret;
+    }
+
+    public function getDeliveryId(): ?string
+    {
+        return $this->deliveryId;
     }
 
     /**
