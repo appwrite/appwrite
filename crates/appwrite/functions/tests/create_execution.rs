@@ -127,6 +127,8 @@ async fn immediate_only() {
         assert_eq!(reply["effects"]["queues"], json!([]));
     }
     for (kind, suffix, body) in [
+        ("application/json", "", r#"{"async":1.0}"#),
+        ("application/json", "", r#"{"async":1e0}"#),
         ("application/json", "", r#"{"async":true,"scheduledAt":"#),
         ("application/json", "?async=false", r#"{"async":true}"#),
         ("application/json", "?scheduledAt=x", r#"{"async":true}"#),

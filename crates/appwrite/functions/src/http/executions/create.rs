@@ -45,6 +45,7 @@ fn before_auth(context: &mut Context) -> Result<()> {
     let params = request.payload_params();
     let immediate = match params.get("async") {
         Some(Value::Bool(true)) => true,
+        // PHP validates with Boolean(true) before strval. JSON floats fail validation.
         Some(Value::Number(n)) => n.as_i64() == Some(1),
         Some(Value::String(s)) => matches!(s.as_str(), "true" | "1"),
         _ => false,

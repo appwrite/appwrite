@@ -29,6 +29,17 @@ use Utopia\Http\Adapter\Swoole\Request;
 
 final class AsyncExecutionContractTest extends TestCase
 {
+    public function testAsyncValidatorDistinguishesIntegerOneFromFloats(): void
+    {
+        $param = (new Create())->getParams()['async'];
+        $this->assertFalse($param['skipValidation']);
+        foreach (['1', '1.0', '1e0'] as $raw) {
+            $value = \json_decode($raw, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame('1', \strval($value));
+            $this->assertSame($raw === '1', $param['validator']->isValid($value), $raw);
+        }
+    }
+
     public function testImmediateJobAndWaitingSnapshot(): void
     {
         $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
