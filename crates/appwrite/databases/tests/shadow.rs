@@ -295,7 +295,8 @@ async fn a_replayed_create_takes_the_id_php_generated() {
 }
 
 /// A replay's values that JSON cannot hold, such as a geometry's bytes, arrive as base64 and are
-/// read as what they stand for. A text column here, as SQLite has no geometries.
+/// read as what they stand for. Its effects give them the same way. A text column here, as
+/// SQLite has no geometries.
 #[utopia_async::test]
 async fn a_replay_reads_the_values_sent_as_base64() {
     let pools = pools("shadow-base64").await;
@@ -303,6 +304,7 @@ async fn a_replay_reads_the_values_sent_as_base64() {
     let columns = vec![
         column(utopia_database::Attribute::string("text", 128), "string"),
         column(utopia_database::Attribute::string("spot", 128), "string"),
+        column(utopia_database::Attribute::string("raw", 128), "string"),
     ];
     let places = collection_of(&seeded.db, &seeded.legacy, "legacy", "places", &[], false, true, columns).await;
     seeded.db.create_document(&places, document("p1", &[], &[("text", "live".into())])).await.unwrap();
@@ -312,7 +314,7 @@ async fn a_replay_reads_the_values_sent_as_base64() {
     let shadowed =
         platform(&pools, Arc::new(CountingCache::default()), fake_redis(Commands::default()), Some(shadow.clone()))
             .await;
-    let row = serde_json::json!({
+    let mut row = serde_json::json!({
         "$id": "p1",
         "$sequence": "1",
         "$createdAt": "2026-12-01 00:00:00.000",
@@ -320,11 +322,18 @@ async fn a_replay_reads_the_values_sent_as_base64() {
         "$permissions": [],
         "text": "old",
         "spot": "aGVyZQ==",
+        "raw": "aGVyZQ==",
     });
-    for (method, body, status) in [("PATCH", r#"{"data":{"text":"new"}}"#, 200), ("DELETE", "", 204)] {
+    // Last a row with a value the answer cannot hold either: the effects still give what is stored.
+    for (method, body, status, raw) in [
+        ("PATCH", r#"{"data":{"text":"new"}}"#, 200, "aGVyZQ=="),
+        ("DELETE", "", 204, "aGVyZQ=="),
+        ("PATCH", r#"{"data":{"text":"new"}}"#, 500, "eP8="),
+    ] {
+        row["raw"] = raw.into();
         let copy = serde_json::json!({
             "state": {places.as_str(): {"p1": row}},
-            "base64": {places.as_str(): {"p1": ["spot"]}},
+            "base64": {places.as_str(): {"p1": ["spot", "raw"]}},
             "ids": [],
             "contentType": "application/json",
             "body": body,
@@ -345,7 +354,14 @@ async fn a_replay_reads_the_values_sent_as_base64() {
         )
         .await;
         assert_eq!(answer.body["status"], status, "{method}: {}", answer.raw);
-        if method == "PATCH" {
+        let write = &answer.body["effects"]["database"][0];
+        if status == 500 {
+            assert_eq!(write["document"]["spot"], "here", "{}", answer.raw);
+            assert_eq!(write["document"]["raw"], raw, "{}", answer.raw);
+            assert_eq!(write["base64"], serde_json::json!([["raw"]]), "{}", answer.raw);
+        }
+        if status == 200 {
+            assert_eq!(write.get("base64"), None, "{}", answer.raw);
             assert_eq!(answer.body["body"]["text"], "new", "{}", answer.raw);
             assert_eq!(answer.body["body"]["spot"], "here", "{}", answer.raw);
         }

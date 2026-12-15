@@ -23,6 +23,7 @@ final class RegistrationTest extends TestCase
         $this->assertInstanceOf(Notifications::class, $service->getAction('notifications'));
         $this->assertArrayNotHasKey('mails', $service->getActions());
         $this->assertArrayNotHasKey('functions', $service->getActions());
+        $this->assertArrayNotHasKey('screenshots', (new FunctionsWorkers())->getActions());
         $this->assertArrayNotHasKey('webhooks', $service->getActions());
     }
 

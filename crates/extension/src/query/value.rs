@@ -19,7 +19,7 @@ use ext_php_rs::exception::PhpException;
 use ext_php_rs::ffi::{zend_hash_str_find, zend_hash_str_update, zend_wrong_parameters_count_error};
 use ext_php_rs::flags::DataType;
 use ext_php_rs::prelude::*;
-use ext_php_rs::types::{ZendClassObject, ZendHashTable, ZendObject, ZendStr, Zval};
+use ext_php_rs::types::{ClassRef, ZendClassObject, ZendHashTable, ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
 use php_std::json;
 use utopia_query::Method;
@@ -355,15 +355,17 @@ fn message_of(exception: &ZendObject) -> Vec<u8> {
 }
 
 /// The query behind `zval`, or the `Error` PHP raises calling a method on something else.
-fn required(zval: &Zval) -> PhpResult<&ZendClassObject<Query>> {
-    query_of(zval).ok_or_else(|| {
+fn required(zval: &Zval) -> PhpResult<ClassRef<'_, Query>> {
+    let query = query_of(zval).ok_or_else(|| {
         PhpException::new(format!("Call to a member function getMethod() on {}", gettype(zval)), 0, ce::error())
-    })
+    })?;
+    Ok(query.try_borrow()?)
 }
 
 /// The query behind `zval`, or the `TypeError` a `Query`-typed parameter raises.
-fn typed(zval: &Zval) -> PhpResult<&ZendClassObject<Query>> {
-    query_of(zval).ok_or_else(|| type_error("Argument #1 ($q) must be of type Utopia\\Query\\Query"))
+fn typed(zval: &Zval) -> PhpResult<ClassRef<'_, Query>> {
+    let query = query_of(zval).ok_or_else(|| type_error("Argument #1 ($q) must be of type Utopia\\Query\\Query"))?;
+    Ok(query.try_borrow()?)
 }
 
 /// `$query->toArray()`: the class's own when it declares one in PHP, as a subclass such as
@@ -375,7 +377,8 @@ fn array_of(zval: &Zval) -> PhpResult<Zval> {
         thrown()?;
         return array.map_err(PhpException::from);
     }
-    typed(zval)?.array()
+    let query = query_of(zval).ok_or_else(|| type_error("Argument #1 ($q) must be of type Utopia\\Query\\Query"))?;
+    Query::array(query)
 }
 
 /// `$query->shape()`, likewise.
@@ -495,9 +498,8 @@ fn make(scope: &'static ClassEntry, method: Method, attribute: &[u8], values: Zv
     // SAFETY: a class entry's constructor, when set, points at a `zend_function`.
     let native = unsafe { scope.constructor.as_ref() }.is_none_or(|constructor| unsafe { constructor.type_ } == 1);
     if native && scope.instance_of(base()) {
-        // SAFETY: the object is initialized before anything can read it.
-        let mut object = unsafe { ZendClassObject::<Query>::new_uninit(Some(scope)) };
-        object.initialize(Query::new(method, attribute, values, alias));
+        let object = ZendClassObject::<Query>::new_uninit(Some(scope));
+        object.initialize(Query::new(method, attribute, values, alias))?;
         return object.into_zval(false).map_err(PhpException::from);
     }
     let object = construct(scope, &mut [method_case(method)?, string(attribute), values, string(alias)])?;
@@ -530,6 +532,19 @@ fn query_of(zval: &Zval) -> Option<&ZendClassObject<Query>> {
     ZendClassObject::<Query>::from_zend_obj(object)
 }
 
+/// Writes a dynamic or subclass property without requiring `&mut ZendObject`.
+fn write_property(object: &ZendObject, name: &str, mut value: Zval) -> PhpResult<()> {
+    let mut name = ZendStr::new(name, false);
+    // SAFETY: `object` is a live PHP object; its `write_property` handler updates the slot.
+    let written = unsafe {
+        let write = object.handlers.as_ref().and_then(|handlers| handlers.write_property);
+        write.and_then(|write| {
+            write(std::ptr::from_ref(object).cast_mut(), &raw mut *name, &raw mut value, std::ptr::null_mut()).as_ref()
+        })
+    };
+    written.ok_or_else(|| PhpException::from(ext_php_rs::error::Error::InvalidScope)).map(drop)
+}
+
 /// `table[name] = value`, for a name with a NUL in it.
 fn insert(table: &mut ZendHashTable, name: &[u8], mut value: Zval) {
     // SAFETY: the table takes the value, which is then not dropped here.
@@ -540,9 +555,9 @@ fn insert(table: &mut ZendHashTable, name: &[u8], mut value: Zval) {
 /// Creates a `Query`, or a PHP subclass, with its state already in it: `unserialize()` creates the
 /// object without its constructor.
 extern "C" fn create(class: *mut ClassEntry) -> *mut ZendObject {
-    // SAFETY: PHP passes the class it is creating an object of, and the object is initialised below.
-    let mut held = unsafe { ZendClassObject::<Query>::new_uninit(class.as_ref()) };
-    held.initialize(Query::new(Method::Equal, b"", empty(), b""));
+    // SAFETY: PHP passes the class it is creating an object of.
+    let mut held = ZendClassObject::<Query>::new_uninit(unsafe { class.as_ref() });
+    let _ = held.initialize(Query::new(Method::Equal, b"", empty(), b""));
     let object = std::ptr::from_mut(held.get_mut_zend_obj());
     // PHP owns the object from here.
     std::mem::forget(held);
@@ -562,12 +577,18 @@ pub(super) fn prepare() {
 
 /// What a query holds, for the builders to read: its method, attribute, values, alias,
 /// attribute type and whether it is on an array.
-pub(super) type Parts<'a> = (Method, &'a [u8], &'a Zval, &'a [u8], &'a [u8], bool);
+pub(super) struct Parts<'a>(ClassRef<'a, Query>);
+
+impl Parts<'_> {
+    pub(super) fn get(&self) -> (Method, &[u8], &Zval, &[u8], &[u8], bool) {
+        let query = &*self.0;
+        (query.method, &query.attribute, &query.values, &query.alias, &query.attribute_type, query.on_array)
+    }
+}
 
 /// The parts of the query behind `zval`, when it is one.
 pub(super) fn parts(zval: &Zval) -> Option<Parts<'_>> {
-    let query = query_of(zval)?;
-    Some((query.method, &query.attribute, &query.values, &query.alias, &query.attribute_type, query.on_array))
+    query_of(zval)?.try_borrow().ok().map(Parts)
 }
 
 /// `Utopia\Query\NativeQuery`: the state and methods of `Utopia\Query\Query`.
@@ -691,8 +712,11 @@ impl Query {
         shape.push(b':');
         shape.extend_from_slice(&self.attribute);
         if self.logical() {
-            let mut children =
-                self.values().filter_map(query_of).map(|child| child.shaped()).collect::<PhpResult<Vec<_>>>()?;
+            let mut children = self
+                .values()
+                .filter_map(|child| query_of(child)?.try_borrow().ok())
+                .map(|child| child.shaped())
+                .collect::<PhpResult<Vec<_>>>()?;
             children.sort();
             shape.push(b'(');
             shape.extend_from_slice(&children.join(&b'|'));
@@ -741,7 +765,8 @@ impl Query {
             } else {
                 // A subclass with its own `toArray()` is PHP's to encode.
                 let plain = query_of(value).is_some_and(|query| {
-                    !overridden(query.std.get_class_entry(), "toarray") && query.json(out, depth + 1)
+                    !overridden(query.std.get_class_entry(), "toarray")
+                        && query.try_borrow().is_ok_and(|query| query.json(out, depth + 1))
                 });
                 if !plain {
                     return false;
@@ -752,19 +777,24 @@ impl Query {
         true
     }
 
-    /// `toArray()`.
-    fn array(&self) -> PhpResult<Zval> {
+    /// `toArray()`: snapshots the scalar fields and releases the payload borrow before recursing,
+    /// so a nested PHP subclass overriding `toArray()` can mutate this query without a borrow error.
+    fn array(this: &ZendClassObject<Query>) -> PhpResult<Zval> {
         overflowed().map_or(Ok(()), Err)?;
-        let mut array = ZendHashTable::new();
-        array.insert("method", self.method.as_str()).map_err(PhpException::from)?;
-        if !self.attribute.is_empty() && *self.attribute != *b"0" {
-            array.insert("attribute", string(&self.attribute)).map_err(PhpException::from)?;
-        }
-        if !self.alias.is_empty() {
-            array.insert("alias", string(&self.alias)).map_err(PhpException::from)?;
-        }
+        let (mut array, held_values) = {
+            let query = this.try_borrow()?;
+            let mut array = ZendHashTable::new();
+            array.insert("method", query.method.as_str()).map_err(PhpException::from)?;
+            if !query.attribute.is_empty() && *query.attribute != *b"0" {
+                array.insert("attribute", string(&query.attribute)).map_err(PhpException::from)?;
+            }
+            if !query.alias.is_empty() {
+                array.insert("alias", string(&query.alias)).map_err(PhpException::from)?;
+            }
+            (array, query.values.shallow_clone())
+        };
         let mut values = Vec::new();
-        for value in self.values() {
+        for value in held_values.array().into_iter().flat_map(ZendHashTable::values) {
             values.push(if query_of(value).is_some() { array_of(value)? } else { value.shallow_clone() });
         }
         array.insert("values", list(values)?).map_err(PhpException::from)?;
@@ -946,7 +976,7 @@ fn create_join(
     }
     for condition in on {
         match query_of(condition) {
-            Some(condition) => assert_join_condition(condition)?,
+            Some(condition) => assert_join_condition(&*condition.try_borrow()?)?,
             None => return Err(refused("Join ON conditions must be Query objects")),
         }
     }
@@ -962,7 +992,7 @@ fn assert_join_condition(condition: &Query) -> PhpResult<()> {
     }
     for child in condition.values() {
         match query_of(child) {
-            Some(child) => assert_join_condition(child)?,
+            Some(child) => assert_join_condition(&*child.try_borrow()?)?,
             None => return Err(refused("Join ON conditions must be Query objects")),
         }
     }
@@ -1016,12 +1046,14 @@ fn validate(
             continue;
         }
         if method.is_nested() {
-            match late(scope, "validate", &mut [query.values.shallow_clone(), allowed.shallow_clone()]) {
+            let nested = query.values.shallow_clone();
+            drop(query);
+            match late(scope, "validate", &mut [nested.shallow_clone(), allowed.shallow_clone()]) {
                 Some(found) => {
                     errors.extend(found?.array().into_iter().flat_map(ZendHashTable::values).map(Zval::shallow_clone));
                 }
                 None => {
-                    if let Some(nested) = query.values.array() {
+                    if let Some(nested) = nested.array() {
                         validate(scope, nested, allowed, errors)?;
                     }
                 }
@@ -1108,15 +1140,18 @@ impl Query {
     /// order `Query.php` declares them, then the properties a subclass declares.
     pub fn __serialize(self_: &ZendClassObject<Query>) -> PhpResult<ZBox<ZendHashTable>> {
         let mut out = ZendHashTable::new();
-        let fields = [
-            (&b"\0*\0method"[..], self_.case()?),
-            (b"\0*\0attribute", self_.attribute.share().0),
-            (b"\0*\0attributeType", string(&self_.attribute_type)),
-            (b"\0*\0onArray", self_.on_array.into_zval(false).map_err(PhpException::from)?),
-            (b"\0*\0values", self_.values.shallow_clone()),
-            (b"\0*\0alias", self_.alias.share().0),
-            (b"\0*\0aliasDefaulted", self_.alias_defaulted.into_zval(false).map_err(PhpException::from)?),
-        ];
+        let fields = {
+            let query = self_.try_borrow()?;
+            [
+                (&b"\0*\0method"[..], query.case()?),
+                (b"\0*\0attribute", query.attribute.share().0),
+                (b"\0*\0attributeType", string(&query.attribute_type)),
+                (b"\0*\0onArray", query.on_array.into_zval(false).map_err(PhpException::from)?),
+                (b"\0*\0values", query.values.shallow_clone()),
+                (b"\0*\0alias", query.alias.share().0),
+                (b"\0*\0aliasDefaulted", query.alias_defaulted.into_zval(false).map_err(PhpException::from)?),
+            ]
+        };
         for (name, value) in fields {
             insert(&mut out, name, value);
         }
@@ -1134,7 +1169,7 @@ impl Query {
     }
 
     /// `unserialize()`: reads what [`Self::__serialize`], or PHP's own class, wrote.
-    pub fn __unserialize(self_: &mut ZendClassObject<Query>, data: Arr<'_>) -> PhpResult<()> {
+    pub fn __unserialize(self_: &ZendClassObject<Query>, data: Arr<'_>) -> PhpResult<()> {
         for (name, value) in data.table().into_iter().flatten() {
             let ext_php_rs::types::ArrayKey::String(name) = name else { continue };
             // A protected or private property is written as `\0*\0name` or `\0Class\0name`.
@@ -1147,14 +1182,14 @@ impl Query {
                             "Cannot assign a value that is not a Method to property Utopia\\Query\\Query::$method",
                         )
                     })?;
-                    self_.set_method_to(method);
+                    self_.try_borrow_mut()?.set_method_to(method);
                 }
-                b"attribute" => self_.attribute = Shared::held(value).unwrap_or_else(Shared::empty),
-                b"attributeType" => self_.attribute_type = text(),
-                b"onArray" => self_.on_array = value.bool().unwrap_or(false),
-                b"values" if value.is_array() => self_.values = value.shallow_clone(),
-                b"alias" => self_.alias = Shared::held(value).unwrap_or_else(Shared::empty),
-                b"aliasDefaulted" => self_.alias_defaulted = value.bool().unwrap_or(false),
+                b"attribute" => self_.try_borrow_mut()?.attribute = Shared::held(value).unwrap_or_else(Shared::empty),
+                b"attributeType" => self_.try_borrow_mut()?.attribute_type = text(),
+                b"onArray" => self_.try_borrow_mut()?.on_array = value.bool().unwrap_or(false),
+                b"values" if value.is_array() => self_.try_borrow_mut()?.values = value.shallow_clone(),
+                b"alias" => self_.try_borrow_mut()?.alias = Shared::held(value).unwrap_or_else(Shared::empty),
+                b"aliasDefaulted" => self_.try_borrow_mut()?.alias_defaulted = value.bool().unwrap_or(false),
                 // A property a subclass declares is written to its slot, whatever its visibility.
                 _ => {
                     let fields = self_.std.get_properties().map_err(PhpException::from)?;
@@ -1164,7 +1199,7 @@ impl Query {
                         Some(slot) => *slot = value.shallow_clone(),
                         None => {
                             let name = String::from_utf8_lossy(short).into_owned();
-                            self_.std.set_property(&name, value.shallow_clone()).map_err(PhpException::from)?;
+                            write_property(&self_.std, &name, value.shallow_clone())?;
                         }
                     }
                 }
@@ -1218,36 +1253,30 @@ impl Query {
     }
 
     #[php(name = "setMethod")]
-    pub fn set_method<'a>(
-        self_: &'a mut ZendClassObject<Query>,
-        method: &Zval,
-    ) -> PhpResult<&'a mut ZendClassObject<Query>> {
+    pub fn set_method<'a>(self_: &'a ZendClassObject<Query>, method: &Zval) -> PhpResult<&'a ZendClassObject<Query>> {
         let method = method_of(method)?;
-        self_.set_method_to(method);
+        self_.try_borrow_mut()?.set_method_to(method);
         Ok(self_)
     }
 
     #[php(name = "setAttribute")]
     pub fn set_attribute<'a>(
-        self_: &'a mut ZendClassObject<Query>,
+        self_: &'a ZendClassObject<Query>,
         attribute: PhpString<'_>,
-    ) -> &'a mut ZendClassObject<Query> {
-        self_.attribute = Shared::of(attribute.bytes());
-        self_
+    ) -> PhpResult<&'a ZendClassObject<Query>> {
+        self_.try_borrow_mut()?.attribute = Shared::of(attribute.bytes());
+        Ok(self_)
     }
 
     #[php(name = "setValues")]
-    pub fn set_values<'a>(self_: &'a mut ZendClassObject<Query>, values: Arr<'_>) -> &'a mut ZendClassObject<Query> {
-        self_.values = values.held();
-        self_
+    pub fn set_values<'a>(self_: &'a ZendClassObject<Query>, values: Arr<'_>) -> PhpResult<&'a ZendClassObject<Query>> {
+        self_.try_borrow_mut()?.values = values.held();
+        Ok(self_)
     }
 
     #[php(name = "setValue")]
-    pub fn set_value<'a>(
-        self_: &'a mut ZendClassObject<Query>,
-        value: &Zval,
-    ) -> PhpResult<&'a mut ZendClassObject<Query>> {
-        self_.values = list([value.shallow_clone()])?;
+    pub fn set_value<'a>(self_: &'a ZendClassObject<Query>, value: &Zval) -> PhpResult<&'a ZendClassObject<Query>> {
+        self_.try_borrow_mut()?.values = list([value.shallow_clone()])?;
         Ok(self_)
     }
 
@@ -1315,12 +1344,12 @@ impl Query {
     }
 
     #[php(name = "toArray")]
-    pub fn to_array(&self) -> PhpResult<Zval> {
-        self.array()
+    pub fn to_array(self_: &ZendClassObject<Query>) -> PhpResult<Zval> {
+        Query::array(self_)
     }
 
-    pub fn compile(self_: &mut ZendClassObject<Query>, compiler: &Zval) -> PhpResult<Zval> {
-        let method = match self_.method {
+    pub fn compile(self_: &ZendClassObject<Query>, compiler: &Zval) -> PhpResult<Zval> {
+        let method = match self_.try_borrow()?.method {
             Method::OrderAsc | Method::OrderDesc | Method::OrderRandom => "compileOrder",
             Method::Limit => "compileLimit",
             Method::Offset => "compileOffset",
@@ -1356,21 +1385,19 @@ impl Query {
                 "Utopia\\Query\\Query::compile(): Argument #1 ($compiler) must be of type Utopia\\Query\\Compiler",
             ));
         };
-        let mut this = Zval::new();
-        this.set_object(self_.get_mut_zend_obj());
+        let this = self_.into_zval(false).map_err(PhpException::from)?;
         let compiled = compiler.try_call_method(method, vec![&this]);
         thrown()?;
         compiled.map_err(PhpException::from)
     }
 
     #[php(name = "toString")]
-    pub fn to_string(self_: &mut ZendClassObject<Query>) -> PhpResult<Zval> {
+    pub fn to_string(self_: &ZendClassObject<Query>) -> PhpResult<Zval> {
         let mut plain = Vec::with_capacity(128);
-        if !overridden(self_.std.get_class_entry(), "toarray") && self_.json(&mut plain, 0) {
+        if !overridden(self_.std.get_class_entry(), "toarray") && self_.try_borrow()?.json(&mut plain, 0) {
             return Ok(string(&plain));
         }
-        let mut this = Zval::new();
-        this.set_object(self_.get_mut_zend_obj());
+        let this = self_.into_zval(false).map_err(PhpException::from)?;
         match call("json_encode", vec![&array_of(&this)?, &JSON_THROW_ON_ERROR]) {
             Ok(encoded) => Ok(encoded),
             Err(Some(exception)) => Err(invalid([&b"Invalid Json: "[..], &message_of(&exception)].concat())),
@@ -1512,19 +1539,45 @@ impl Query {
         let mut cursor: Option<(Zval, &str)> = None;
 
         for zval in queries.values() {
-            let Some(query) = query_of(zval) else { continue };
-            let first = || query.values.array().and_then(|values| values.get_index(0)).filter(|value| !value.is_null());
-            match query.method {
+            let Some(query) = query_of(zval).and_then(|query| query.try_borrow().ok()) else { continue };
+            let method = query.method;
+            match method {
                 Method::OrderAsc | Method::OrderDesc | Method::OrderRandom => {}
-                Method::Limit => limit = limit.or_else(|| to_integer(first())),
-                Method::Offset => offset = offset.or_else(|| to_integer(first())),
+                Method::Limit => {
+                    let first = query
+                        .values
+                        .array()
+                        .and_then(|values| values.get_index(0))
+                        .filter(|value| !value.is_null())
+                        .map(Zval::shallow_clone);
+                    drop(query);
+                    limit = limit.or_else(|| to_integer(first.as_ref()));
+                }
+                Method::Offset => {
+                    let first = query
+                        .values
+                        .array()
+                        .and_then(|values| values.get_index(0))
+                        .filter(|value| !value.is_null())
+                        .map(Zval::shallow_clone);
+                    drop(query);
+                    offset = offset.or_else(|| to_integer(first.as_ref()));
+                }
                 Method::CursorAfter | Method::CursorBefore => {
                     if cursor.is_none() {
-                        let direction = if query.method == Method::CursorAfter { "After" } else { "Before" };
-                        cursor = Some((first().map_or_else(Zval::new, Zval::shallow_clone), direction));
+                        let first = query
+                            .values
+                            .array()
+                            .and_then(|values| values.get_index(0))
+                            .filter(|value| !value.is_null());
+                        let direction = if method == Method::CursorAfter { "After" } else { "Before" };
+                        cursor = Some((first.map_or_else(Zval::new, Zval::shallow_clone), direction));
                     }
                 }
-                Method::Select => selections.push(clone_object(zval)),
+                Method::Select => {
+                    drop(query);
+                    selections.push(clone_object(zval));
+                }
                 Method::Count
                 | Method::CountDistinct
                 | Method::Sum
@@ -1539,28 +1592,45 @@ impl Query {
                 | Method::VarSamp
                 | Method::BitAnd
                 | Method::BitOr
-                | Method::BitXor => aggregations.push(clone_object(zval)),
+                | Method::BitXor => {
+                    drop(query);
+                    aggregations.push(clone_object(zval));
+                }
                 Method::GroupBy => group_by.extend(query.values().map(Zval::shallow_clone)),
                 Method::GroupByTimeBucket => {
+                    let first =
+                        query.values.array().and_then(|values| values.get_index(0)).filter(|value| !value.is_null());
                     let mut bucket = ZendHashTable::new();
                     bucket.insert("attribute", string(&query.attribute)).map_err(PhpException::from)?;
                     bucket
-                        .insert("interval", first().map_or_else(|| string(b""), Zval::shallow_clone))
+                        .insert("interval", first.map_or_else(|| string(b""), Zval::shallow_clone))
                         .map_err(PhpException::from)?;
                     let mut held = Zval::new();
                     held.set_hashtable(bucket);
                     time_buckets.push(held);
                 }
-                Method::Having => having.push(clone_object(zval)),
+                Method::Having => {
+                    drop(query);
+                    having.push(clone_object(zval));
+                }
                 Method::Distinct => distinct = true,
                 Method::Join
                 | Method::LeftJoin
                 | Method::RightJoin
                 | Method::CrossJoin
                 | Method::FullOuterJoin
-                | Method::NaturalJoin => joins.push(clone_object(zval)),
-                Method::Union | Method::UnionAll => unions.push(clone_object(zval)),
-                _ => filters.push(clone_object(zval)),
+                | Method::NaturalJoin => {
+                    drop(query);
+                    joins.push(clone_object(zval));
+                }
+                Method::Union | Method::UnionAll => {
+                    drop(query);
+                    unions.push(clone_object(zval));
+                }
+                _ => {
+                    drop(query);
+                    filters.push(clone_object(zval));
+                }
             }
         }
 
@@ -2252,20 +2322,19 @@ fn constructed(ex: &mut ExecuteData) -> bool {
     if let Some(case) = case {
         let _ = query.case.set(case);
     }
-    this.initialize(query);
-    true
+    this.initialize(query).is_ok()
 }
 
 /// The object `new` made for the constructor, before it holds a query: what ext-php-rs's own
 /// constructor finds (its `get_object_uninit()`, which it does not export).
-fn uninitialized(ex: &mut ExecuteData) -> Option<&mut ZendClassObject<Query>> {
+fn uninitialized(ex: &mut ExecuteData) -> Option<&ZendClassObject<Query>> {
     object(ex)
 }
 
 /// `$this` as the query object it is, held or not. ext-php-rs checks the object's handlers and
 /// then that it is an instance of the class; only this class's `create_object` sets these
 /// handlers, for it and the PHP classes that extend it, so the first check is the one needed.
-fn object(ex: &mut ExecuteData) -> Option<&mut ZendClassObject<Query>> {
+fn object(ex: &mut ExecuteData) -> Option<&ZendClassObject<Query>> {
     let this = ex.get_self()?;
     if !std::ptr::eq(this.handlers, Query::get_metadata().handlers()) {
         return None;
@@ -2273,22 +2342,30 @@ fn object(ex: &mut ExecuteData) -> Option<&mut ZendClassObject<Query>> {
     let offset = std::mem::offset_of!(ZendClassObject<Query>, std);
     // SAFETY: the handlers are this class's, so `create_object` made the object, and it is the
     // `std` field of a `ZendClassObject<Query>` that many bytes in.
-    unsafe { std::ptr::from_mut(this).cast::<u8>().sub(offset).cast::<ZendClassObject<Query>>().as_mut() }
+    unsafe { std::ptr::from_ref(this).cast::<u8>().sub(offset).cast::<ZendClassObject<Query>>().as_ref() }
 }
 
 /// `$this` of a getter called with no arguments, as ext-php-rs's handler resolves it:
 /// otherwise the same error is thrown and `None` returned.
-fn receiver(ex: &mut ExecuteData) -> Option<&Query> {
+fn receiver(ex: &mut ExecuteData) -> Option<ClassRef<'_, Query>> {
     if engine::args_count(ex) != 0 {
         // SAFETY: called from a method's handler, as `zend_parse_parameters_none()` is.
         unsafe { zend_wrong_parameters_count_error(0, 0) };
         return None;
     }
-    let query = object(ex).and_then(|this| this.obj.as_ref());
-    if query.is_none() {
-        PhpException::from_message("Failed to retrieve reference to `$this`".into()).throw();
+    match object(ex) {
+        Some(this) => match this.try_borrow() {
+            Ok(query) => Some(query),
+            Err(error) => {
+                PhpException::from(error).throw();
+                None
+            }
+        },
+        None => {
+            PhpException::from_message("Failed to retrieve reference to `$this`".into()).throw();
+            None
+        }
     }
-    query
 }
 
 fn get_method(ex: &mut ExecuteData, retval: &mut Zval) {
