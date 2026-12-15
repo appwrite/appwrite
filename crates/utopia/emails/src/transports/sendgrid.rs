@@ -6,7 +6,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use utopia_client::Client as HttpClient;
 
 use crate::mail::{Mail, Recipient};
@@ -94,6 +95,9 @@ impl Transport for SendGridTransport {
     }
 
     async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        if mail.to.is_empty() || mail.to.len() > 1000 {
+            return Err(TransportError::Rejected("Expected 1 to 1000 To recipients".into()));
+        }
         let encoded_bytes = mail.attachment_base64_bytes();
         if encoded_bytes > MAX_ATTACHMENT_ENCODED_BYTES {
             return Err(TransportError::Rejected(format!(
@@ -112,63 +116,85 @@ impl Transport for SendGridTransport {
             return Err(TransportError::Rejected("Email must include a non-empty HTML or plain-text body".into()));
         }
 
-        let mut personalization = Map::new();
-        personalization.insert("to".into(), Value::Array(mail.to.iter().map(recipient_json).collect()));
-        if !mail.cc.is_empty() {
-            personalization.insert("cc".into(), Value::Array(mail.cc.iter().map(recipient_json).collect()));
-        }
-        if !mail.bcc.is_empty() {
-            personalization.insert("bcc".into(), Value::Array(mail.bcc.iter().map(recipient_json).collect()));
-        }
-        if !mail.headers.is_empty() {
-            let headers: Map<String, Value> =
-                mail.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
-            personalization.insert("headers".into(), Value::Object(headers));
-        }
-
-        let mut payload = Map::new();
-        payload.insert("personalizations".into(), Value::Array(vec![Value::Object(personalization)]));
-        payload.insert("from".into(), recipient_json(&mail.from));
-        if let Some(reply_to) = mail.effective_reply_to() {
-            payload.insert("reply_to".into(), recipient_json(reply_to));
-        }
-        payload.insert("subject".into(), Value::String(mail.subject.clone()));
-        payload.insert("content".into(), Value::Array(content));
-
-        if !mail.attachments.is_empty() {
-            let attachments: Vec<Value> = mail
-                .attachments
-                .iter()
-                .map(|att| {
-                    json!({
-                        "content": BASE64.encode(&att.content),
-                        "type": att.content_type,
-                        "filename": att.name,
-                        "disposition": "attachment",
-                    })
+        let multi = mail.to.len() > 1;
+        let cc: Vec<_> = mail.cc.iter().map(address).collect();
+        let bcc: Vec<_> = mail.bcc.iter().map(address).collect();
+        let personalizations: Vec<_> = mail
+            .to
+            .iter()
+            .map(|to| Personalization {
+                to: [address(to)],
+                subject: multi.then_some(mail.subject.as_str()),
+                cc: &cc,
+                bcc: &bcc,
+                headers: (!multi && !mail.headers.is_empty()).then_some(&mail.headers),
+            })
+            .collect();
+        let attachments: Vec<_> = mail
+            .attachments
+            .iter()
+            .map(|att| {
+                json!({
+                    "content":BASE64.encode(&att.content),"type":att.content_type,
+                    "filename":att.name,"disposition":"attachment"
                 })
-                .collect();
-            payload.insert("attachments".into(), Value::Array(attachments));
-        }
+            })
+            .collect();
 
-        let body_bytes = serde_json::to_vec(&Value::Object(payload))
-            .map_err(|e| TransportError::Rejected(format!("Failed to serialize SendGrid payload: {e}")))?;
+        // Preserve the established single-message field order and escaping.
+        let body_bytes = if multi {
+            let sender = |r: &Recipient| json!({"name":r.name,"email":r.email});
+            php_std::json::to_vec(
+                &Batch {
+                    personalizations,
+                    reply_to: mail.effective_reply_to().map(sender),
+                    from: sender(&mail.from),
+                    content,
+                    attachments,
+                    headers: &mail.headers,
+                },
+                php_std::json::Flags::NONE,
+            )
+        } else {
+            serde_json::to_vec(&Single {
+                personalizations,
+                from: address(&mail.from),
+                reply_to: mail.effective_reply_to().map(address),
+                subject: &mail.subject,
+                content,
+                attachments,
+            })
+        }
+        .map_err(|_| TransportError::Rejected("Invalid SendGrid payload".into()))?;
 
         let base = self.config.base_url.trim_end_matches('/');
         let url = format!("{base}/v3/mail/send");
 
-        let response = self
+        let mut request = self
             .http
             .post(url)
             .bearer_auth(&self.config.api_key)
             .header("content-type", "application/json")
-            .header("user-agent", &self.config.user_agent)
-            .body(body_bytes)
+            .body(body_bytes);
+        if multi {
+            request = request.header("accept", "application/json");
+        }
+        let agent = if multi && self.config.user_agent == DEFAULT_USER_AGENT {
+            "Appwrite Sendgrid Message Sender"
+        } else {
+            &self.config.user_agent
+        };
+        let response = request
+            .header("user-agent", agent)
             .send()
             .await
-            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+            .map_err(|_| TransportError::Unconfirmed("SendGrid delivery unconfirmed".into()))?;
 
         let status = response.status().as_u16();
+        if mail.to.len() > 1 {
+            let error = (!(200..300).contains(&status)).then_some("SendGrid rejected message");
+            return Ok(super::report(mail.to.iter().map(|to| super::outcome(to, error)).collect()));
+        }
         if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(mail));
         }
@@ -196,8 +222,53 @@ impl Transport for SendGridTransport {
     }
 }
 
-fn recipient_json(r: &Recipient) -> Value {
-    if r.name.is_empty() { json!({ "email": r.email }) } else { json!({ "email": r.email, "name": r.name }) }
+#[derive(serde::Serialize)]
+struct Address<'a> {
+    email: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    name: &'a str,
+}
+
+fn address(r: &Recipient) -> Address<'_> {
+    Address { email: &r.email, name: &r.name }
+}
+
+#[derive(serde::Serialize)]
+struct Personalization<'a> {
+    to: [Address<'a>; 1],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subject: Option<&'a str>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    cc: &'a [Address<'a>],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    bcc: &'a [Address<'a>],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    headers: Option<&'a BTreeMap<String, String>>,
+}
+
+#[derive(serde::Serialize)]
+struct Single<'a> {
+    personalizations: Vec<Personalization<'a>>,
+    from: Address<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<Address<'a>>,
+    subject: &'a str,
+    content: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<Value>,
+}
+
+#[derive(serde::Serialize)]
+struct Batch<'a> {
+    personalizations: Vec<Personalization<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<Value>,
+    from: Value,
+    content: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<Value>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    headers: &'a BTreeMap<String, String>,
 }
 
 #[cfg(test)]

@@ -1,6 +1,8 @@
 #![cfg(feature = "mail")]
 
-use utopia_emails::{Attachment, Mail, Recipient, Transport};
+use serde_json::Value;
+use utopia_emails::{Attachment, DeliveryStatus, Mail, Recipient, Transport, TransportError};
+use utopia_emails::{MailgunConfig, MailgunTransport};
 fn mail() -> Mail {
     let sender = Recipient::new("from@example.org");
     Mail::single(sender.clone(), Recipient::new("a@example.org"), "Hello", "<b>hi</b>").with_reply_to(Some(sender))
@@ -69,4 +71,79 @@ async fn single_recipient_wire_bytes_are_unchanged() {
         requests[1].1
             == r#"{"personalizations":[{"to":[{"email":"a@example.org"}],"headers":{"X-Test":"one"}}],"from":{"email":"from@example.org"},"reply_to":{"email":"from@example.org"},"subject":"Hello","content":[{"type":"text/plain","value":"hi"},{"type":"text/html","value":"<b>hi</b>"}],"attachments":[{"content":"aGk=","type":"text/plain","filename":"note.txt","disposition":"attachment"}]}"#
     );
+}
+
+fn pair() -> Mail {
+    let mut message = mail();
+    message.to.push(Recipient::new("b@example.org"));
+    message
+}
+
+fn isolated(entries: &Value) {
+    let entries = entries.as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for (entry, own, other) in
+        [(&entries[0], "a@example.org", "b@example.org"), (&entries[1], "b@example.org", "a@example.org")]
+    {
+        let text = entry.to_string();
+        assert!(text.contains(own));
+        assert!(!text.contains(other));
+    }
+}
+
+#[tokio::test]
+async fn separate_personalizations_and_indexed_resend_failures() {
+    let (url, requests) =
+        server(vec![(202, ""), (200, r#"{"data":[{"id":"ok"}],"errors":[{"index":1,"message":"private"}]}"#)]).await;
+    let message = pair().with_header("X-Test", "one");
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(&url));
+    assert_eq!(grid.send(&message).await.unwrap().delivered, 2);
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let result = resend.send(&message).await.unwrap();
+    assert_eq!(result.delivered, 1);
+    assert_eq!(result.results[1].recipient, "b@example.org");
+    assert_eq!(result.results[1].status, DeliveryStatus::Failed);
+    assert!(!format!("{result:?}").contains("private"));
+    let requests = requests.await.unwrap();
+    let grid: Value = serde_json::from_str(&requests[0].1).unwrap();
+    isolated(&grid["personalizations"]);
+    assert_eq!(grid["headers"]["X-Test"], "one");
+    assert!(requests[1].0.starts_with("POST /emails/batch HTTP/1.1"));
+    isolated(&serde_json::from_str(&requests[1].1).unwrap());
+}
+
+#[tokio::test]
+async fn resend_sends_each_attachment_copy_once() {
+    let (url, requests) = server(vec![(200, "{}"), (422, "{}")]).await;
+    let message = pair().with_attachments(vec![Attachment::new("note.txt", "text/plain", "hi")]);
+    let result = ResendTransport::new(ResendConfig::new("test").with_base_url(url)).send(&message).await.unwrap();
+    assert_eq!(result.delivered, 1);
+    let requests = requests.await.unwrap();
+    assert!(requests.iter().all(|(headers, _)| headers.starts_with("POST /emails HTTP/1.1")));
+    isolated(&Value::Array(requests.iter().map(|(_, body)| serde_json::from_str(body).unwrap()).collect()));
+}
+
+#[tokio::test]
+async fn mailgun_enables_batch_delivery_for_each_address() {
+    let (url, requests) = server(vec![(200, "{}")]).await;
+    let transport = MailgunTransport::new(MailgunConfig::new("test", "example.org", false).with_base_url(url));
+    transport.send(&pair()).await.unwrap();
+    let requests = requests.await.unwrap();
+    // Mailgun uses one multipart envelope. Its recipient-variables field
+    // switches the provider to individual delivery.
+    let vars = requests[0].1.split_once("name=\"recipient-variables\"\r\n\r\n").unwrap().1.lines().next().unwrap();
+    let vars: Value = serde_json::from_str(vars).unwrap();
+    assert_eq!(vars, serde_json::json!({"a@example.org":{},"b@example.org":{}}));
+}
+
+#[tokio::test]
+async fn oversized_lists_do_not_send() {
+    let local = "http://127.0.0.1:1";
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(local));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(local));
+    let mut message = mail();
+    message.to = vec![Recipient::new("a@example.org"); 101];
+    assert!(matches!(resend.send(&message).await, Err(TransportError::Rejected(_))));
+    message.to.resize(1001, Recipient::new("a@example.org"));
+    assert!(matches!(grid.send(&message).await, Err(TransportError::Rejected(_))));
 }

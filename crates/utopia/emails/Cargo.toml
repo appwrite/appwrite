@@ -23,6 +23,7 @@ mail = [
     "dep:base64",
     "dep:bytes",
     "dep:hmac",
+    "dep:serde",
     "dep:sha2",
     "dep:tokio",
     "dep:utopia-client",
@@ -34,6 +35,7 @@ telemetry = ["mail", "dep:opentelemetry"]
 [dependencies]
 php-std = { workspace = true, features = ["filter"] }
 serde_json.workspace = true
+serde = { workspace = true, features = ["derive"], optional = true }
 thiserror.workspace = true
 
 utopia-domains = { workspace = true, optional = true }

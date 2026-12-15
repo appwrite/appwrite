@@ -94,6 +94,9 @@ impl Transport for ResendTransport {
     }
 
     async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        if mail.to.is_empty() || mail.to.len() > 100 {
+            return Err(TransportError::Rejected("Expected 1 to 100 To recipients".into()));
+        }
         let encoded_bytes = mail.attachment_base64_bytes();
         if encoded_bytes > MAX_ATTACHMENT_ENCODED_BYTES {
             return Err(TransportError::Rejected(format!(
@@ -109,7 +112,7 @@ impl Transport for ResendTransport {
 
         let mut payload = Map::new();
         payload.insert("from".into(), Value::String(mail.from.formatted()));
-        payload.insert("to".into(), Value::Array(mail.to.iter().map(|r| Value::String(r.formatted())).collect()));
+        payload.insert("to".into(), json!([mail.to[0].formatted()]));
         if !mail.cc.is_empty() {
             payload.insert("cc".into(), Value::Array(mail.cc.iter().map(|r| Value::String(r.formatted())).collect()));
         }
@@ -146,23 +149,10 @@ impl Transport for ResendTransport {
             payload.insert("attachments".into(), Value::Array(attachments));
         }
 
-        let body_bytes = serde_json::to_vec(&Value::Object(payload))
-            .map_err(|e| TransportError::Rejected(format!("Failed to serialize Resend payload: {e}")))?;
-
-        let base = self.config.base_url.trim_end_matches('/');
-        let url = format!("{base}/emails");
-
-        let response = self
-            .http
-            .post(url)
-            .bearer_auth(&self.config.api_key)
-            .header("content-type", "application/json")
-            .header("user-agent", &self.config.user_agent)
-            .body(body_bytes)
-            .send()
-            .await
-            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
-
+        if mail.to.len() > 1 {
+            return self.multiple(mail, payload).await;
+        }
+        let response = self.post("emails", &Value::Object(payload), false).await?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(mail));
@@ -182,6 +172,87 @@ impl Transport for ResendTransport {
 
         let permanent = matches!(status, 401 | 403 | 404 | 413);
         Err(TransportError::Delivery(DeliveryFailure::new(message, permanent, status)))
+    }
+}
+
+impl ResendTransport {
+    async fn post(
+        &self,
+        path: &str,
+        payload: &impl serde::Serialize,
+        multi: bool,
+    ) -> Result<utopia_client::Response<utopia_client::Bytes>, TransportError> {
+        let body = if multi {
+            php_std::json::to_vec(payload, php_std::json::Flags::NONE)
+        } else {
+            serde_json::to_vec(payload)
+        }
+        .map_err(|_| TransportError::Rejected("Invalid Resend payload".into()))?;
+        let base = self.config.base_url.trim_end_matches('/');
+        let mut request = self
+            .http
+            .post(format!("{base}/{path}"))
+            .bearer_auth(&self.config.api_key)
+            .header("content-type", "application/json");
+        if multi {
+            request = request.header("accept", "application/json");
+        }
+        let agent = if multi && self.config.user_agent == DEFAULT_USER_AGENT {
+            "Appwrite Resend Message Sender"
+        } else {
+            &self.config.user_agent
+        };
+        request
+            .header("user-agent", agent)
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| TransportError::Unconfirmed("Resend delivery unconfirmed".into()))
+    }
+
+    async fn multiple(&self, mail: &Mail, mut payload: Map<String, Value>) -> Result<SendOutcome, TransportError> {
+        if !mail.attachments.is_empty() {
+            // The batch API does not accept attachments. Reuse the encoded
+            // files and change only the primary address for each POST.
+            let mut results = Vec::with_capacity(mail.to.len());
+            for to in &mail.to {
+                payload.insert("to".into(), json!([to.formatted()]));
+                let reply = self.post("emails", &payload, true).await?;
+                results.push(super::outcome(to, (!reply.status().is_success()).then_some("Resend rejected message")));
+            }
+            return Ok(super::report(results));
+        }
+
+        // Share every field except To. Flatten keeps each message independent.
+        #[derive(serde::Serialize)]
+        struct Message<'a> {
+            from: &'a Value,
+            to: [String; 1],
+            #[serde(flatten)]
+            fields: &'a Map<String, Value>,
+        }
+        let from = payload.shift_remove("from").ok_or_else(|| TransportError::Rejected("Missing sender".into()))?;
+        payload.shift_remove("to");
+        let fields = &payload;
+        let messages: Vec<_> = mail.to.iter().map(|to| Message { from: &from, to: [to.formatted()], fields }).collect();
+        let reply = self.post("emails/batch", &messages, true).await?;
+        let mut errors = vec![None; mail.to.len()];
+        if reply.status().is_success() {
+            let unknown = || TransportError::Unconfirmed("Invalid Resend batch reply".into());
+            let body: Value = serde_json::from_slice(reply.body()).map_err(|_| unknown())?;
+            if !body.is_object() {
+                return Err(unknown());
+            }
+            if let Some(items) = body.get("errors") {
+                for item in items.as_array().ok_or_else(unknown)? {
+                    let index = item["index"].as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(unknown)?;
+                    *errors.get_mut(index).ok_or_else(unknown)? = Some("Resend rejected message");
+                }
+            }
+        } else {
+            errors.fill(Some("Resend rejected batch"));
+        }
+        Ok(super::report(mail.to.iter().zip(errors).map(|(to, error)| super::outcome(to, error)).collect()))
     }
 }
 
