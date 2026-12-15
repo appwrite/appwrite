@@ -325,3 +325,39 @@ fn the_given_documents_hold_what_was_written_once_committed() {
         assert_stored(&database, created.id(), 1, "active", None, "created").await;
     });
 }
+
+/// PHP: `Trait\Transactions::withSavepoint()` drops what a savepoint it rolled back queued to
+/// run after commit, also when the failure is one the transaction retries: a caller that
+/// catches a contention failure and commits the enclosing transaction leaves the given
+/// documents as given.
+#[test]
+fn the_given_documents_are_left_as_given_when_their_savepoint_rolls_back_on_contention() {
+    block_on(async {
+        let Race { database, .. } = race(false).await;
+        seed(&database, &["player"]).await;
+        let given = Given::default();
+
+        database
+            .with_transaction(|| async {
+                let failure = database
+                    .with_savepoint(
+                        || async {
+                            database.upsert_document_tracked(PLAYERS, player("player", 2), Some(&given)).await?;
+                            Err::<(), Error>(Error::new(Kind::Contention, "Lock wait timeout exceeded"))
+                        },
+                        |error| async { Err(error) },
+                    )
+                    .await
+                    .expect_err("A contention failure is returned, not handed to the fallback");
+                assert_eq!(failure.kind(), Kind::Contention, "{failure:?}");
+                Ok(())
+            })
+            .await
+            .expect("committed");
+
+        let document = given.documents().remove(0);
+        assert_eq!(document.get("status"), None, "The given document does not hold a write its savepoint rolled back");
+        assert_eq!(document.get("score"), Some(&Value::Int(2)));
+        assert_stored(&database, "player", 1, "active", None, "rolled back").await;
+    });
+}

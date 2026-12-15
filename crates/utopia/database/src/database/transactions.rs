@@ -181,7 +181,7 @@ impl Database {
         GFut: Future<Output = Result<T>>,
     {
         let context = self.context();
-        let queued = context.as_ref().map_or(0, |c| c.state().after_commit.len());
+        let queued = context.as_ref().map_or(0, |context| context.state().after_commit.len());
         let adapter = &self.inner.adapter;
         adapter.start_transaction().await?;
         match callback().await {
@@ -191,14 +191,14 @@ impl Database {
             }
             Err(error) => {
                 let rolled_back = match adapter.rollback_transaction().await {
-                    Ok(r) => r,
+                    Ok(rolled_back) => rolled_back,
                     Err(_) => return Err(error),
                 };
+                if rolled_back && let Some(context) = &context {
+                    context.state().after_commit.truncate(queued);
+                }
                 if !rolled_back || adapter.is_retryable(&error) {
                     return Err(error);
-                }
-                if let Some(context) = &context {
-                    context.state().after_commit.truncate(queued);
                 }
                 fallback(error).await
             }
@@ -240,10 +240,10 @@ impl Database {
         T: Send,
     {
         let context = self.context();
-        let queued = context.as_ref().map_or(0, |c| c.state().after_commit.len());
+        let queued = context.as_ref().map_or(0, |context| context.state().after_commit.len());
         let discard = || {
-            if let Some(c) = &context {
-                c.state().after_commit.truncate(queued);
+            if let Some(context) = &context {
+                context.state().after_commit.truncate(queued);
             }
         };
         let returned = std::sync::atomic::AtomicBool::new(false);
