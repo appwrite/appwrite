@@ -381,7 +381,7 @@ function sortRegexFlags(flags: string): string {
 }
 
 /** Own-property assignment, safe for keys such as `__proto__`. */
-function setOwn(target: EJsonObject, key: string, value: EJson): void {
+export function setOwn(target: EJsonObject, key: string, value: EJson): void {
   if (key === '__proto__') {
     Object.defineProperty(target, key, {
       value,

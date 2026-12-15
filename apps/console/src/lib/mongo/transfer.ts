@@ -8,6 +8,7 @@ import {
   objectId,
   parseShell,
   parseShellDocument,
+  setOwn,
   ShellParseError,
   toRelaxed,
   type EJson,
@@ -270,21 +271,28 @@ function inferCsvValue(cell: string, path: string): EJson {
   return cell
 }
 
+/**
+ * Nests `value` at a dot path. It walks only into the document's own fields
+ * and writes through `setOwn`, so a column named `__proto__.x` becomes a
+ * field instead of reaching `Object.prototype`.
+ */
 function setPath(target: EJsonObject, path: string, value: EJson): void {
   const parts = path.split('.')
   let node = target
   for (let index = 0; index < parts.length - 1; index += 1) {
     const part = parts[index]
-    const next = node[part]
+    const next = Object.prototype.hasOwnProperty.call(node, part)
+      ? node[part]
+      : undefined
     if (!isEJsonObject(next) || isBsonWrapper(next)) {
       const created: EJsonObject = {}
-      node[part] = created
+      setOwn(node, part, created)
       node = created
     } else {
       node = next
     }
   }
-  node[parts[parts.length - 1]] = value
+  setOwn(node, parts[parts.length - 1], value)
 }
 
 /**

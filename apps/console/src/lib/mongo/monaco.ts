@@ -9,7 +9,7 @@
  */
 import type * as Monaco from 'monaco-editor'
 import { MONGO_STAGE_OPERATORS } from './commands'
-import type { ShellParseError } from './ejson'
+import { quoteShellString, type ShellParseError } from './ejson'
 
 export const MONGOSH_LANGUAGE_ID = 'mongosh'
 
@@ -460,7 +460,7 @@ export function registerMongoshLanguage(monaco: typeof Monaco): void {
               detail: 'Collection',
               insertText: /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)
                 ? name
-                : `getCollection('${name.replace(/'/g, "\\'")}')`,
+                : `getCollection(${quoteShellString(name)})`,
               range,
               sortText: `0${name}`,
             })),

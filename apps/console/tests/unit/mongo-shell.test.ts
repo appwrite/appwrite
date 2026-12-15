@@ -410,4 +410,12 @@ describe('formatShellScript', () => {
     )
     expect(shellCollection('2026')).toBe("db.getCollection('2026')")
   })
+
+  test('quotes a collection name so it reads back as one statement', () => {
+    // Escaping only the quote would end the string at `\'` and run the rest.
+    const name = "a\\'); db.dropDatabase(); //"
+    expect(step(`${shellCollection(name)}.find()`).command).toMatchObject({
+      find: name,
+    })
+  })
 })
