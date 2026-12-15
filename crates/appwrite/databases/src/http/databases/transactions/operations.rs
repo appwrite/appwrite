@@ -86,6 +86,9 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         let field = |name: &str| operation.get(name).and_then(Json::as_str).unwrap_or_default();
         let (database_id, collection_id) = (field("databaseId"), field(api.group_param()));
         let (document_id, action) = (field(api.resource_param()), field("action"));
+        // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
+        let generated = (action == "create" && document_id == "unique()").then(appwrite_core::database::unique_id);
+        let document_id = generated.as_deref().unwrap_or(document_id);
 
         let (database, databases_db) = match databases.entry(database_id.to_owned()) {
             Entry::Occupied(found) => found.into_mut(),
@@ -129,6 +132,11 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
             Some(Value::Array(data)) => data,
             _ => Array::new(),
         };
+        if let Some(id) = &generated
+            && data.get_str("$id").is_some()
+        {
+            data.set(key("$id"), Value::from(id.as_str()));
+        }
         if let Some(permissions) = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null)) {
             let permissions = permissions_of(permissions)?;
             let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
@@ -245,6 +253,10 @@ impl Operation {
         match fields.get(document) {
             None => return Some(format!("Key '{document}' is required for action '{action}'")),
             Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
+            // `unique()` is only for creating. A document may be stored under that text.
+            Some(Json::String(id)) if matches!(action, "update" | "delete") && id == "unique()" => {
+                return Some(format!("Key '{document}' must not be 'unique()' for action '{action}'"));
+            }
             Some(_) => {}
         }
         let array = |data: &Json| match data {
