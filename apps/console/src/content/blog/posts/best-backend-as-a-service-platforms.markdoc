@@ -35,8 +35,8 @@ Picking a **Backend-as-a-Service (BaaS)** comes down to one practical question: 
 
 | Dimension | Appwrite | Supabase | Firebase | Convex | AWS Amplify |
 | --- | --- | --- | --- | --- | --- |
-| **Database models** | 5 (Tables, Docs, Vectors, Cloud PG 19, MySQL) | 1 (PostgreSQL) | 2 (Firestore, RTDB) | 1 (Document DB) | 1 (DynamoDB) |
-| **Managed Postgres & SQL RLS** | Yes on Cloud (PG 19 + Console UI) | Yes (PostgREST + Auth RLS) | No | No | External (RDS) |
+| **Database models** | 5 (Tables, Docs, Vectors, Cloud PG 19, MySQL) | 1 (PostgreSQL) | Firestore, RTDB (plus separate SQL Connect) | 1 (Document DB) | 1 (DynamoDB) |
+| **Managed Postgres & SQL RLS** | Yes on Cloud (PG 19 + Console UI) | Yes (PostgREST + Auth RLS) | Separate SQL Connect (extra Cloud SQL bill) | No | External (RDS) |
 | **Vector search** | Built-in [VectorsDB](/docs/products/databases/vectorsdb) + `pgvector` (PG 19) | `pgvector` extension | Firestore vectors | Actions only | External |
 | **Function runtimes** | 13+ languages (streaming) | TypeScript / Deno only | Node.js, Python | TypeScript / JS only | Node.js (CDK for others) |
 | **Push notifications** | Appwrite Push (no Firebase) + 15 providers | None | FCM | None | External (Pinpoint EOL) |
@@ -68,7 +68,7 @@ The catch is everything outside Postgres. There is no built-in frontend hosting,
 
 [Firebase](https://firebase.google.com) is Google's managed app stack, pairing strong mobile SDKs with Firestore, Cloud Functions, Hosting, and FCM.
 
-It gets prototypes moving quickly, especially on mobile. The trade-offs show up later: no relational SQL or Postgres, uncapped pay-as-you-go billing, and no self-hosted exit path off Google Cloud.
+It gets prototypes moving quickly, especially on mobile. The trade-offs show up later: Postgres requires bolting on SQL Connect with separate Cloud SQL billing, usage pricing has no hard cap, and there is no self-hosted exit path off Google Cloud.
 
 ## Convex
 
