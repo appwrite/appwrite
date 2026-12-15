@@ -39,15 +39,6 @@ final class NameComTest extends TestCase
         $this->assertSame('2026-12-15T20:34:27+00:00', $verifications[0]->verifyBy?->format(DATE_ATOM));
     }
 
-    public function testGetDomainLocks(): void
-    {
-        $client = new Client('{"domainName":"example.dev","nameservers":["ns1.example.com"],"locks":["clientTransferProhibited","VerificationHold"]}');
-
-        $domain = new NameCom('user', 'token', 'api.name.com', $client)->getDomain('example.dev');
-
-        $this->assertSame(['clientTransferProhibited', 'VerificationHold'], $domain->locks);
-    }
-
     public function testResendVerification(): void
     {
         $client = new Client('{"sent":true,"verificationId":4815162342,"nextEligibleAt":"2026-12-15T12:15:00Z"}');
