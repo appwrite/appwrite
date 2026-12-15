@@ -327,9 +327,9 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // declined before anything could refuse the request otherwise, and PHP serves it whole.
     let domain = hostnames::origin_domain(&context.request);
     let hostname = context.hostname.clone();
-    // The loads the user's lookup and the action make start alongside the project's lookup,
-    // from the copy of the project kept in process (`super::read_ahead`).
-    let ahead = super::read_ahead::start(context);
+    // The loads the edition's hooks, the user's lookup and the action make start alongside the
+    // project's lookup, from the copy of the project kept in process (`super::read_ahead`).
+    let ahead = super::read_ahead::start(context, &platform_db);
     let (supplied_project, rule, host, ()) = futures_util::future::join4(
         resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),

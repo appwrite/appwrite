@@ -543,6 +543,16 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Starts the cache loads [`Hooks::project`] and [`Hooks::init`] will make from the platform
+    /// database, with [`Database::read_ahead_document`], so that they share the round trip of the
+    /// project's lookup. `project` is the copy the process kept from an earlier request, which
+    /// that lookup confirms or replaces. It only starts loads: a guess that turns out wrong costs
+    /// a load run alongside, and the hooks read as they would without it. It isn't called for the
+    /// console, a project this process hasn't served yet, or a shadow's dry run. Nothing by default.
+    fn read_ahead<'a>(&'a self, _project: &'a Project, _platform_db: &'a Database) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
     /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
