@@ -21,8 +21,6 @@ faqs:
     answer: "Appwrite labels bot traffic instead of hiding it. Web property metrics include bots by default, and one click on Humans filters them out. A separate view shows AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot, AI assistants such as ChatGPT User and Claude User, and other bots. For websites hosted on Appwrite Sites, you can turn an abusive bot into an Appwrite Firewall rule from the dashboard. Plausible removes bot traffic from your stats."
   - question: "Can Appwrite Analytics track mobile apps?"
     answer: "Yes. The Android, Apple, Flutter, and React Native SDKs include a Tracking class that records installs, updates, screen views, push notification opens, and time in the app. Servers can send events with an API key, and AI agents can be tracked with an Agent property."
-  - question: "When is Plausible the better choice?"
-    answer: "Plausible fits better if you need unlimited data history, funnels, ecommerce revenue attribution, or Google Search Console data in your dashboard, if your policy requires EU-only hosting, or if you want to self-host your analytics with Plausible Community Edition. Appwrite Analytics runs on Appwrite Cloud."
   - question: "Can I move from Plausible to Appwrite Analytics?"
     answer: "Yes. Create an analytics property in Appwrite, add the tracking script or SDK, and run both tools side by side while Appwrite builds up history. Appwrite does not import Plausible data today, so most teams keep Plausible running for a few weeks before switching fully."
 ---
