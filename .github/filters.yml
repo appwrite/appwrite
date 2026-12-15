@@ -252,6 +252,8 @@ Distribution:
   - 'src/Appwrite/Utopia/Response/Model/Distribution*'
   - 'src/Appwrite/Utopia/Database/Validator/Queries/Distribution*'
   - 'app/config/distribution.php'
+  - 'src/Appwrite/Platform/Workers/Deletes.php'
+  - 'tests/resources/distribution/**'
   - 'tests/e2e/Services/Distribution/**'
 
 VCSGitea:
