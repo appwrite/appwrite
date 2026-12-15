@@ -565,6 +565,9 @@ async fn find_zero_transfer_secret_on(
     Ok((!secret.is_empty()).then_some(secret))
 }
 
+/// Size of the deployments `buildLogs` attribute (APP_LOG_LENGTH_LIMIT).
+const BUILD_LOGS_LIMIT: usize = 1_000_000;
+
 async fn append_deployment_logs_on(
     db: &Database,
     deployment_id: &str,
@@ -579,6 +582,14 @@ async fn append_deployment_logs_on(
     }
     let mut build_logs = doc_str(&existing, "buildLogs");
     build_logs.push_str(log_line);
+    // Builds leave buildLogs at its size limit, so keep the tail as Jobs::truncate() does.
+    if build_logs.len() > BUILD_LOGS_LIMIT {
+        let mut start = build_logs.len() - BUILD_LOGS_LIMIT;
+        while !build_logs.is_char_boundary(start) {
+            start += 1;
+        }
+        build_logs.drain(..start);
+    }
 
     let patch = Document::from_pairs([("buildLogs", DbValue::Str(DbStr::from(build_logs)))])
         .map_err(|e| format!("build deployment log patch: {e}"))?;
@@ -940,6 +951,17 @@ mod tests {
         let logged = append_deployment_logs_on(&db, "dep1", "captured\n").await.unwrap().unwrap();
         assert_eq!(logged.build_logs, "built\ncaptured\n");
         assert_eq!(logged.payload["buildLogs"], "built\ncaptured\n");
+
+        let full = format!("é{}", "x".repeat(999_998));
+        db.update_document(
+            "deployments",
+            "dep1",
+            Document::from_pairs([("buildLogs", DbValue::from(full.as_str()))]).unwrap(),
+        )
+        .await
+        .unwrap();
+        let logged = append_deployment_logs_on(&db, "dep1", "captured\n").await.unwrap().unwrap();
+        assert_eq!(logged.build_logs, format!("{}captured\n", "x".repeat(999_991)));
 
         let file = NewFileRow {
             id: "file1".to_owned(),
