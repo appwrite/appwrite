@@ -1449,6 +1449,11 @@ return [
         'description' => 'The integrity provider did not verify the token. Make sure the request comes from your released app and the platform\'s integrity settings are correct.',
         'code' => 401,
     ],
+    Exception::INTEGRITY_PLATFORM_UNSUPPORTED => [
+        'name' => Exception::INTEGRITY_PLATFORM_UNSUPPORTED,
+        'description' => 'No integrity provider is set up for the platform this request comes from. Set one up in the platform\'s integrity settings.',
+        'code' => 400,
+    ],
     Exception::VARIABLE_NOT_FOUND => [
         'name' => Exception::VARIABLE_NOT_FOUND,
         'description' => 'Variable with the requested ID could not be found.',
