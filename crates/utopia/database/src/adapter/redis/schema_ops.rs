@@ -19,8 +19,6 @@ use crate::relationship::{self, Relationship, RelationshipSide, RelationshipType
 use crate::value::{Array, ArrayKey, Value};
 
 impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
-    // ----- Databases -----
-
     /// `create()`: the name joins the namespace's database set.
     pub(super) async fn create_database(&self, name: &str) -> Result<bool> {
         let name = filter(name);
@@ -136,8 +134,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         .await?;
         Ok(true)
     }
-
-    // ----- Collections -----
 
     /// `createCollection()`: the meta hash and the collection's membership.
     pub(super) async fn create_collection_keys(
@@ -374,8 +370,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         })
     }
 
-    // ----- Attributes -----
-
     /// `createAttribute()`: the record replaces the one with its id, or is
     /// appended.
     pub(super) async fn put_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool> {
@@ -438,7 +432,8 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         Ok(true)
     }
 
-    /// `renameAttribute()`: the record, then the field of every document.
+    /// `renameAttribute()`: the record and the index attributes naming it,
+    /// then the field of every document.
     pub(super) async fn rename_attribute_keys(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         let collection = filter(collection);
         let old = filter(old);
@@ -460,10 +455,14 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
                 }
                 touched = true;
             }
-            if !touched {
-                return Ok(());
+            if touched {
+                self.write_meta_field(&meta, "attrs", &crate::value::list(attributes)).await?;
             }
-            self.write_meta_field(&meta, "attrs", &crate::value::list(attributes)).await
+            let mut indexes = self.read_indexes(&meta).await?;
+            if rename_index_attributes(&mut indexes, &old, &new) {
+                self.write_meta_field(&meta, "indexes", &Value::Array(indexes)).await?;
+            }
+            Ok(())
         })
         .await?;
         if old != new {
@@ -506,8 +505,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         })
         .await
     }
-
-    // ----- Relationships -----
 
     /// `createRelationship()`: a relationship record on each side holding a
     /// key.
@@ -698,8 +695,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         payload.map(|p| Self::decode(&p)).transpose()
     }
 
-    // ----- Indexes -----
-
     /// `createIndex()`: refused for an id already recorded, and for a unique
     /// index the stored documents already break.
     pub(super) async fn put_index(&self, collection: &str, index: &Index) -> Result<bool> {
@@ -824,6 +819,30 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         })
         .await
     }
+}
+
+/// Renames to `new` each index attribute whose filtered name is `old`,
+/// leaving object paths (a `.` in the name) alone; whether any was renamed.
+fn rename_index_attributes(indexes: &mut Array, old: &str, new: &str) -> bool {
+    let mut renamed = false;
+    indexes.for_each_value_mut(|index| {
+        let Value::Array(index) = index else {
+            return;
+        };
+        let Some(Value::Array(attributes)) = index.get_mut(&ArrayKey::from("attributes")) else {
+            return;
+        };
+        attributes.for_each_value_mut(|attribute| {
+            if let Value::Str(name) = attribute
+                && !name.as_bytes().contains(&b'.')
+                && filter(&utf8(name.as_bytes())) == old
+            {
+                *attribute = string(new);
+                renamed = true;
+            }
+        });
+    });
+    renamed
 }
 
 /// Whether an index record's type is `unique` with attributes, and its

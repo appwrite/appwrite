@@ -6,9 +6,12 @@
 //! `testNoRolesSeeNoDocumentsInADocumentSecurityCollection`,
 //! `testRollbackRestoresARenamedDocument` (through `with_transaction`),
 //! `testRenamingAManyToManyKeyOfATenantlessDefinition` (the definitions
-//! written to `_metadata` as the database writes them), and
+//! written to `_metadata` as the database writes them),
 //! `testNullChecksAndUnsupportedMethodsOnAWholeObjectAttribute` (queries
-//! typed `object` as the database types them).
+//! typed `object` as the database types them), and from 10.5.1
+//! `testRenamingAnAttributeLeavesAnObjectPathIndexWhoseFilteredNameMatches`
+//! and `testARenamedRelationshipKeyKeepsItsCompositeUniqueIndex` (the
+//! adapter calls `renameAttribute()` and `updateRelationship()` make).
 //!
 //! Deferred until the `Database` type is ported: `testOneToManyKeyRenamedFromTheChildSide`,
 //! `testManyToOneTwoWayKeyRenamedFromTheChildSide` (they read related
@@ -22,7 +25,7 @@ mod redis_probe;
 
 use std::sync::Arc;
 
-use redis_probe::{Fault, adapter, collection, doc, namespace, s, snapshot};
+use redis_probe::{Fault, adapter, collection, doc, namespace, raw, s, snapshot};
 use serde_json::json;
 use utopia_database::adapter::redis::{KEY_PREFIX, Redis};
 use utopia_database::adapter::{Find, with_transaction};
@@ -414,6 +417,117 @@ async fn test_renaming_an_attribute_on_an_empty_collection_or_to_its_own_name() 
     assert!(adapter.rename_attribute(NOTES, "heading", "heading").await.unwrap());
     let first = adapter.get_document(&collection(NOTES), "first", vec![], false).await.unwrap();
     assert_eq!(first.get("heading"), Some(&s("kept")));
+}
+
+#[utopia_async::test]
+async fn test_renaming_an_attribute_writes_only_the_meta_fields_it_changes() {
+    let probe = probe_or_skip!();
+    let adapter = adapter(&probe, DATABASE, &namespace("paths_rename_fields")).await;
+    create_notes(&adapter).await;
+    adapter.create_index(NOTES, &key_index("by_title_and_rank", &["title", "rank"]), &[], &[]).await.unwrap();
+    let fields = |writes: &[String]| -> Vec<String> {
+        writes.iter().filter_map(|write| write.rsplit_once(' ')).map(|(_, field)| field.to_owned()).collect()
+    };
+    probe.take_hash_writes();
+
+    assert!(adapter.rename_attribute(NOTES, "rank", "position").await.unwrap());
+    let writes = probe.take_hash_writes();
+    assert_eq!(fields(&writes), ["indexes"], "An index-only name rewrites the indexes alone");
+    let (meta, _) = writes[0].rsplit_once(' ').unwrap();
+    let stored: String = raw(&probe, redis::cmd("HGET").arg(meta).arg("indexes")).await;
+    let indexes: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(indexes[0]["attributes"], json!(["title", "position"]));
+
+    assert!(adapter.rename_attribute(NOTES, "missing", "absent").await.unwrap());
+    assert!(probe.take_hash_writes().is_empty(), "A name nothing records writes nothing");
+
+    adapter.create_collection("tags", &[Attribute::string("name", 64)], &[]).await.unwrap();
+    probe.take_hash_writes();
+    assert!(adapter.rename_attribute("tags", "name", "label").await.unwrap());
+    assert_eq!(
+        fields(&probe.take_hash_writes()),
+        ["attrs"],
+        "An attribute no index names rewrites the attributes alone"
+    );
+}
+
+/// PHP: `testARenamedRelationshipKeyKeepsItsCompositeUniqueIndex` (10.5.1),
+/// at the adapter level.
+#[utopia_async::test]
+async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
+    let probe = probe_or_skip!();
+    let adapter = adapter(&probe, DATABASE, &namespace("paths_renamed_relationship_index")).await;
+    adapter.create_collection("owners", &[Attribute::string("name", 64)], &[]).await.unwrap();
+    adapter.create_collection("pets", &[Attribute::string("name", 64)], &[]).await.unwrap();
+    let relationship = Relationship::many_to_one("owners").key("owner").two_way_key("pets");
+    let relationships = adapter.relationships().unwrap();
+    assert!(relationships.create_relationship("pets", &relationship).await.unwrap());
+    adapter.create_index("pets", &unique("unique_owner_name", &["owner", "name"]), &[], &[]).await.unwrap();
+    adapter
+        .create_document(&collection("owners"), doc(json!({"$id": "alice", "$permissions": [], "name": "Alice"})))
+        .await
+        .unwrap();
+    adapter
+        .create_document(
+            &collection("pets"),
+            doc(json!({"$id": "rex", "$permissions": [], "name": "Rex", "owner": "alice"})),
+        )
+        .await
+        .unwrap();
+
+    let update = relationship::Update { key: Some("keeper".into()), ..Default::default() };
+    assert!(relationships.update_relationship("pets", &relationship, RelationshipSide::Parent, &update).await.unwrap());
+
+    let e = adapter
+        .create_document(
+            &collection("pets"),
+            doc(json!({"$id": "fido", "$permissions": [], "name": "Rex", "keeper": "alice"})),
+        )
+        .await
+        .expect_err(
+            "A duplicate pair over the renamed relationship key must still be refused by the composite unique index",
+        );
+    assert!(e.is_a(Kind::Duplicate));
+    assert_eq!(e.kind(), Kind::Unique);
+    let rex = adapter.get_document(&collection("pets"), "rex", vec![], false).await.unwrap();
+    assert_eq!(rex.get("keeper"), Some(&s("alice")));
+}
+
+/// PHP: `testRenamingAnAttributeLeavesAnObjectPathIndexWhoseFilteredNameMatches`
+/// (10.5.1), at the adapter level.
+#[utopia_async::test]
+async fn test_renaming_an_attribute_leaves_an_object_path_index_whose_filtered_name_matches() {
+    let probe = probe_or_skip!();
+    let adapter = adapter(&probe, DATABASE, &namespace("paths_object_path_index")).await;
+    adapter
+        .create_collection(
+            NOTES,
+            &[Attribute::object("meta"), Attribute::string("metacolour", 64)],
+            &[unique("unique_colour", &["meta.colour"])],
+        )
+        .await
+        .unwrap();
+    adapter
+        .create_document(
+            &collection(NOTES),
+            doc(json!({"$id": "first", "$permissions": [], "meta": {"colour": "red"}})),
+        )
+        .await
+        .unwrap();
+
+    assert!(adapter.rename_attribute(NOTES, "metacolour", "shade").await.unwrap());
+
+    let e = adapter
+        .create_document(
+            &collection(NOTES),
+            doc(json!({"$id": "second", "$permissions": [], "meta": {"colour": "red"}})),
+        )
+        .await
+        .expect_err(
+            "An index on meta.colour must not follow a rename of metacolour, whose name it only matches once filtered",
+        );
+    assert!(e.is_a(Kind::Duplicate));
+    assert_eq!(e.kind(), Kind::Unique);
 }
 
 #[utopia_async::test]
