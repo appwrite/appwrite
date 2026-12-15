@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Policies;
 
 use Appwrite\Auth\Passkey\Ceremony;
+use Appwrite\Integrity\Mode;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
