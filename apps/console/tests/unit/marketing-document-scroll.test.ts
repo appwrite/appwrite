@@ -118,7 +118,6 @@ describe('shouldUseMarketingDocumentScroll', () => {
       '/agent',
       '/assistant',
       '/init',
-      '/generator',
       '/upgrade',
       '/debug',
       '/sign-in',

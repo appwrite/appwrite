@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -22,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { projectBlockState, resourceBlockState } from '@/lib/admin/blocks'
 import { PROJECT_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import {
   isResourceKind,
@@ -40,13 +40,25 @@ import {
 import { cn } from '@/lib/utils'
 import { AdminTable, useAdminPaging, type AdminColumn } from '../../_components/AdminTable'
 import { BlocksTable } from '../../_components/BlocksTable'
-import { EntityLink, Facts, Panel, RESOURCE_ICONS, Stacked, StatusBadge, useAdminNames, When } from '../../_components/Cells'
+import {
+  BlockedBadge,
+  EntityLink,
+  Facts,
+  Panel,
+  RESOURCE_ICONS,
+  Stacked,
+  StatusBadge,
+  useAdminNames,
+  When,
+} from '../../_components/Cells'
 import type { AdminMenu, AdminMenuItem } from '../../_components/RowMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
-import { ThreatsTable } from '../../_components/ThreatsTable'
+import { EntitySelector } from '../../_components/Selectors'
+import { ThreatsPane } from '../../_components/ThreatsPane'
 import { useAdminSearch } from '../../_components/use-admin-search'
+import { Usage, UsageSummary } from './Usage'
 
 const SECTIONS = PROJECT_SECTIONS
 
@@ -120,13 +132,16 @@ export function View({ projectId }: { projectId: string }) {
       badges={
         <>
           {p?.region ? <Badge variant="outline" className="uppercase">{p.region}</Badge> : null}
-          {blocked ? <Badge variant="error">Blocked</Badge> : null}
+          <BlockedBadge state={projectBlockState(p?.blocks)} />
           {p?.status && p.status !== 'active' ? (
             <Badge variant="warning" className="capitalize">{p.status}</Badge>
           ) : null}
         </>
       }
-      sections={SECTIONS.map((s) => ({ ...s }))}
+      sections={SECTIONS.map((s) => ({
+        ...s,
+        count: s.id === 'blocks' && p ? p.blocks?.length ?? 0 : undefined,
+      }))}
       section={section}
       actions={actions}
     >
@@ -135,11 +150,9 @@ export function View({ projectId }: { projectId: string }) {
           <BlocksTable filters={{ projectId }} hideProject />
         </SectionPane>
       ) : section === 'threats' ? (
-        <SectionPane title="Threats">
-          <ThreatsTable filters={{ projectId }} hide={['project']} />
-        </SectionPane>
+        <ThreatsPane scope={{ projectId }} />
       ) : needsOrganization ? (
-        <SectionPane title={section === 'resources' ? 'Resources' : 'Overview'}>
+        <SectionPane title={SECTIONS.find((s) => s.id === section)?.label ?? 'Overview'}>
           <OrganizationPrompt onSubmit={(id) => setSearch({ organizationId: id })} />
         </SectionPane>
       ) : project.isSuccess && !p ? (
@@ -149,10 +162,18 @@ export function View({ projectId }: { projectId: string }) {
             organization to look it up again.
           </p>
         </SectionPane>
+      ) : section === 'usage' ? (
+        <Usage
+          projectId={projectId}
+          region={p?.region}
+          actor={owner}
+          actorPending={actors.isPending}
+        />
       ) : section === 'resources' ? (
         <Resources
           projectId={projectId}
           region={p?.region}
+          blocks={p?.blocks}
           actors={actors.data ?? []}
           actorsPending={actors.isPending}
         />
@@ -175,15 +196,8 @@ export function View({ projectId }: { projectId: string }) {
 }
 
 function OrganizationPrompt({ onSubmit }: { onSubmit: (organizationId: string) => void }) {
-  const [value, setValue] = useState('')
   return (
-    <form
-      className="m-4 max-w-md space-y-3 rounded-xl border border-border bg-card/50 p-5"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (value.trim()) onSubmit(value.trim())
-      }}
-    >
+    <div className="m-4 max-w-md space-y-3 rounded-xl border border-border bg-card/50 p-5">
       <div className="space-y-1">
         <p className="text-[14px] font-semibold text-foreground">Which organization owns this project?</p>
         <p className="text-[13px] text-muted-foreground">
@@ -191,19 +205,14 @@ function OrganizationPrompt({ onSubmit }: { onSubmit: (organizationId: string) =
           one.
         </p>
       </div>
-      <div className="flex gap-2">
-        <Input
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          placeholder="Organization ID"
-          className="h-9 font-mono text-[13px]"
-          autoFocus
-        />
-        <Button type="submit" size="sm" className="h-9 text-[13px]" disabled={!value.trim()}>
-          Open
-        </Button>
-      </div>
-    </form>
+      <EntitySelector
+        kind="organization"
+        value={undefined}
+        onChange={(organization) => {
+          if (organization) onSubmit(organization.id)
+        }}
+      />
+    </div>
   )
 }
 
@@ -218,6 +227,7 @@ function Overview({
 }) {
   const names = useAdminNames({
     organizations: [p.teamId],
+    users: [owner?.userId],
     projects: [{ organizationId: p.teamId, projectId: p.parentId }],
   })
   return (
@@ -230,7 +240,12 @@ function Overview({
               label: 'Organization',
               value: (
                 <EntityLink
-                  entity={{ kind: 'organization', id: p.teamId, name: names.organization(p.teamId) }}
+                  entity={{
+                    kind: 'organization',
+                    id: p.teamId,
+                    name: names.organization(p.teamId),
+                    blocked: names.blocked.organization(p.teamId),
+                  }}
                 />
               ),
             },
@@ -238,7 +253,14 @@ function Overview({
               label: 'Owner',
               loading: ownerPending,
               value: owner ? (
-                <EntityLink entity={{ kind: 'user', id: owner.userId, name: owner.userName || owner.userEmail || undefined }} />
+                <EntityLink
+                  entity={{
+                    kind: 'user',
+                    id: owner.userId,
+                    name: owner.userName || owner.userEmail || undefined,
+                    blocked: names.blocked.user(owner.userId),
+                  }}
+                />
               ) : null,
             },
             { label: 'Region', value: p.region ? p.region.toUpperCase() : null },
@@ -252,6 +274,7 @@ function Overview({
                     id: p.parentId,
                     name: names.project(p.parentId),
                     organizationId: p.teamId,
+                    blocked: names.blocked.project(p.parentId),
                   }}
                 />
               ) : null,
@@ -265,6 +288,12 @@ function Overview({
           ]}
         />
       </Panel>
+      <UsageSummary
+        projectId={p.$id}
+        region={p.region}
+        actor={owner}
+        actorPending={ownerPending}
+      />
       {p.blocks?.length ? (
         <Panel title="Active blocks" description="Set by operators; the Blocks section manages them.">
           <ul className="space-y-1 text-[13px]">
@@ -291,11 +320,14 @@ function Overview({
 function Resources({
   projectId,
   region,
+  blocks,
   actors,
   actorsPending,
 }: {
   projectId: string
   region: string | undefined
+  /** The project's blocks, from its record: rows they cover show it. */
+  blocks: Models.Project['blocks'] | undefined
   actors: Models.Membership[]
   actorsPending: boolean
 }) {
@@ -332,7 +364,17 @@ function Resources({
       ),
     },
     { key: 'detail', header: 'Detail', cell: (r) => <span className="text-[13px] text-muted-foreground">{r.detail || '—'}</span> },
-    { key: 'status', header: 'Status', cell: (r) => (r.status ? <StatusBadge status={r.status} /> : <span className="text-muted-foreground">—</span>) },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (r) => {
+        const block = shownConfig.blockType
+          ? resourceBlockState(blocks, shownConfig.blockType, r.$id)
+          : undefined
+        if (block) return <BlockedBadge state={block} />
+        return r.status ? <StatusBadge status={r.status} /> : <span className="text-muted-foreground">—</span>
+      },
+    },
     { key: 'created', header: 'Created', cell: (r) => <When date={r.createdAt} /> },
   ]
 

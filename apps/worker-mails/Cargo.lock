@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake2",
  "blowfish",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-queue"
-version = "0.3.0"
+version = "0.1.1"
 dependencies = [
  "async-nats",
  "bytes",

@@ -26,7 +26,7 @@ pub(super) async fn track_access(context: &mut Context) {
     let threshold = now.add_seconds(-86_400);
     let state = context.state.clone();
     if !dry_run {
-        stamp_project(&state, &context.project, now);
+        stamp_project(&state, &context.project, now, context.scope());
     }
     let Some(user) = &context.user else { return };
     if context.target_user.is_some() || user.accessed_at.map(|a| a >= threshold).unwrap_or(false) {
@@ -54,6 +54,7 @@ pub(super) async fn track_access(context: &mut Context) {
             Err(_) => return,
         }
     };
+    Databases::scope(&db, &context.scope());
     let teams_db = (!team_ids.is_empty()).then(|| db.clone());
     // Before the action, as in PHP: an action that writes the user returns
     // it with its access time, and the action reads it too.
@@ -105,7 +106,7 @@ async fn stamp_teams(db: &Database, team_ids: Vec<String>, now: Timestamp, thres
 /// Updates `project`'s `accessedAt` to `now` in the background when it is older than a day, once
 /// across the processes (the `lock:platform:projects:<id>:accessedAt` lock), without its
 /// sub-queries; the console's is never stamped. Not in shadow mode.
-pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Project>, now: Timestamp) {
+pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Project>, now: Timestamp, scope: String) {
     if state.is_shadow() || project.is_console() || project.accessed_at.is_some_and(|a| a >= now.add_seconds(-86_400)) {
         return;
     }
@@ -113,6 +114,7 @@ pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Proje
     let state = state.clone();
     utopia_async::spawn(async move {
         let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
+        Databases::scope(&db, &scope);
         let key = format!("lock:platform:projects:{}:accessedAt", project.id);
         let state2 = state.clone();
         let _ = state

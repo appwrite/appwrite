@@ -21,10 +21,59 @@ repository = "https://github.com/appwrite/appwrite"
 # The crates under crates/utopia are published to crates.io. See rfc/monorepo.md.
 publish = true
 
+# The lint policy every crate inherits (`[lints] workspace = true`). CI runs clippy with -D warnings, so a `warn`
+# here fails the build. It holds only lints nothing in the workspace trips today, on top of rustc's and clippy's
+# defaults; widen it one lint at a time, fixing what it finds. Silence one occurrence with
+# `#[expect(lint, reason = "...")]`, which fails once the code no longer needs it, not with `allow`.
+[workspace.lints.rust]
+meta_variable_misuse = "warn"
+missing_unsafe_on_extern = "warn"
+non_ascii_idents = "warn"
+redundant_lifetimes = "warn"
+unit_bindings = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+# Left-over debugging and placeholders.
+dbg_macro = "warn"
+todo = "warn"
+# Unsafe code and raw pointers.
+as_ptr_cast_mut = "warn"
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "warn"
+ptr_cast_constness = "warn"
+unnecessary_safety_doc = "warn"
+# Likely bugs.
+await_holding_refcell_ref = "warn"
+debug_assert_with_mut_call = "warn"
+empty_drop = "warn"
+path_buf_push_overwrite = "warn"
+rc_mutex = "warn"
+suspicious_xor_used_as_pow = "warn"
+# Clarity.
+cloned_instead_of_copied = "warn"
+empty_structs_with_brackets = "warn"
+filter_map_next = "warn"
+flat_map_option = "warn"
+inconsistent_struct_constructor = "warn"
+inefficient_to_string = "warn"
+macro_use_imports = "warn"
+redundant_else = "warn"
+ref_option_ref = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+trait_duplication_in_bounds = "warn"
+try_err = "warn"
+type_repetition_in_bounds = "warn"
+verbose_bit_mask = "warn"
+verbose_file_reads = "warn"
+
 [workspace.dependencies]
 # The version is what a published crate asks crates.io for; this checkout uses the path.
 # Appwrite's Rust services (crates/appwrite), not published.
 appwrite-account = { path = "crates/appwrite/account" }
+appwrite-compute = { path = "crates/appwrite/compute" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
 appwrite-functions = { path = "crates/appwrite/functions" }
@@ -35,7 +84,7 @@ appwrite-messaging = { path = "crates/appwrite/messaging" }
 appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
-php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0", default-features = false }
+php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.2", default-features = false }
 utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
 utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
@@ -47,7 +96,7 @@ utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
 utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
 utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
-utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
+utopia-database = { path = "crates/utopia/database", version = "0.2.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-dns = { path = "crates/utopia/dns", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }

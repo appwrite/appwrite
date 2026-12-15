@@ -1,5 +1,6 @@
 //! The Health service (`src/Appwrite/Platform/Modules/Health`): `GET /v1/health/version`,
 //! and the probe the container healthcheck runs against it.
+#![forbid(unsafe_code)]
 
 mod probe;
 

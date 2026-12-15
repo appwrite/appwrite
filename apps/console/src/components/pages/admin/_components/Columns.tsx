@@ -213,6 +213,12 @@ export function RailLayout({
   )
 }
 
+const SPLIT_BOUNDS = {
+  firstMinPx: ADMIN_NAV_MIN_WIDTH_PX,
+  firstMaxPx: ADMIN_NAV_MAX_WIDTH_PX,
+  secondMinPx: ADMIN_PANE_MIN_WIDTH_PX,
+}
+
 /**
  * Section column beside the open pane, with a draggable split sized in px
  * (`react-resizable-panels` takes percentages, so the group is measured).
@@ -232,11 +238,6 @@ export function SplitLayout({
   const latestPxRef = useRef(nav)
   const [containerWidth, setContainerWidth] = useState(0)
   const [mountedPx, setMountedPx] = useState(nav)
-  const bounds = {
-    firstMinPx: ADMIN_NAV_MIN_WIDTH_PX,
-    firstMaxPx: ADMIN_NAV_MAX_WIDTH_PX,
-    secondMinPx: ADMIN_PANE_MIN_WIDTH_PX,
-  }
 
   useLayoutEffect(() => {
     const el = containerRef.current
@@ -264,10 +265,8 @@ export function SplitLayout({
       computeTwoPanelHorizontalLayout({
         containerWidth: effectivePanelGroupWidthPx(containerWidth),
         firstPx: mountedPx,
-        ...bounds,
+        ...SPLIT_BOUNDS,
       }),
-    // `bounds` is constant.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [containerWidth, mountedPx],
   )
 
@@ -280,10 +279,9 @@ export function SplitLayout({
       firstPanelRef.current,
       containerWidth,
       mountedPx,
-      bounds,
+      SPLIT_BOUNDS,
     )
     if (nextPx !== mountedPx) setMountedPx(nextPx)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [containerWidth, mountedPx])
 
   const onLayout = useCallback(

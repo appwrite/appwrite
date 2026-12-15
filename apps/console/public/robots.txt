@@ -15,8 +15,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 # Retrieval crawlers that answer live queries, and Google-Extended (the token
 # that controls Gemini use). Each repeats the full rules, since a named group
@@ -37,8 +35,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 User-agent: ChatGPT-User
 Allow: /
@@ -56,8 +52,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 User-agent: Claude-User
 Allow: /
@@ -75,8 +69,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 User-agent: Claude-SearchBot
 Allow: /
@@ -94,8 +86,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 User-agent: PerplexityBot
 Allow: /
@@ -113,8 +103,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 User-agent: Google-Extended
 Allow: /
@@ -132,8 +120,6 @@ Disallow: /verify-email
 Disallow: /debug/
 Disallow: /_protected/
 Disallow: /comps
-Disallow: /blocks
-Disallow: /cache
 
 Sitemap: https://appwrite.io/sitemap.xml
 Sitemap: https://appwrite.io/sitemap/news.xml
