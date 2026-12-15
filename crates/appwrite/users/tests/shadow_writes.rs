@@ -1228,7 +1228,9 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     let captured = Captured::default();
     let writer = captured.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-    let _logging = tracing::subscriber::set_default(subscriber);
+    // For the process: another test's thread may reach the log line first, and a thread without
+    // a subscriber would turn it off for all of them.
+    tracing::subscriber::set_global_default(subscriber).unwrap();
     let rig = Rig::new("create-delete").await;
     let create = r#"{"userId":"unique()","email":"bob@example.com","name":"Bob"}"#;
 
@@ -1244,8 +1246,9 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     let (status, body) = send(&rig.shadowed, "POST", "/v1/users", &replay_body(create, &json!({}), &[]), &REPLAY).await;
     assert_eq!(status, 409, "{body}");
     let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-    let ended = logged.lines().find(|line| line.contains("shadow dry run ended")).unwrap();
-    assert!(ended.contains("status=409") && ended.contains("error=\"user_already_exists\""), "{ended}");
+    let ended: Vec<&str> = logged.lines().filter(|line| line.contains("shadow dry run ended")).collect();
+    let refused = |line: &&str| line.contains("status=409") && line.contains("error=\"user_already_exists\"");
+    assert!(ended.iter().any(refused), "{ended:?}");
 
     // Told that neither document existed, and the ids PHP generated, it answers as PHP did.
     let absent = json!({ "users": { user_id.as_str(): null }, "targets": { target_id.as_str(): null } });
