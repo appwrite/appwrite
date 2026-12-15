@@ -2161,8 +2161,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'used': '使用中',
   'Write IOPS latest': '最新の書き込み IOPS',
   'Restore to a point in time': '特定時点への復元',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'リカバリウィンドウ内の時点を選びます。復元中は対象データベースを利用できず、その時点より後のデータは破棄されます。',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'リカバリウィンドウ内の時点を選びます。復元中はこのデータベースを利用できず、その時点より後のデータは破棄されます。',
   'Recovery window': 'リカバリウィンドウ',
   'Earliest': '最も早い時点',
   'Latest': '最も遅い時点',
