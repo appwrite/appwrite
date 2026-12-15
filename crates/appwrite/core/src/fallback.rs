@@ -54,6 +54,10 @@ pub const MARKER: &str = "x-appwrite-fallback";
 /// stopped answering holds requests, of the in-flight ones the server allows, a minute at most.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The system resolver can retransmit a lost query after five seconds. Leave time
+/// for its reply and the TCP handshake without retrying the HTTP request.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
+
 /// Headers of one connection, which a proxy does not pass on (RFC 9110, 7.6.1), and those the
 /// hop recomputes: the body's length, and the time this process took.
 const HOP: [&str; 12] = [
@@ -123,7 +127,8 @@ pub struct Fallback {
 impl Fallback {
     /// Falls back to the PHP API at `endpoint` (`http://appwrite`), counting in `requests`.
     pub fn new(endpoint: &str, requests: Counter) -> Self {
-        let client = Client::new().with_timeout(TIMEOUT).with_trace_propagation(false);
+        let client =
+            Client::new().with_connect_timeout(CONNECT_TIMEOUT).with_timeout(TIMEOUT).with_trace_propagation(false);
         Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests, retired: HashSet::new() }
     }
 
