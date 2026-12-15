@@ -1,3 +1,5 @@
+import { UsageOrderBy, UsageOrderDirection } from '@appwrite.io/console'
+
 /** Max endpoint rows (path) in overview breakdown panels. */
 export const OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT = 6
 
@@ -14,9 +16,6 @@ export const COMPUTE_BREAKDOWN_RESOURCE_LIMIT = 8
  * over 30 days needs ~720 points per metric).
  */
 export const USAGE_API_MAX_LIMIT = 5000
-
-export type UsageListOrderBy = 'time' | 'value'
-export type UsageListOrderDir = 'asc' | 'desc'
 
 /**
  * Resolve `orderBy` / `orderDir` / `limit` for usage.listEvents and listGauges.
@@ -36,19 +35,31 @@ export function resolveUsageListOrder(params: {
   hasDimensions: boolean
   limit?: number
 }): {
-  orderBy: UsageListOrderBy
-  orderDir: UsageListOrderDir
+  orderBy: UsageOrderBy
+  orderDir: UsageOrderDirection
   limit: number
 } {
   const limit = params.limit ?? USAGE_API_MAX_LIMIT
 
   if (params.interval) {
-    return { orderBy: 'time', orderDir: 'asc', limit }
+    return {
+      orderBy: UsageOrderBy.Time,
+      orderDir: UsageOrderDirection.Asc,
+      limit,
+    }
   }
 
   if (params.hasDimensions) {
-    return { orderBy: 'value', orderDir: 'desc', limit }
+    return {
+      orderBy: UsageOrderBy.Value,
+      orderDir: UsageOrderDirection.Desc,
+      limit,
+    }
   }
 
-  return { orderBy: 'time', orderDir: 'desc', limit }
+  return {
+    orderBy: UsageOrderBy.Time,
+    orderDir: UsageOrderDirection.Desc,
+    limit,
+  }
 }

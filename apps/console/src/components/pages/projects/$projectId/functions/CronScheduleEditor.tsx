@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useState, useEffect, useMemo } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -406,13 +407,14 @@ export function CronScheduleEditor({
   }, [presetListEl, popoverOpen])
 
   // Sync internal editor state when the value prop changes externally.
+  const applyDefault = useEventCallback(onChange)
   useEffect(() => {
     if (!value || !value.trim()) {
       if (!allowDisabled) {
         setPreset(FALLBACK_SCHEDULE_PRESET)
         setMode('preset')
         setCustomCron('')
-        onChange(getCronFromPreset(FALLBACK_SCHEDULE_PRESET))
+        applyDefault(getCronFromPreset(FALLBACK_SCHEDULE_PRESET))
         return
       }
       setPreset('disabled')
@@ -431,7 +433,7 @@ export function CronScheduleEditor({
     setCustomCron(value)
     setMode('advanced')
     // Intentionally omit onChange: parent handlers are often inline.
-  }, [value, allowDisabled])
+  }, [value, allowDisabled, applyDefault])
 
   const validation = useMemo(() => {
     let currentValue = ''

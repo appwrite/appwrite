@@ -32,10 +32,5 @@ export function useUsageLogRetentionFromPlan(
       retentionHours: DEFAULT_USAGE_LOG_RETENTION_HOURS,
       retentionDays: DEFAULT_USAGE_LOG_RETENTION_DAYS,
     }
-  }, [
-    context,
-    organizationPlan,
-    context?.usageLogRetentionHours,
-    context?.usageLogRetentionDays,
-  ])
+  }, [context, organizationPlan])
 }

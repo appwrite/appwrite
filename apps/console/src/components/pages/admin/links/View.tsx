@@ -36,6 +36,7 @@ const GROUPS = [
     label: 'Organizations',
     links: [
       { label: 'Block an organization', path: '/admin/organizations/<organizationId>?action=block&reason=<reason>' },
+      { label: 'Block organizations with their projects and accounts', path: '/admin/blocks?action=block&organizations=<organizationId>,<organizationId>&projects=<projectId>&users=<userId>&reason=<reason>' },
       { label: 'Grant credits', path: '/admin/organizations/<organizationId>?action=credit&amount=50&reason=<reason>' },
       { label: 'Change plan', path: '/admin/organizations/<organizationId>?action=plan&billingPlan=tier-1' },
       { label: 'Refund an invoice', path: '/admin/organizations/<organizationId>?action=refund&invoiceId=<invoiceId>' },

@@ -36,7 +36,7 @@ function withoutHref(
   navigation: DocsNavTree,
   isHiddenHref: (href: string) => boolean,
 ): DocsNavTree {
-  return navigation.flatMap((entry) => {
+  return navigation.flatMap<DocsNavTree[number]>((entry) => {
     if (isNavGroup(entry)) {
       const items = entry.items.filter((item) => !isHiddenHref(item.href))
       const footerLink =
