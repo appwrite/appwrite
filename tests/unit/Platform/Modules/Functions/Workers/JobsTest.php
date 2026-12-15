@@ -143,15 +143,69 @@ final class JobsTest extends TestCase
     }
 
     /**
+     * @return \Iterator<string, array{list<array{string, array<string, mixed>, string}>, int}>
+     */
+    public static function billing(): \Iterator
+    {
+        $exit = [CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => 0, 'image' => 'node', 'durationSeconds' => 12.0], '2026-01-01T00:00:40.000000000Z'];
+        $failed = [CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => 1, 'image' => 'node', 'durationSeconds' => 12.0, 'error' => ['code' => 'job_exit_nonzero', 'message' => 'job exited with code 1']], '2026-01-01T00:00:40.000000000Z'];
+        $complete = [CallbackEvent::Complete->value, ['jobId' => 'job-1'], '2026-01-01T00:01:00.000000000Z'];
+
+        yield 'exit then complete' => [[$exit, $complete], 60];
+        yield 'complete then exit' => [[$complete, $exit], 60];
+        yield 'failed exit then complete' => [[$failed, $complete], 60];
+        yield 'job that never started' => [[[CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => -1, 'image' => 'node', 'durationSeconds' => 0.0, 'error' => ['code' => 'job_failed', 'message' => 'job failed before it could start']], '2026-01-01T00:00:40.000000000Z']], 40];
+    }
+
+    /**
+     * Build time is billed from the submit to the complete callback, timed by
+     * when the jobs-service emitted each callback, whatever order they arrive in.
+     *
+     * @param list<array{string, array<string, mixed>, string}> $callbacks
+     */
+    #[DataProvider('billing')]
+    public function testBuildIsBilledFromSubmitToComplete(array $callbacks, int $duration): void
+    {
+        $project = new Document(['$id' => 'project-1', '$sequence' => '7']);
+        $dbForProject = $this->database('_7', ['deployments', 'functions']);
+        $dbForProject->createDocument('deployments', new Document([
+            '$id' => 'dep-1',
+            'resourceId' => 'fn-1',
+            'resourceInternalId' => '1',
+            'resourceType' => 'functions',
+            'type' => 'manual',
+            'status' => 'building',
+            'buildStartedAt' => '2026-01-01T00:00:00.000+00:00',
+        ]));
+        $deviceForBuilds = $this->createStub(Device::class);
+        $deviceForBuilds->method('getType')->willReturn(DeviceType::Local);
+
+        foreach ($callbacks as [$callback, $data, $time]) {
+            $this->deliver(
+                message: $this->message($callback, $data, $project, $time),
+                project: $project,
+                dbForProject: $dbForProject,
+                dbForPlatform: $this->database('_console', []),
+                deviceForBuilds: $deviceForBuilds,
+                locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+                realtime: $this->createStub(Realtime::class),
+            );
+        }
+
+        $this->assertSame($duration, $dbForProject->getDocument('deployments', 'dep-1')->getAttribute('buildDuration'));
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
-    private function message(string $callback, array $data, Document $project): Message
+    private function message(string $callback, array $data, Document $project, string $time = ''): Message
     {
         return (new Message())->setPayload((new JobsMessage(
             project: $project,
             id: 'event-1',
             event: $callback,
             data: [...$data, 'meta' => ['deploymentId' => 'dep-1']],
+            time: $time,
         ))->toArray());
     }
 
