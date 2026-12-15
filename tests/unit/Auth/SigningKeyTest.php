@@ -8,7 +8,9 @@ use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Utopia\Response\Model\ResourceToken;
 use PHPUnit\Framework\TestCase;
+use Utopia\Database\Document;
 
 final class SigningKeyTest extends TestCase
 {
@@ -197,6 +199,101 @@ final class SigningKeyTest extends TestCase
 
         $this->assertSame('rust', SigningKey::decode(self::RUST_TOKEN, maxAge: self::TEN_YEARS)['userId']);
         $this->assertSame(self::PHP_TOKEN, (new JWT(SigningKey::current(), 'HS256', self::TEN_YEARS, 0))->setTestTimestamp(1765432100)->encode(['userId' => 'php']));
+    }
+
+    /**
+     * Walks the documented rotation from the encryption key to signing key V2:
+     * V1 configured, V2 staged, `CURRENT=2`, then `OLDEST=2`. At every step, a user
+     * JWT, its expired copy read by realtime, and a resource token made at each
+     * earlier step are checked. `config::tests::rotation_keeps_earlier_tokens_valid`
+     * walks the same steps in Rust.
+     */
+    public function testRotationKeepsEarlierTokensValid(): void
+    {
+        $made = [];
+        $mint = function (string $step, string $key) use (&$made): void {
+            $made[$step] = [
+                'jwt' => self::token($key),
+                'expired' => self::token($key, issued: \time() - 7200),
+                'resource' => self::resourceToken($key),
+            ];
+        };
+        $valid = function (string $step) use (&$made): void {
+            ['jwt' => $jwt, 'expired' => $expired, 'resource' => $resource] = $made[$step];
+            $this->assertSame('user', SigningKey::decode($jwt)['userId'], "User JWT from step '$step'");
+            $this->assertSame('user', SigningKey::claims($expired)['userId'], "Expired user JWT from step '$step' in realtime");
+            $this->assertSame('token', SigningKey::decode($resource, RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY)['tokenId'], "Resource token from step '$step'");
+        };
+        $refused = function (string $step) use (&$made): void {
+            foreach ($made[$step] as $kind => $token) {
+                try {
+                    $kind === 'expired' ? SigningKey::claims($token) : SigningKey::decode($token, maxAge: RESOURCE_TOKEN_MAX_AGE);
+                    $this->fail("The $kind token from step '$step' still verifies");
+                } catch (JWTException $error) {
+                    $this->assertSame(JWT::ERROR_SIGNATURE_FAILED, $error->getCode(), "The $kind token from step '$step'");
+                }
+            }
+        };
+
+        // Before: the encryption key signs, as releases without a signing key did
+        $mint('encryption key', 'first-key');
+
+        // 1. Signing key V1 is configured everywhere and signs
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+        $this->assertSame(['signing-one', 'first-key'], SigningKey::accepted());
+        $mint('V1', SigningKey::current());
+        $valid('encryption key');
+        $valid('V1');
+
+        // 2. V2 is staged: V1 still signs, and servers already on V2 are accepted
+        \putenv('_APP_SIGNING_KEY_V2=signing-two');
+        $this->assertSame('signing-one', SigningKey::current());
+        $this->assertSame(['signing-one', 'signing-two', 'first-key'], SigningKey::accepted());
+        $mint('V2 staged', 'signing-two');
+        $valid('encryption key');
+        $valid('V1');
+        $valid('V2 staged');
+
+        // 3. CURRENT=2: V2 signs, V1 tokens keep verifying
+        \putenv('_APP_SIGNING_KEY_CURRENT=2');
+        $this->assertSame(['signing-two', 'signing-one', 'first-key'], SigningKey::accepted());
+        $mint('CURRENT=2', SigningKey::current());
+        $valid('encryption key');
+        $valid('V1');
+        $valid('V2 staged');
+        $valid('CURRENT=2');
+
+        // 4. OLDEST=2: V1 tokens end, resource tokens included; the encryption key is never dropped
+        \putenv('_APP_SIGNING_KEY_OLDEST=2');
+        $this->assertSame(['signing-two', 'first-key'], SigningKey::accepted());
+        $refused('V1');
+        $valid('encryption key');
+        $valid('V2 staged');
+        $valid('CURRENT=2');
+    }
+
+    /**
+     * A resource token as the API returns it, signed with `$key` as the current signing key.
+     */
+    private static function resourceToken(string $key): string
+    {
+        $current = \getenv('_APP_SIGNING_KEY_CURRENT');
+        $signing = \getenv('_APP_SIGNING_KEY_V99');
+        \putenv('_APP_SIGNING_KEY_CURRENT=99');
+        \putenv('_APP_SIGNING_KEY_V99=' . $key);
+
+        try {
+            return (new ResourceToken())->filter(new Document([
+                '$id' => 'token',
+                '$createdAt' => '2026-01-01T00:00:00.000+00:00',
+                'resourceId' => 'bucket:file',
+                'resourceType' => 'files',
+                'resourceInternalId' => '1:1',
+            ]))->getAttribute('secret');
+        } finally {
+            \putenv($current === false ? '_APP_SIGNING_KEY_CURRENT' : '_APP_SIGNING_KEY_CURRENT=' . $current);
+            \putenv($signing === false ? '_APP_SIGNING_KEY_V99' : '_APP_SIGNING_KEY_V99=' . $signing);
+        }
     }
 
     private static function token(string $key, ?int $issued = null): string
