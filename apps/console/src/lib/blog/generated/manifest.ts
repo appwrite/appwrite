@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-runtime-logs",
+    "href": "/blog/post/announcing-runtime-logs",
+    "title": "Announcing runtime logs for Functions, Sites, and databases",
+    "description": "Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.",
+    "date": "2026-12-16",
+    "lastUpdated": "2026-12-16",
+    "timeToRead": 7,
+    "author": "torsten-dittmann",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-runtime-logs/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
@@ -28,20 +42,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
-    "hasCover": true
-  },
-  {
-    "slug": "announcing-runtime-logs",
-    "href": "/blog/post/announcing-runtime-logs",
-    "title": "Announcing runtime logs for Functions, Sites, and databases",
-    "description": "Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.",
-    "date": "2026-12-11",
-    "lastUpdated": "2026-12-11",
-    "timeToRead": 7,
-    "author": "torsten-dittmann",
-    "category": "announcements",
-    "featured": false,
-    "cover": "/images/blog/announcing-runtime-logs/cover.avif",
     "hasCover": true
   },
   {
