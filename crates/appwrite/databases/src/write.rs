@@ -137,12 +137,14 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
 fn single_write(context: &Context) -> bool {
     let request = &context.request;
     let body = request.payload_params();
-    // An unrecognized or undecodable body also produces an empty parameter map.
-    if body.is_empty()
-        && !request.body().is_empty()
-        && !matches!(serde_json::from_slice::<Json>(request.body()), Ok(Json::Object(map)) if map.is_empty())
-    {
-        return false;
+    // Only the JSON decoder can turn a nonempty body into an empty object.
+    if body.is_empty() && !request.body().is_empty() {
+        let content_type = request.header_line("content-type").unwrap_or_default();
+        if content_type.split(';').next() != Some("application/json")
+            || !matches!(serde_json::from_slice::<Json>(request.body()), Ok(Json::Object(map)) if map.is_empty())
+        {
+            return false;
+        }
     }
     // Without a payload or a PHP endpoint, leave missing-parameter errors to the
     // normal auth and validation order. Neither a create nor an update can run empty.
