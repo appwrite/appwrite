@@ -4,6 +4,7 @@ namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Network\Platform;
 use Appwrite\Utopia\Response;
+use Utopia\Database\Document;
 
 class PlatformWeb extends PlatformBase
 {
