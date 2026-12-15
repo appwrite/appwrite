@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use utopia_async::net::UdpSocket;
 use utopia_dns::Client;
-use utopia_dns::message::{Message, Question, RCODE_NXDOMAIN, Record};
+use utopia_dns::message::{Message, Question, RCODE_NOERROR, RCODE_NXDOMAIN, Record};
+use utopia_dns::validator::Dns;
 
 fn query() -> Message {
     Message::query(Question::new("example.test", Record::TYPE_A), None, true)
@@ -53,4 +54,26 @@ async fn a_negative_answer_on_either_attempt_is_final() {
         let (_, answer) = utopia_async::timeout(Duration::from_secs(2), exchange).await.unwrap();
         assert_eq!(answer.unwrap().header().response_code, RCODE_NXDOMAIN);
     }
+}
+
+#[utopia_async::test]
+async fn validator_accepts_a_match_on_the_second_attempt() {
+    let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let validator = Dns::new("192.0.2.1", Record::TYPE_A, "127.0.0.1")
+        .with_port(server.local_addr().unwrap().port())
+        .with_udp_retry(true);
+    let serve = async {
+        let mut buffer = [0; 512];
+        server.recv_from(&mut buffer).await.unwrap(); // Drop the first query.
+        let (n, peer) = server.recv_from(&mut buffer).await.unwrap();
+        let request = Message::decode(&buffer[..n]).unwrap();
+        let answer = Message::response(request.header(), RCODE_NOERROR)
+            .answers(vec![Record::new("example.test", Record::TYPE_A).with_rdata("192.0.2.1")])
+            .build()
+            .unwrap();
+        server.send_to(&answer.encode(None).unwrap(), peer).await.unwrap();
+    };
+    let exchange = async { utopia_async::join!(serve, validator.check(Some("example.test"))) };
+    let (_, check) = utopia_async::timeout(Duration::from_secs(8), exchange).await.unwrap();
+    assert!(check.unwrap().valid);
 }
