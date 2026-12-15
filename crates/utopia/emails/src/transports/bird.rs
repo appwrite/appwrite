@@ -55,34 +55,11 @@ impl BirdTransport {
         self
     }
 
-    fn payload(&self, mail: &Mail, recipient: &Recipient, attachments: &[Value]) -> Value {
-        let mut body = json!({
-            "from":address(&mail.from),"to":[address(recipient)],"subject":mail.subject,
-            (if mail.html.is_empty() {"text"} else {"html"}):content(mail),
-            "category":match self.category{BirdCategory::Transactional=>"transactional",BirdCategory::Marketing=>"marketing"}
-        });
-        if let Some(reply) = mail.effective_reply_to() {
-            body["reply_to"] = json!([address(reply)]);
-        }
-        for (field, items) in [("cc", &mail.cc), ("bcc", &mail.bcc)] {
-            if !items.is_empty() {
-                body[field] = Value::Array(items.iter().map(address).collect());
-            }
-        }
-        if !mail.headers.is_empty() {
-            body["headers"] = json!(mail.headers);
-        }
-        if !attachments.is_empty() {
-            body["attachments"] = json!(attachments);
-        }
-        body
-    }
-
-    async fn submit(&self, batch: &[Value]) -> Result<(u16, bool), TransportError> {
+    async fn submit(&self, batch: &[Payload<'_>]) -> Result<(u16, bool), TransportError> {
         let (path, bytes) = if batch.len() == 1 {
             ("messages", encode(&batch[0])?)
         } else {
-            ("batches", encode(&json!({"messages":batch}))?)
+            ("batches", encode(&Batch { messages: batch })?)
         };
         let request = self
             .client
@@ -107,12 +84,46 @@ impl BirdTransport {
     }
 }
 
-fn encode(value: &Value) -> Result<Vec<u8>, TransportError> {
-    json::to_vec(value, Flags::NONE).map_err(|_| TransportError::Rejected("Invalid Bird payload".into()))
+#[derive(serde::Serialize)]
+struct Batch<'a> {
+    messages: &'a [Payload<'a>],
 }
 
-fn address(r: &Recipient) -> Value {
-    if matches!(r.name.as_str(), "" | "0") { json!({"email":r.email}) } else { json!({"email":r.email,"name":r.name}) }
+#[derive(serde::Serialize)]
+struct Payload<'a> {
+    from: Address<'a>,
+    to: [Address<'a>; 1],
+    subject: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    html: Option<&'a str>,
+    category: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<[Address<'a>; 1]>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    cc: &'a [Address<'a>],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    bcc: &'a [Address<'a>],
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    headers: &'a std::collections::BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    attachments: &'a [Value],
+}
+
+#[derive(Clone, Copy, serde::Serialize)]
+struct Address<'a> {
+    email: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+}
+
+fn address(r: &Recipient) -> Address<'_> {
+    Address { email: &r.email, name: (!matches!(r.name.as_str(), "" | "0")).then_some(&r.name) }
+}
+
+fn encode(value: &impl serde::Serialize) -> Result<Vec<u8>, TransportError> {
+    json::to_vec(value, Flags::NONE).map_err(|_| TransportError::Rejected("Invalid Bird payload".into()))
 }
 
 #[async_trait]
@@ -134,13 +145,34 @@ impl Transport for BirdTransport {
                 })
             })
             .collect();
-        let size = encode(&self.payload(mail, &mail.to[0], &files))?.len() + 1024;
+        let cc: Vec<_> = mail.cc.iter().map(address).collect();
+        let bcc: Vec<_> = mail.bcc.iter().map(address).collect();
+        let payloads: Vec<_> = mail
+            .to
+            .iter()
+            .map(|to| Payload {
+                from: address(&mail.from),
+                to: [address(to)],
+                subject: &mail.subject,
+                text: mail.html.is_empty().then_some(content(mail)),
+                html: (!mail.html.is_empty()).then_some(&mail.html),
+                category: match self.category {
+                    BirdCategory::Transactional => "transactional",
+                    BirdCategory::Marketing => "marketing",
+                },
+                reply_to: mail.effective_reply_to().map(|r| [address(r)]),
+                cc: &cc,
+                bcc: &bcc,
+                headers: &mail.headers,
+                attachments: &files,
+            })
+            .collect();
+        let size = encode(&payloads[0])?.len() + 1024;
         let fitting = (MAX_BYTES / size).clamp(1, 100);
-        let mut results = Vec::new();
-        for recipients in mail.to.chunks(fitting) {
-            let payloads: Vec<_> = recipients.iter().map(|r| self.payload(mail, r, &files)).collect();
-            let (batch_status, split) = self.submit(&payloads).await?;
-            for (recipient, payload) in recipients.iter().zip(&payloads) {
+        let mut results = Vec::with_capacity(mail.to.len());
+        for (recipients, payloads) in mail.to.chunks(fitting).zip(payloads.chunks(fitting)) {
+            let (batch_status, split) = self.submit(payloads).await?;
+            for (recipient, payload) in recipients.iter().zip(payloads) {
                 // A 422 on "to" rejects the entire batch before queuing.
                 let status = if split { self.submit(std::slice::from_ref(payload)).await?.0 } else { batch_status };
                 if status == 422 && mail.to.len() == 1 {
