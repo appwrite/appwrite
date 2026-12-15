@@ -142,6 +142,27 @@ abstract class Adapter extends DomainsAdapter
     }
 
     /**
+     * Contacts whose email verification is still pending, across the account.
+     * An adapter that cannot report them returns none.
+     *
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        return [];
+    }
+
+    /**
+     * Send the verification email of a pending contact again
+     *
+     * @return bool Whether an email was sent; false when nothing was pending or the adapter cannot resend
+     */
+    public function resendVerification(string $verificationId): bool
+    {
+        return false;
+    }
+
+    /**
      * Get the price of a domain
      */
     abstract public function getPrice(string $domain, int $periodYears = 1, string $regType = Registrar::REG_TYPE_NEW, int $ttl = 3600): Price;
