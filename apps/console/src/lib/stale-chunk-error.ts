@@ -346,10 +346,9 @@ export const STALE_CHUNK_BOOT_SCRIPT = `(function(){
       if(event.preventDefault) event.preventDefault();
     }
   }, true);
+  // No preventDefault: Vite would resolve the failed import to undefined.
   window.addEventListener("vite:preloadError",function(event){
-    if(tryReload(event&&event.payload, event)){
-      if(event.preventDefault) event.preventDefault();
-    }
+    tryReload(event&&event.payload, event);
   });
 })()`
 
