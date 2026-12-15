@@ -14,6 +14,7 @@ struct Action {
     file: PathBuf,
     method: String,
     name: String,
+    sdk: Option<String>,
     namespace: &'static str,
     scopes: Vec<String>,
     groups: Vec<String>,
@@ -94,6 +95,8 @@ fn actions(directory: &Path, found: &mut Vec<(String, Action)>) {
             file: path.clone(),
             method,
             name,
+            // `name: self::getName()` where the action and its SDK method share a name.
+            sdk: quoted(&source, " name: '").into_iter().next(),
             namespace,
             scopes: label(&source, "scope"),
             groups,
@@ -125,13 +128,7 @@ fn every_route_is_its_php_action() {
         let at = action.file.display();
         assert_eq!(action.method, route.method.as_str(), "{at}");
         assert_eq!(action.name, route.name, "{at}");
-        let sdk = match action.name.as_str() {
-            "listDatabases" | "listTablesDatabases" => "list",
-            "getDatabase" | "getTablesDatabase" => "get",
-            "listColumnIndexes" => "listIndexes",
-            "getColumnIndex" => "getIndex",
-            name => name,
-        };
+        let sdk = action.sdk.as_deref().unwrap_or(&action.name);
         assert_eq!(sdk, route.sdk_method, "{at}");
         assert_eq!(action.namespace, route.namespace, "{at}");
         assert_eq!(action.scopes, route.scopes, "{at}");
@@ -143,6 +140,9 @@ fn every_route_is_its_php_action() {
         let api = if route.namespace == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
         let params: Vec<&str> = match route.method.as_str() {
+            "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
+            "POST" if route.path.ends_with("/operations") => vec!["transactionId", "operations"],
+            _ if route.path.ends_with("/transactions/:transactionId") => vec!["transactionId"],
             "GET" if route.sdk_method == "list" => vec!["queries", "search", "total"],
             "GET" if route.sdk_method == "get" => vec!["databaseId"],
             "GET" if matches!(route.name, "listCollections" | "listTables") => {

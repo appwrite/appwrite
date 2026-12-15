@@ -69,8 +69,6 @@ cc = { workspace = true, optional = true }
 
 [package.metadata.utopia]
 category = "platform"
-# Left off the docs site (apps/utopia/docs); the crates built on it still list it as a dependency.
-listed = false
 
 [lints]
 workspace = true

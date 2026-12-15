@@ -205,7 +205,7 @@ impl Adapter for CountingCache {
     }
 }
 
-fn database_file(test: &str, name: &str) -> std::path::PathBuf {
+pub fn database_file(test: &str, name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("appwrite-databases-{}-{test}-{name}.sqlite", std::process::id()))
 }
 
@@ -742,6 +742,38 @@ pub async fn collection_of(
     table
 }
 
+/// `projects.php`'s `transactions` and `transactionLogs`, in the project's database.
+pub async fn transaction_collections(db: &Database) {
+    let mut data = Attribute::string("data", 5_000_000);
+    data.filters.push("json".to_owned());
+    for (id, attributes) in [
+        (
+            "transactions",
+            vec![
+                Attribute::string("status", 16),
+                Attribute::integer("operations"),
+                Attribute::datetime("expiresAt"),
+                Attribute::string("type", 32),
+            ],
+        ),
+        (
+            "transactionLogs",
+            vec![
+                Attribute::string("transactionInternalId", 255),
+                Attribute::string("databaseInternalId", 255),
+                Attribute::string("collectionInternalId", 255),
+                Attribute::string("documentId", 255),
+                Attribute::string("action", 32),
+                data,
+            ],
+        ),
+    ] {
+        db.create_collection(Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap())
+            .await
+            .unwrap();
+    }
+}
+
 /// The databases' collections and documents every test reads.
 pub struct Seeded {
     pub platform: Database,
@@ -974,7 +1006,8 @@ pub async fn stack_of(test: &str, size: usize) -> Stack {
     stack_over(pools_of(test, size).await, Arc::new(Memory::new())).await
 }
 
-async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
+/// [`stack`] over `pools` and `cache`.
+pub async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
@@ -1170,4 +1203,35 @@ pub fn set_encryption_key() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: set once, before this test starts anything that reads the environment.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
+}
+
+/// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
+/// Returns its endpoint.
+pub fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
+                set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
+            let _ = (&stream).write_all(answer.as_bytes());
+        }
+    });
+    endpoint
 }

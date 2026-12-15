@@ -244,6 +244,9 @@ pub struct Config {
     /// Cloud sets it with Cloud PHP's `Cloud\Cache::codec()`, which reads the
     /// same variable. CE PHP always writes igbinary, so leave it unset on CE.
     pub cache_codec: String,
+    /// Milliseconds after a dedicated database purge during which Redis refuses leased refills.
+    /// CE PHP leaves this at zero. All peers sharing a cache should agree.
+    pub dedicated_cache_lease_grace_ms: i64,
     /// Whether a database's cache keys carry the host of its connections
     /// instead of its pool's name. CE's factory names each pooled adapter
     /// after its pool; Cloud's does not, so its keys carry the DSN's host.
@@ -490,6 +493,7 @@ impl Config {
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
             cache_codec: env_or("_APP_CACHE_CODEC", "").into_owned(),
+            dedicated_cache_lease_grace_ms: 0,
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",

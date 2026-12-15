@@ -9,8 +9,9 @@ use appwrite_core::unported::Reason;
 /// Why a Databases request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
-    /// A `transactionId`: reads of a transaction's staged changes (`TransactionState`), and
-    /// writes staged in one.
+    /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
+    /// does not replay, a staged write of a collection with relationships, or a staged upsert,
+    /// increment or decrement.
     Transaction,
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.
@@ -19,6 +20,10 @@ pub enum Unported {
     Join,
     /// A write of several documents at once (`documents` or `rows`).
     Bulk,
+    /// An update containing an operator.
+    Operator,
+    /// A payload outside the single writes served live.
+    WriteShape,
     /// An adapter without upserts, including the shadow overlay.
     UpsertAdapter,
     /// A list of a project with as many lists in flight in this process as its database's pool
@@ -35,11 +40,13 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 10] = [
+pub const ALL: [Unported; 12] = [
     Unported::Transaction,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
+    Unported::Operator,
+    Unported::WriteShape,
     Unported::UpsertAdapter,
     Unported::ProjectLists,
     Unported::PoolWait,
@@ -55,6 +62,8 @@ impl Reason for Unported {
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
             Unported::Bulk => "bulk",
+            Unported::Operator => "operator",
+            Unported::WriteShape => "writeShape",
             Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
             Unported::PoolWait => "poolWait",
@@ -66,11 +75,13 @@ impl Reason for Unported {
 
     fn message(self) -> &'static str {
         match self {
-            Unported::Transaction => "Requests within a transaction are not served here yet.",
+            Unported::Transaction => "This request within a transaction is not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
+            Unported::Operator => "Updates with operators are served by PHP.",
+            Unported::WriteShape => "This write is served by PHP.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
             Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
@@ -112,6 +123,8 @@ mod tests {
                 "dedicatedDatabase",
                 "join",
                 "bulk",
+                "operator",
+                "writeShape",
                 "upsertAdapter",
                 "projectLists",
                 "poolWait",

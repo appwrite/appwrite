@@ -1529,14 +1529,16 @@ jobs:
 
       # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
       # runtime must serve the lists the other cached in the shared Redis.
-      - name: Run the list cache test against PHP and Rust
+      - name: Run the list cache and SQL readback tests against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+            appwrite vendor/bin/phpunit \
+              /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

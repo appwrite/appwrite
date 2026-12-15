@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::error::Result;
 use crate::event::{Domain, Event};
 use crate::hook::relationships::Relationships;
-use crate::hook::{Decorator, Lifecycle, Nested, Queries, Transform, Write};
+use crate::hook::{Decorator, Lifecycle, Nested, Queries, Split, Transform, Write};
 use crate::query::Query;
 
 /// A hook to register with [`Database::add_hook`], by the kind it is
@@ -404,16 +404,56 @@ impl Database {
         &self,
         event: Event,
         collection: &Collection,
-        mut queries: Vec<Query>,
+        queries: Vec<Query>,
     ) -> Result<Vec<Query>> {
+        Ok(self.rewritten(event, collection, queries).await?.0)
+    }
+
+    async fn rewritten(
+        &self,
+        event: Event,
+        collection: &Collection,
+        mut queries: Vec<Query>,
+    ) -> Result<(Vec<Query>, Vec<Arc<dyn Queries>>)> {
         let hooks: Vec<Arc<dyn Queries>> = self.settings().query_hooks.iter().map(|r| r.hook.clone()).collect();
         if hooks.is_empty() || collection.id() == super::METADATA || !self.is_rewriting() {
-            return Ok(queries);
+            return Ok((queries, Vec::new()));
         }
-        for hook in hooks {
+        for hook in &hooks {
             queries = hook.rewrite(event, collection, queries).await?;
         }
-        Ok(queries)
+        Ok((queries, hooks))
+    }
+
+    /// Plan only once. The normal read body runs independently for each part,
+    /// including validation, permissions and lifecycle events. A transaction
+    /// retry starts over with an empty result set.
+    pub(crate) async fn read_with_hooks<T, F>(
+        &self,
+        event: Event,
+        collection: &Collection,
+        queries: Vec<Query>,
+        plan: impl Fn(&dyn Queries, &[Query]) -> Option<Split<T>> + Send,
+        read: impl Fn(Vec<Query>) -> F + Send + Sync,
+    ) -> Result<T>
+    where
+        T: Send,
+        F: Future<Output = Result<T>> + Send,
+    {
+        let (queries, hooks) = self.rewritten(event, collection, queries).await?;
+        let Some(Split { parts, merge }) = hooks.iter().find_map(|hook| plan(hook.as_ref(), &queries)) else {
+            return read(queries).await;
+        };
+        let results = self
+            .with_transaction(|| async {
+                let mut results = Vec::with_capacity(parts.len());
+                for part in &parts {
+                    results.push(read(part.clone()).await?);
+                }
+                Ok(results)
+            })
+            .await?;
+        merge(results)
     }
 
     /// The query cache invalidation run for a lifecycle event

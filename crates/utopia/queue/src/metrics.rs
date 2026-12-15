@@ -7,7 +7,7 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Gauge, Histogram, Meter};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 
 /// `Server::DURATION_BUCKETS`, in seconds.
 const DURATION_BUCKETS: [f64; 24] = [
@@ -77,6 +77,28 @@ impl Metrics {
     /// A message received at `received` was committed or rejected.
     pub(crate) fn settled(&self, received: Instant) {
         self.process.record(received.elapsed().as_secs_f64(), &self.attributes);
+    }
+}
+
+/// Messages a publisher could not enqueue, after its own retries, by queue.
+pub(crate) struct Failures(Counter<u64>);
+
+impl Failures {
+    pub(crate) fn new(meter: &Meter) -> Self {
+        Self(
+            meter
+                .u64_counter("messaging.publish.failures")
+                .with_unit("{message}")
+                .with_description("Messages the publisher failed to enqueue")
+                .build(),
+        )
+    }
+
+    /// Counts `messages` published to `queue` at once. A success adds nothing, which still exports
+    /// the queue's series, so a zero is told apart from a process that does not report.
+    pub(crate) fn published(&self, queue: &str, messages: usize, failed: bool) {
+        let failed = if failed { messages as u64 } else { 0 };
+        self.0.add(failed, &[KeyValue::new("messaging.destination.name", queue.to_owned())]);
     }
 }
 

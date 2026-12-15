@@ -44,6 +44,8 @@ export interface SearchableSelectItem {
    * that takes a class, such as a Git provider's.
    */
   icon?: ComponentType<{ className?: string }>
+  /** Trailing mark in the list and the trigger, such as a status badge. */
+  badge?: ReactNode
   /** Heading of the section the item is listed under; items keep their order within it. */
   group?: string
 }
@@ -110,7 +112,7 @@ function isCommandListNavigationKey(key: string) {
 function SearchableSelectItemContent({ item }: { item: SearchableSelectItem }) {
   const ItemIcon = item.icon
 
-  if (!item.description && !ItemIcon) {
+  if (!item.description && !ItemIcon && !item.badge) {
     return <>{item.label}</>
   }
 
@@ -128,16 +130,17 @@ function SearchableSelectItemContent({ item }: { item: SearchableSelectItem }) {
             </span>
           ) : null}
         </span>
+        {item.badge ? <span className="shrink-0">{item.badge}</span> : null}
       </div>
     )
   }
 
   return (
-    <div className="flex min-w-0 items-start gap-2">
+    <div className="flex min-w-0 flex-1 items-start gap-2">
       {ItemIcon ? (
         <ItemIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       ) : null}
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate">{item.label}</span>
         {item.description ? (
           <span className="truncate text-[11px] text-muted-foreground">
@@ -145,6 +148,9 @@ function SearchableSelectItemContent({ item }: { item: SearchableSelectItem }) {
           </span>
         ) : null}
       </div>
+      {item.badge ? (
+        <span className="shrink-0 self-center">{item.badge}</span>
+      ) : null}
     </div>
   )
 }
@@ -266,6 +272,9 @@ export function SearchableSelect({
                 <span className="shrink-0 text-[11px] text-muted-foreground">
                   {selectedItem.description}
                 </span>
+              ) : null}
+              {selectedItem?.badge ? (
+                <span className="shrink-0">{selectedItem.badge}</span>
               ) : null}
             </span>
           </span>

@@ -240,6 +240,7 @@ export const ANALYTICS_ACTIONS = {
   'postgres-spec-note-upgrade': 'Postgres Spec Note Upgrade Clicked',
   'mysql-spec-upgrade': 'MySQL Spec Upgrade Clicked',
   'mysql-spec-note-upgrade': 'MySQL Spec Note Upgrade Clicked',
+  'mongo-spec-note-upgrade': 'MongoDB Spec Note Upgrade Clicked',
   'site-build-spec-upgrade': 'Site Build Spec Upgrade Clicked',
   'site-runtime-spec-upgrade': 'Site Runtime Spec Upgrade Clicked',
   'function-build-spec-upgrade': 'Function Build Spec Upgrade Clicked',

@@ -143,6 +143,8 @@ pub enum Group {
     Projects,
     Storage,
     Teams,
+    /// `transactions`: the databases' transactions.
+    Transactions,
     Users,
 }
 
@@ -541,6 +543,18 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Starts the cache loads [`Hooks::project`] and [`Hooks::init`] will make from the platform
+    /// database, with [`Database::read_ahead_document`], so that they share the round trip of the
+    /// project's lookup. `project` is the copy the process kept from an earlier request, which
+    /// that lookup confirms or replaces. It only starts loads: a guess that turns out wrong costs
+    /// a load run alongside, and the hooks read as they would without it. It must not wait on
+    /// anything itself: the request, and the loads of the project's own database, wait for it to
+    /// return. It isn't called for the console, a project this process hasn't served yet, or a
+    /// shadow's dry run. Nothing by default.
+    fn read_ahead<'a>(&'a self, _project: &'a Project, _platform_db: &'a Database) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
     /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
@@ -618,8 +632,15 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Runs on the request's project database when it is first opened, after CE's listeners:
-    /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
+    /// Runs once per handle opened by [`crate::database::Databases::project`], including
+    /// background work and tenants on the project's server. The handle is configured and
+    /// ready for listeners. Platform and dedicated databases have separate factories.
+    fn project_handle(&self, _project: &Project, _db: &Database) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs on the request's project database when it is first opened, after CE's listeners.
+    /// Use [`Hooks::project_handle`] for listeners that also need to run outside a request.
     /// Not called for the console, whose database is the platform's.
     fn database(&self, _context: &Context, _db: &Database) -> Result<()> {
         Ok(())
@@ -895,6 +916,11 @@ impl Platform {
         };
         let fallback = match &state.config.fallback {
             Some(endpoint) if !state.is_shadow() => {
+                if state.config.edition == "cloud" && state.config.telemetry_endpoint.is_some() {
+                    let gauge = state.telemetry.gauge("fallback.retirement", None, None);
+                    gauge.record(self.routes.retired.len(), &[("status", "retired".into())]);
+                    gauge.record(self.routes.retired_unmatched.len(), &[("status", "unknown".into())]);
+                }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
                 Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
             }

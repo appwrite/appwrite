@@ -51,7 +51,7 @@ use utopia_query::{Array, Error, Method, NullsPosition, Object, Query, Value};
 use super::ast::{failed, narrow, null, slots, wide};
 use super::schema::slot_of;
 use super::tokenizer::class;
-use super::value::{Arr, called_scope, case_method, clone_object, empty, enum_case, method_case, parts};
+use super::value::{Arr, called_scope, case_method, clone_object, empty, enum_case, method_case, parts, query_of};
 use crate::argument::{Bool, Float, Int};
 use crate::classes::engine;
 use crate::emails::{Text as Bytes, construct, string, thrown};
@@ -452,7 +452,7 @@ impl<D: Dialect + Text> State<D> {
             Value::Str(Str::from(found.as_bytes()))
         } else if let Some(found) = zval.array() {
             Value::Array(self.array(found)?)
-        } else if parts(zval).is_some() {
+        } else if query_of(zval).is_some() {
             Value::from(self.query(zval)?)
         } else if let Some(Nulls(nulls)) = Nulls::from_zval(zval) {
             Value::Ext(Object::Nulls(nulls))
@@ -582,7 +582,7 @@ impl<D: Dialect + Text> State<D> {
     /// PHP reads it when it builds: `_cursor` of an `ArrayAccess`, the public properties of any other.
     fn cursor(&self, given: &Zval) -> PhpResult<Value> {
         let Some(object) = given.object() else { return self.value(given) };
-        if parts(given).is_some() {
+        if query_of(given).is_some() {
             return self.value(given);
         }
         let row = if class("ArrayAccess").is_ok_and(|class| object.instance_of(class)) {
@@ -716,7 +716,7 @@ impl<D: Dialect + Text> State<D> {
 
     /// A PHP `Query` as the crate's.
     fn query(&self, zval: &Zval) -> PhpResult<Query> {
-        let held = parts(zval)
+        let held = parts(zval)?
             .ok_or_else(|| PhpException::new(format!("A query must be of type {QUERY}"), 0, ce::type_error()))?;
         let (method, attribute, values, alias, attribute_type, on_array) = held.get();
         let mut values = values.array().map(|values| self.array(values)).transpose()?.unwrap_or_default();
@@ -1037,6 +1037,14 @@ fn state_of<C: Native>(this: &ZendClassObject<C>) -> PhpResult<Rc<State<C::Diale
     Ok(Rc::clone(this.try_borrow()?.state()))
 }
 
+/// Keep the PHP error pending when a callback has to return the query crate's error type.
+fn callback_state<C: Native>(this: &ZendClassObject<C>) -> Result<Rc<State<C::Dialect>>, Error> {
+    state_of(this).map_err(|error| {
+        error.throw();
+        Error::Validation("Cannot borrow the query builder".to_owned())
+    })
+}
+
 /// A pointer to a property of a builder, for PHP to write through. ext-php-rs has none to give for a
 /// property a getter backs, so `$this->pendingQueries[] = $query` would change nothing. Its handler
 /// still runs first, for the visibility check.
@@ -1060,11 +1068,14 @@ unsafe extern "C" fn pointer<C: Native>(
     }
     // SAFETY: as above.
     let (object, name) = unsafe { (&*object, (*member).as_bytes()) };
-    let state = ZendClassObject::<C>::from_zend_obj(object)
-        .and_then(|builder| builder.try_borrow().ok().map(|builder| Rc::clone(builder.state())));
-    match (state, Property::named(name)) {
-        (Some(state), Some(property)) => state.share(property),
-        _ => found,
+    let Some(property) = Property::named(name) else { return found };
+    let Some(builder) = ZendClassObject::<C>::from_zend_obj(object) else { return found };
+    match state_of(builder) {
+        Ok(state) => state.share(property),
+        Err(error) => {
+            error.throw();
+            found
+        }
     }
 }
 
@@ -1090,7 +1101,9 @@ extern "C" fn create<C: Native>(class: *mut ClassEntry) -> *mut ZendObject {
     let mut held = ZendClassObject::<C>::new_uninit(unsafe { class.as_ref() });
     let fresh = C::fresh();
     let state = Rc::clone(fresh.state());
-    let _ = held.initialize(fresh);
+    if let Err(error) = held.initialize(fresh) {
+        PhpException::from(error).throw();
+    }
     let object = std::ptr::from_mut(held.get_mut_zend_obj());
     // The builder knows its owner from the start, whichever method PHP calls first.
     state.running(object);
@@ -1113,7 +1126,11 @@ impl<C: Native> Overrides for Subclass<C> {
             return None;
         }
         // SAFETY: as above.
-        let state = Rc::clone(ZendClassObject::<C>::from_zend_obj(unsafe { &*object })?.try_borrow().ok()?.state());
+        let this = ZendClassObject::<C>::from_zend_obj(unsafe { &*object })?;
+        let state = match callback_state(this) {
+            Ok(state) => state,
+            Err(error) => return Some(Err(error)),
+        };
         // The override reaches the builder through the pointer the crate lent for this call.
         let before = state.lent.replace(builder.cast());
         let returned = state.overridden(object, function, step, arguments);
@@ -1130,7 +1147,7 @@ impl<'a> FromZval<'a> for QueryArgument<'a> {
     const TYPE: DataType = DataType::object(QUERY);
 
     fn from_zval(zval: &'a Zval) -> Option<Self> {
-        parts(zval).map(|_| QueryArgument(zval))
+        query_of(zval).map(|_| QueryArgument(zval))
     }
 }
 
@@ -1693,13 +1710,10 @@ fn this(owner: usize) -> Option<Zval> {
 /// A `beforeBuild()` callback: `$callback($this)`, with the builder lent to it.
 fn before<C: Native>(builder: &mut Builder<C::Dialect>, callback: &Held) -> Result<(), Error> {
     let Some(this) = this(builder.owner()) else { return Ok(()) };
-    let Some(state) = this
-        .object()
-        .and_then(ZendClassObject::<C>::from_zend_obj)
-        .and_then(|object| object.try_borrow().ok().map(|object| Rc::clone(object.state())))
-    else {
+    let Some(object) = this.object().and_then(ZendClassObject::<C>::from_zend_obj) else {
         return Ok(());
     };
+    let state = callback_state(object)?;
     let before = state.lent.replace(std::ptr::from_mut(builder));
     let called = callback.call(&this, "beforeBuild");
     state.lent.set(before);
@@ -1710,13 +1724,10 @@ fn before<C: Native>(builder: &mut Builder<C::Dialect>, callback: &Held) -> Resu
 fn after<C: Native>(owner: usize, statement: Statement, callback: &Held) -> Result<Statement, Error> {
     let failed = || Error::Validation("afterBuild() failed".to_owned());
     let Some(this) = this(owner) else { return Ok(statement) };
-    let Some(state) = this
-        .object()
-        .and_then(ZendClassObject::<C>::from_zend_obj)
-        .and_then(|object| object.try_borrow().ok().map(|object| Rc::clone(object.state())))
-    else {
+    let Some(object) = this.object().and_then(ZendClassObject::<C>::from_zend_obj) else {
         return Ok(statement);
     };
+    let state = callback_state(object)?;
     // A callback before this one may have returned a statement of its own.
     let given = match state.returned.take() {
         Some((object, query)) if query == statement.query => object,
@@ -4703,12 +4714,8 @@ macro_rules! builder_class {
                 };
                 let mut built = built.map_err(|error| raised(&error))?;
                 built.set_overrides(Arc::new(Subclass::<$class>(PhantomData)));
-                if let Some(state) = object
-                    .object()
-                    .and_then(ZendClassObject::<$class>::from_zend_obj)
-                    .and_then(|object| object.try_borrow().ok().map(|object| Rc::clone(object.state())))
-                {
-                    state.with(|builder| *builder = built);
+                if let Some(this) = object.object().and_then(ZendClassObject::<$class>::from_zend_obj) {
+                    state_of(this)?.with(|builder| *builder = built);
                 }
                 Ok(object)
             }

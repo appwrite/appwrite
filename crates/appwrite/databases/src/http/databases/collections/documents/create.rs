@@ -20,6 +20,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::api;
 use crate::metadata::{Graph, Metadata};
+use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, Catalog, Refusals, WRITE_LIMITS};
 use crate::{Api, DOCUMENTS_WRITE, model};
@@ -46,7 +47,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 }
 
 /// `Documents\Create::action()` for one document: `data` created as `documentId` (`rowId`), with
-/// `permissions`, or all of them for the caller when none are given.
+/// `permissions`, or all of them for the caller when none are given; staged in `transactionId`
+/// when one is named.
 pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
     write::transaction_param(context)?;
     let db = context.db()?;
@@ -84,7 +86,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
 
     let database = api::database(context, &db, &database_id).await?;
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
-    if !transaction_id.is_null() {
+    if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }
     let Some(databases_db) = context.databases_db(&parents.database).await? else {
@@ -123,6 +125,24 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         }
     };
     document.put("$permissions", list(permissions.iter().map(|p| Value::from(p.as_str()))));
+
+    if let Json::String(transaction_id) = &transaction_id {
+        let transaction = staging::transaction(context, &db, transaction_id).await?;
+        let not_ready = || Error::new(ErrorType::TransactionNotReady);
+        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        if !privileged {
+            databases_db
+                .authorize_create(&parents.table, &document, None)
+                .await
+                .map_err(|error| staging::refused(error, api, &collection_id))?;
+        }
+        let log = staging::log(&parents, &transaction, Some(&id), "create", document.array_copy());
+        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        let answer = staging::answer(api, &id, &collection_id, &database_id, &[document.as_array()]);
+        let mut response = model::document(context, api, answer)?;
+        response.set_status(StatusCode::CREATED);
+        return Ok(response);
+    }
 
     write::validate_timestamps(api, document.as_array(), &databases_db)?;
     let writes = write::writes(&parents.collection, &[document.as_array()], &mut catalog).await?;

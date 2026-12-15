@@ -524,7 +524,7 @@ fn overflowed() -> Option<PhpException> {
 }
 
 /// The query behind `zval`, when it is one (a `Query` or a PHP subclass of it).
-fn query_of(zval: &Zval) -> Option<&ZendClassObject<Query>> {
+pub(super) fn query_of(zval: &Zval) -> Option<&ZendClassObject<Query>> {
     let object: &ZendObject = zval.object()?;
     if !object.instance_of(base()) {
         return None;
@@ -557,7 +557,9 @@ fn insert(table: &mut ZendHashTable, name: &[u8], mut value: Zval) {
 extern "C" fn create(class: *mut ClassEntry) -> *mut ZendObject {
     // SAFETY: PHP passes the class it is creating an object of.
     let mut held = ZendClassObject::<Query>::new_uninit(unsafe { class.as_ref() });
-    let _ = held.initialize(Query::new(Method::Equal, b"", empty(), b""));
+    if let Err(error) = held.initialize(Query::new(Method::Equal, b"", empty(), b"")) {
+        PhpException::from(error).throw();
+    }
     let object = std::ptr::from_mut(held.get_mut_zend_obj());
     // PHP owns the object from here.
     std::mem::forget(held);
@@ -587,8 +589,8 @@ impl Parts<'_> {
 }
 
 /// The parts of the query behind `zval`, when it is one.
-pub(super) fn parts(zval: &Zval) -> Option<Parts<'_>> {
-    query_of(zval)?.try_borrow().ok().map(Parts)
+pub(super) fn parts(zval: &Zval) -> PhpResult<Option<Parts<'_>>> {
+    query_of(zval).map(|query| Ok(Parts(query.try_borrow()?))).transpose()
 }
 
 /// `Utopia\Query\NativeQuery`: the state and methods of `Utopia\Query\Query`.
@@ -714,8 +716,8 @@ impl Query {
         if self.logical() {
             let mut children = self
                 .values()
-                .filter_map(|child| query_of(child)?.try_borrow().ok())
-                .map(|child| child.shaped())
+                .filter_map(query_of)
+                .map(|child| child.try_borrow()?.shaped())
                 .collect::<PhpResult<Vec<_>>>()?;
             children.sort();
             shape.push(b'(');
@@ -728,9 +730,9 @@ impl Query {
     /// `json_encode($this->toArray())` appended to `out`, for a query holding only what is
     /// plain to write: nulls, booleans, integers, UTF-8 strings and queries like itself.
     /// `false` leaves the query to PHP's encoder, which has an answer for everything else.
-    fn json(&self, out: &mut Vec<u8>, depth: usize) -> bool {
+    fn json(&self, out: &mut Vec<u8>, depth: usize) -> PhpResult<bool> {
         if depth > 64 {
-            return false;
+            return Ok(false);
         }
         out.extend_from_slice(b"{\"method\":\"");
         out.extend_from_slice(self.method.as_str().as_bytes());
@@ -738,13 +740,13 @@ impl Query {
         if !self.attribute.is_empty() && *self.attribute != *b"0" {
             out.extend_from_slice(b",\"attribute\":");
             if !json::push_string(out, &self.attribute) {
-                return false;
+                return Ok(false);
             }
         }
         if !self.alias.is_empty() {
             out.extend_from_slice(b",\"alias\":");
             if !json::push_string(out, &self.alias) {
-                return false;
+                return Ok(false);
             }
         }
         out.extend_from_slice(b",\"values\":[");
@@ -760,21 +762,18 @@ impl Query {
                 json::push_int(out, number);
             } else if let Some(text) = value.zend_str() {
                 if !json::push_string(out, text.as_bytes()) {
-                    return false;
+                    return Ok(false);
                 }
             } else {
                 // A subclass with its own `toArray()` is PHP's to encode.
-                let plain = query_of(value).is_some_and(|query| {
-                    !overridden(query.std.get_class_entry(), "toarray")
-                        && query.try_borrow().is_ok_and(|query| query.json(out, depth + 1))
-                });
-                if !plain {
-                    return false;
+                let Some(query) = query_of(value) else { return Ok(false) };
+                if overridden(query.std.get_class_entry(), "toarray") || !query.try_borrow()?.json(out, depth + 1)? {
+                    return Ok(false);
                 }
             }
         }
         out.extend_from_slice(b"]}");
-        true
+        Ok(true)
     }
 
     /// `toArray()`: snapshots the scalar fields and releases the payload borrow before recursing,
@@ -1394,7 +1393,7 @@ impl Query {
     #[php(name = "toString")]
     pub fn to_string(self_: &ZendClassObject<Query>) -> PhpResult<Zval> {
         let mut plain = Vec::with_capacity(128);
-        if !overridden(self_.std.get_class_entry(), "toarray") && self_.try_borrow()?.json(&mut plain, 0) {
+        if !overridden(self_.std.get_class_entry(), "toarray") && self_.try_borrow()?.json(&mut plain, 0)? {
             return Ok(string(&plain));
         }
         let this = self_.into_zval(false).map_err(PhpException::from)?;
@@ -1539,7 +1538,8 @@ impl Query {
         let mut cursor: Option<(Zval, &str)> = None;
 
         for zval in queries.values() {
-            let Some(query) = query_of(zval).and_then(|query| query.try_borrow().ok()) else { continue };
+            let Some(query) = query_of(zval) else { continue };
+            let query = query.try_borrow()?;
             let method = query.method;
             match method {
                 Method::OrderAsc | Method::OrderDesc | Method::OrderRandom => {}
@@ -2322,7 +2322,10 @@ fn constructed(ex: &mut ExecuteData) -> bool {
     if let Some(case) = case {
         let _ = query.case.set(case);
     }
-    this.initialize(query).is_ok()
+    if let Err(error) = this.initialize(query) {
+        PhpException::from(error).throw();
+    }
+    true
 }
 
 /// The object `new` made for the constructor, before it holds a query: what ext-php-rs's own
