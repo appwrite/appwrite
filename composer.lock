@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "35d0ae4b1d0ae989866b432f1da3a6d1",
+    "content-hash": "ec609a7a97d86f79836b73ed8c3d7006",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -7871,8 +7871,8 @@
         {
             "package": "utopia-php/database",
             "version": "dev-collection-level-column-permissions",
-            "alias": "10.4.999",
-            "alias_normalized": "10.4.999.0"
+            "alias": "10.5.999",
+            "alias_normalized": "10.5.999.0"
         }
     ],
     "minimum-stability": "dev",
