@@ -39,6 +39,66 @@ final class AbuseTest extends Scope
     }
 
     #[Group('abuseEnabled')]
+    public function testAccountJwtLimitAcrossPhpAndRust(): void
+    {
+        $endpoint = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($endpoint === '') {
+            $this->markTestSkipped('Requires the Rust API alongside PHP.');
+        }
+        $this->assertNotSame($this->client->getEndpoint(), $endpoint);
+        $rust = (new Client())->setEndpoint($endpoint);
+        $project = $this->getProject()['$id'];
+        $headers = [];
+        foreach (['php', 'rust'] as $first) {
+            $user = $this->getUser(true);
+            $headers[$first] = [
+                'host' => 'appwrite.test',
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $project,
+                'cookie' => 'a_session_' . $project . '=' . $user['session'],
+            ];
+        }
+
+        // Two users start at opposite servers so each server receives request 121.
+        $this->startCountingInOneWindow(60);
+        $reset = (\intdiv(\time(), 60) + 1) * 60;
+        for ($attempt = 1; $attempt <= 121; $attempt++) {
+            $servers = $attempt % 2 === 1 ? ['php' => $this->client, 'rust' => $rust] : ['php' => $rust, 'rust' => $this->client];
+            foreach ($servers as $first => $server) {
+                $response = $server->call(Client::METHOD_POST, '/account/jwts', $headers[$first]);
+                $context = "Starting on $first, request $attempt";
+
+                // Test for FAILURE
+                if ($attempt === 121) {
+                    $this->assertSame(429, $response['headers']['status-code'], $context);
+                    $this->assertSame('general_rate_limit_exceeded', $response['body']['type'], $context);
+                    $this->assertNotContains('jwt', \array_keys($response['body']), $context);
+                    continue;
+                }
+
+                // Test for SUCCESS
+                $this->assertSame(201, $response['headers']['status-code'], $context);
+                $this->assertNotEmpty($response['body']['jwt'], $context);
+                $this->assertSame('120', $response['headers']['x-ratelimit-limit'], $context);
+                $this->assertSame((string) (120 - $attempt), $response['headers']['x-ratelimit-remaining'], $context);
+                $this->assertSame((string) $reset, $response['headers']['x-ratelimit-reset'], $context);
+            }
+        }
+
+        \time_sleep_until($reset + 0.5);
+        foreach ($headers as $session) {
+            foreach ([$this->client, $rust] as $index => $server) {
+                $response = $server->call(Client::METHOD_POST, '/account/jwts', $session);
+                $this->assertSame(201, $response['headers']['status-code']);
+                $this->assertNotEmpty($response['body']['jwt']);
+                $this->assertSame((string) (119 - $index), $response['headers']['x-ratelimit-remaining']);
+                $this->assertSame((string) ($reset + 60), $response['headers']['x-ratelimit-reset']);
+            }
+        }
+    }
+
+    #[Group('abuseEnabled')]
     public function testAbuseIncreasedLimitProject(): void
     {
         $increasedLimitProjects = \array_values(\array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS', '')))));
