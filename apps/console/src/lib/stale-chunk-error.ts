@@ -124,6 +124,26 @@ export function isStaleChunkLoadError(
   return false
 }
 
+const reportedAssetFailures = new Set<string>()
+
+/**
+ * A chunk that is still deployed but fails to load (CDN 5xx, 403) is an asset
+ * outage, not deploy skew or the visitor's connection. Report it once per URL.
+ * The message must not name the /assets/ URL, or shouldSkipSentryError drops it.
+ */
+function reportAssetFetchFailure(assetUrl: string, status: number): void {
+  if (reportedAssetFailures.has(assetUrl)) return
+  reportedAssetFailures.add(assetUrl)
+  void import('@/lib/sentry/report-error').then(
+    ({ captureExceptionWithContext }) => {
+      captureExceptionWithContext(
+        new Error(`Console asset fetch returned ${status}`),
+        { source: 'asset-fetch', status, assetUrl },
+      )
+    },
+  )
+}
+
 /**
  * Confirm the asset is actually missing or returned as HTML (stale shell).
  * Network failures and successful JS/CSS responses are not stale deploys.
@@ -143,6 +163,7 @@ export async function confirmStaleHashedAsset(
     if (response.status === 404) return true
     const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
     if (contentType.includes('text/html')) return true
+    if (!response.ok) reportAssetFetchFailure(assetUrl, response.status)
     return false
   } catch {
     // Offline / aborted / CORS — do not hard-reload.
