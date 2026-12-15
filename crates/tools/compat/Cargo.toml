@@ -23,7 +23,7 @@ bytes.workspace = true
 futures-util.workspace = true
 # The challenge cases' hex digests (abuse adapter).
 hex.workspace = true
-indexmap.workspace = true
+indexmap = { workspace = true, features = ["serde"] }
 time = { workspace = true, features = ["formatting", "macros", "parsing"] }
 mimalloc.workspace = true
 # The migration cases verify the Firebase source's signed JWT.
@@ -55,6 +55,13 @@ utopia-validators = { workspace = true, features = ["object"] }
 http.workspace = true
 utopia-query.workspace = true
 utopia-mongo.workspace = true
+utopia-client.workspace = true
+utopia-messaging = { path = "../../utopia/messaging", features = ["push"] }
+utopia-emails = { workspace = true, features = ["mail"] }
+utopia-cdn = { path = "../../utopia/cdn" }
+ring.workspace = true
+rsa.workspace = true
+rand.workspace = true
 
 [lints]
 workspace = true

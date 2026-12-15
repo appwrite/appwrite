@@ -84,6 +84,12 @@ impl fmt::Debug for MailgunTransport {
 }
 
 impl MailgunTransport {
+    /// Supply a replay client for the compatibility driver.
+    pub fn with_client(mut self, client: HttpClient) -> Self {
+        self.http = client;
+        self
+    }
+
     /// Construct a [`MailgunTransport`] from `config`.
     pub fn new(config: MailgunConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);

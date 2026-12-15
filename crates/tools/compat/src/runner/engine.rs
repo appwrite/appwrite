@@ -238,7 +238,7 @@ impl Engine {
     /// process-wide state another left behind (PHP's PCRE cache and JIT
     /// switch, which a pattern that fails to JIT-compile turns off for good),
     /// and a library behaves in `ci` exactly as it does alone.
-    fn restart(&mut self) {
+    pub(super) fn restart(&mut self) {
         self.php = None;
         self.rust = None;
     }

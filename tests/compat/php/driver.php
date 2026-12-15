@@ -94,7 +94,9 @@ while (($line = fgets(STDIN)) !== false) {
             '$equal' => ($args['a'] ?? null) === ($args['b'] ?? null),
             // Lists a library's benchmarks, or times one (see Bench.php).
             '$bench' => isset($args['name'])
-                ? Bench::measure((($benchmarks[$lib][$args['name']] ?? throw new Fault("{$lib}: no benchmark `{$args['name']}`"))[1])($session))
+                ? (!empty($args['check']) && in_array($lib, ['emails', 'messaging'], true)
+                    ? $benchmarks[$lib][$args['name']][1]($session, true)()
+                    : Bench::measure((($benchmarks[$lib][$args['name']] ?? throw new Fault("{$lib}: no benchmark `{$args['name']}`"))[1])($session)))
                 : array_map(static fn (array $b) => $b[0], $benchmarks[$lib] ?? []),
             default => ($operations[$lib][$op] ?? throw new Fault("{$lib}: unknown operation `{$op}`"))($args, $session),
         };

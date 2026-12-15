@@ -1,7 +1,8 @@
 //! APNS and FCM single-device requests, with at most 25 requests in flight.
 //! Only provider refusals can be retried. A lost reply is unconfirmed.
 mod payload;
-mod sign;
+#[doc(hidden)]
+pub mod sign;
 
 use crate::{Adapter, Channel, Error, Failure, Push, Status, api};
 use async_trait::async_trait;

@@ -50,6 +50,9 @@ pub async fn handle(request: &Value, session: &mut Session) -> OpResult {
             None => Ok(Outcome::Ok(Value::Object(
                 libs::benches(lib).iter().map(|(n, d)| ((*n).to_owned(), json!(d))).collect(),
             ))),
+            Some(name) if matches!(lib, "emails" | "messaging") && args["check"] == true => {
+                Ok(Outcome::Ok(libs::replay::setup(lib, name, true).await?.1))
+            }
             Some(name) => {
                 let bench = libs::bench(lib, name, session).await?;
                 Ok(Outcome::Ok(crate::bench::measure(bench).await))

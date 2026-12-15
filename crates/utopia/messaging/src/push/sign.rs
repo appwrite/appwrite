@@ -19,7 +19,7 @@ fn segment(value: &Value) -> Result<String, Error> {
     Ok(URL_SAFE_NO_PAD.encode(json::to_vec(value, Flags::UNESCAPED_SLASHES).map_err(|_| Error::Request)?))
 }
 
-pub(super) fn apple(key: &str, kid: &str, team: &str, now: i64) -> Result<String, Error> {
+pub fn apple(key: &str, kid: &str, team: &str, now: i64) -> Result<String, Error> {
     let header = segment(&json!({"typ":"JWT","alg":"ES256","kid":kid}))?;
     let claims = segment(&json!({"iss":team,"iat":now,"exp":now+3600}))?;
     let input = format!("{header}.{claims}");
@@ -30,7 +30,7 @@ pub(super) fn apple(key: &str, kid: &str, team: &str, now: i64) -> Result<String
     Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.as_ref())))
 }
 
-pub(super) fn google(key: &str, email: &str, now: i64) -> Result<String, Error> {
+pub fn google(key: &str, email: &str, now: i64) -> Result<String, Error> {
     let header = segment(&json!({"typ":"JWT","alg":"RS256"}))?;
     let claims = segment(&json!({"iss":email,"exp":now+3600,"iat":now-60,
         "scope":"https://www.googleapis.com/auth/firebase.messaging","aud":super::TOKEN_URL}))?;

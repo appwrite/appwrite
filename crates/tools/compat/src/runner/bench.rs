@@ -87,9 +87,30 @@ pub fn run(engine: &mut Engine, root: &Path, libs: &[String], write: bool) -> Re
         let compat = spec_benchmarks(root, lib, "compat");
         let mut results = Vec::new();
         for name in names.into_iter().filter(|n| php.contains_key(*n)) {
+            let signing = lib == "messaging" && name.ends_with("_sign");
+            if signing {
+                // Use the package JWT helper in a fresh process, outside warmed sends.
+                engine.restart();
+            }
+            if matches!(lib.as_str(), "messaging" | "emails") {
+                let check = json!({"name": name, "check": true});
+                let php = engine.bench("php", lib, &check)?;
+                let rust = engine.bench("rust", lib, &check)?;
+                if php != rust {
+                    eprintln!("{lib}: {name} replay differs, skipping timing");
+                    ok = false;
+                    if signing {
+                        engine.restart();
+                    }
+                    continue;
+                }
+            }
             let args = json!({ "name": name });
             let p = engine.bench("php", lib, &args)?;
             let r = engine.bench("rust", lib, &args)?;
+            if signing {
+                engine.restart();
+            }
             let speedup = match (p["ns"].as_f64(), r["ns"].as_f64()) {
                 (Some(p), Some(r)) if r > 0.0 => p / r,
                 _ => 0.0,
@@ -194,7 +215,7 @@ fn environment(engine: &mut Engine, root: &Path) -> Result<Value, String> {
             "version": php["version"],
             "opcache": php["opcache"],
             "jit": php["jit"],
-            "runs": "in a container of the dev image (bin/compat-php)",
+            "runs": if php_image.is_null() { "custom PHP driver (COMPAT_PHP)" } else { "in a container of the dev image (bin/compat-php)" },
             "image": php_image,
             "os": php["os"],
             "kernel": php["kernel"],

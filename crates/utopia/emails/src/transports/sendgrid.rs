@@ -80,6 +80,12 @@ impl fmt::Debug for SendGridTransport {
 }
 
 impl SendGridTransport {
+    /// Supply a replay client for the compatibility driver.
+    pub fn with_client(mut self, client: HttpClient) -> Self {
+        self.http = client;
+        self
+    }
+
     /// Construct a [`SendGridTransport`] from `config`.
     pub fn new(config: SendGridConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
