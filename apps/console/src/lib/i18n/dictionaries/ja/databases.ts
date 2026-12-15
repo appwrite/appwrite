@@ -1152,6 +1152,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': '続行するにはコンピュートティアを選択してください。',
   'Select a deletion method': '削除方法を選択',
   'Select a relation': 'リレーションを選択',
+  'Child side: this column was added by the relationship created on the related table.':
+    '子側: この列は関連テーブルで作成されたリレーションによって追加されました。',
+  'Parent side: the relationship was created on this table.':
+    '親側: このリレーションはこのテーブルで作成されました。',
   'Select a schema first': 'まずスキーマを選択',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'サイドバーでスキーマを選択し、テーブル、ビュー、リレーションを探索してください。',
   'Select a schema in the sidebar to manage enum types.': 'サイドバーでスキーマを選択し、enum 型を管理してください。',
