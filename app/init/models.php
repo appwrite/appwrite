@@ -456,6 +456,7 @@ Response::setModel(new Identity());
 Response::setModel(new Notification());
 Response::setModel(new Token());
 Response::setModel(new JWT());
+Response::setModel(new IntegrityToken());
 Response::setModel(new Locale());
 Response::setModel(new LocaleCode());
 Response::setModel(new File());
