@@ -3,6 +3,7 @@
 namespace Utopia\Migration\Sources;
 
 use Utopia\Migration\Exception;
+use Utopia\Migration\RateLimitedException;
 use Utopia\Migration\Resources\Analytics\Breakdown;
 use Utopia\Migration\Resources\Analytics\Browsers;
 use Utopia\Migration\Resources\Analytics\Cities;
@@ -57,6 +58,11 @@ class Plausible extends Source
     private const RETRY_DEFAULT = 10;
 
     /**
+     * Retry hint once waiting gives up: Plausible's hourly limit resets within the hour.
+     */
+    private const RETRY_HOURLY = 3600;
+
+    /**
      * Resource class to Plausible dimension. The totals have no dimension.
      */
     private const DIMENSIONS = [
@@ -91,6 +97,7 @@ class Plausible extends Source
     /**
      * @param string $startDate First day to import, `Y-m-d`
      * @param string $endDate Last day to import, `Y-m-d`
+     * @param array<string, string> $cursors Type to the first day, `Y-m-d`, not yet handed over
      */
     public function __construct(
         string $key,
@@ -98,6 +105,7 @@ class Plausible extends Source
         string $endpoint = self::ENDPOINT,
         private readonly string $startDate = '',
         private readonly string $endDate = '',
+        private array $cursors = [],
         ?Mapping $mapping = null,
     ) {
         $this->endpoint = \rtrim($endpoint, '/');
@@ -111,6 +119,17 @@ class Plausible extends Source
     public static function getName(): string
     {
         return 'Plausible';
+    }
+
+    /**
+     * Type to the first day not yet handed over. A type moves past a chunk only once the
+     * destination has returned from that chunk's batch, or at once when the chunk is empty.
+     *
+     * @return array<string, string>
+     */
+    public function getCursors(): array
+    {
+        return $this->cursors;
     }
 
     /**
@@ -159,7 +178,10 @@ class Plausible extends Source
             }
 
             try {
-                $this->exportDimension($batchSize, $class, $dimension);
+                $this->exportDimension($class, $dimension);
+            } catch (RateLimitedException $e) {
+                // Not recorded as an error: the caller saves the cursors and runs again later
+                throw $e;
             } catch (\Throwable $e) {
                 $this->addError(new Exception(
                     $type,
@@ -170,7 +192,7 @@ class Plausible extends Source
                 ));
 
                 // Every remaining type would fail the same way, each after its own retries
-                if (\in_array($e->getCode(), [Exception::CODE_UNAUTHORIZED, 402, Exception::CODE_FORBIDDEN, Exception::CODE_RATE_LIMITED], true)) {
+                if (\in_array($e->getCode(), [Exception::CODE_UNAUTHORIZED, 402, Exception::CODE_FORBIDDEN], true)) {
                     return;
                 }
             }
@@ -178,18 +200,18 @@ class Plausible extends Source
     }
 
     /**
-     * Queries one dimension by day, a month at a time, and hands each day over as one resource.
+     * Queries one dimension by day, a month at a time in ascending order, and hands each
+     * month over as one batch with one resource per day.
      *
      * @param class-string<Breakdown> $class
      * @throws \Exception
      */
-    private function exportDimension(int $batchSize, string $class, string $dimension): void
+    private function exportDimension(string $class, string $dimension): void
     {
         $type = $class::getName();
         $metrics = \str_starts_with($dimension, 'event:') ? self::EVENT_METRICS : self::SESSION_METRICS;
-        $dropped = [];
 
-        $from = new \DateTimeImmutable($this->startDate);
+        $from = new \DateTimeImmutable(\max($this->startDate, $this->cursors[$type] ?? ''));
         $end = new \DateTimeImmutable($this->endDate);
 
         while ($from <= $end) {
@@ -197,6 +219,7 @@ class Plausible extends Source
 
             /** @var array<string, array<string, Row>> $days */
             $days = [];
+            $dropped = [];
             $offset = 0;
 
             do {
@@ -248,23 +271,25 @@ class Plausible extends Source
                 $offset += self::PAGE_SIZE;
             } while (\count($results) === self::PAGE_SIZE);
 
-            foreach (\array_chunk($days, \max(1, $batchSize), true) as $batch) {
+            // One batch per chunk, so the destination can replace a chunk whole on a retry
+            if (!empty($days)) {
                 $breakdowns = [];
-                foreach ($batch as $date => $rows) {
-                    $breakdowns[] = new $class((string) $date, \array_values($rows));
+                foreach ($days as $date => $rows) {
+                    $breakdowns[] = new $class((string) $date, \array_values($rows), $from->format('Y-m-d'), $to->format('Y-m-d'));
                 }
                 $this->callback($breakdowns);
             }
 
-            $from = $to->modify('+1 day');
-        }
+            if (!empty($dropped)) {
+                $this->addWarning(new Warning(
+                    $type,
+                    Transfer::GROUP_ANALYTICS,
+                    'Kept the top '.self::TOP_VALUES.' values a day by visitors and dropped '.\array_sum($dropped).' more on '.\count($dropped).' days, from '.\array_key_first($dropped).' to '.\array_key_last($dropped).'.',
+                ));
+            }
 
-        if (!empty($dropped)) {
-            $this->addWarning(new Warning(
-                $type,
-                Transfer::GROUP_ANALYTICS,
-                'Kept the top '.self::TOP_VALUES.' values a day by visitors and dropped '.\array_sum($dropped).' more on '.\count($dropped).' days, from '.\array_key_first($dropped).' to '.\array_key_last($dropped).'.',
-            ));
+            $from = $to->modify('+1 day');
+            $this->cursors[$type] = $from->format('Y-m-d');
         }
     }
 
@@ -302,11 +327,20 @@ class Plausible extends Source
                 $decoded = \json_decode($error->getMessage(), true);
                 $reason = \is_array($decoded) && \is_string($decoded['error'] ?? null) ? $decoded['error'] : $error->getMessage();
 
+                if ($status === Exception::CODE_RATE_LIMITED) {
+                    throw new RateLimitedException(
+                        Transfer::GROUP_ANALYTICS,
+                        Transfer::GROUP_ANALYTICS,
+                        'Plausible rate limit reached and it did not clear within '.self::RETRY_LIMIT.' seconds. The import resumes from where it stopped: '.$reason,
+                        \max($wait, self::RETRY_HOURLY),
+                        $error,
+                    );
+                }
+
                 throw new \Exception(match ($status) {
                     Exception::CODE_UNAUTHORIZED => 'Plausible refused the API key or the site ID. Check the key, and that the site "'.$this->siteId.'" belongs to its account: '.$reason,
                     402, Exception::CODE_FORBIDDEN => 'The Plausible account has no Stats API access. On Plausible Cloud, the Stats API is a Business plan feature: '.$reason,
                     Exception::CODE_NOT_FOUND => 'Plausible has no site "'.$this->siteId.'": '.$reason,
-                    Exception::CODE_RATE_LIMITED => 'Plausible rate limit reached and it did not clear within '.self::RETRY_LIMIT.' seconds. Retry the migration later: '.$reason,
                     default => 'Plausible request failed: '.$reason,
                 }, $status, $error);
             }

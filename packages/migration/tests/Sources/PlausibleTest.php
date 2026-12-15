@@ -5,7 +5,7 @@ namespace Utopia\Migration\Tests\Sources;
 use Override;
 use PHPUnit\Framework\TestCase;
 use Utopia\Migration\Cache;
-use Utopia\Migration\Exception;
+use Utopia\Migration\RateLimitedException;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Resources\Analytics\Breakdown;
 use Utopia\Migration\Sources\Plausible;
@@ -144,23 +144,68 @@ final class PlausibleTest extends TestCase
         $this->assertCount(2, $this->server->getRequests());
     }
 
-    public function testRateLimitPastTheWaitLimitFailsTheImport(): void
+    public function testRateLimitPastTheWaitLimitThrowsWithTheCursorsSoFar(): void
     {
-        $source = $this->source('limited.example.com');
+        $source = $this->source('throttled.example.com');
 
-        $this->export($source, [Resource::TYPE_ANALYTICS_VISITORS, Resource::TYPE_ANALYTICS_PAGES]);
+        try {
+            $this->export($source, [Resource::TYPE_ANALYTICS_VISITORS, Resource::TYPE_ANALYTICS_PAGES]);
+            $this->fail('Expected the rate limit to stop the export');
+        } catch (RateLimitedException $error) {
+            $this->assertSame(429, $error->getCode());
+            $this->assertSame(3600, $error->getRetryAfter());
+        }
 
-        $this->assertCount(1, $source->getErrors());
-        $error = $source->getErrors()[0];
-        $this->assertInstanceOf(Exception::class, $error);
-        $this->assertSame(429, $error->getCode());
-        $this->assertStringContainsString('Retry the migration later', $error->getMessage());
-        $this->assertCount(1, $this->server->getRequests());
+        $this->assertSame([], $source->getErrors());
+        $this->assertSame([Resource::TYPE_ANALYTICS_VISITORS => '2024-02-01'], $source->getCursors());
+        $this->assertCount(2, $this->server->getRequests());
     }
 
-    private function source(string $siteId = 'example.com', string $key = 'secret', string $endDate = '2024-02-02'): Plausible
+    public function testReportPastTheWaitLimitThrowsRateLimited(): void
     {
-        return new Plausible($key, $siteId, $this->server->getURL(), '2024-01-30', $endDate);
+        $this->expectException(RateLimitedException::class);
+
+        $this->source('limited.example.com')->report();
+    }
+
+    public function testCursorSkipsChunksAlreadyHandedOver(): void
+    {
+        $source = $this->source(cursors: [Resource::TYPE_ANALYTICS_VISITORS => '2024-02-01']);
+
+        $exported = $this->export($source, [Resource::TYPE_ANALYTICS_VISITORS]);
+
+        $this->assertSame(['2024-02-01'], \array_keys($exported[Resource::TYPE_ANALYTICS_VISITORS]));
+        $this->assertSame([['2024-02-01', '2024-02-02']], \array_column(\array_map($this->query(...), $this->server->getRequests()), 'date_range'));
+        $this->assertSame([Resource::TYPE_ANALYTICS_VISITORS => '2024-02-03'], $source->getCursors());
+    }
+
+    public function testEmptyChunkSendsNoBatchButAdvancesTheCursor(): void
+    {
+        $source = $this->source();
+        $cache = new Cache();
+        $source->registerCache($cache);
+
+        $batches = [];
+        $source->run([Resource::TYPE_ANALYTICS_SOURCES], function (array $breakdowns) use (&$batches, $source) {
+            $chunks = [];
+            foreach ($breakdowns as $breakdown) {
+                /** @var Breakdown $breakdown */
+                $chunks[] = $breakdown->getChunkStart().'/'.$breakdown->getChunkEnd();
+            }
+            $batches[] = ['chunks' => \array_values(\array_unique($chunks)), 'cursors' => $source->getCursors()];
+        });
+
+        // The chunk is handed over before the cursor moves past it
+        $this->assertSame([['chunks' => ['2024-01-30/2024-01-31'], 'cursors' => []]], $batches);
+        $this->assertSame([Resource::TYPE_ANALYTICS_SOURCES => '2024-02-03'], $source->getCursors());
+    }
+
+    /**
+     * @param array<string, string> $cursors
+     */
+    private function source(string $siteId = 'example.com', string $key = 'secret', string $endDate = '2024-02-02', array $cursors = []): Plausible
+    {
+        return new Plausible($key, $siteId, $this->server->getURL(), '2024-01-30', $endDate, $cursors);
     }
 
     /**

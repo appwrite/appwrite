@@ -15,22 +15,28 @@ abstract class Breakdown extends Resource
     /**
      * @param string $date Day in `Y-m-d`, in the provider's site timezone
      * @param array<Row> $rows `bounces` is a count and `visit_duration` total seconds, so rows sum with live data
+     * @param string $chunkStart First day of the chunk this day was exported in, `Y-m-d`
+     * @param string $chunkEnd Last day of that chunk, `Y-m-d`
      */
     final public function __construct(
         private readonly string $date,
         private array $rows = [],
+        private readonly string $chunkStart = '',
+        private readonly string $chunkEnd = '',
     ) {
         $this->id = $date;
     }
 
     /**
-     * @param array{date: string, rows?: array<Row>} $array
+     * @param array{date: string, rows?: array<Row>, chunkStart?: string, chunkEnd?: string} $array
      */
     public static function fromArray(array $array): static
     {
         return new static(
             $array['date'],
             $array['rows'] ?? [],
+            $array['chunkStart'] ?? '',
+            $array['chunkEnd'] ?? '',
         );
     }
 
@@ -43,6 +49,8 @@ abstract class Breakdown extends Resource
             'id' => $this->id,
             'date' => $this->date,
             'rows' => $this->rows,
+            'chunkStart' => $this->chunkStart,
+            'chunkEnd' => $this->chunkEnd,
         ];
     }
 
@@ -54,6 +62,16 @@ abstract class Breakdown extends Resource
     public function getDate(): string
     {
         return $this->date;
+    }
+
+    public function getChunkStart(): string
+    {
+        return $this->chunkStart;
+    }
+
+    public function getChunkEnd(): string
+    {
+        return $this->chunkEnd;
     }
 
     /**

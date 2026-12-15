@@ -26,14 +26,16 @@ if ($site === 'locked.example.com') {
     return;
 }
 
-if ($site === 'limited.example.com') {
+// Throttled answers its first request and then hits the hourly limit
+$requests = \count(\file(\getenv('FIXTURE_LOG') ?: '') ?: []);
+
+if ($site === 'limited.example.com' || ($site === 'throttled.example.com' && $requests > 1)) {
     $respond(429, ['error' => 'Too many API requests. The limit is 600 per hour. Please contact us to request more capacity.'], ['Retry-After' => '120']);
 
     return;
 }
 
 if ($site === 'busy.example.com') {
-    $requests = \count(\file(\getenv('FIXTURE_LOG')) ?: []);
     if ($requests === 1) {
         $respond(429, ['error' => 'Too many API requests in a short period of time. The limit is 60 per 10 seconds. Please throttle your requests.'], ['Retry-After' => '0']);
 
