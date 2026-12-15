@@ -159,7 +159,8 @@ final class JobsTest extends TestCase
         yield 'failed exit then complete' => [[$failed, $complete], 60];
         yield 'failed exit whose complete is lost' => [[$failed], 40];
         yield 'failed output, exit, then complete' => [[[CallbackEvent::Artifact->value, ['jobId' => 'job-1', 'artifactId' => 'output', 'artifactType' => 'upload', 'status' => 'failed', 'error' => ['code' => 'upload_failed', 'message' => 'upload failed']], '2026-01-01T00:00:50.000000000Z'], $exit, $complete], 60];
-        yield 'job that never started' => [[[CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => -1, 'image' => 'node', 'durationSeconds' => 0.0, 'error' => ['code' => 'job_failed', 'message' => 'job failed before it could start']], '2026-01-01T00:00:40.000000000Z']], 40];
+        // Pending until the Job's deadline (the build timeout) during a capacity shortage: nothing ran.
+        yield 'job that never started' => [[[CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => -1, 'image' => 'node', 'durationSeconds' => 0.0, 'error' => ['code' => 'job_failed', 'message' => 'job failed before it could start']], '2026-01-01T00:15:00.000000000Z']], 0];
     }
 
     /**

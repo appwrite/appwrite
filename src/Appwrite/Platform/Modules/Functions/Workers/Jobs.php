@@ -780,8 +780,16 @@ class Jobs extends Action
         // leave it unbilled; its complete adds the output upload.
         $measured = $exit->durationSeconds;
         $measured = $measured !== null && \is_finite($measured) && $measured >= 0 ? (int) \ceil($measured) : 0;
+        // A job the cluster failed (never scheduled before its deadline, its
+        // source never staged, its node lost) ran nothing to completion, and
+        // the cause is ours or the source's, not the build's: bill only what its
+        // container measured, which is nothing. Timing it from submit would bill
+        // a pod left pending through a capacity shortage for the whole timeout.
+        $billed = $exit->error?->code === ErrorCode::JobFailed
+            ? $measured
+            : \max($measured, $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt));
         $dbForProject->updateDocuments('deployments', new Document([
-            'buildDuration' => \max($measured, $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt)),
+            'buildDuration' => $billed,
         ]), [
             Query::equal('$id', [$deployment->getId()]),
             Query::isNull('buildDuration'),
