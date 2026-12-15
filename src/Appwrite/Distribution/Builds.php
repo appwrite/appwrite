@@ -642,9 +642,17 @@ readonly class Builds
         return static::output($build->getId()) . '/' . (int) $build->getAttribute('attempt', 1);
     }
 
+    /**
+     * Every cache of the target, whichever runner image wrote it.
+     */
+    public static function caches(Document $project, string $targetId): string
+    {
+        return 'cache/' . \substr(\hash('sha256', "{$project->getId()}:{$targetId}"), 0, 48);
+    }
+
     public static function cache(Document $project, string $targetId, string $image): string
     {
-        return 'cache/' . \substr(\hash('sha256', "{$project->getId()}:{$targetId}:{$image}"), 0, 48) . '/cache.sqfs';
+        return static::caches($project, $targetId) . '/' . \substr(\hash('sha256', $image), 0, 48) . '/cache.sqfs';
     }
 
     public static function message(string $code): string
@@ -1119,7 +1127,7 @@ readonly class Builds
     {
         $projectId = $this->project->getId();
         $output = static::directory($build);
-        $cache = $this->caches($build) ? static::cache($this->project, (string) $build->getAttribute('targetId', ''), self::image()) : '';
+        $cache = $this->cacheable($build) ? static::cache($this->project, (string) $build->getAttribute('targetId', ''), self::image()) : '';
         $device = static::device($projectId);
 
         if ($device instanceof Local) {
@@ -1163,14 +1171,14 @@ readonly class Builds
     /**
      * A build whose cache pull failed is dispatched again without the cache.
      */
-    private function caches(Document $build): bool
+    private function cacheable(Document $build): bool
     {
         return (($build->getAttribute('toolchain') ?? [])['cacheFailed'] ?? false) !== true;
     }
 
     private function cached(Document $build): bool
     {
-        if (!$this->caches($build)) {
+        if (!$this->cacheable($build)) {
             return false;
         }
 
