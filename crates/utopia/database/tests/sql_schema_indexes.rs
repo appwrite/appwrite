@@ -45,12 +45,12 @@ impl Transform for Recorder {
     }
 }
 
-struct Env {
+struct Fixture {
     adapter: Sql,
     recorder: Arc<Recorder>,
 }
 
-impl Env {
+impl Fixture {
     async fn new(shared: bool, attributes: &[&str]) -> Self {
         let adapter = Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap();
         adapter.set_database("schema_indexes");
@@ -60,10 +60,10 @@ impl Env {
         adapter.create("schema_indexes").await.unwrap();
         let recorder = Arc::new(Recorder::default());
         adapter.add_transform("recorder", recorder.clone());
-        let env = Self { adapter, recorder };
-        let definition = env.collection(attributes, vec![]);
-        env.adapter.create_collection(COLLECTION, definition.attributes().unwrap(), &[]).await.unwrap();
-        env
+        let fixture = Self { adapter, recorder };
+        let definition = fixture.collection(attributes, vec![]);
+        fixture.adapter.create_collection(COLLECTION, definition.attributes().unwrap(), &[]).await.unwrap();
+        fixture
     }
 
     fn collection(&self, attributes: &[&str], indexes: Vec<Index>) -> Collection {
@@ -152,23 +152,23 @@ fn key(key: &str, attributes: &[&str]) -> Index {
 async fn test_a_shrink_keeps_the_fulltext_table_of_every_index_left() {
     for shared in [false, true] {
         let attributes = ["title", "body", "summary"];
-        let env = Env::new(shared, &attributes).await;
+        let fixture = Fixture::new(shared, &attributes).await;
         let first = Index::fulltext("first", ["title", "body"]);
         let second = Index::fulltext("second", ["body", "title"]);
         let third = Index::fulltext("third", ["summary"]);
         let stored = vec![first.clone(), second.clone(), third.clone()];
-        env.create_indexes(&stored).await;
-        env.define(env.collection(&attributes, stored)).await;
+        fixture.create_indexes(&stored).await;
+        fixture.define(fixture.collection(&attributes, stored)).await;
 
-        assert!(env.adapter.delete_index(COLLECTION, "first").await.unwrap());
-        assert!(env.adapter.delete_index(COLLECTION, "second").await.unwrap());
+        assert!(fixture.adapter.delete_index(COLLECTION, "first").await.unwrap());
+        assert!(fixture.adapter.delete_index(COLLECTION, "second").await.unwrap());
         let shrunk = Index::fulltext("first", ["title"]);
-        env.create_indexes(std::slice::from_ref(&shrunk)).await;
-        assert!(env.adapter.delete_attribute(COLLECTION, "body").await.unwrap());
-        env.define(env.collection(&["title", "summary"], vec![shrunk, third])).await;
+        fixture.create_indexes(std::slice::from_ref(&shrunk)).await;
+        assert!(fixture.adapter.delete_attribute(COLLECTION, "body").await.unwrap());
+        fixture.define(fixture.collection(&["title", "summary"], vec![shrunk, third])).await;
 
         assert_eq!(
-            env.fulltext_indexes().await,
+            fixture.fulltext_indexes().await,
             BTreeMap::from([("first".to_owned(), owned(&["title"])), ("third".to_owned(), owned(&["summary"]))]),
             "the shrunk index keeps a fulltext table of its own and the untouched one keeps its table (shared: {shared})"
         );
@@ -179,32 +179,32 @@ async fn test_a_shrink_keeps_the_fulltext_table_of_every_index_left() {
 async fn test_a_failed_shrink_puts_every_fulltext_table_and_index_back() {
     for shared in [false, true] {
         let attributes = ["title", "body", "summary", "tag"];
-        let env = Env::new(shared, &attributes).await;
+        let fixture = Fixture::new(shared, &attributes).await;
         let original = vec![
             Index::fulltext("title_body", ["title", "body"]),
             Index::fulltext("by_summary", ["summary"]),
             key("tag_body", &["tag", "body"]),
         ];
-        env.create_indexes(&original).await;
-        env.define(env.collection(&attributes, original.clone())).await;
-        let tables = env.fulltext_tables().await;
-        let indexes = env.indexes().await;
+        fixture.create_indexes(&original).await;
+        fixture.define(fixture.collection(&attributes, original.clone())).await;
+        let tables = fixture.fulltext_tables().await;
+        let indexes = fixture.indexes().await;
 
-        *env.recorder.refuse.lock().unwrap() = Some(|query| {
+        *fixture.recorder.refuse.lock().unwrap() = Some(|query| {
             query.starts_with("CREATE INDEX") && query.contains("_notes_tag_body`") && !query.contains("`body`")
         });
-        assert!(env.adapter.delete_index(COLLECTION, "title_body").await.unwrap());
-        assert!(env.adapter.delete_index(COLLECTION, "tag_body").await.unwrap());
-        env.create_indexes(&[Index::fulltext("title_body", ["title"])]).await;
-        let error = env.adapter.create_index(COLLECTION, &key("tag_body", &["tag"]), &[], &[]).await.unwrap_err();
+        assert!(fixture.adapter.delete_index(COLLECTION, "title_body").await.unwrap());
+        assert!(fixture.adapter.delete_index(COLLECTION, "tag_body").await.unwrap());
+        fixture.create_indexes(&[Index::fulltext("title_body", ["title"])]).await;
+        let error = fixture.adapter.create_index(COLLECTION, &key("tag_body", &["tag"]), &[], &[]).await.unwrap_err();
         assert_eq!(error.message(), "the engine refuses the rebuilt index");
 
-        assert!(env.adapter.delete_index(COLLECTION, "title_body").await.unwrap());
-        env.create_indexes(&[original[0].clone(), original[2].clone()]).await;
+        assert!(fixture.adapter.delete_index(COLLECTION, "title_body").await.unwrap());
+        fixture.create_indexes(&[original[0].clone(), original[2].clone()]).await;
 
-        assert_eq!(env.fulltext_tables().await, tables, "every FTS5 table is back as it was (shared: {shared})");
-        assert_eq!(env.indexes().await, indexes, "every index is back as it was (shared: {shared})");
-        assert!(env.columns().await.contains(&"body".to_owned()));
+        assert_eq!(fixture.fulltext_tables().await, tables, "every FTS5 table is back as it was (shared: {shared})");
+        assert_eq!(fixture.indexes().await, indexes, "every index is back as it was (shared: {shared})");
+        assert!(fixture.columns().await.contains(&"body".to_owned()));
     }
 }
 
@@ -213,16 +213,16 @@ async fn test_a_failed_shrink_puts_every_fulltext_table_and_index_back() {
 async fn test_deleting_an_attribute_leaves_an_index_already_rebuilt_without_it() {
     for shared in [false, true] {
         let attributes = ["tag", "body"];
-        let env = Env::new(shared, &attributes).await;
+        let fixture = Fixture::new(shared, &attributes).await;
         let tag_body = key("tag_body", &["tag", "body"]);
-        env.create_indexes(std::slice::from_ref(&tag_body)).await;
-        env.define(env.collection(&attributes, vec![tag_body])).await;
-        assert!(env.adapter.delete_index(COLLECTION, "tag_body").await.unwrap());
-        env.create_indexes(&[key("tag_body", &["tag"])]).await;
+        fixture.create_indexes(std::slice::from_ref(&tag_body)).await;
+        fixture.define(fixture.collection(&attributes, vec![tag_body])).await;
+        assert!(fixture.adapter.delete_index(COLLECTION, "tag_body").await.unwrap());
+        fixture.create_indexes(&[key("tag_body", &["tag"])]).await;
 
-        env.record();
-        assert!(env.adapter.delete_attribute(COLLECTION, "body").await.unwrap());
-        let touched: Vec<String> = env
+        fixture.record();
+        assert!(fixture.adapter.delete_attribute(COLLECTION, "body").await.unwrap());
+        let touched: Vec<String> = fixture
             .recorded()
             .into_iter()
             .filter(|statement| {
@@ -234,7 +234,7 @@ async fn test_deleting_an_attribute_leaves_an_index_already_rebuilt_without_it()
 
         let mut columns = if shared { owned(&["_tenant"]) } else { vec![] };
         columns.push("tag".to_owned());
-        assert_eq!(env.indexes().await.get("tag_body"), Some(&(IndexType::Key, columns)));
-        assert!(!env.columns().await.contains(&"body".to_owned()));
+        assert_eq!(fixture.indexes().await.get("tag_body"), Some(&(IndexType::Key, columns)));
+        assert!(!fixture.columns().await.contains(&"body".to_owned()));
     }
 }

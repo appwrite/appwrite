@@ -704,7 +704,6 @@ fn is_removed(indexed: &str, removed: &HashSet<String>, declared: &HashMap<Strin
     base != indexed && declared.get(base) == Some(&ColumnType::Object) && removed.contains(base)
 }
 
-/// The entries of `values` at `positions`, those past its end skipped.
 fn at_positions<T: Copy>(values: &[T], positions: &[usize]) -> Vec<T> {
     positions.iter().filter_map(|&position| values.get(position).copied()).collect()
 }

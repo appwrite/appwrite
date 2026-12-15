@@ -495,8 +495,8 @@ async fn test_renaming_an_attribute_writes_only_the_meta_fields_it_changes() {
     assert!(adapter.rename_attribute(NOTES, "rank", "position").await.unwrap());
     let writes = probe.take_hash_writes();
     assert_eq!(fields(&writes), ["indexes"], "An index-only name rewrites the indexes alone");
-    let (meta, _) = writes[0].rsplit_once(' ').unwrap();
-    let stored: String = raw(&probe, redis::cmd("HGET").arg(meta).arg("indexes")).await;
+    let (metadata, _) = writes[0].rsplit_once(' ').unwrap();
+    let stored: String = raw(&probe, redis::cmd("HGET").arg(metadata).arg("indexes")).await;
     let indexes: serde_json::Value = serde_json::from_str(&stored).unwrap();
     assert_eq!(indexes[0]["attributes"], json!(["title", "position"]));
 
@@ -540,7 +540,7 @@ async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
     let update = relationship::Update { key: Some("keeper".into()), ..Default::default() };
     assert!(relationships.update_relationship("pets", &relationship, RelationshipSide::Parent, &update).await.unwrap());
 
-    let e = adapter
+    let error = adapter
         .create_document(
             &collection("pets"),
             doc(json!({"$id": "fido", "$permissions": [], "name": "Rex", "keeper": "alice"})),
@@ -549,8 +549,8 @@ async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
         .expect_err(
             "A duplicate pair over the renamed relationship key must still be refused by the composite unique index",
         );
-    assert!(e.is_a(Kind::Duplicate));
-    assert_eq!(e.kind(), Kind::Unique);
+    assert!(error.is_a(Kind::Duplicate));
+    assert_eq!(error.kind(), Kind::Unique);
     let rex = adapter.get_document(&collection("pets"), "rex", vec![], false).await.unwrap();
     assert_eq!(rex.get("keeper"), Some(&s("alice")));
 }
@@ -579,7 +579,7 @@ async fn test_renaming_an_attribute_leaves_an_object_path_index_whose_filtered_n
 
     assert!(adapter.rename_attribute(NOTES, "metacolour", "shade").await.unwrap());
 
-    let e = adapter
+    let error = adapter
         .create_document(
             &collection(NOTES),
             doc(json!({"$id": "second", "$permissions": [], "meta": {"colour": "red"}})),
@@ -588,8 +588,8 @@ async fn test_renaming_an_attribute_leaves_an_object_path_index_whose_filtered_n
         .expect_err(
             "An index on meta.colour must not follow a rename of metacolour, whose name it only matches once filtered",
         );
-    assert!(e.is_a(Kind::Duplicate));
-    assert_eq!(e.kind(), Kind::Unique);
+    assert!(error.is_a(Kind::Duplicate));
+    assert_eq!(error.kind(), Kind::Unique);
 }
 
 #[utopia_async::test]

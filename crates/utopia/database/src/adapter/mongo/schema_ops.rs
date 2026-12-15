@@ -128,7 +128,6 @@ enum Undo {
     Index { collection: String, index: Index, types: Vec<(String, ColumnType)> },
 }
 
-/// `$renames[$from] = $to`.
 fn assign(renames: &mut Renames, from: &str, to: &str) {
     match renames.iter_mut().find(|(original, _)| original == from) {
         Some(entry) => entry.1 = to.to_owned(),
@@ -136,8 +135,7 @@ fn assign(renames: &mut Renames, from: &str, to: &str) {
     }
 }
 
-/// `$renames[$collection]`, added empty when missing.
-fn renamed_in<'a>(renames: &'a mut Vec<(String, Renames)>, collection: &str) -> &'a mut Renames {
+fn entry<'a>(renames: &'a mut Vec<(String, Renames)>, collection: &str) -> &'a mut Renames {
     let position = match renames.iter().position(|(id, _)| id == collection) {
         Some(position) => position,
         None => {
@@ -607,8 +605,6 @@ impl Mongo {
         })
     }
 
-    /// The metadata collection (`new Document([Document::ID =>
-    /// Database::METADATA])`).
     fn metadata_collection() -> Result<Collection> {
         Collection::from_document(&Document::from_pairs([(crate::document::ID, text(database::METADATA))])?)
     }
@@ -671,7 +667,7 @@ impl Mongo {
         if collection.is_empty() || related.is_empty() {
             return Err(Error::database("Collection or related collection not found"));
         }
-        let sequence = |d: &Document| d.sequence().map(super::filters::stringify).unwrap_or_default();
+        let sequence = |definition: &Document| definition.sequence().map(super::filters::stringify).unwrap_or_default();
         let (first, second) = match side {
             RelationshipSide::Parent => (sequence(collection), sequence(related)),
             RelationshipSide::Child => (sequence(related), sequence(collection)),
@@ -693,7 +689,7 @@ impl Mongo {
             .driver
             .find(&name, bson::document(&filters)?, self.options(BsonDocument::new()))
             .await
-            .map_err(|e| self.mongo(e))?;
+            .map_err(|error| self.mongo(error))?;
         let (rows, _) = batch(&reply, "firstBatch");
         let definitions =
             rows.iter().map(|row| self.document_from_row(&metadata, row)).collect::<Result<Vec<Document>>>()?;
@@ -810,12 +806,12 @@ impl Mongo {
                 if (two_way || side == RelationshipSide::Parent)
                     && let Some(new) = new_key
                 {
-                    assign(renamed_in(&mut renames, collection), &key, new);
+                    assign(entry(&mut renames, collection), &key, new);
                 }
                 if (two_way || side == RelationshipSide::Child)
                     && let Some(new) = new_two_way_key
                 {
-                    assign(renamed_in(&mut renames, related), &two_way_key, new);
+                    assign(entry(&mut renames, related), &two_way_key, new);
                 }
             }
             RelationshipType::OneToMany | RelationshipType::ManyToOne => {
@@ -825,10 +821,10 @@ impl Mongo {
                 };
                 if side == related_side {
                     if let Some(new) = new_two_way_key {
-                        assign(renamed_in(&mut renames, related), &two_way_key, new);
+                        assign(entry(&mut renames, related), &two_way_key, new);
                     }
                 } else if let Some(new) = new_key {
-                    assign(renamed_in(&mut renames, collection), &key, new);
+                    assign(entry(&mut renames, collection), &key, new);
                 }
             }
             RelationshipType::ManyToMany => {
@@ -950,11 +946,11 @@ impl Mongo {
         let mut failure: Option<Error> = None;
         for (collection, actions) in undo.iter().rev() {
             for action in actions {
-                if let Err(e) = self.compensate(action).await {
+                if let Err(undo_failure) = self.compensate(action).await {
                     if !failed.contains(collection) {
                         failed.push(collection.clone());
                     }
-                    failure.get_or_insert(e);
+                    failure.get_or_insert(undo_failure);
                 }
             }
         }
@@ -968,7 +964,6 @@ impl Mongo {
         .with_previous(error)
     }
 
-    /// Runs one compensating action of the undo log.
     async fn compensate(&self, action: &Undo) -> Result<()> {
         match action {
             Undo::Field { name, original, renamed, owner } => {
@@ -1013,7 +1008,7 @@ impl Mongo {
             .driver
             .find(&name, bson::document(&filters)?, self.options(fields))
             .await
-            .map_err(|e| self.mongo(e))?;
+            .map_err(|error| self.mongo(error))?;
         let (mut rows, mut cursor) = batch(&reply, "firstBatch");
         let mut keys = Vec::new();
         loop {
@@ -1021,7 +1016,7 @@ impl Mongo {
                 keys.extend(index_keys(property(row, crate::collection::INDEXES).unwrap_or(&Value::Null)));
             }
             let Some(id) = cursor.filter(|_| !rows.is_empty()) else { break };
-            let more = self.driver.get_more(id, &name, BATCH_SIZE).await.map_err(|e| self.mongo(e))?;
+            let more = self.driver.get_more(id, &name, BATCH_SIZE).await.map_err(|error| self.mongo(error))?;
             (rows, cursor) = batch(&more, "nextBatch");
         }
         Ok(keys)

@@ -41,7 +41,7 @@ enum Method {
 
 #[derive(Clone, Debug)]
 enum Call {
-    Find { collection: String, filter: BsonDocument },
+    Find { collection: String, filter: BsonDocument, options: BsonDocument },
     GetMore { cursor: i64 },
     Update { collection: String, filter: BsonDocument, update: BsonDocument },
     DropIndexes { collection: String, names: Vec<String> },
@@ -104,8 +104,8 @@ impl Engine {
         let method = call.method();
         let mut calls = self.calls.lock().unwrap();
         calls.push(call);
-        let count = calls.iter().filter(|c| c.method() == method).count();
-        match self.failures.iter().find(|f| f.method == method && f.call == count) {
+        let count = calls.iter().filter(|recorded| recorded.method() == method).count();
+        match self.failures.iter().find(|failure| failure.method == method && failure.call == count) {
             Some(failure) => Err(failure.error.clone()),
             None => Ok(()),
         }
@@ -119,7 +119,7 @@ impl Engine {
         self.calls()
             .into_iter()
             .filter_map(|call| match call {
-                Call::Find { collection, filter } => Some((collection, json_of(filter))),
+                Call::Find { collection, filter, .. } => Some((collection, json_of(filter))),
                 _ => None,
             })
             .collect()
@@ -127,6 +127,16 @@ impl Engine {
 
     fn filters(&self) -> Vec<Json> {
         self.finds().into_iter().map(|(_, filter)| filter).collect()
+    }
+
+    fn find_options(&self) -> Vec<Json> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Find { options, .. } => Some(json_of(options)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn cursors(&self) -> Vec<i64> {
@@ -278,8 +288,8 @@ impl Driver for Engine {
         unscripted("upsert")
     }
 
-    async fn find(&self, collection: &str, filter: BsonDocument, _options: Options) -> DriverResult<BsonDocument> {
-        self.record(Call::Find { collection: collection.to_owned(), filter: filter.clone() })?;
+    async fn find(&self, collection: &str, filter: BsonDocument, options: Options) -> DriverResult<BsonDocument> {
+        self.record(Call::Find { collection: collection.to_owned(), filter: filter.clone(), options: options.fields })?;
         (self.finds)(&filter)
     }
 
@@ -410,7 +420,8 @@ fn encoded(documents: Vec<Document>) -> String {
 
 /// `definition()`: a metadata row as the engine stores it.
 fn definition(collection: &str, attributes: &[Attribute], indexes: &[Index], tenant: Option<i64>) -> BsonDocument {
-    let attributes = encoded(attributes.iter().map(|a| a.to_document().expect("the attribute encodes")).collect());
+    let attributes =
+        encoded(attributes.iter().map(|attribute| attribute.to_document().expect("the attribute encodes")).collect());
     let indexes = encoded(indexes.iter().map(Index::to_document).collect());
     let mut row = bson! { storage::UID: collection, "indexes": indexes, "attributes": attributes };
     if let Some(tenant) = tenant {
@@ -524,6 +535,11 @@ async fn test_shared_indexes_are_the_keys_listed_by_definitions_the_owner_does_n
     assert_eq!(
         engine.finds(),
         vec![(METADATA.to_owned(), json!({ storage::UID: "books", storage::TENANT: { "$ne": 2 } }))]
+    );
+    assert_eq!(
+        engine.find_options(),
+        vec![json!({ "projection": { "indexes": 1 }, "batchSize": 1000 })],
+        "Only the index lists are read, a thousand definitions a batch"
     );
     assert_eq!(engine.cursors(), [7]);
 }
@@ -871,6 +887,40 @@ async fn test_a_shared_tables_rename_moves_only_the_owners_documents_and_keeps_t
             json!(["createIndexes", BOOKS, "by_author_year", [storage::TENANT, "writer", "year"]]),
         ],
         "Only the owner's documents move, and the index another tenant's definition lists stays on the old field"
+    );
+}
+
+/// Rust-only: a shared-tables rename beside a dotted object path rebuilds
+/// the index only its owner lists with the tenant and the path intact.
+#[utopia_async::test]
+async fn test_a_shared_tables_rename_beside_a_dotted_object_path_rebuilds_only_the_index_its_owner_lists() {
+    let attributes = [
+        Attribute::string("title", 128),
+        Attribute::object("meta"),
+        relationship_attribute("author", &author(), RelationshipSide::Parent),
+    ];
+    let indexes =
+        [key_index("by_author", &["author", "meta.colour"]), key_index("by_title_author", &["title", "author"])];
+    let books = definition("books", &attributes, &indexes, Some(1));
+    let engine = Engine::new(move |filter| {
+        Ok(if is_shared_index_lookup(filter) {
+            batch(vec![bson! { "indexes": r#"[{"$id":"By_Title_Author"}]"# }])
+        } else {
+            batch(vec![books.clone()])
+        })
+    });
+    let (engine, adapter) = shared_adapter(engine, 1).await;
+
+    rename_author(&adapter).await.expect("the rename succeeds");
+
+    assert_eq!(
+        engine.writes(),
+        vec![
+            json!(["update", BOOKS, { storage::TENANT: 1 }, { "$rename": { "author": "writer" } }]),
+            json!(["dropIndexes", BOOKS, ["by_author"]]),
+            json!(["createIndexes", BOOKS, "by_author", [storage::TENANT, "writer", "meta.colour"]]),
+        ],
+        "The index another tenant lists stays on the old field; the owner's own keeps its object path"
     );
 }
 
