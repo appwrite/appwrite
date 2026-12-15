@@ -6,6 +6,7 @@ namespace Tests\E2E\Services\Functions;
 
 use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Event\Event;
+use Appwrite\Event\Message\Execution;
 use Appwrite\Event\Message\Func as Job;
 use Appwrite\Event\Publisher\Delete;
 use Appwrite\Event\Publisher\Func;
@@ -61,6 +62,8 @@ final class AsyncExecutionContractTest extends TestCase
         });
         $bus = $this->createMock(Bus::class);
         $bus->expects($this->once())->method('dispatch')->willReturnCallback(function (ExecutionScheduled $event) use (&$job): void {
+            $snapshot = new Execution(new Document($event->project), new Document($event->execution));
+            $this->assertSame($job['project'], $snapshot->toArray()['project']);
             $this->assertSame($job['execution'], $event->execution);
         });
 

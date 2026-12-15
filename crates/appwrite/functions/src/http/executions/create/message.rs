@@ -12,12 +12,17 @@ use super::Form;
 
 pub(super) fn project(context: &Context) -> Value {
     let mut project = context.project.message_payload();
+    if let Some(parent) = context.project.parent_internal_id.as_deref().filter(|s| !s.is_empty()) {
+        project["parentInternalId"] = json!(parent);
+    }
+    for key in ["parentId", "environmentId"] {
+        if let Some(value) = context.project.document.string(key).filter(|s| !s.is_empty()) {
+            project[key] = Value::String(value);
+        }
+    }
     let roles = context.project.read_roles();
     if !roles.is_empty() {
         project["readPermissions"] = json!(roles);
-    }
-    if let Some(parent) = context.project.parent_internal_id.as_deref().filter(|s| !s.is_empty()) {
-        project["parentInternalId"] = json!(parent);
     }
     project
 }

@@ -109,6 +109,9 @@ async fn immediate_only() {
         let reply = dry(&api, "fn1", &[], json!({"async":flag,"headers":headers,"body":body})).await;
         assert_eq!(reply["status"], 202, "{}", reply["body"]["type"]);
         let job = &reply["effects"]["queues"][0]["payload"];
+        for key in ["parentInternalId", "parentId", "environmentId"] {
+            assert!(job["project"].get(key).is_none());
+        }
         assert_eq!(job["body"], body);
         assert_eq!(job["method"], "POST");
         assert_eq!(job["path"], "/");
@@ -191,6 +194,11 @@ async fn immediate_only() {
 async fn job_snapshot_and_caller() {
     let pools = pools("job").await;
     let seeded = seed(&pools).await;
+    let mut project = seeded.platform.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    project.put("parentInternalId", "42".into());
+    project.put("parentId", "parent".into());
+    project.put("environmentId", "preview".into());
+    seeded.platform.update_document("projects", "p1", project).await.unwrap();
     seeded
         .project
         .create_document(
