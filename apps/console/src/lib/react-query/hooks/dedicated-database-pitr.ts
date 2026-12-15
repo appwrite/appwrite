@@ -62,16 +62,11 @@ export async function fetchDedicatedDatabaseRestorations(
   })
 }
 
-/**
- * Start a point-in-time restoration. Without a target it replays over the
- * database in place; with one it restores into that database. Product sources
- * restore in place only.
- */
 export async function createDedicatedDatabasePitrRestoration(
   projectId: string,
   databaseId: string,
   source: DedicatedDatabaseSource,
-  params: { targetTime: string; targetDatabaseId?: string },
+  targetTime: string,
 ): Promise<Models.DedicatedDatabaseRestoration> {
   return dedicatedDatabaseService(
     sdk.forProject(projectId),
@@ -79,10 +74,7 @@ export async function createDedicatedDatabasePitrRestoration(
   ).createRestoration({
     databaseId,
     type: 'pitr',
-    targetTime: params.targetTime,
-    ...(params.targetDatabaseId
-      ? { targetDatabaseId: params.targetDatabaseId }
-      : {}),
+    targetTime,
   })
 }
 

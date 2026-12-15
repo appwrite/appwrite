@@ -27,7 +27,11 @@ class ProjectId extends Validator
      */
     public function isValid($value): bool
     {
-        if ($value == 'unique()') {
+        if (!\is_string($value)) {
+            return false;
+        }
+
+        if ($value === 'unique()') {
             return true;
         }
 

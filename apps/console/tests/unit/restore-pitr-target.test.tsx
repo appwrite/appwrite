@@ -20,23 +20,13 @@ const LATEST = '2026-11-27T00:00:00.000Z'
 type Restoration = {
   databaseId: string
   source: DedicatedDatabaseSource
-  params: { targetTime: string; targetDatabaseId?: string }
+  targetTime: string
 }
 
 // The hooks pull in billing; loading Stripe would inject its script into the DOM
 mock.module('@stripe/stripe-js', () => ({ loadStripe: async () => null }))
 
-const listedProjects: (string | null | undefined)[] = []
 const restorations: Restoration[] = []
-
-const readyTarget = {
-  $id: 'db000000000000000000002',
-  name: 'Replica',
-  status: 'ready',
-  api: 'postgresql',
-  engine: 'postgresql',
-  version: '17',
-}
 
 const hooksPath = join(consoleRoot, 'src/lib/react-query/hooks/index.ts')
 const realHooks = { ...actualHooks }
@@ -45,17 +35,13 @@ mock.module(hooksPath, () => ({
   useDedicatedDatabasePitrWindows: () => ({
     data: { earliest: EARLIEST, latest: LATEST },
   }),
-  useProjectDedicatedDatabases: (projectId: string | null | undefined) => {
-    listedProjects.push(projectId)
-    return { databases: projectId ? [readyTarget] : [] }
-  },
   createDedicatedDatabasePitrRestoration: async (
     _projectId: string,
     databaseId: string,
     source: DedicatedDatabaseSource,
-    params: Restoration['params'],
+    targetTime: string,
   ) => {
-    restorations.push({ databaseId, source, params })
+    restorations.push({ databaseId, source, targetTime })
     return { $id: 'restoration1' }
   },
 }))
@@ -115,7 +101,6 @@ function renderDialog(source: DedicatedDatabaseSource) {
 
 afterEach(() => {
   cleanup()
-  listedProjects.length = 0
   restorations.length = 0
 })
 
@@ -126,21 +111,25 @@ afterAll(async () => {
   await GlobalRegistrator.unregister()
 })
 
+const sources: DedicatedDatabaseSource[] = [
+  { type: 'product', api: 'tablesdb' },
+  { type: 'product', api: 'documentsdb' },
+  { type: 'product', api: 'vectorsdb' },
+  { type: 'engine', engine: 'postgresql' },
+  { type: 'engine', engine: 'mysql' },
+]
+
 describe('RestorePitrDialog', () => {
-  test.each(['tablesdb', 'documentsdb', 'vectorsdb'] as const)(
-    'a %s source offers no restore target and lists no databases',
-    (api) => {
-      const view = renderDialog({ type: 'product', api })
+  test.each(sources)('a %o source offers no restore target', (source) => {
+    const view = renderDialog(source)
 
-      expect(view.queryByText('Restore target')).toBeNull()
-      expect(view.queryByText('Another database')).toBeNull()
-      expect(view.queryByText('Current database')).toBeNull()
-      expect(listedProjects.every((projectId) => !projectId)).toBe(true)
-    },
-  )
+    expect(view.queryByText('Restore target')).toBeNull()
+    expect(view.queryByText('Another database')).toBeNull()
+    expect(view.queryByText('Current database')).toBeNull()
+  })
 
-  test('a product source restores in place', async () => {
-    const view = renderDialog({ type: 'product', api: 'tablesdb' })
+  test.each(sources)('a %o source restores in place', async (source) => {
+    const view = renderDialog(source)
 
     fireEvent.click(view.getByRole('checkbox'))
     fireEvent.click(view.getByText('Restore'))
@@ -148,24 +137,8 @@ describe('RestorePitrDialog', () => {
     await waitFor(() => expect(restorations).toHaveLength(1))
     expect(restorations[0]).toEqual({
       databaseId: DATABASE_ID,
-      source: { type: 'product', api: 'tablesdb' },
-      params: { targetTime: LATEST },
+      source,
+      targetTime: LATEST,
     })
-  })
-
-  test('an engine source still offers another database', () => {
-    const view = renderDialog({ type: 'engine', engine: 'postgresql' })
-
-    expect(view.getByText('Restore target')).toBeTruthy()
-    expect(view.getByText('Current database')).toBeTruthy()
-    expect(view.getByText('Another database')).toBeTruthy()
-    expect(listedProjects).toContain(PROJECT_ID)
-    expect(
-      (
-        view.container.ownerDocument.getElementById(
-          'pitr-restore-other',
-        ) as HTMLButtonElement | null
-      )?.disabled,
-    ).toBe(false)
   })
 })

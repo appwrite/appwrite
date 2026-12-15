@@ -1196,6 +1196,10 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': 'בחרו רמת מחשוב כדי להמשיך.',
   'Select a deletion method': 'בחרו שיטת מחיקה',
   'Select a relation': 'בחרו קשר',
+  'Child side: this column was added by the relationship created on the related table.':
+    'צד הילד: העמודה הזו נוספה על ידי הקשר שנוצר בטבלה הקשורה.',
+  'Parent side: the relationship was created on this table.':
+    'צד ההורה: הקשר נוצר בטבלה הזו.',
   'Select a schema first': 'בחרו סכימה תחילה',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'בחרו סכימה בסרגל הצד כדי לחקור טבלאות, תצוגות וקשרים.',
   'Select a schema in the sidebar to manage enum types.': 'בחרו סכימה בסרגל הצד כדי לנהל סוגי enum.',
@@ -2219,8 +2223,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   "We couldn't fetch usage data from the server. Check your connection and try again.":
     'לא הצלחנו לטעון נתוני שימוש מהשרת. בדקו את החיבור ונסו שוב.',
   'Restore to a point in time': 'שחזור לנקודת זמן',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'בחרו רגע בתוך חלון השחזור. מסד הנתונים היעד אינו זמין בזמן השחזור, וכל מה שאחרי הרגע הזה נמחק.',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'בחרו רגע בתוך חלון השחזור. מסד הנתונים אינו זמין בזמן השחזור, וכל מה שאחרי הרגע הזה נמחק.',
   'Recovery window': 'חלון שחזור',
   'Earliest': 'המוקדם ביותר',
   'Latest': 'המאוחר ביותר',

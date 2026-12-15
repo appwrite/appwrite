@@ -5,7 +5,6 @@ import { toast } from 'sonner'
 import { History } from 'lucide-react'
 import type { DedicatedDatabaseSource } from '@/lib/databases/dedicated-database-source'
 import {
-  isEligiblePitrRestoreTarget,
   isTimeInPitrWindow,
   pitrWindowFromResponse,
 } from '@/lib/databases/dedicated-pitr'
@@ -13,7 +12,6 @@ import {
   createDedicatedDatabasePitrRestoration,
   useDedicatedDatabasePitrWindows,
   useDedicatedDatabaseRestorations,
-  useProjectDedicatedDatabases,
 } from '@/lib/react-query/hooks'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -26,14 +24,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -54,14 +44,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-
-type RestoreTarget = 'same' | 'other'
 
 type RestorationStatusVariant =
   | 'pending'
@@ -148,33 +135,18 @@ export function RestorePitrDialog({
     source,
     open && pitrEnabled,
   )
-  const inPlaceOnly = source.type === 'product'
-  const { databases: dedicatedDatabases } = useProjectDedicatedDatabases(
-    open && !inPlaceOnly ? projectId : undefined,
-  )
   const recoveryWindow = useMemo(
     () => pitrWindowFromResponse(windowsData),
     [windowsData],
   )
-  const targets = useMemo(
-    () =>
-      dedicatedDatabases.filter((candidate) =>
-        isEligiblePitrRestoreTarget(database, candidate),
-      ),
-    [database, dedicatedDatabases],
-  )
 
   const [targetTime, setTargetTime] = useState<string | null>(null)
   const [timeZone, setTimeZone] = useState(getUserTimeZone)
-  const [restoreTarget, setRestoreTarget] = useState<RestoreTarget>('same')
-  const [targetDatabaseId, setTargetDatabaseId] = useState('')
   const [confirmRestore, setConfirmRestore] = useState(false)
   const latestMs = recoveryWindow?.latest.getTime()
 
   useEffect(() => {
     if (!open) return
-    setRestoreTarget('same')
-    setTargetDatabaseId('')
     setConfirmRestore(false)
     setTimeZone(initialTimeZone || getUserTimeZone())
     setTargetTime(latestMs != null ? new Date(latestMs).toISOString() : null)
@@ -200,12 +172,7 @@ export function RestorePitrDialog({
         projectId,
         databaseId,
         source,
-        {
-          targetTime: selectedDate.toISOString(),
-          ...(restoreTarget === 'other' && targetDatabaseId
-            ? { targetDatabaseId }
-            : {}),
-        },
+        selectedDate.toISOString(),
       )
     },
     onSuccess: async () => {
@@ -242,11 +209,7 @@ export function RestorePitrDialog({
   })
 
   const writeDisabled = !canWrite || restoreMutation.isPending
-  const otherTargetInvalid =
-    restoreTarget === 'other' &&
-    (!targetDatabaseId || targetDatabaseId === databaseId)
-  const canSubmit =
-    !writeDisabled && confirmRestore && timeInWindow && !otherTargetInvalid
+  const canSubmit = !writeDisabled && confirmRestore && timeInWindow
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (restoreMutation.isPending) return
@@ -263,7 +226,7 @@ export function RestorePitrDialog({
           <DialogTitle>{t('Restore to a point in time')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
             {t(
-              'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.',
+              'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.',
             )}
           </DialogDescription>
         </DialogHeader>
@@ -286,112 +249,6 @@ export function RestorePitrDialog({
                 disabled={writeDisabled}
               />
 
-              {inPlaceOnly ? null : (
-                <div>
-                  <h3 className="text-[15px] font-semibold text-foreground mb-4">
-                    {t('Restore target')}
-                  </h3>
-                  <RadioGroup
-                    value={restoreTarget}
-                    onValueChange={(value) =>
-                      setRestoreTarget(value as RestoreTarget)
-                    }
-                    className="grid grid-cols-2 gap-3"
-                    disabled={writeDisabled}
-                  >
-                    <Label
-                      htmlFor="pitr-restore-same"
-                      className={cn(
-                        'flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors',
-                        restoreTarget === 'same'
-                          ? 'border-primary/50 bg-muted/50'
-                          : 'border-border bg-card/50 hover:bg-muted/30',
-                      )}
-                    >
-                      <RadioGroupItem
-                        value="same"
-                        id="pitr-restore-same"
-                        className="mt-0.5 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <span className="text-[13px] font-semibold text-foreground">
-                          {t('Current database')}
-                        </span>
-                        <p className="text-[12px] text-muted-foreground leading-snug">
-                          {t(
-                            'Overwrite this database in place. This cannot be undone.',
-                          )}
-                        </p>
-                      </div>
-                    </Label>
-                    <Label
-                      htmlFor="pitr-restore-other"
-                      className={cn(
-                        'flex items-start gap-3 rounded-lg border p-4 transition-colors',
-                        targets.length === 0
-                          ? 'cursor-not-allowed opacity-60'
-                          : 'cursor-pointer',
-                        restoreTarget === 'other'
-                          ? 'border-primary/50 bg-muted/50'
-                          : 'border-border bg-card/50 hover:bg-muted/30',
-                      )}
-                    >
-                      <RadioGroupItem
-                        value="other"
-                        id="pitr-restore-other"
-                        className="mt-0.5 shrink-0"
-                        disabled={targets.length === 0}
-                      />
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <span className="text-[13px] font-semibold text-foreground">
-                          {t('Another database')}
-                        </span>
-                        <p className="text-[12px] text-muted-foreground leading-snug">
-                          {t(
-                            'Restore into a ready database with the same engine and version.',
-                          )}
-                        </p>
-                      </div>
-                    </Label>
-                  </RadioGroup>
-                </div>
-              )}
-
-              {restoreTarget === 'other' ? (
-                <div className="space-y-2">
-                  <Label htmlFor="pitr-target-database" className="text-[13px]">
-                    {t('Target database')}
-                  </Label>
-                  {targets.length === 0 ? (
-                    <p className="text-[13px] text-muted-foreground">
-                      {t(
-                        'No other ready database with the same engine and version is available.',
-                      )}
-                    </p>
-                  ) : (
-                    <Select
-                      value={targetDatabaseId}
-                      onValueChange={setTargetDatabaseId}
-                      disabled={writeDisabled}
-                    >
-                      <SelectTrigger
-                        id="pitr-target-database"
-                        className="h-9 text-[13px]"
-                      >
-                        <SelectValue placeholder={t('Select a database')} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {targets.map((target) => (
-                          <SelectItem key={target.$id} value={target.$id}>
-                            {target.name || target.$id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-              ) : null}
-
               <div className="rounded-lg border border-border bg-muted/30 p-4">
                 <div className="flex items-start gap-3">
                   <Checkbox
@@ -407,13 +264,9 @@ export function RestorePitrDialog({
                     htmlFor="confirm-pitr-restore"
                     className="flex-1 cursor-pointer text-[13px] text-foreground"
                   >
-                    {restoreTarget === 'other'
-                      ? t(
-                          'I understand that the selected database will be permanently replaced with data from this point in time.',
-                        )
-                      : t(
-                          'I understand that all current database data will be permanently replaced, and everything after this time will be discarded.',
-                        )}
+                    {t(
+                      'I understand that all current database data will be permanently replaced, and everything after this time will be discarded.',
+                    )}
                   </Label>
                 </div>
               </div>

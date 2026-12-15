@@ -10,6 +10,7 @@ import {
   usePostgresBackupPolicies,
   usePostgresBackups,
   usePostgresDatabase,
+  usePostgresLatestPolicyBackups,
 } from '@/lib/react-query/hooks'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -73,6 +74,7 @@ import {
 } from '../_components/backups-view-container'
 import { useT } from '@/lib/i18n/translate'
 import { toByteCount } from '@/lib/utils/byte-display-unit'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useOrganizationPlan, useProject } from '@/lib/react-query/hooks'
 import {
   getBackupPoliciesPlanLimit,
@@ -203,6 +205,11 @@ export function View({ projectId, databaseId }: ViewProps) {
 
   const policies: Models.BackupPolicy[] = policiesData?.policies || []
   const backups: Models.DedicatedDatabaseBackup[] = backupsData?.backups || []
+  const { data: latestPolicyBackups } = usePostgresLatestPolicyBackups(
+    projectId,
+    databaseId,
+    policies,
+  )
   const backupsTotal =
     typeof backupsData?.total === 'bigint'
       ? Number(backupsData.total)
@@ -225,8 +232,8 @@ export function View({ projectId, databaseId }: ViewProps) {
     policies.length === 0 &&
     backupsTotal === 0
 
-  const invalidatePolicies = () => {
-    queryClient.invalidateQueries({
+  const refetchPolicies = () =>
+    queryClient.refetchQueries({
       queryKey: [
         'dedicated-backup-policies',
         'project',
@@ -234,15 +241,18 @@ export function View({ projectId, databaseId }: ViewProps) {
         databaseId,
       ],
     })
-  }
 
-  const invalidateBackups = () => {
-    queryClient.invalidateQueries({
+  const refetchBackups = () =>
+    queryClient.refetchQueries({
       queryKey: ['postgres-backups', 'project', projectId, databaseId],
     })
-  }
 
   const createPolicyMutation = useMutation({
+    /**
+     * Fails only when no policy was created. When some were, it resolves
+     * with the first failure, since creating the same set again would add
+     * those twice.
+     */
     mutationFn: async (
       items: Array<{
         policyId: string
@@ -251,9 +261,9 @@ export function View({ projectId, databaseId }: ViewProps) {
         name: string
         enabled?: boolean
       }>,
-    ) => {
+    ): Promise<{ failure: unknown }> => {
       const projectSdk = sdk.forProject(projectId)
-      return Promise.all(
+      const results = await Promise.allSettled(
         items.map((policy) =>
           projectSdk.postgresql.createBackupPolicy({
             databaseId,
@@ -265,8 +275,21 @@ export function View({ projectId, databaseId }: ViewProps) {
           }),
         ),
       )
+      const created = results.filter(
+        (result) => result.status === 'fulfilled',
+      ).length
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed && created === 0) throw failed.reason
+      return { failure: failed?.reason }
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: ({ failure }, variables) => {
+      setCreatePolicyDialogOpen(false)
+      if (failure) {
+        toast.error(
+          getErrorMessage(failure, t('Failed to create backup policy')),
+        )
+        return
+      }
       if (variables.length === 1) {
         toast.success(
           <div>
@@ -277,12 +300,11 @@ export function View({ projectId, databaseId }: ViewProps) {
       } else {
         toast.success(t('Backup policies have been created'))
       }
-      invalidatePolicies()
-      setCreatePolicyDialogOpen(false)
     },
-    onError: (error: Error) => {
-      toast.error(error.message || t('Failed to create backup policy'))
+    onError: (error) => {
+      toast.error(getErrorMessage(error, t('Failed to create backup policy')))
     },
+    onSettled: () => refetchPolicies(),
   })
 
   const deletePolicyMutation = useMutation({
@@ -295,7 +317,7 @@ export function View({ projectId, databaseId }: ViewProps) {
     },
     onSuccess: () => {
       toast.success(t('Backup policy has been deleted'))
-      invalidatePolicies()
+      refetchPolicies()
       setDeletePolicyDialogOpen(false)
       setSelectedPolicy(null)
     },
@@ -311,7 +333,7 @@ export function View({ projectId, databaseId }: ViewProps) {
     },
     onSuccess: () => {
       toast.success(t('Database backup has started'))
-      invalidateBackups()
+      refetchBackups()
       setCreateManualBackupDialogOpen(false)
     },
     onError: (error: Error) => {
@@ -326,7 +348,7 @@ export function View({ projectId, databaseId }: ViewProps) {
     },
     onSuccess: () => {
       toast.success(t('1 backup deleted'))
-      invalidateBackups()
+      refetchBackups()
       setDeleteBackupDialogOpen(false)
       setSelectedBackup(null)
     },
@@ -336,27 +358,44 @@ export function View({ projectId, databaseId }: ViewProps) {
   })
 
   const bulkDeleteBackupsMutation = useMutation({
-    mutationFn: async (backupIds: string[]) => {
+    /**
+     * Fails only when no backup was deleted. When some were, it resolves
+     * with the first failure, and the selection keeps the backups that are
+     * still listed.
+     */
+    mutationFn: async (
+      backupIds: string[],
+    ): Promise<{ deleted: number; failure: unknown }> => {
       const projectSdk = sdk.forProject(projectId)
-      await Promise.all(
+      const results = await Promise.allSettled(
         backupIds.map((backupId) =>
           projectSdk.postgresql.deleteBackup({ databaseId, backupId }),
         ),
       )
+      const deleted = results.filter(
+        (result) => result.status === 'fulfilled',
+      ).length
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed && deleted === 0) throw failed.reason
+      return { deleted, failure: failed?.reason }
     },
-    onSuccess: () => {
+    onSuccess: ({ deleted, failure }) => {
+      setBulkDeleteDialogOpen(false)
+      if (failure) {
+        toast.error(getErrorMessage(failure, t('Failed to delete backups')))
+        return
+      }
       toast.success(
-        selectedBackups.size === 1
+        deleted === 1
           ? t('Backup deleted successfully')
           : t('Backups deleted successfully'),
       )
-      invalidateBackups()
       setSelectedBackups(new Set())
-      setBulkDeleteDialogOpen(false)
     },
-    onError: (error: Error) => {
-      toast.error(error.message || t('Failed to delete backups'))
+    onError: (error) => {
+      toast.error(getErrorMessage(error, t('Failed to delete backups')))
     },
+    onSettled: () => refetchBackups(),
   })
 
   const createRestorationMutation = useMutation({
@@ -370,7 +409,7 @@ export function View({ projectId, databaseId }: ViewProps) {
     },
     onSuccess: () => {
       toast.success(t('Database restore initiated'))
-      invalidateBackups()
+      refetchBackups()
       setRestoreDialogOpen(false)
       setSelectedBackup(null)
     },
@@ -379,18 +418,29 @@ export function View({ projectId, databaseId }: ViewProps) {
     },
   })
 
-  const getPreviousBackup = (policyId: string) => {
-    return backups.find(
-      (backup) =>
-        backup.policyId === policyId &&
-        (backup.status === 'completed' || backup.status === 'verified'),
-    )
-  }
-
   useEffect(() => {
     setSelectedBackups(new Set())
     setBulkDeleteDialogOpen(false)
   }, [backupsPage, backupsPageSize])
+
+  // Backups that are gone, such as those a partly failed delete removed,
+  // leave the selection, so a retry deletes only the rest.
+  useEffect(() => {
+    if (!backupsData) return
+    const listed = new Set(backupsData.backups.map((backup) => backup.$id))
+    setSelectedBackups((current) => {
+      const next = new Set([...current].filter((id) => listed.has(id)))
+      return next.size === current.size ? current : next
+    })
+  }, [backupsData])
+
+  // A delete can empty the last page: move to the page that is last now.
+  const lastBackupsPage = Math.max(1, Math.ceil(backupsTotal / backupsPageSize))
+  useEffect(() => {
+    if (backupsData && backupsPage > lastBackupsPage) {
+      setBackupsPage(lastBackupsPage)
+    }
+  }, [backupsData, backupsPage, lastBackupsPage])
 
   const handleBulkDelete = () => {
     if (selectedBackups.size === 0) return
@@ -517,7 +567,8 @@ export function View({ projectId, databaseId }: ViewProps) {
             ) : (
               <div className="space-y-3">
                 {policies.map((policy) => {
-                  const previousBackup = getPreviousBackup(policy.$id)
+                  const previousBackup =
+                    latestPolicyBackups?.backups[policy.$id]
                   const scheduleText =
                     policy.schedule === '0 * * * *'
                       ? t('Runs hourly')
@@ -587,13 +638,15 @@ export function View({ projectId, databaseId }: ViewProps) {
                                 <div className="h-2 w-2 rounded-full bg-green-500 shrink-0" />
                                 <DateTooltip date={previousBackup.$createdAt} />
                               </>
-                            ) : (
+                            ) : latestPolicyBackups ? (
                               <>
                                 <div className="h-2 w-2 rounded-full bg-muted-foreground shrink-0" />
                                 <span className="text-foreground">
                                   {t('No backups yet')}
                                 </span>
                               </>
+                            ) : (
+                              <span className="text-foreground">-</span>
                             )}
                           </div>
                         </div>

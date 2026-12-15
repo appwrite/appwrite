@@ -4,7 +4,6 @@
 
 use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::list;
 
 use crate::database::Databases;
 use crate::platform::context::Context;
@@ -44,13 +43,14 @@ pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: &cr
     let now = Timestamp::now();
     let stale = key.accessed_at.map(|a| a < now.add_seconds(-86_400)).unwrap_or(true);
     let sdk = context.request.header_or_empty("x-sdk-name").to_lowercase();
-    let new_sdk = !sdk.is_empty() && SERVERS.contains(&sdk.as_str()) && !key.sdks.contains(&sdk);
-    if !stale && !new_sdk {
+    let sdks = if SERVERS.contains(&sdk.as_str()) { key.with_new_sdk(&sdk) } else { None };
+    if !stale && sdks.is_none() {
         return;
     }
     let state = context.state.clone();
     let project = context.project.clone();
     let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
+    Databases::scope(&db, &context.scope());
     let owner_sequence = match &owner {
         KeyOwner::Project => project.sequence.clone(),
         KeyOwner::User { sequence, .. } | KeyOwner::Team { sequence, .. } => sequence.clone(),
@@ -62,10 +62,8 @@ pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: &cr
         .try_with_key(&lock_key, async move {
             let mut updates = Document::default();
             updates.put("accessedAt", now.into());
-            if new_sdk {
-                let mut sdks = key.sdks.clone();
-                sdks.push(sdk);
-                updates.put("sdks", list(sdks.iter().map(|s| utopia_database::Value::from(s.as_str()))));
+            if let Some(sdks) = sdks {
+                updates.put("sdks", sdks);
             }
             match db.update_document("keys", &key.id, updates).await {
                 Ok(_) => {

@@ -210,12 +210,13 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
   // Initialize form from template
   useEffect(() => {
     if (template) {
-      if (!siteName) setSiteName(template.name)
-      if (!framework && template.frameworks?.length) {
-        setFramework(getFrameworkString(template.frameworks[0]))
+      setSiteName((current) => current || template.name)
+      if (template.frameworks?.length) {
+        const defaultFramework = getFrameworkString(template.frameworks[0])
+        setFramework((current) => current || defaultFramework)
       }
       // Pre-fill template variables and auto-replace placeholders
-      if (template.variables?.length && variables.length === 0) {
+      if (template.variables?.length) {
         const apiEndpoint = getApiEndpoint(project?.region)
         const context = {
           apiEndpoint,
@@ -227,11 +228,10 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
           value: resolveTemplatePlaceholder(v.value || '', context),
           secret: isTemplateVariableSecret(v),
         }))
-        setVariables(templateVars)
+        setVariables((current) => (current.length ? current : templateVars))
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template])
+  }, [template, projectId, project?.name, project?.region])
 
   // Generate domain when site name changes
   useEffect(() => {

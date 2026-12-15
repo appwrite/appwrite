@@ -112,7 +112,7 @@ describe('dedicated database PITR routing', () => {
       PROJECT_ID,
       DATABASE_ID,
       { type: 'product', api: 'documentsdb' },
-      { targetTime: TARGET_TIME },
+      TARGET_TIME,
     )
 
     expect(calls).toEqual([
@@ -128,38 +128,14 @@ describe('dedicated database PITR routing', () => {
     ])
   })
 
-  test('restores a native database into another database', async () => {
-    const calls = mockSdk()
-
-    await createDedicatedDatabasePitrRestoration(
-      PROJECT_ID,
-      DATABASE_ID,
-      { type: 'engine', engine: 'postgresql' },
-      { targetTime: TARGET_TIME, targetDatabaseId: 'replica2' },
-    )
-
-    expect(calls).toEqual([
-      {
-        service: 'postgresql',
-        method: 'createRestoration',
-        params: {
-          databaseId: DATABASE_ID,
-          type: 'pitr',
-          targetTime: TARGET_TIME,
-          targetDatabaseId: 'replica2',
-        },
-      },
-    ])
-  })
-
-  test('restores in place when no target is chosen', async () => {
+  test('restores a native database in place on its engine API', async () => {
     const calls = mockSdk()
 
     await createDedicatedDatabasePitrRestoration(
       PROJECT_ID,
       DATABASE_ID,
       { type: 'engine', engine: 'mysql' },
-      { targetTime: TARGET_TIME },
+      TARGET_TIME,
     )
 
     expect(calls).toEqual([

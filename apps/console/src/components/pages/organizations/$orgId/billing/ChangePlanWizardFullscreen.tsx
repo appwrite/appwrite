@@ -48,6 +48,10 @@ import type {
   PendingDowngradeDeletions,
 } from './change-plan/DowngradeValidation'
 import { DowngradeImpactSummary } from './change-plan/DowngradeImpactSummary'
+import {
+  DowngradeFeedback,
+  type DowngradeFeedbackDraft,
+} from './change-plan/DowngradeFeedback'
 import { ConfirmPlanChange } from './change-plan/ConfirmPlanChange'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { DowngradeAddonWarning } from './change-plan/DowngradeAddonWarning'
@@ -105,7 +109,6 @@ import {
   type OrganizationSetupPhase,
   type OrganizationSetupProgressState,
 } from './change-plan/OrganizationSetupProgress'
-import { Textarea } from '@/components/ui/textarea'
 import { confirmPayment } from '@/lib/utils/stripe'
 import {
   isOrganizationWriteResult,
@@ -393,7 +396,8 @@ export function ChangePlanWizardFullscreen() {
   const [billingBudget, setBillingBudget] = useState<number | undefined>(
     undefined,
   )
-  const [feedbackMessage, setFeedbackMessage] = useState<string>('')
+  const [downgradeFeedback, setDowngradeFeedback] =
+    useState<DowngradeFeedbackDraft>({ message: '', score: null })
   const [couponModalOpen, setCouponModalOpen] = useState(false)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [confirmPlanChangeOpen, setConfirmPlanChangeOpen] = useState(false)
@@ -1004,7 +1008,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       // For free plan: feedback required (message only, like old console)
-      if (shouldCollectDowngradeFeedback && !feedbackMessage.trim()) {
+      if (shouldCollectDowngradeFeedback && !downgradeFeedback.message.trim()) {
         return block('no_feedback', t('Tell us why you are downgrading.'))
       }
 
@@ -1036,7 +1040,7 @@ export function ChangePlanWizardFullscreen() {
     needsDowngradeValidation,
     downgradeValidationValid,
     shouldCollectDowngradeFeedback,
-    feedbackMessage,
+    downgradeFeedback.message,
     selectedPlanIsFree,
     hasFreeOrgs,
     orgToDelete,
@@ -1166,6 +1170,7 @@ export function ChangePlanWizardFullscreen() {
   }, [
     search?.type,
     search?.plan,
+    search?.invites,
     orgId,
     selectablePlans,
     upgradeAnalytics,
@@ -1217,7 +1222,6 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
-        billingAddressId: undefined,
         couponId: selectedCoupon?.code ?? selectedCoupon?.$id,
         invites: [],
         budget: billingBudget,
@@ -1467,7 +1471,8 @@ export function ChangePlanWizardFullscreen() {
           await createDowngradeFeedbackMutation.mutateAsync({
             organizationId: orgId,
             reason: 'other',
-            message: feedbackMessage,
+            message: downgradeFeedback.message,
+            score: downgradeFeedback.score,
             fromPlanId: currentPlanEnum,
             toPlanId: selectedPlan,
           })
@@ -1518,7 +1523,8 @@ export function ChangePlanWizardFullscreen() {
         await createDowngradeFeedbackMutation.mutateAsync({
           organizationId: orgId,
           reason: 'other',
-          message: feedbackMessage,
+          message: downgradeFeedback.message,
+          score: downgradeFeedback.score,
           fromPlanId: currentPlanEnum,
           toPlanId: selectedPlan,
         })
@@ -2140,32 +2146,11 @@ export function ChangePlanWizardFullscreen() {
             </WarningAlert>
           )}
 
-          {/* Feedback Form for Free Plan (matches old console: "What wasn't working for you?" required) */}
           {shouldCollectDowngradeFeedback && (
-            <div>
-              <Label className="mb-2 block">{t('Feedback')}</Label>
-              <p className="text-[13px] text-muted-foreground mb-4">
-                {t(
-                  "What wasn't working for you? Please share anything that influenced your decision to downgrade. This feedback helps us improve the platform.",
-                )}
-              </p>
-              <Label
-                htmlFor="downgrade-message"
-                className="text-[13px] font-medium"
-              >
-                {t('Your feedback')} <span className="text-destructive">*</span>
-              </Label>
-              <Textarea
-                id="downgrade-message"
-                value={feedbackMessage}
-                onChange={(e) => setFeedbackMessage(e.target.value)}
-                placeholder={t(
-                  'Please share anything that influenced your decision to downgrade...',
-                )}
-                className="mt-2 min-h-[100px]"
-                required
-              />
-            </div>
+            <DowngradeFeedback
+              value={downgradeFeedback}
+              onChange={setDowngradeFeedback}
+            />
           )}
         </>
       )}

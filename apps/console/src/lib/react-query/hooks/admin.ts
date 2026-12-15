@@ -646,6 +646,73 @@ export function adminProjectNamesQueryOptions(
   })
 }
 
+/** Cloud's cap on the values of one query. */
+const QUERY_VALUES_MAX = 100
+
+function chunks<T>(items: T[], size: number) {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/**
+ * Projects known only by ID, such as those a Block all link names: looked up
+ * in `organizationIds`, then in the organizations threats on them name.
+ * Projects found in neither are left out.
+ */
+export function adminProjectsByIdQueryOptions(
+  projectIds: (string | undefined | null)[],
+  organizationIds: (string | undefined | null)[],
+) {
+  const projects = uniqueIds(projectIds)
+  const organizations = uniqueIds(organizationIds)
+  return queryOptions({
+    queryKey: ['admin', 'names', 'projects-by-id', projects, organizations],
+    queryFn: async () => {
+      const found = new Map<string, Models.Project>()
+      const missing = () => projects.filter((id) => !found.has(id))
+      const lookIn = async (teams: string[]) => {
+        const lists = await Promise.all(
+          teams.flatMap((organizationId) =>
+            chunks(missing(), QUERY_VALUES_MAX).map((ids) =>
+              sdk
+                .forAdmin()
+                .listOrganizationProjects({
+                  organizationId,
+                  queries: [Query.equal('$id', ids), Query.limit(ids.length)],
+                  total: false,
+                })
+                .then((r) => r.projects)
+                .catch(() => []),
+            ),
+          ),
+        )
+        for (const project of lists.flat()) found.set(project.$id, project)
+      }
+      await lookIn(organizations)
+      if (missing().length) {
+        const lists = await Promise.all(
+          chunks(missing(), QUERY_VALUES_MAX).map((ids) =>
+            sdk
+              .forAdmin()
+              .listThreats({ queries: [Query.equal('projectId', ids), Query.limit(100)], total: false })
+              .then((r) => r.threats)
+              .catch(() => []),
+          ),
+        )
+        const teams = uniqueIds(lists.flat().map((threat) => threat.teamId)).filter(
+          (id) => !organizations.includes(id),
+        )
+        if (teams.length) await lookIn(teams)
+      }
+      return found
+    },
+    enabled: projects.length > 0,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
 /* Queues: threats, blocks, credits, invoices, payments */
 
 export type AdminThreatFilters = {

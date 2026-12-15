@@ -1152,6 +1152,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': '続行するにはコンピュートティアを選択してください。',
   'Select a deletion method': '削除方法を選択',
   'Select a relation': 'リレーションを選択',
+  'Child side: this column was added by the relationship created on the related table.':
+    '子側: この列は関連テーブルで作成されたリレーションによって追加されました。',
+  'Parent side: the relationship was created on this table.':
+    '親側: このリレーションはこのテーブルで作成されました。',
   'Select a schema first': 'まずスキーマを選択',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'サイドバーでスキーマを選択し、テーブル、ビュー、リレーションを探索してください。',
   'Select a schema in the sidebar to manage enum types.': 'サイドバーでスキーマを選択し、enum 型を管理してください。',
@@ -2157,8 +2161,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'used': '使用中',
   'Write IOPS latest': '最新の書き込み IOPS',
   'Restore to a point in time': '特定時点への復元',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'リカバリウィンドウ内の時点を選びます。復元中は対象データベースを利用できず、その時点より後のデータは破棄されます。',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'リカバリウィンドウ内の時点を選びます。復元中はこのデータベースを利用できず、その時点より後のデータは破棄されます。',
   'Recovery window': 'リカバリウィンドウ',
   'Earliest': '最も早い時点',
   'Latest': '最も遅い時点',

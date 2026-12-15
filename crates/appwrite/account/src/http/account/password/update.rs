@@ -55,18 +55,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
     let new_password = proofs::hash_password(password.clone()).await?;
     let limit = context.project.auth_int("passwordHistory", 0);
-    let mut history = user.password_history.clone();
     if limit > 0 {
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| json!({}));
-        if proofs::in_history(kind, options, password.clone(), history.clone()).await? {
+        if proofs::in_history(kind, options, password.clone(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
-        }
-        history.push(new_password.clone());
-        let keep = limit as usize;
-        if history.len() > keep {
-            history.drain(..history.len() - keep);
         }
     }
     if context.project.auth_bool("personalDataCheck", false)
@@ -88,7 +82,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let proof = proofs::proof();
     let mut updates = Document::default();
     updates.put("password", Value::from(new_password.as_str()));
-    updates.put("passwordHistory", documents::strings(&history));
+    user.update_history(&mut updates, &new_password, limit);
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
     updates.put("passwordUpdate", Timestamp::now().into());
     updates.put("hash", Value::from(proof.name()));

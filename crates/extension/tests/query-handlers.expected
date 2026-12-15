@@ -229,3 +229,8 @@ builder property written by another coroutine meanwhile !! Error: Cannot use a b
 builder executor set by another coroutine meanwhile !! Error: Cannot use a builder while another coroutine is using it
 builder build that yields => ["SELECT * FROM `t` WHERE `y_``a``` IN (?)",[1]]
 builder used after the build => ["SELECT * FROM `t` WHERE `y_``a``` IN (?) LIMIT ?",[1,2]]
+borrow grouping !! Error: Cannot use object of class Utopia\Query\NativeQuery while one of its methods modifies it
+borrow shape !! Error: Cannot use object of class Utopia\Query\NativeQuery while one of its methods modifies it
+borrow encoding !! Error: Cannot use object of class Utopia\Query\NativeQuery while one of its methods modifies it
+borrow builder !! Error: Cannot use object of class Utopia\Query\NativeQuery while one of its methods modifies it
+group after borrow => 2

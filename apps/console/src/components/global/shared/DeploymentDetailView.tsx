@@ -344,7 +344,7 @@ export function DeploymentDetailView({
     const line = Number.isInteger(parsed) && parsed >= 1 ? parsed : null
     setSelectedLogLines(line != null ? new Set([line]) : new Set())
     lineAnchorRef.current = line
-  }, [deployment?.$id])
+  }, [deployment?.$id, location.search])
 
   const isSiteDeployment = resourceType === 'sites'
   const { features } = useConsoleProfile()

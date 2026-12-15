@@ -96,7 +96,7 @@ export function useArticleStickyOverlay({
       window.removeEventListener('scroll', updateOverlay)
       window.removeEventListener('resize', updateOverlay)
     }
-  }, [resetKey, enabled])
+  }, [resetKey, enabled, sentinelRef, contentAnchorRef])
 
   return { pinned, bounds }
 }

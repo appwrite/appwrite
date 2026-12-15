@@ -349,7 +349,7 @@ impl Sql {
     }
 
     /// SQLite `getIndexColumns()`.
-    async fn sqlite_index_columns(&self, index: &str) -> Result<Vec<String>> {
+    pub(crate) async fn sqlite_index_columns(&self, index: &str) -> Result<Vec<String>> {
         let mut prepared =
             self.sqlite_prepare(&format!("PRAGMA index_info(`{index}`)"), Some(Event::CollectionRead)).await?;
         let rows = self.catalog_rows(&mut prepared).await?;

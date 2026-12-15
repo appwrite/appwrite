@@ -16,6 +16,7 @@ use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 
 class Mock extends Adapter
 {
@@ -45,6 +46,13 @@ class Mock extends Adapter
      * Domains that have been transferred in this mock session
      */
     protected array $transferredDomains = [];
+
+    /**
+     * Pending contact verifications (for testing purposes)
+     *
+     * @var array<string, Verification>
+     */
+    protected array $unverifiedContacts = [];
 
     /**
      * Supported TLDs
@@ -358,6 +366,28 @@ class Mock extends Adapter
     {
         $this->purchasedDomains = [];
         $this->transferredDomains = [];
+        $this->unverifiedContacts = [];
+    }
+
+    /**
+     * Add a pending contact verification (for testing purposes)
+     */
+    public function addUnverifiedContact(Verification $verification): void
+    {
+        $this->unverifiedContacts[$verification->id] = $verification;
+    }
+
+    /**
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        return array_values($this->unverifiedContacts);
+    }
+
+    public function resendVerification(string $verificationId): bool
+    {
+        return isset($this->unverifiedContacts[$verificationId]);
     }
 
     /**

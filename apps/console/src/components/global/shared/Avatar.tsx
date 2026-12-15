@@ -10,6 +10,7 @@ import { sdk } from '@/lib/appwrite/sdk'
 import { useAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
 import {
+  isScreenshotModeActive,
   resolveScreenshotModeUserPhotoSrc,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
@@ -128,17 +129,15 @@ export function PhotoAvatar({
   className,
 }: PhotoAvatarProps) {
   const [failed, setFailed] = useState(false)
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
   const [photoVersion, setPhotoVersion] = useState(getUserPhotoVersion)
   const trimmedUserId = userId?.trim() || ''
   const trimmedProjectId = projectId?.trim() || ''
   const pixels = sizePixels[size]
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
 
   useEffect(() => subscribeUserPhotoVersion(setPhotoVersion), [])
 
@@ -150,13 +149,15 @@ export function PhotoAvatar({
     const currentUserId = consoleScoped
       ? getConsoleAccountFromSingleton()?.$id
       : undefined
-    const screenshotSrc = resolveScreenshotModeUserPhotoSrc({
-      userId: trimmedUserId,
-      useCurrentUser: consoleScoped && useCurrentUser,
-      isCurrentUser: consoleScoped && isCurrentUser,
-      currentUserId,
-    })
-    if (screenshotSrc) return screenshotSrc
+    if (screenshotMode) {
+      const screenshotSrc = resolveScreenshotModeUserPhotoSrc({
+        userId: trimmedUserId,
+        useCurrentUser: consoleScoped && useCurrentUser,
+        isCurrentUser: consoleScoped && isCurrentUser,
+        currentUserId,
+      })
+      if (screenshotSrc) return screenshotSrc
+    }
 
     const isSelf =
       consoleScoped &&
@@ -193,7 +194,7 @@ export function PhotoAvatar({
     trimmedProjectId,
     useCurrentUser,
     isCurrentUser,
-    screenshotModeEpoch,
+    screenshotMode,
     photoVersion,
   ])
 

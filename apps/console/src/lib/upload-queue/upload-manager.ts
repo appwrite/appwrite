@@ -20,8 +20,10 @@ class UploadManager {
   private progressCallbacks = new Map<string, Set<UploadProgressCallback>>()
   private processingQueue = false
   private readonly maxConcurrentUploads = 3
-  /** In-memory queue when IndexedDB writes are unavailable (e.g. Firefox private browsing). */
+  /** In-memory queue for items IndexedDB refused to store (e.g. Firefox or Safari private browsing). */
   private ephemeralItems = new Map<string, UploadItem>()
+  /** Files queued in this session, uploaded as picked: Safari fails to upload a File read back from IndexedDB. */
+  private files = new Map<string, File>()
 
   /**
    * Register a progress callback for an upload
@@ -82,10 +84,14 @@ class UploadManager {
       ...updates,
       updatedAt: Date.now(),
     }
-    if (this.ephemeralItems.has(item.id)) {
+    if (updated.status !== 'pending' && updated.status !== 'uploading') {
+      this.files.delete(item.id)
+    }
+    if (await db.saveUploadItem(updated)) {
+      this.ephemeralItems.delete(item.id)
+    } else {
       this.ephemeralItems.set(item.id, updated)
     }
-    await db.saveUploadItem(updated)
   }
 
   /**
@@ -111,6 +117,7 @@ class UploadManager {
     permissions?: string[],
   ): Promise<string> {
     const uploadId = ID.unique()
+    this.files.set(uploadId, file)
 
     // Save File object directly to IndexedDB (non-blocking)
     // IndexedDB supports File/Blob objects, conversion to ArrayBuffer happens during processing
@@ -130,8 +137,7 @@ class UploadManager {
       updatedAt: Date.now(),
     }
 
-    await db.saveUploadItem(uploadItem)
-    if (!db.isUploadPersistenceAvailable()) {
+    if (!(await db.saveUploadItem(uploadItem))) {
       this.ephemeralItems.set(uploadId, uploadItem)
     }
 
@@ -226,13 +232,15 @@ class UploadManager {
 
       // Convert fileData to File if needed
       // fileData might be a File object (from queueUpload), Blob (from IndexedDB), or ArrayBuffer
+      const picked = this.files.get(item.id)
       let file: File
-      if (item.fileData instanceof File) {
-        // Already a File object, use it directly
-        file = item.fileData
+      if (picked) {
+        file = picked
       } else if (item.fileData instanceof Blob) {
-        // Convert Blob to File (IndexedDB may return Blob instead of File)
-        file = new File([item.fileData], item.fileName, { type: item.fileType })
+        // Read a File or Blob restored from IndexedDB into memory: Safari fails to upload it as is
+        file = new File([await item.fileData.arrayBuffer()], item.fileName, {
+          type: item.fileType,
+        })
       } else if (item.fileData instanceof ArrayBuffer) {
         // Convert ArrayBuffer back to File
         file = this.arrayBufferToFile(
@@ -536,6 +544,7 @@ class UploadManager {
    */
   async removeUploadItem(id: string): Promise<void> {
     this.ephemeralItems.delete(id)
+    this.files.delete(id)
     await db.deleteUploadItem(id)
   }
 

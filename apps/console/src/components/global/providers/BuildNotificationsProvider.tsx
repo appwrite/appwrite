@@ -387,6 +387,10 @@ export function BuildNotificationsProvider({
   useEffect(() => {
     if (typeof window === 'undefined') return
 
+    const activeBuilds = activeBuildsRef.current
+    const trackedBuilds = trackedRef.current
+    const notifiedTerminal = notifiedTerminalRef.current
+
     function lookupProjectMeta(): {
       projectId: string
       projectName?: string
@@ -985,9 +989,9 @@ export function BuildNotificationsProvider({
       if (originalFaviconRef.current) {
         restoreOriginalFavicon('Restored on build-notifications provider unmount')
       }
-      activeBuildsRef.current.clear()
-      trackedRef.current.clear()
-      notifiedTerminalRef.current.clear()
+      activeBuilds.clear()
+      trackedBuilds.clear()
+      notifiedTerminal.clear()
       originalFaviconRef.current = null
       lastDesiredFaviconRef.current = null
       void Promise.all([
@@ -1042,7 +1046,7 @@ export function BuildNotificationsProvider({
             projectId: projectIdRef.current,
             projectName: cached?.name?.trim() || undefined,
             organizationId: cached?.teamId?.trim() || undefined,
-            pathname: location.pathname,
+            pathname: pathnameRef.current,
           },
         ),
       )
@@ -1065,7 +1069,7 @@ export function BuildNotificationsProvider({
             projectId: projectIdRef.current,
             projectName: cached?.name?.trim() || undefined,
             organizationId: cached?.teamId?.trim() || undefined,
-            pathname: location.pathname,
+            pathname: pathnameRef.current,
           },
         ),
       )
