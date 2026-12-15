@@ -283,6 +283,15 @@ class Jobs extends Action
                 if (!$resource->isEmpty()) {
                     BuildUsage::publish($usage, $resource, $deployment, $project, $publisherForUsage);
                 }
+            } elseif ($statusBefore === 'failed'
+                && $deployment->getAttribute('status') === 'failed'
+                && $durationBefore !== null
+                && (int) $deployment->getAttribute('buildDuration') > (int) $durationBefore) {
+                // A failed build was published at its exit; its complete adds the output upload.
+                $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId'));
+                if (!$resource->isEmpty()) {
+                    BuildUsage::publishExtension($usage, $resource, $deployment, $project, $publisherForUsage, (int) $deployment->getAttribute('buildDuration') - (int) $durationBefore);
+                }
             }
 
             // Console realtime on every callback (log stream + status).
@@ -751,9 +760,6 @@ class Jobs extends Action
         // artifact stamps an end too, but its build is failed with duration pending.
         $completed = !empty($deployment->getAttribute('buildEndedAt')) && $deployment->getAttribute('status') !== 'failed';
         $endedAt = $completed ? $deployment->getAttribute('buildEndedAt') : DateTime::format(\min($emittedAt, new \DateTime()));
-        // A worker that ran still uploads its output, so a complete follows; a job
-        // that never started sends none.
-        $completes = !$completed && $exit->error?->code !== ErrorCode::JobFailed;
 
         // Seal a failed outcome before recording duration: readiness uses duration
         // as evidence of exit, including when a failed callback is retried.
@@ -767,14 +773,11 @@ class Jobs extends Action
             $deployment = $this->finalize($dbForProject, $dbForPlatform, $project, $deployment, false, $message, $publisherForScreenshots, $vcsFactory, $platform, $bus);
         }
 
-        // A failed build is billed through its output upload, once its complete arrives.
-        if ($deployment->getAttribute('status') === 'failed' && $completes) {
-            return $deployment;
-        }
-
         // Artifact failures can seal the outcome first; their later exit fills
         // duration without repeating finalization. Billed from submit, so setup
         // and source download count; the measured container time is the floor.
+        // A failed build is billed here, so a complete that never comes cannot
+        // leave it unbilled; its complete adds the output upload.
         $measured = $exit->durationSeconds;
         $measured = $measured !== null && \is_finite($measured) && $measured >= 0 ? (int) \ceil($measured) : 0;
         $dbForProject->updateDocuments('deployments', new Document([
@@ -816,8 +819,8 @@ class Jobs extends Action
         array $plan,
         Bus $bus,
     ): Document {
-        // A failed exit left duration for this callback, and finalize stamped its own end.
-        $failed = $deployment->getAttribute('status') === 'failed' && $deployment->getAttribute('buildDuration') === null;
+        // finalize() stamped a failed build's end when it failed; its upload ends here.
+        $failed = $deployment->getAttribute('status') === 'failed';
         if (empty($deployment->getAttribute('buildEndedAt')) || $failed) {
             // Timed by when the jobs-service emitted the complete, so a late delivery is not billed.
             try {
@@ -834,12 +837,15 @@ class Jobs extends Action
             ]);
 
             if ($failed) {
+                // An exit may already have billed it; action() bills the difference.
                 $dbForProject->updateDocuments('deployments', new Document([
-                    'buildDuration' => $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt),
+                    'buildDuration' => \max(
+                        (int) $deployment->getAttribute('buildDuration', 0),
+                        $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt),
+                    ),
                 ]), [
                     Query::equal('$id', [$deployment->getId()]),
                     Query::equal('status', ['failed']),
-                    Query::isNull('buildDuration'),
                 ]);
             } elseif ($deployment->getAttribute('buildDuration') !== null) {
                 // Exit came first and billed up to itself; extend it over the output upload.
