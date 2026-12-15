@@ -341,8 +341,7 @@ export type MysqlTableIndexRow = {
 export function isMysqlPrimaryIndex(
   index: Pick<MysqlTableIndexRow, 'is_primary'>,
 ): boolean {
-  const value = index.is_primary
-  return value === true || value === 'true' || value === 't' || value === 1 || value === '1'
+  return isMysqlTruthyFlag(index.is_primary)
 }
 
 export function sortMysqlTableIndexes<T extends MysqlTableIndexRow>(

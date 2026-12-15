@@ -15,13 +15,6 @@ const searchSchema = listSearchSchema.extend({
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId/executions',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
-      },
-    ],
-  }),
   validateSearch: searchSchema,
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
@@ -44,5 +37,12 @@ export const Route = createFileRoute(
     )
     return { function: fn }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
+      },
+    ],
+  }),
   component: View,
 })

@@ -219,7 +219,7 @@ function normalizeMarkdocTableColumnWidths(
 function buildMarkdocTableColStyles(
   columnWidths: Array<number | undefined>,
 ): Array<CSSProperties | undefined> {
-  const fixedTotalPx = columnWidths.reduce(
+  const fixedTotalPx = columnWidths.reduce<number>(
     (sum, width) => sum + (width ?? 0),
     0,
   )
