@@ -782,9 +782,9 @@ class Firebase extends Source
         while (true) {
             $result = $this->call('GET', $endpoint, [
                 'Range' => 'bytes='.$start.'-'.$end,
-            ]);
+            ], raw: true);
 
-            if (empty($result)) {
+            if ($result === '') {
                 break;
             }
 

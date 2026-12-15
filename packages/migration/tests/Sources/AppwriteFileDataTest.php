@@ -4,8 +4,8 @@ namespace Utopia\Migration\Tests\Sources;
 
 use Override;
 use PHPUnit\Framework\TestCase;
+use Utopia\Migration\Cache;
 use Utopia\Migration\Resource;
-use Utopia\Migration\Resources\Storage\Bucket;
 use Utopia\Migration\Resources\Storage\File;
 use Utopia\Migration\Sources\Appwrite;
 use Utopia\Migration\Tests\Network\Server;
@@ -28,32 +28,26 @@ final class AppwriteFileDataTest extends TestCase
 
     public function testJsonFileIsExportedAsRawBytes(): void
     {
-        $body = '{"key":"value"}';
-
         $source = new Appwrite(
             'project',
             $this->server->getURL().'/v1',
             'key',
             fn () => throw new \Exception('No database'),
         );
+        $cache = new Cache();
+        $source->registerCache($cache);
 
-        /** @var array<Resource> $exported */
-        $exported = [];
-        $callback = new \ReflectionProperty($source, 'transferCallback');
-        $callback->setValue($source, function (array $resources) use (&$exported): void {
-            /** @var array<Resource> $resources */
+        /** @var array<string> $files */
+        $files = [];
+        $source->run([Resource::TYPE_BUCKET, Resource::TYPE_FILE], function (array $resources) use (&$files): void {
             foreach ($resources as $resource) {
-                $exported[] = clone $resource;
+                if ($resource instanceof File) {
+                    $files[] = $resource->getData();
+                }
             }
         });
 
-        $file = new File('file', new Bucket('bucket'), 'data.json', mimeType: 'application/json', size: \strlen($body));
-
-        $export = new \ReflectionMethod($source, 'exportFileData');
-        $export->invoke($source, $file);
-
-        $this->assertCount(1, $exported);
-        $this->assertInstanceOf(File::class, $exported[0]);
-        $this->assertSame($body, $exported[0]->getData());
+        $this->assertSame([], $source->getErrors());
+        $this->assertSame(['{"key":"value"}'], $files);
     }
 }
