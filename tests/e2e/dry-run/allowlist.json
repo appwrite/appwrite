@@ -100,6 +100,26 @@
         "reason": "The Users and Account suites do not exercise this counter. The Databases and TablesDB step in e2e-rust covers it."
     },
     {
+        "route": "POST /v1/databases/transactions",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "DELETE /v1/databases/transactions/:transactionId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "POST /v1/tablesdb/transactions",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "DELETE /v1/tablesdb/transactions/:transactionId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
         "route": "POST /v1/functions/:functionId/executions",
         "condition": "never-requested",
         "reason": "The Users and Account pair suites do not create executions. ExecutionReplayTest.php checks the immediate async POST and both recorded jobs directly on the shadow API."

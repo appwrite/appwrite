@@ -143,6 +143,8 @@ pub enum Group {
     Projects,
     Storage,
     Teams,
+    /// `transactions`: the databases' transactions.
+    Transactions,
     Users,
 }
 

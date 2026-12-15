@@ -10,8 +10,9 @@ use std::sync::Arc;
 use appwrite_core::shadow::Shadow;
 use support::{
     ADA, Commands, CountingCache, collection_of, column, document, effects, fake_redis, get, key, platform, pools,
-    remove_databases, rows, seed, settle,
+    remove_databases, rows, seed, settle, transaction_collections,
 };
+use utopia_database::Value;
 
 const READS: [&str; 9] = [
     "/v1/databases/legacy/collections/books/documents",
@@ -94,6 +95,11 @@ async fn shadow_database_reads_write_nothing() {
 async fn shadow_database_writes_run_dry() {
     let pools = pools("shadow-writes").await;
     let seeded = seed(&pools).await;
+    transaction_collections(&seeded.db).await;
+    let pending = [("status", Value::from("pending")), ("type", Value::from("legacy"))];
+    for id in ["t1", "t2"] {
+        seeded.db.create_document("transactions", document(id, &[], &pending)).await.unwrap();
+    }
     let before = rows(&seeded).await;
     let key = key(&["documents.read", "documents.write", "rows.write"]);
     let operator = |method: &str, values| serde_json::json!({"method": method, "values": values}).to_string();
@@ -105,7 +111,7 @@ async fn shadow_database_writes_run_dry() {
     }});
     let operated = serde_json::json!([414, 9.5, false, ["novel", "classic", "new"]]);
     let fields = |row: &serde_json::Value| ["pages", "price", "available", "tags"].map(|key| row[key].clone());
-    let writes: [(&str, &str, serde_json::Value, u16, &str); 8] = [
+    let writes: [(&str, &str, serde_json::Value, u16, &str); 12] = [
         (
             "POST",
             "/v1/databases/legacy/collections/books/documents",
@@ -144,6 +150,10 @@ async fn shadow_database_writes_run_dry() {
             200,
             "update",
         ),
+        ("POST", "/v1/databases/transactions", serde_json::json!({}), 201, "create"),
+        ("POST", "/v1/tablesdb/transactions", serde_json::json!({"ttl": 60}), 201, "create"),
+        ("DELETE", "/v1/databases/transactions/t1", serde_json::json!({}), 204, "delete"),
+        ("DELETE", "/v1/tablesdb/transactions/t2", serde_json::json!({}), 204, "delete"),
     ];
 
     let settled = |row: &serde_json::Value| {
