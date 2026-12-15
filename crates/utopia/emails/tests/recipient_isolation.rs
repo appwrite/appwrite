@@ -1,16 +1,16 @@
 #![cfg(feature = "mail")]
 
 use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
 use utopia_emails::{Attachment, DeliveryStatus, Mail, Recipient, Transport, TransportError};
 use utopia_emails::{MailgunConfig, MailgunTransport};
+use utopia_emails::{ResendConfig, ResendTransport, SendGridConfig, SendGridTransport};
+
 fn mail() -> Mail {
     let sender = Recipient::new("from@example.org");
     Mail::single(sender.clone(), Recipient::new("a@example.org"), "Hello", "<b>hi</b>").with_reply_to(Some(sender))
 }
-
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-use utopia_emails::{ResendConfig, ResendTransport, SendGridConfig, SendGridTransport};
 
 async fn server(replies: Vec<(u16, &'static str)>) -> (String, tokio::task::JoinHandle<Vec<(String, String)>>) {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -36,6 +36,10 @@ async fn server(replies: Vec<(u16, &'static str)>) -> (String, tokio::task::Join
             let mut body = vec![0; len];
             reader.read_exact(&mut body).await.unwrap();
             requests.push((headers, String::from_utf8(body).unwrap()));
+            if code == 0 {
+                // Drop only after the whole request has arrived.
+                continue;
+            }
             let response =
                 format!("HTTP/1.1 {code} Reply\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
             reader.get_mut().write_all(response.as_bytes()).await.unwrap();
@@ -146,4 +150,51 @@ async fn oversized_lists_do_not_send() {
     assert!(matches!(resend.send(&message).await, Err(TransportError::Rejected(_))));
     message.to.resize(1001, Recipient::new("a@example.org"));
     assert!(matches!(grid.send(&message).await, Err(TransportError::Rejected(_))));
+}
+
+#[tokio::test]
+async fn refused_single_send_remains_retryable() {
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", socket.local_addr().unwrap());
+    drop(socket);
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(url));
+    for result in [resend.send(&mail()).await, grid.send(&mail()).await] {
+        assert!(matches!(result, Err(TransportError::Delivery(e)) if !e.permanent && e.code == 0));
+    }
+}
+
+#[tokio::test]
+async fn lost_attachment_reply_preserves_prior_and_later_deliveries() {
+    let (url, requests) = server(vec![(200, "{}"), (0, ""), (200, "{}")]).await;
+    let mut message = pair().with_attachments(vec![Attachment::new("note.txt", "text/plain", "hi")]);
+    message.to.push(Recipient::new("c@example.org"));
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(url));
+    let result = resend.send(&message).await.unwrap();
+    assert_eq!(result.delivered, 2);
+    assert_eq!(result.results.len(), 3);
+    let statuses = [DeliveryStatus::Success, DeliveryStatus::Unconfirmed, DeliveryStatus::Success];
+    let captured = requests.await.unwrap();
+    assert_eq!(captured.len(), 3);
+    for (i, outcome) in result.results.iter().enumerate() {
+        assert_eq!(outcome.status, statuses[i]);
+        assert_eq!(outcome.recipient, message.to[i].email);
+        let body: Value = serde_json::from_str(&captured[i].1).unwrap();
+        assert_eq!(body["to"], serde_json::json!([outcome.recipient]));
+    }
+}
+
+#[tokio::test]
+async fn batches_distinguish_rejection_throttling_and_bad_credentials() {
+    let (url, requests) = server(vec![(422, "{}"), (422, "{}"), (429, "{}"), (401, "{}")]).await;
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(url));
+    for result in [resend.send(&pair()).await, grid.send(&pair()).await] {
+        assert!(matches!(result, Err(TransportError::Rejected(_))));
+    }
+    let limited = resend.send(&pair()).await.unwrap();
+    let refused = grid.send(&pair()).await.unwrap();
+    assert!(limited.results.iter().all(|r| r.code == Some(429) && !r.permanent));
+    assert!(refused.results.iter().all(|r| r.code == Some(401) && r.permanent));
+    assert_eq!(requests.await.unwrap().len(), 4);
 }

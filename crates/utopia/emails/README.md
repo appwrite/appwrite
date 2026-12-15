@@ -65,6 +65,8 @@ assert!(!lists.is_disposable(b"appwrite.io", b"appwrite.io"));
 
 Every `Mailer<T, U>` pairs a `Transport` (`SmtpTransport` over [`utopia-smtp`](https://docs.rs/utopia-smtp), `ResendTransport`, `MailgunTransport`, `SendGridTransport`, or `MockTransport`) with an `Unsubscribe` policy (`NoUnsubscribe`, `ConditionalUnsubscribe`, or `OneClickPolicy`). Validation and unsubscribe enforcement always run before any transport is invoked.
 
+Resend and SendGrid keep the existing single-recipient behavior, including the count of To, Cc and Bcc and retryable client errors. With multiple primary recipients, each result and the delivered count refer to To addresses only. Explicit Cc and Bcc lists apply to every copy. Resend sends attachments separately and continues after a lost reply. Check each result and never automatically resend a recipient marked `DeliveryStatus::Unconfirmed`. A lost batch reply returns `TransportError::Unconfirmed`.
+
 ```rust
 use std::sync::Arc;
 use utopia_emails::{Mail, Mailer, MockTransport, NoUnsubscribe, Recipient};
