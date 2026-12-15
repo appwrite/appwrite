@@ -15,6 +15,25 @@ pub struct NameCom {
     pub cache: Cache,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Lookup {
+    results: Vec<Availability>,
+    error: Value,
+    message: Value,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Availability {
+    domain_name: Option<String>,
+    purchasable: Option<bool>,
+    purchase_price: Value,
+    renewal_price: Value,
+    purchase_type: Value,
+    premium: Value,
+}
+
 fn number(v: &Value) -> Option<f64> {
     v.as_f64().or_else(|| v.as_str()?.parse().ok())
 }
@@ -147,10 +166,17 @@ impl NameCom {
             _ => "GET",
         };
         let body = data.as_ref().map(encode).transpose()?.unwrap_or_default();
-        self.request(op, method, path, body).await
+        let response = self.request(op, method, path, body).await?;
+        let code = response.status().as_u16();
+        let v: Value = serde_json::from_slice(response.body())
+            .map_err(|_| op.unclear(0, "Failed to parse response from Name.com: Invalid JSON"))?;
+        if !v.is_object() || !v["error"].is_null() || !v["message"].is_null() {
+            return Err(op.unclear(code, "Unexpected Name.com response"));
+        }
+        Ok(v)
     }
 
-    async fn request(&self, op: Operation, method: &str, path: &str, body: Bytes) -> Result<Value> {
+    async fn request(&self, op: Operation, method: &str, path: &str, body: Bytes) -> Result<Response<Bytes>> {
         let req = Request::builder()
             .method(method)
             .uri(format!("{}/core/v1/{path}", self.http.endpoint))
@@ -159,28 +185,20 @@ impl NameCom {
             .body(body)
             .map_err(|_| Kind::Domain.error(0, "Invalid Name.com request"))?;
         let response = self.http.send(op, req).await?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
         let code = response.status().as_u16();
         let v: Value = serde_json::from_slice(response.body())
             .map_err(|_| op.unclear(0, "Failed to parse response from Name.com: Invalid JSON"))?;
         if !v.is_object() || code >= 500 || code == 408 || code < 200 || (300..400).contains(&code) {
             return Err(op.unclear(code, "Unexpected Name.com response"));
         }
-        if code >= 400 {
-            let message = v["message"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| op.unclear(code, "Missing refusal message"))?;
-            return Err(refusal(
-                op,
-                path,
-                code,
-                &format!("{}({})", message, v["details"].as_str().unwrap_or_default()),
-            ));
-        }
-        if !v["error"].is_null() || !v["message"].is_null() {
-            return Err(op.unclear(code, "Unexpected Name.com error"));
-        }
-        Ok(v)
+        let message = v["message"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| op.unclear(code, "Missing refusal message"))?;
+        Err(refusal(op, path, code, &format!("{}({})", message, v["details"].as_str().unwrap_or_default())))
     }
     async fn order(&self, op: Operation, path: &str, mut data: Value, price: Option<f64>) -> Result<(String, Value)> {
         if let Some(price) = price {
@@ -194,14 +212,21 @@ impl NameCom {
             identifier(&v["order"]).filter(|s| s != "0" && !s.starts_with('-')).ok_or_else(|| op.missing_order())?;
         Ok((id, v))
     }
-    async fn check(&self, names: Vec<&str>) -> Result<Value> {
+    async fn check(&self, names: Vec<&str>) -> Result<Vec<Availability>> {
         #[derive(Serialize)]
-        struct Availability<'a> {
+        struct Query<'a> {
             #[serde(rename = "domainNames")]
             names: Vec<&'a str>,
         }
-        let body = encode(&Availability { names })?;
-        self.request(Read, "POST", "domains:checkAvailability", body).await
+        let body = encode(&Query { names })?;
+        let response = self.request(Read, "POST", "domains:checkAvailability", body).await?;
+        let code = response.status().as_u16();
+        let lookup: Lookup = serde_json::from_slice(response.body())
+            .map_err(|_| Read.unclear(0, "Failed to parse availability from Name.com"))?;
+        if !lookup.error.is_null() || !lookup.message.is_null() {
+            return Err(Read.unclear(code, "Unexpected Name.com error"));
+        }
+        Ok(lookup.results)
     }
     async fn pages(&self, path: &str, key: &str) -> Result<Vec<Value>> {
         let mut rows = vec![];
@@ -237,17 +262,18 @@ impl Registrar for NameCom {
                 Err(Error::Failed { message, .. }) if message == "None of the submitted domains are valid" => continue,
                 other => other?,
             };
-            for v in response["results"].as_array().into_iter().flatten() {
-                let Some(d) = v["domainName"].as_str() else { continue };
+            for row in response {
+                let Some(d) = row.domain_name.as_deref() else { continue };
                 let Some(slot) = out.get_mut(d) else { continue };
-                *slot = v["purchasable"] == true;
+                *slot = row.purchasable == Some(true);
                 if self.cache.0.is_none() {
                     continue;
                 }
+                let v = json!(row);
                 self.cache.save(&format!("{d}_availability"), &v.to_string()).await?;
                 if *slot && !v["purchasePrice"].is_null() {
                     let mut prices = Prices::default();
-                    prices.apply(v);
+                    prices.apply(&v);
                     let years = if d.ends_with(".ai") { 2 } else { 1 };
                     self.cache.save(&format!("{d}_{years}"), &prices).await?;
                 }
@@ -427,7 +453,7 @@ impl Registrar for NameCom {
         let availability = match cached.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             Some(a) => a,
             None => match self.check(vec![domain]).await {
-                Ok(v) => v["results"][0].clone(),
+                Ok(v) => json!(v.first()),
                 Err(e @ Error::Failed { kind: Kind::RateLimit, .. }) => return Err(e),
                 Err(_) => {
                     cacheable = false;
