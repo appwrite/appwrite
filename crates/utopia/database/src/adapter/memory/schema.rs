@@ -4,7 +4,8 @@
 //! `delete`, `createCollection`, `deleteCollection`, `createAttribute(s)`,
 //! `updateAttribute`, `deleteAttribute`, `renameAttribute`,
 //! `createRelationship`, `updateRelationship`, `deleteRelationship` (with
-//! `registerRelationshipField`, `renameDocumentField`, `dropDocumentField`,
+//! `registerRelationshipField`, `renameDocumentField`, `renameIndexedField`,
+//! `restoreIndexedFields`, `namesField`, `isObjectPath`, `dropDocumentField`,
 //! `resolveJunctionCollection`), `renameIndex`, `createIndex`,
 //! `deleteIndex`, `getSharedIndexes`, `getSizeOfCollection`,
 //! `attributeEntry`, `indexEntry`.
@@ -291,7 +292,7 @@ impl Store {
         }
         let mut target = filter(id);
         if attribute.key != id {
-            self.rename_attribute(ctx, collection, &target, &attribute.key)?;
+            self.rename_attribute(ctx, collection, id, &attribute.key)?;
             target = filter(&attribute.key);
         }
         self.put_attribute(ctx, &key, k(&target), attribute_entry(attribute));
@@ -397,6 +398,7 @@ impl Store {
         if !self.has(&key) {
             return Err(Error::not_found("Collection not found"));
         }
+        let declared = old;
         let (old, new) = (filter(old), filter(new));
         let (old_key, new_key) = (k(&old), k(&new));
         let attributes = [key.clone(), k("attributes")];
@@ -421,28 +423,7 @@ impl Store {
                 touched_docs.push(storage_key);
             }
         });
-        let mut touched_indexes = Vec::new();
-        let indexes = store::vivify(&mut self.data, &[key.clone(), k("indexes")]);
-        store::for_each_mut(indexes, |index_id, index| {
-            let Value::Array(index) = index else { return };
-            let mut attributes = match index.get_str("attributes") {
-                Some(Value::Array(a)) => a.clone(),
-                _ => Array::new(),
-            };
-            let mut changed = false;
-            let keys: Vec<ArrayKey> = attributes.keys().map(|x| x.to_owned()).collect();
-            for i in keys {
-                if matches!(attributes.get(&i), Some(Value::Str(a)) if filter(&String::from_utf8_lossy(a.as_bytes())) == old)
-                {
-                    attributes.set(i, s(&new));
-                    changed = true;
-                }
-            }
-            if changed {
-                touched_indexes.push(index_id);
-                index.set(k("attributes"), Value::Array(attributes));
-            }
-        });
+        let previous_indexes = self.rename_indexed_field(&key, declared, &new);
         self.journal(ctx, move |s: &mut Store| {
             if !s.has(&key) {
                 return;
@@ -464,21 +445,7 @@ impl Store {
                 document.set(old_key.clone(), v);
                 document.remove(&new_key);
             }
-            for index_id in touched_indexes {
-                let path = [key.clone(), k("indexes"), index_id, k("attributes")];
-                let mut attributes = match store::get(&s.data, &path) {
-                    Some(Value::Array(a)) => a.clone(),
-                    _ => Array::new(),
-                };
-                let keys: Vec<ArrayKey> = attributes.keys().map(|x| x.to_owned()).collect();
-                for i in keys {
-                    if matches!(attributes.get(&i), Some(Value::Str(a)) if filter(&String::from_utf8_lossy(a.as_bytes())) == new)
-                    {
-                        attributes.set(i, store::s(&old));
-                    }
-                }
-                store::set(&mut s.data, &path, Value::Array(attributes));
-            }
+            s.restore_indexed_fields(&key, previous_indexes);
         });
         Ok(true)
     }
@@ -654,13 +621,18 @@ impl Store {
                 touched.push(storage_key);
             }
         });
+        let previous_indexes = self.rename_indexed_field(&key, old, new);
         self.journal(ctx, move |s: &mut Store| {
+            if !s.has(&key) {
+                return;
+            }
             if had {
                 let attributes = store::vivify(&mut s.data, &[key.clone(), k("attributes")]);
                 let definition = attributes.get(&new_key).cloned().unwrap_or(Value::Null);
                 attributes.set(old_key.clone(), definition);
                 attributes.remove(&new_key);
             }
+            s.restore_indexed_fields(&key, previous_indexes);
             for storage_key in touched {
                 let path = [key.clone(), k("documents"), storage_key];
                 if !store::isset(&s.data, &path) {
@@ -672,6 +644,64 @@ impl Store {
                 document.remove(&new_key);
             }
         });
+    }
+
+    /// `renameIndexedField($key, $from, $to)`: points every index attribute
+    /// naming the field `from` at `to`, giving back the attributes each
+    /// changed index held before.
+    fn rename_indexed_field(&mut self, key: &ArrayKey, from: &str, to: &str) -> Vec<(ArrayKey, Array)> {
+        let index_ids: Vec<ArrayKey> = store::get_array(&self.data, &[key.clone(), k("indexes")])
+            .map(|indexes| indexes.keys().map(|id| id.to_owned()).collect())
+            .unwrap_or_default();
+        let mut previous = Vec::new();
+        for index_id in index_ids {
+            let path = [key.clone(), k("indexes"), index_id.clone(), k("attributes")];
+            let Some(Value::Array(attributes)) = store::get(&self.data, &path) else { continue };
+            let mut renamed = attributes.clone();
+            let mut changed = false;
+            for (position, attribute) in attributes.iter() {
+                let Value::Str(name) = attribute else { continue };
+                if self.names_field(key, name, from) {
+                    changed |= name.as_bytes() != to.as_bytes();
+                    renamed.set(position.to_owned(), s(to));
+                }
+            }
+            if changed {
+                previous.push((index_id, attributes.clone()));
+                store::set(&mut self.data, &path, Value::Array(renamed));
+            }
+        }
+        previous
+    }
+
+    /// `restoreIndexedFields($key, $previous)`: puts back the attributes of
+    /// the indexes that still exist.
+    fn restore_indexed_fields(&mut self, key: &ArrayKey, previous: Vec<(ArrayKey, Array)>) {
+        for (index_id, attributes) in previous {
+            let index = [key.clone(), k("indexes"), index_id];
+            if store::isset(&self.data, &index) {
+                store::vivify(&mut self.data, &index).set(k("attributes"), Value::Array(attributes));
+            }
+        }
+    }
+
+    /// `namesField($key, $attribute, $field)`: the index attribute is the
+    /// field itself in any case, or filters to it without being a path under
+    /// an object attribute.
+    fn names_field(&self, key: &ArrayKey, attribute: &Str, field: &str) -> bool {
+        if attribute.as_bytes().eq_ignore_ascii_case(field.as_bytes()) {
+            return true;
+        }
+        let attribute = String::from_utf8_lossy(attribute.as_bytes());
+        filter(&attribute) == filter(field) && !self.is_object_path(key, &attribute)
+    }
+
+    /// `isObjectPath($key, $attribute)`: dotted, with its head declared as
+    /// an object attribute.
+    fn is_object_path(&self, key: &ArrayKey, attribute: &str) -> bool {
+        let Some((head, _)) = attribute.split_once('.') else { return false };
+        let kind = [key.clone(), k("attributes"), k(&filter(head)), k("type")];
+        store::get(&self.data, &kind).is_some_and(|kind| kind.strict_eq(&s(ColumnType::Object.as_str())))
     }
 
     /// `dropDocumentField($collection, $field)`.

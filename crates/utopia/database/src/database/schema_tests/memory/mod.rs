@@ -6,6 +6,7 @@ mod attributes;
 mod cache;
 mod collections;
 mod definitions;
+mod index_rename;
 mod indexes;
 mod relationships;
 mod shared_indexes;
