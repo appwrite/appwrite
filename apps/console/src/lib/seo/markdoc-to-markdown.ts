@@ -1,4 +1,5 @@
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { DEFAULT_CLOUD_APPWRITE_ENDPOINT } from '@/lib/runtime-config-shared'
 
 /**
  * Converts Markdoc source (docs, blog, changelog, integrations) into plain
@@ -224,10 +225,19 @@ export function markdocToMarkdown(source: string): string {
   )
 
   // Media embeds become plain links; icon images become markdown images.
+  // An Appwrite Video (`project` and `id`) links to its public HLS playlist.
   text = text.replace(
     /\{%\s*(?:video|youtube)\b([\s\S]*?)\/%\}/g,
     (_, rawAttrs: string) => {
-      const { src } = parseTagAttrs(rawAttrs)
+      const { src, project, id, title } = parseTagAttrs(rawAttrs)
+      if (project && id) {
+        const playlist = `${DEFAULT_CLOUD_APPWRITE_ENDPOINT}/videos/${encodeURIComponent(id)}/outputs/hls/master.m3u8?project=${encodeURIComponent(project)}`
+        // Brackets in the title would end the link label early.
+        const label = title
+          ? `Video: ${title.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')}`
+          : 'Video'
+        return `[${label}](${playlist})`
+      }
       return src ? `[Video](${src})` : ''
     },
   )

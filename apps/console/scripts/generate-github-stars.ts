@@ -25,6 +25,8 @@ const HISTORY_MAX_PAGES = 20
 type GeneratedStarsFile = {
   stars: number
   fetchedAt: string
+  forks?: number
+  commits?: number
   history: GitHubStarHistoryPoint[]
 }
 
@@ -52,6 +54,10 @@ async function readExisting(): Promise<GeneratedStarsFile | null> {
         typeof parsed.fetchedAt === 'string'
           ? parsed.fetchedAt
           : new Date().toISOString(),
+      ...(typeof parsed.forks === 'number' ? { forks: parsed.forks } : {}),
+      ...(typeof parsed.commits === 'number'
+        ? { commits: parsed.commits }
+        : {}),
       history: Array.isArray(parsed.history) ? parsed.history : [],
     }
   } catch {
@@ -78,6 +84,35 @@ function parseStarWeeks(payload: unknown): GitHubStarWeek[] {
     weeks.push({ week, total })
   }
   return weeks
+}
+
+/**
+ * Total item count via the `Link: rel="last"` pagination header on a
+ * `per_page=1` request (how GitHub exposes totals for commits/contributors).
+ */
+async function fetchCountFromLastPage(url: string): Promise<number | null> {
+  const res = await fetch(url, { headers: githubHeaders() })
+  if (!res.ok) return null
+  const link = res.headers.get('link')
+  if (!link) {
+    const payload = (await res.json()) as unknown
+    return Array.isArray(payload) ? payload.length : null
+  }
+  for (const part of link.split(',')) {
+    const [target, ...params] = part.split(';')
+    if (!params.some((param) => param.trim() === 'rel="last"')) continue
+    const start = target.indexOf('<')
+    const end = target.indexOf('>')
+    if (start === -1 || end <= start) return null
+    try {
+      const lastUrl = new URL(target.slice(start + 1, end).trim())
+      const page = Number(lastUrl.searchParams.get('page'))
+      return Number.isInteger(page) && page > 0 ? page : null
+    } catch {
+      return null
+    }
+  }
+  return null
 }
 
 async function fetchGitHubHistory(): Promise<GitHubStarWeek[]> {
@@ -142,32 +177,57 @@ async function writeStarsFile(data: GeneratedStarsFile): Promise<void> {
 
 async function run() {
   const existing = await readExisting()
+  if (process.env.SKIP_GITHUB_STARS === '1' && existing) {
+    return
+  }
   const fetchedAt = new Date()
 
   try {
-    const repo = (await fetchJson(GITHUB_REPO, githubHeaders())) as {
-      stargazers_count?: unknown
-    }
-    const stars =
-      typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0
+    const [repoResult, commitsResult, historyResult] = await Promise.all([
+      fetchJson(GITHUB_REPO, githubHeaders()) as Promise<{
+        stargazers_count?: unknown
+        forks_count?: unknown
+      }>,
+      fetchCountFromLastPage(`${GITHUB_REPO}/commits?per_page=1`).catch((err) => {
+        console.warn(
+          'GitHub commit count unavailable, keeping existing.',
+          err instanceof Error ? err.message : err,
+        )
+        return null
+      }),
+      fetchGitHubHistory()
+        .then((weeks) => ({ source: 'github' as const, weeks }))
+        .catch(async (err) => {
+          console.warn(
+            'GitHub star history unavailable, trying OSS Insight.',
+            err instanceof Error ? err.message : err,
+          )
+          return {
+            source: 'ossinsight' as const,
+            points: await fetchOssInsightHistory(),
+          }
+        }),
+    ])
 
-    let history: GitHubStarHistoryPoint[] = []
-    try {
-      const weeks = await fetchGitHubHistory()
-      history = downsampleStarHistoryMonthly(
-        buildCumulativeStarHistory(stars, weeks, fetchedAt),
-      )
-    } catch (err) {
-      console.warn(
-        'GitHub star history unavailable, trying OSS Insight.',
-        err instanceof Error ? err.message : err,
-      )
-      history = withCurrentCount(
-        await fetchOssInsightHistory(),
-        stars,
-        fetchedAt,
-      )
-    }
+    const stars =
+      typeof repoResult.stargazers_count === 'number'
+        ? repoResult.stargazers_count
+        : 0
+    const forks =
+      typeof repoResult.forks_count === 'number'
+        ? repoResult.forks_count
+        : existing?.forks
+
+    // Contributors stay a curated marketing figure: the REST contributors
+    // endpoint undercounts badly (caps out far below the repo page's number).
+    const commits = commitsResult ?? existing?.commits
+
+    let history: GitHubStarHistoryPoint[] =
+      historyResult.source === 'github'
+        ? downsampleStarHistoryMonthly(
+            buildCumulativeStarHistory(stars, historyResult.weeks, fetchedAt),
+          )
+        : withCurrentCount(historyResult.points, stars, fetchedAt)
 
     if (history.length < 2 && existing?.history?.length) {
       history = withCurrentCount(existing.history, stars, fetchedAt)
@@ -176,6 +236,8 @@ async function run() {
     await writeStarsFile({
       stars,
       fetchedAt: fetchedAt.toISOString(),
+      ...(typeof forks === 'number' ? { forks } : {}),
+      ...(typeof commits === 'number' ? { commits } : {}),
       history,
     })
   } catch (err) {

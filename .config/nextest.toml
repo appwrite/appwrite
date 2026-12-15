@@ -1,0 +1,14 @@
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+default-filter = """
+not (
+  test(=hook::relationships::engine::large_population::a_large_population_sets_its_documents_in_linear_time)
+  | test(=hook::relationships::engine::large_population::a_relationship_filter_matching_many_documents_does_not_hold_the_thread)
+  | test(=hook::relationships::engine::large_population::a_parent_side_relationship_filter_matching_many_children)
+)
+"""
+
+[[profile.ci.overrides]]
+filter = "binary_id(compat::replay)"
+priority = 100

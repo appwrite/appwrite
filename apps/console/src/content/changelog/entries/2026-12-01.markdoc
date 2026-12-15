@@ -1,0 +1,19 @@
+---
+layout: changelog
+title: "Introducing Appwrite Videos"
+date: 2026-12-01
+cover: /images/blog/introducing-appwrite-videos/cover.avif
+tags: storage, console
+---
+
+Appwrite Videos is now available on Appwrite Cloud. It turns video files in Storage into adaptive HLS, DASH, and CMAF streams, so viewers get the best quality their connection can play without stopping to buffer.
+
+Create a video from any file in a bucket and encode it into a ladder of renditions from encoding profiles you control. Each video comes with captions, scrubbing thumbnails, its own permissions, and a hosted player you can embed on any website. The source file can stay private while the stream is public, and an inspector in the Console shows time to first frame, rebuffering, and bitrate while a video plays.
+
+{% arrow_link href="/blog/post/introducing-appwrite-videos" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/videos" %}
+Read the docs
+{% /arrow_link %}

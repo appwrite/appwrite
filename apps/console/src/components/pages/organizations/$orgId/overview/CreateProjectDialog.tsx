@@ -1,6 +1,6 @@
 import type { Flag } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -21,6 +21,7 @@ import {
   useOrganizationPlan,
   useOrganizationById,
   useOrganizationAddonPrice,
+  useLocale,
   PROJECT_NAME_MAX_LENGTH,
 } from '@/lib/react-query/hooks'
 import { ADDON_KEY_PREMIUM_GEO_DB } from '@/lib/billing/addons'
@@ -40,8 +41,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import {
+  useVisitorCountryCode,
+  useVisitorCountryResolutionComplete,
+} from '@/hooks/use-visitor-country'
 import type { Models } from '@appwrite.io/console'
 import { useT } from '@/lib/i18n/translate'
+import { suggestProjectRegion } from '@/lib/project-region-suggestion'
+import { getUserTimeZone } from '@/lib/timezones'
 
 interface CreateProjectDialogProps {
   open: boolean
@@ -49,6 +56,8 @@ interface CreateProjectDialogProps {
   teamId: string | null | undefined
   organizationPlan?: Models.BillingPlan | null
   currentProjectsCount?: number
+  /** The organization has no projects yet: welcome copy and a default name. */
+  firstProject?: boolean
 }
 
 export function CreateProjectDialog({
@@ -57,6 +66,7 @@ export function CreateProjectDialog({
   teamId,
   organizationPlan: organizationPlanProp,
   currentProjectsCount = 0,
+  firstProject = false,
 }: CreateProjectDialogProps) {
   const t = useT()
   const navigate = useNavigate()
@@ -92,43 +102,46 @@ export function CreateProjectDialog({
     isLoading: regionsLoading,
     error: regionsError,
   } = useRegions(open && supportsMultiRegion)
-
-  // Check if a region is coming soon (disabled/inactive)
-  const isRegionComingSoon = (region: unknown): boolean => {
-    return (
-      region.status === 'coming-soon' ||
-      region.comingSoon === true ||
-      region.disabled === true ||
-      region.status === 'disabled' ||
-      region.status === 'inactive' ||
-      region.inactive === true
-    )
-  }
+  const visitorCountryCode = useVisitorCountryCode()
+  const visitorCountryReady = useVisitorCountryResolutionComplete()
+  const { data: locale } = useLocale()
 
   // Get available (non-coming-soon) regions
   const availableRegions = useMemo(() => {
-    return regions.filter((r: unknown) => !isRegionComingSoon(r))
+    return regions.filter((r) => !r.disabled)
   }, [regions])
 
   // Sort regions: available first, inactive/coming soon last
   const sortedRegions = useMemo(() => {
-    const available = regions.filter((r: unknown) => !isRegionComingSoon(r))
-    const inactive = regions.filter((r: unknown) => isRegionComingSoon(r))
-    return [...available, ...inactive]
-  }, [regions])
+    const inactive = regions.filter((r) => r.disabled)
+    return [...availableRegions, ...inactive]
+  }, [availableRegions, regions])
 
-  // Set default region when regions load
+  // Suggest a region from the visitor's country once regions are loaded.
+  // Wait for country resolution so we do not paint Frankfurt and then swap.
   useEffect(() => {
-    if (availableRegions.length > 0 && !selectedRegion) {
-      // Prefer Frankfurt (fra) or first available region
-      const defaultRegion =
-        availableRegions.find((r: unknown) => r.$id === 'fra') ||
-        availableRegions[0]
-      if (defaultRegion) {
-        setSelectedRegion(defaultRegion.$id)
-      }
+    if (!open || selectedRegion || availableRegions.length === 0) return
+    if (!visitorCountryCode && !visitorCountryReady) return
+
+    const suggested = suggestProjectRegion({
+      countryCode: visitorCountryCode,
+      continentCode: locale?.continentCode,
+      timeZone: getUserTimeZone(),
+      availableRegionIds: availableRegions.map(
+        (region: { $id?: string }) => region.$id ?? '',
+      ),
+    })
+    if (suggested) {
+      setSelectedRegion(suggested)
     }
-  }, [availableRegions, selectedRegion])
+  }, [
+    availableRegions,
+    locale?.continentCode,
+    open,
+    selectedRegion,
+    visitorCountryCode,
+    visitorCountryReady,
+  ])
 
   const additionalProjectCharge = useMemo(() => {
     if (!features.billing || !organizationPlan) return null
@@ -161,6 +174,19 @@ export function CreateProjectDialog({
       resetForm()
     }
   }, [open])
+
+  // Prefill once per opening so clearing the field sticks.
+  const namePrefilledRef = useRef(false)
+  useEffect(() => {
+    if (!open) {
+      namePrefilledRef.current = false
+      return
+    }
+    if (firstProject && !namePrefilledRef.current) {
+      namePrefilledRef.current = true
+      setName(t('My first project'))
+    }
+  }, [open, firstProject, t])
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {}
@@ -246,7 +272,7 @@ export function CreateProjectDialog({
         }
       }
     } catch (error: unknown) {
-      toast.error(error?.message || t('Failed to create project'))
+      toast.error(getErrorMessage(error, t('Failed to create project')))
     }
   }
 
@@ -254,9 +280,17 @@ export function CreateProjectDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg p-0">
         <DialogHeader className="px-6 pt-6 text-start">
-          <DialogTitle>{t('Create project')}</DialogTitle>
+          <DialogTitle>
+            {firstProject
+              ? t('Create your first project')
+              : t('Create project')}
+          </DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
-            {t('Create a new project in your organization.')}
+            {firstProject
+              ? t(
+                  'A project is the backend for one app: its users, data, files, and code, hosted in the region you choose.',
+                )
+              : t('Create a new project in your organization.')}
           </DialogDescription>
         </DialogHeader>
         <div className="border-t border-border" />
@@ -331,7 +365,7 @@ export function CreateProjectDialog({
                         {selectedRegion
                           ? (() => {
                               const region = regions.find(
-                                (r: unknown) => r.$id === selectedRegion,
+                                (r) => r.$id === selectedRegion,
                               )
                               if (!region) return t('Select a region')
                               const flagCode = region.flag || ''
@@ -372,7 +406,7 @@ export function CreateProjectDialog({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {sortedRegions.map((region: unknown, index: number) => {
+                      {sortedRegions.map((region, index: number) => {
                         const flagCode = region.flag || ''
                         const regionName =
                           region.name || region.$id || t('Unknown')
@@ -384,10 +418,10 @@ export function CreateProjectDialog({
                               quality: 100,
                             })
                           : null
-                        const isComingSoon = isRegionComingSoon(region)
+                        const isComingSoon = region.disabled
                         const isFirstInactive =
                           index > 0 &&
-                          !isRegionComingSoon(sortedRegions[index - 1]) &&
+                          !sortedRegions[index - 1].disabled &&
                           isComingSoon
 
                         return (

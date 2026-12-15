@@ -6,8 +6,11 @@ namespace Tests\Unit\Deployment;
 
 use Appwrite\Deployment\Deployments;
 use Appwrite\Extend\Exception;
+use OpenRuntimes\Orchestrator\Model\Artifact\Artifact;
+use OpenRuntimes\Orchestrator\Model\Artifact\DownloadArtifact;
 use OpenRuntimes\Orchestrator\Model\Volume;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\StreamInterface;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Storage\Device\Local;
@@ -49,6 +52,76 @@ final class DeploymentsTest extends TestCase
         $deployment = new Document(['buildCommands' => 'npm install']);
 
         $this->assertSame('npm install', Deployments::command($resource, $deployment));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array<string, mixed>, array<string, mixed>, string}>
+     */
+    public static function defaultStartCommands(): \Iterator
+    {
+        $runtime = 'bash helpers/server.sh';
+        yield 'function with a framework' => ['functions', ['framework' => 'express'], [], 'bash helpers/express/server.sh'];
+        yield 'classic function' => ['functions', ['framework' => ''], [], $runtime];
+        yield 'function from before frameworks' => ['functions', [], [], $runtime];
+        yield 'function with a framework no longer offered' => ['functions', ['framework' => 'retired'], [], $runtime];
+        yield 'site adapter' => ['sites', ['framework' => 'nuxt'], ['adapter' => 'ssr'], 'bash helpers/nuxt/server.sh'];
+        yield 'site adapter without a start command' => ['sites', ['framework' => 'nuxt'], ['adapter' => 'static'], $runtime];
+        yield 'site with an unknown framework' => ['sites', ['framework' => 'retired'], ['adapter' => 'ssr'], $runtime];
+        // Sites and functions keep separate framework lists.
+        yield 'site named like a function framework' => ['sites', ['framework' => 'express'], ['adapter' => 'ssr'], $runtime];
+    }
+
+    /**
+     * @param array<string, mixed> $resource
+     * @param array<string, mixed> $deployment
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('defaultStartCommands')]
+    public function testDefaultStartCommand(string $collection, array $resource, array $deployment, string $expected): void
+    {
+        $frameworks = Config::getParam('frameworks');
+        $functionFrameworks = Config::getParam('functionFrameworks');
+        Config::setParam('frameworks', [
+            'nuxt' => ['adapters' => [
+                'ssr' => ['startCommand' => 'bash helpers/nuxt/server.sh'],
+                'static' => [],
+            ]],
+        ]);
+        Config::setParam('functionFrameworks', [
+            'express' => ['startCommand' => 'bash helpers/express/server.sh'],
+        ]);
+
+        try {
+            $this->assertSame($expected, Deployments::defaultStartCommand(
+                new Document(['$collection' => $collection, ...$resource]),
+                new Document($deployment),
+                ['startCommand' => 'bash helpers/server.sh'],
+            ));
+        } finally {
+            Config::setParam('frameworks', $frameworks);
+            Config::setParam('functionFrameworks', $functionFrameworks);
+        }
+    }
+
+    public function testFunctionFrameworkStartCommandIsNotRunFromTheSource(): void
+    {
+        $functionFrameworks = Config::getParam('functionFrameworks');
+        Config::setParam('functionFrameworks', [
+            'express' => ['startCommand' => 'bash helpers/express/server.sh'],
+        ]);
+
+        try {
+            $default = Deployments::defaultStartCommand(
+                new Document(['$collection' => 'functions', 'framework' => 'express']),
+                new Document(),
+                ['startCommand' => 'bash helpers/server.sh'],
+            );
+
+            // The helper path is relative to /usr/local/server: a function deployment
+            // carries no start command of its own, so it runs as is.
+            $this->assertSame('bash helpers/express/server.sh', Deployments::startCommand(new Document(['startCommand' => '']), $default));
+        } finally {
+            Config::setParam('functionFrameworks', $functionFrameworks);
+        }
     }
 
     public function testEmptyStartCommandUsesDefault(): void
@@ -183,6 +256,60 @@ final class DeploymentsTest extends TestCase
         $this->assertSame('v2', $payload['environment']['MY_VAR']);
     }
 
+    public function testUploadedSourceIsDownloadedFromTheProject(): void
+    {
+        $query = $this->sourceQuery($this->buildPayload([], 'project1'));
+
+        $this->assertSame('project1', $query['project']);
+        $this->assertSame('source', $query['type']);
+        $this->assertNotEmpty($query['token']);
+    }
+
+    public function testUploadedSourceIsDownloadedFromWhereTheProjectIsReached(): void
+    {
+        // A project that requests cannot name by its own ID, such as one reached through
+        // another project, is named in the link the way a request reaches it. Its own ID
+        // in the link would be refused, and the build would never get its source.
+        \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
+
+        $payload = ReachedThroughDeployments::submitPayload(
+            new Document(['$id' => 'internal1', 'region' => 'default']),
+            new Document([
+                '$id' => 'function1',
+                '$collection' => 'functions',
+                'runtime' => \array_key_first(Config::getParam('runtimes-v2')),
+            ]),
+            new Document(['$id' => 'deployment1']),
+            ['apiHostname' => 'localhost'],
+        );
+
+        $query = $this->sourceQuery($payload);
+
+        $this->assertSame('project1', $query['project']);
+        $this->assertSame('staging', $query['environment']);
+        $this->assertSame('source', $query['type']);
+        $this->assertNotEmpty($query['token']);
+
+        // Storage is still the project's own: only the link changes
+        $this->assertSame('internal1', $payload['meta']['projectId']);
+    }
+
+    /**
+     * The query of the link the build downloads its uploaded source from.
+     *
+     * @return array<string, string>
+     */
+    private function sourceQuery(array $payload): array
+    {
+        $source = \array_find($payload['artifacts'], fn (Artifact $artifact): bool => $artifact instanceof DownloadArtifact && $artifact->id === 'source');
+        $this->assertInstanceOf(DownloadArtifact::class, $source);
+        $this->assertSame('/v1/functions/function1/deployments/deployment1/download', \parse_url($source->in, PHP_URL_PATH));
+
+        \parse_str((string) \parse_url($source->in, PHP_URL_QUERY), $query);
+
+        return $query;
+    }
+
     public function testLocalBuildMountsOnlyItsOutputAndCache(): void
     {
         $payload = $this->withLocalBuilds(fn () => $this->buildPayload([]));
@@ -283,6 +410,41 @@ final class DeploymentsTest extends TestCase
         }
     }
 
+    public function testOpenArtifactKeepsReadingTheCheckedFile(): void
+    {
+        $base = \realpath(\sys_get_temp_dir()) . '/open-artifact-' . \bin2hex(\random_bytes(6));
+        $root = $base . '/app-project1';
+        \mkdir($root . '/deployment1', 0o777, true);
+        \file_put_contents($root . '/deployment1/code.tar.gz', 'artifact');
+        \file_put_contents($base . '/secret', 'secret');
+        \symlink($base . '/secret', $root . '/deployment1/link.tar.gz');
+        $device = new Local($root);
+
+        try {
+            $this->assertNull(Deployments::openArtifact($device, $root . '/deployment1/link.tar.gz'));
+            $this->assertNull(Deployments::openArtifact($device, $root . '/deployment1/missing.tar.gz'));
+            $this->assertNull(Deployments::openArtifact($device, $base . '/secret'));
+
+            $artifact = Deployments::openArtifact($device, $root . '/deployment1/code.tar.gz');
+            $this->assertInstanceOf(StreamInterface::class, $artifact);
+            $this->assertSame(8, $artifact->getSize());
+
+            // The build swaps the checked file for a link once the download started
+            \unlink($root . '/deployment1/code.tar.gz');
+            \symlink($base . '/secret', $root . '/deployment1/code.tar.gz');
+
+            $this->assertSame('artifact', $artifact->getContents());
+            $artifact->close();
+        } finally {
+            \unlink($root . '/deployment1/code.tar.gz');
+            \unlink($root . '/deployment1/link.tar.gz');
+            \unlink($base . '/secret');
+            \rmdir($root . '/deployment1');
+            \rmdir($root);
+            \rmdir($base);
+        }
+    }
+
     public function testDeleteBuildDirectoryReportsWhetherAnythingIsLeft(): void
     {
         $base = \realpath(\sys_get_temp_dir()) . '/build-directory-' . \bin2hex(\random_bytes(6));
@@ -354,5 +516,18 @@ final readonly class ExposedDeployments extends Deployments
     public static function submitPayload(Document $project, Document $resource, Document $deployment, array $platform): array
     {
         return static::payload($project, $resource, $deployment, $platform, 137);
+    }
+}
+
+final readonly class ReachedThroughDeployments extends Deployments
+{
+    public static function submitPayload(Document $project, Document $resource, Document $deployment, array $platform): array
+    {
+        return static::payload($project, $resource, $deployment, $platform, 137);
+    }
+
+    protected static function query(Document $project): array
+    {
+        return ['project' => 'project1', 'environment' => 'staging'];
     }
 }

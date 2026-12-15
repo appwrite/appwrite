@@ -28,15 +28,19 @@ export function formatInitDayCountdown(remainingMs: number): InitDayCountdownSta
 }
 
 export function useInitDayCountdown(unlockAt: Date): InitDayCountdownState {
-  const [now, setNow] = useState(() => Date.now())
+  const unlockTime = unlockAt.getTime()
+  const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
+    setNow(Date.now())
     const interval = window.setInterval(() => {
       setNow(Date.now())
     }, 1_000)
 
     return () => window.clearInterval(interval)
-  }, [unlockAt.getTime()])
+  }, [unlockTime])
 
-  return formatInitDayCountdown(unlockAt.getTime() - now)
+  if (now === null) return { label: '\u00a0', isComplete: false }
+
+  return formatInitDayCountdown(unlockTime - now)
 }

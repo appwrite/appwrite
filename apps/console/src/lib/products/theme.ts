@@ -56,6 +56,12 @@ export const PRODUCT_THEMES: Record<ProductId, ProductTheme> = {
     heroLayout: 'split',
     featureStyle: 'aligned',
   },
+  videos: {
+    tone: 'pink',
+    secondaryTone: 'mint',
+    heroLayout: 'centered',
+    featureStyle: 'alternate',
+  },
   realtime: {
     tone: 'purple',
     secondaryTone: 'mint',
@@ -80,6 +86,27 @@ export const PRODUCT_THEMES: Record<ProductId, ProductTheme> = {
     secondaryTone: 'purple',
     heroLayout: 'centered',
     featureStyle: 'aligned',
+  },
+  monitors: {
+    tone: 'orange',
+    secondaryTone: 'pink',
+    // Wide usage chart with the threshold line, like Analytics and Firewall.
+    heroLayout: 'centered',
+    featureStyle: 'alternate',
+  },
+  beep: {
+    tone: 'pink',
+    secondaryTone: 'mint',
+    // A phone beside the copy.
+    heroLayout: 'split',
+    featureStyle: 'alternate',
+  },
+  reviews: {
+    tone: 'mint',
+    secondaryTone: 'purple',
+    heroLayout: 'split',
+    // The life of a pull request, one stop per section.
+    featureStyle: 'rail',
   },
 }
 

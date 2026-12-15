@@ -1,18 +1,27 @@
 import { useMemo } from 'react'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useParams } from '@tanstack/react-router'
 import {
+  useOrganizationPlan,
+  useProject,
   useProjectFunction,
   useFunctionSpecifications,
   buildFunctionUpdateParams,
 } from '@/lib/react-query/hooks'
+import { isSelfServiceProPlan } from '@/lib/utils/plan-filter'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
-import { SpecificationType } from '@/lib/specifications'
+import {
+  hasUnavailableSpecifications,
+  SpecificationType,
+} from '@/lib/specifications'
+import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
 import { SpecificationTableCard } from '../../shared/SpecificationTableCard'
 import { FunctionImageCard } from './FunctionImageCard'
+import { FunctionFrameworkCard } from './FunctionFrameworkCard'
 import { FunctionTimeoutCard } from './FunctionTimeoutCard'
 import { FunctionLoggingCard } from './FunctionLoggingCard'
 import { FunctionRuntimeEnterpriseOfferingNote } from './_components/FunctionAlwaysOnEnterpriseNote'
@@ -25,8 +34,11 @@ import { useT } from '@/lib/i18n/translate'
 
 export function View() {
   const t = useT()
+  const { features } = useConsoleProfile()
   const { projectId, functionId } = useParams({ strict: false })
   const queryClient = useQueryClient()
+  const { project } = useProject(projectId)
+  const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const { data: func, isLoading: funcLoading } = useProjectFunction(
     projectId,
     functionId,
@@ -103,6 +115,24 @@ export function View() {
         />
       ),
     },
+    ...(features.functionFrameworks
+      ? [
+          {
+            id: 'framework',
+            search: {
+              title: 'Framework',
+              keywords: ['express', 'web framework', 'server', 'app'],
+            },
+            node: (
+              <FunctionFrameworkCard
+                projectId={projectId}
+                functionId={functionId}
+                func={func}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: 'timeout',
       search: { title: 'Timeout', keywords: ['execute', 'seconds', 'limit'] },
@@ -158,7 +188,18 @@ export function View() {
                 hasChanges={specDirty}
                 isSaving={updateFunctionMutation.isPending}
                 onSave={handleSaveSpecification}
-                footerNote={<FunctionRuntimeEnterpriseOfferingNote />}
+                footerNote={
+                  isSelfServiceProPlan(organizationPlan) ? (
+                    <FunctionRuntimeEnterpriseOfferingNote
+                      orgId={project?.teamId}
+                    />
+                  ) : hasUnavailableSpecifications(specifications) ? (
+                    <SpecificationsUpgradeNote
+                      orgId={project?.teamId}
+                      analytics="function-runtime-spec-upgrade"
+                    />
+                  ) : undefined
+                }
               />
             ),
           } satisfies SettingsCardItem,

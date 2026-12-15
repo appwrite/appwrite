@@ -14,6 +14,7 @@ import {
   type MysqlDatabaseHeaderSlotProps,
 } from './_components/MysqlDatabaseHeaderSlotContext'
 import { DedicatedDatabaseStatusHeaderAlert } from '../_components/DedicatedDatabaseStatusHeaderAlert'
+import { DedicatedDatabaseSafeguardsBanner } from '../_components/DedicatedDatabaseSafeguardsBanner'
 import { DatabaseOperationsLockProvider } from '../_components/DatabaseOperationsLockContext'
 import { NativeSidebarDatabaseBar } from '../_components/NativeSidebarDatabaseBar'
 import { SchemaTablesSidebar } from './SchemaTablesSidebar'
@@ -111,11 +112,7 @@ function MysqlShellLayout({
 }: MysqlShellLayoutProps) {
   const selectedTableId = databaseTab ? undefined : tableId
   const sqlHome = mysqlNav({ projectId, databaseId }).sql()
-  useRedirectIfDedicatedDatabaseProvisioning(
-    database.status,
-    sqlHome.to,
-    sqlHome.params,
-  )
+  useRedirectIfDedicatedDatabaseProvisioning(database.status, sqlHome)
   const [databaseHeaderSlot, setDatabaseHeaderSlotState] =
     useState<MysqlDatabaseHeaderSlotProps>({})
   const setDatabaseHeaderSlot = useCallback(
@@ -173,6 +170,12 @@ function MysqlShellLayout({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <DedicatedDatabaseStatusHeaderAlert status={database.status} />
+      <DedicatedDatabaseSafeguardsBanner
+        projectId={projectId}
+        databaseId={databaseId}
+        database={database}
+        engine="mysql"
+      />
       {showDesktopSidebar ? (
         <TableViewResizableLayout
           className="min-h-0 flex-1"

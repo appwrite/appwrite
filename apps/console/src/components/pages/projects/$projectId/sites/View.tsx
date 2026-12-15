@@ -1,4 +1,11 @@
-import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  Fragment,
+} from 'react'
 import {
   useParams,
   useNavigate,
@@ -109,7 +116,9 @@ function formatRuntimeImageLabel(runtime: string | undefined) {
 
 export function View() {
   const t = useT()
-  const { projectId } = useParams({ strict: false })
+  const { projectId } = useParams({
+    from: '/_public/projects/$projectId/sites/',
+  })
   const navigate = useNavigate()
   const location = useLocation()
   const search = useSearch({ strict: false })
@@ -118,11 +127,11 @@ export function View() {
 
   const isSitesIndex =
     location.pathname.replace(/\/$/, '') === `/projects/${projectId}/sites`
-  const defaultSitesSort = {
-    sortBy: SITES_DEFAULT_SORT_BY,
-    sortOrder: SITES_DEFAULT_SORT_ORDER as 'asc' | 'desc',
-  }
   const sitesListParams = useMemo(() => {
+    const defaultSitesSort = {
+      sortBy: SITES_DEFAULT_SORT_BY,
+      sortOrder: SITES_DEFAULT_SORT_ORDER as 'asc' | 'desc',
+    }
     if (!isSitesIndex || typeof search !== 'object') return null
     const url = urlFromRouterLocation(location, window.location.origin)
     const parsed =
@@ -160,7 +169,7 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isSitesIndex, search, location.pathname, location.search, projectId])
+  }, [isSitesIndex, search, location])
 
   const urlPage = sitesListParams?.page ?? 1
   const urlLimit = sitesListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
@@ -229,6 +238,52 @@ export function View() {
     filterQueryString,
   ])
 
+  const navigateToSitesList = useCallback(
+    (params: SitesListSearch) => {
+      const hasQueryKey = 'query' in params
+      const hasSearchKey = 'search' in params
+      const hasSortKey = 'sort' in params
+      navigate({
+        to: '/projects/$projectId/sites',
+        params: { projectId },
+        search: (prev: Record<string, unknown>) => {
+          const built = buildListSearchParams({
+            search: hasSearchKey ? params.search : (urlSearch ?? undefined),
+            query: hasQueryKey ? params.query : filterQueryString || undefined,
+            page: params.page ?? 1,
+            limit: params.limit ?? urlLimit,
+            sort: hasSortKey
+              ? params.sort
+              : urlSortBy !== SITES_DEFAULT_SORT_BY ||
+                  urlSortOrder !== SITES_DEFAULT_SORT_ORDER
+                ? encodeSort(urlSortBy, urlSortOrder)
+                : undefined,
+          })
+          const next = { ...prev, ...built }
+          if (params.page === 1) delete next.page
+          if (hasQueryKey && params.query === undefined) delete next.query
+          if (
+            hasSearchKey &&
+            (params.search === undefined || params.search === '')
+          )
+            delete next.search
+          if (hasSortKey && params.sort === undefined) delete next.sort
+          return next
+        },
+        replace: true,
+      })
+    },
+    [
+      navigate,
+      projectId,
+      urlSearch,
+      filterQueryString,
+      urlLimit,
+      urlSortBy,
+      urlSortOrder,
+    ],
+  )
+
   useEffect(() => {
     if (!isSitesIndex) return
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -237,67 +292,12 @@ export function View() {
       if (trimmed === (urlSearch ?? '')) return
       // Only update URL (and trigger API) when cleared or at least MIN_SEARCH_LENGTH chars
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
-      navigateToSitesList({
-        search: trimmed || undefined,
-        query: filterQueryString || undefined,
-        page: 1,
-        limit: urlLimit,
-        sort:
-          urlSortBy !== SITES_DEFAULT_SORT_BY ||
-          urlSortOrder !== SITES_DEFAULT_SORT_ORDER
-            ? encodeSort(urlSortBy, urlSortOrder)
-            : undefined,
-      })
+      navigateToSitesList({ search: trimmed || undefined, page: 1 })
     }, 300)
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-  }, [
-    searchInput,
-    urlSearch,
-    urlLimit,
-    urlSortBy,
-    urlSortOrder,
-    filterQueryString,
-    isSitesIndex,
-    navigate,
-    projectId,
-  ])
-
-  const navigateToSitesList = (params: SitesListSearch) => {
-    const hasQueryKey = 'query' in params
-    const hasSearchKey = 'search' in params
-    const hasSortKey = 'sort' in params
-    navigate({
-      to: '/projects/$projectId/sites',
-      params: { projectId: projectId! },
-      search: (prev: Record<string, unknown>) => {
-        const built = buildListSearchParams({
-          search: hasSearchKey ? params.search : (urlSearch ?? undefined),
-          query: hasQueryKey ? params.query : filterQueryString || undefined,
-          page: params.page ?? 1,
-          limit: params.limit ?? urlLimit,
-          sort: hasSortKey
-            ? params.sort
-            : urlSortBy !== SITES_DEFAULT_SORT_BY ||
-                urlSortOrder !== SITES_DEFAULT_SORT_ORDER
-              ? encodeSort(urlSortBy, urlSortOrder)
-              : undefined,
-        })
-        const next = { ...prev, ...built }
-        if (params.page === 1) delete next.page
-        if (hasQueryKey && params.query === undefined) delete next.query
-        if (
-          hasSearchKey &&
-          (params.search === undefined || params.search === '')
-        )
-          delete next.search
-        if (hasSortKey && params.sort === undefined) delete next.sort
-        return next
-      },
-      replace: true,
-    })
-  }
+  }, [isSitesIndex, searchInput, urlSearch, navigateToSitesList])
 
   const handleSitesSortChange = (sortBy: string, sortOrder: 'asc' | 'desc') => {
     navigateToSitesList({
@@ -367,13 +367,8 @@ export function View() {
 
   // Get theme for screenshot selection
   const isDark = useMemo(() => {
-    if (typeof window === 'undefined') return true // Default to dark during SSR
-    return (
-      resolvedTheme === 'dark' ||
-      (resolvedTheme === 'system' &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches) ||
-      theme === 'dark'
-    )
+    if (typeof window === 'undefined') return true
+    return (resolvedTheme ?? theme ?? 'dark') !== 'light'
   }, [theme, resolvedTheme])
 
   // Reset loaded screenshots when theme changes
@@ -387,8 +382,8 @@ export function View() {
     size: 'thumb' | 'card',
   ) => {
     const screenshotId = isDark
-      ? (site as unknown).deploymentScreenshotDark
-      : (site as unknown).deploymentScreenshotLight
+      ? site.deploymentScreenshotDark
+      : site.deploymentScreenshotLight
     if (!screenshotId || !projectId) return null
     const width =
       size === 'thumb' ? SITE_SCREENSHOT_THUMB_WIDTH : SITE_SCREENSHOT_CARD_WIDTH
@@ -484,7 +479,7 @@ export function View() {
     ],
     queryFn: () =>
       fetchProjectSites(
-        projectId!,
+        projectId,
         0,
         urlLimit,
         undefined,
@@ -645,10 +640,11 @@ export function View() {
     <EmptyState icon={Globe} isEmpty={false} hasFilters variant="card" />
   ) : (
     <SitesEmptyState
+      projectId={projectId}
       onCreate={() => {
         navigate({
           to: '/projects/$projectId/sites/create',
-          params: { projectId: projectId! },
+          params: { projectId },
         })
       }}
       createDisabled={isCreateDisabled}
@@ -676,7 +672,7 @@ export function View() {
         onCreate={() => {
           navigate({
             to: '/projects/$projectId/sites/create',
-            params: { projectId: projectId! },
+            params: { projectId },
           })
         }}
         createDisabled={isCreateDisabled}
@@ -716,7 +712,7 @@ export function View() {
             onReset={() => {
               navigate({
                 to: '/projects/$projectId/sites',
-                params: { projectId: projectId! },
+                params: { projectId },
                 search: { page: 1, limit: urlLimit },
                 replace: true,
               })
@@ -737,6 +733,7 @@ export function View() {
                 planId: organizationPlan?.$id,
               })}
               resourceName={t('sites')}
+              resourceNameSingular="site"
               orgId={project?.teamId}
               fullWidth={false}
             />
@@ -797,7 +794,7 @@ export function View() {
                       return (
                         <SiteContextMenu
                           key={siteData.$id}
-                          projectId={projectId!}
+                          projectId={projectId}
                           site={{ $id: siteData.$id, name: siteData.name }}
                         >
                           <TableRow
@@ -817,9 +814,9 @@ export function View() {
                                 return
                               }
                               navigate({
-                                to: '/projects/$projectId/sites/$siteId/',
+                                to: '/projects/$projectId/sites/$siteId',
                                 params: {
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 },
                               })
@@ -853,9 +850,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block group"
@@ -863,12 +860,7 @@ export function View() {
                                 <div className="flex items-center gap-3 min-w-0">
                                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                                     <FrameworkIcon
-                                      framework={
-                                        (siteData as unknown).buildFramework ||
-                                        (siteData as unknown)
-                                          .buildFrameworkId ||
-                                        (siteData as unknown).framework
-                                      }
+                                      framework={siteData.framework}
                                       size="sm"
                                     />
                                   </div>
@@ -890,9 +882,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block"
@@ -916,9 +908,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block text-end"
@@ -937,9 +929,9 @@ export function View() {
                             </TableCell>
                             <TableCell className="px-4 py-3">
                               <Link
-                                to="/projects/$projectId/sites/$siteId/"
+                                to="/projects/$projectId/sites/$siteId"
                                 params={{
-                                  projectId: projectId!,
+                                  projectId,
                                   siteId: siteData.$id,
                                 }}
                                 className="block text-end"
@@ -995,10 +987,7 @@ export function View() {
                   const runtimeImageLabel = formatRuntimeImageLabel(
                     siteData.buildRuntime,
                   )
-                  const siteFramework =
-                    (siteData as unknown).buildFramework ||
-                    (siteData as unknown).buildFrameworkId ||
-                    (siteData as unknown).framework
+                  const siteFramework = siteData.framework
                   const frameworkPreviewBadge = (
                     <div className="absolute bottom-1.5 start-1.5 z-10">
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/50 bg-background/95 shadow-sm backdrop-blur-sm">
@@ -1035,11 +1024,11 @@ export function View() {
                   return (
                     <SiteContextMenu
                       key={siteData.$id}
-                      projectId={projectId!}
+                      projectId={projectId}
                       site={{ $id: siteData.$id, name: siteData.name }}
                     >
                       <Link
-                        to="/projects/$projectId/sites/$siteId/"
+                        to="/projects/$projectId/sites/$siteId"
                         params={{ projectId, siteId: siteData.$id }}
                         className="block min-w-0 group"
                       >
@@ -1116,7 +1105,7 @@ export function View() {
                               <div className="flex min-w-0 flex-nowrap items-center gap-x-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                 {metadataItems.map((item, index) => (
                                   <Fragment key={index}>
-                                    {index > 0 && item.align !== 'right' ? (
+                                    {index > 0 ? (
                                       <span
                                         className="shrink-0 text-[10px] text-muted-foreground/40"
                                         aria-hidden
@@ -1124,12 +1113,7 @@ export function View() {
                                         ·
                                       </span>
                                     ) : null}
-                                    <div
-                                      className={cn(
-                                        'flex shrink-0 items-center gap-0.5',
-                                        item.align === 'right' && 'ms-auto',
-                                      )}
-                                    >
+                                    <div className="flex shrink-0 items-center gap-0.5">
                                       {item.label ? (
                                         <span className="text-[12px] text-muted-foreground/70">
                                           {item.label}

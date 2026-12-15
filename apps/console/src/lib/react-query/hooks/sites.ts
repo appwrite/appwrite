@@ -12,14 +12,32 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { Query, ID } from '@appwrite.io/console'
-import type { Models } from '@appwrite.io/console'
+import { z } from 'zod'
+import { toast } from 'sonner'
+import {
+  Adapter,
+  BuildRuntime,
+  Framework,
+  ProjectKeyScopes,
+  ProxyResourceType,
+  Query,
+  ID,
+  StatusCode,
+} from '@appwrite.io/console'
+import type {
+  Models,
+  SiteTemplateUseCase,
+  TemplateReferenceType,
+  VCSReferenceType,
+} from '@appwrite.io/console'
 import {
   buildAttributePrefixSearchQueries,
   buildIdLookupQueryBatches,
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
+import { translate } from '@/lib/i18n/translate'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { SpecificationType } from '@/lib/specifications'
 import {
   fetchAllVariables,
@@ -36,7 +54,7 @@ import {
   DEFAULT_PAGE_SIZE,
 } from './constants'
 import { Dependencies } from './dependencies'
-import { keepNewerLatestDeployment } from '@/lib/utils/deployment-status'
+import { shareLatestDeployment } from '@/lib/utils/deployment-status'
 
 // ============================================================================
 // QUERY FUNCTIONS
@@ -121,12 +139,6 @@ export async function fetchProjectSitesByIds(
   return { sites }
 }
 
-// Object form of sites.update() params (SDK has overloads; avoid string | object union)
-type SiteUpdateParams = Extract<
-  Parameters<ReturnType<typeof sdk.forProject>['sites']['update']>[0],
-  object
->
-
 /**
  * Build full site update params from current site and partial updates.
  * Use this for any sites.update() call so omitted fields are preserved
@@ -135,11 +147,10 @@ type SiteUpdateParams = Extract<
 export function buildSiteUpdateParams(
   site: Models.Site,
   updates: Partial<Models.Site>,
-): SiteUpdateParams {
+) {
   return {
     siteId: site.$id,
     name: site.name,
-    framework: site.framework,
     enabled: site.enabled,
     logging: site.logging,
     timeout: site.timeout,
@@ -147,24 +158,31 @@ export function buildSiteUpdateParams(
     buildCommand: site.buildCommand,
     startCommand: site.startCommand,
     outputDirectory: site.outputDirectory,
-    buildRuntime: site.buildRuntime,
-    adapter: site.adapter,
     fallbackFile: site.fallbackFile,
     installationId: site.installationId,
     providerRepositoryId: site.providerRepositoryId,
     providerBranch: site.providerBranch,
     providerSilentMode: site.providerSilentMode,
     providerRootDirectory: site.providerRootDirectory,
-    providerBranches:
-      (site as { providerBranches?: string[] }).providerBranches || undefined,
-    providerPaths:
-      (site as { providerPaths?: string[] }).providerPaths || undefined,
+    providerBranches: site.providerBranches,
+    providerPaths: site.providerPaths,
     buildSpecification: site.buildSpecification,
     runtimeSpecification: site.runtimeSpecification,
     deploymentRetention: site.deploymentRetention,
-    scopes: site.scopes,
     ...updates,
-  } as unknown as SiteUpdateParams
+    framework: z.enum(Framework).parse(updates.framework ?? site.framework),
+    buildRuntime:
+      updates.buildRuntime !== undefined
+        ? z.enum(BuildRuntime).parse(updates.buildRuntime)
+        : z.enum(BuildRuntime).safeParse(site.buildRuntime).data,
+    adapter: updates.adapter
+      ? z.enum(Adapter).parse(updates.adapter)
+      : z.enum(Adapter).safeParse(updates.adapter ?? site.adapter).data,
+    scopes:
+      updates.scopes !== undefined
+        ? z.array(z.enum(ProjectKeyScopes)).parse(updates.scopes)
+        : z.array(z.enum(ProjectKeyScopes)).safeParse(site.scopes).data,
+  }
 }
 
 /**
@@ -245,7 +263,7 @@ export async function fetchSiteLogs(
 
   // The API returns executions, not logs
   return {
-    logs: (response as unknown).executions || (response as unknown).logs || [],
+    logs: response.executions ?? [],
     total: response.total || 0,
   }
 }
@@ -334,21 +352,31 @@ export async function fetchSiteDomains(
   }
 
   const projectSdk = sdk.forProject(projectId)
+  const trimmedSearch = search?.trim() || ''
+
+  // The SDK's listRules has no text `search` param; match domain or `$id` in queries.
+  const searchQueries = trimmedSearch
+    ? [
+        Query.or([
+          Query.contains('domain', trimmedSearch.toLowerCase()),
+          Query.startsWith('$id', trimmedSearch),
+        ]),
+      ]
+    : []
+
   const fixedQueries = [
     Query.equal('type', ['deployment', 'redirect']),
     Query.equal('deploymentResourceType', 'site'),
     Query.equal('deploymentResourceId', siteId),
     Query.equal('trigger', 'manual'),
     ...(filterQueries ?? []),
+    ...searchQueries,
     Query.orderDesc('$createdAt'),
     Query.limit(limit),
     Query.offset(page * limit),
   ]
 
-  const response = await projectSdk.proxy.listRules({
-    queries: fixedQueries,
-    search: search?.trim() || undefined,
-  })
+  const response = await projectSdk.proxy.listRules({ queries: fixedQueries })
 
   return {
     rules: response.rules || [],
@@ -468,8 +496,7 @@ export function siteQueryOptions(
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     gcTime: projectId && siteId ? 5 * 60 * 1000 : 0,
-    structuralSharing: (oldData, newData) =>
-      keepNewerLatestDeployment(oldData, newData),
+    structuralSharing: shareLatestDeployment,
   })
 }
 
@@ -835,7 +862,8 @@ export function useSiteLogs(
 
 /**
  * Hook to fetch site variables.
- * When `limit` is omitted, returns the full list. Otherwise slices client-side by `page`/`limit`.
+ * When `limit` is omitted, `variables` is the full list. Otherwise it is the
+ * current page. `allVariables` is always the full list.
  */
 export function useSiteVariables(
   projectId: string | null | undefined,
@@ -847,7 +875,7 @@ export function useSiteVariables(
     siteVariablesQueryOptions(projectId, siteId),
   )
 
-  const all = data?.variables ?? []
+  const all = useMemo(() => data?.variables ?? [], [data?.variables])
 
   const { variables, total } = useMemo(() => {
     const totalCount = all.length
@@ -863,6 +891,7 @@ export function useSiteVariables(
 
   return {
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1105,8 +1134,8 @@ export function useDeleteSite(projectId: string | null | undefined) {
  */
 export async function fetchSiteTemplates(
   projectId: string,
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = 100,
   offset: number = 0,
 ): Promise<Models.TemplateSiteList> {
@@ -1156,8 +1185,8 @@ export async function fetchSiteTemplate(
  */
 export function siteTemplatesQueryOptions(
   projectId: string | null | undefined,
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = 100,
   offset: number = 0,
 ) {
@@ -1195,8 +1224,8 @@ export function siteTemplatesQueryOptions(
  * Site templates for marketing visuals (public catalog via console project).
  */
 export function marketingSiteTemplatesQueryOptions(
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = MARKETING_SITE_TEMPLATES_PAGE_SIZE,
   offset: number = 0,
 ) {
@@ -1245,8 +1274,8 @@ export function siteTemplateQueryOptions(
  */
 export function useSiteTemplates(
   projectId: string | null | undefined,
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = 100,
   offset: number = 0,
 ) {
@@ -1290,7 +1319,7 @@ export interface CreateSiteParams {
   siteId?: string
   name: string
   framework: string
-  buildRuntime?: string
+  buildRuntime: string
   enabled?: boolean
   logging?: boolean
   timeout?: number
@@ -1307,6 +1336,9 @@ export interface CreateSiteParams {
   providerRootDirectory?: string
   buildSpecification?: string
   runtimeSpecification?: string
+  scopes?: string[]
+  /** Enables analytics right after create; `sites.create` has no such param. */
+  analytics?: boolean
 }
 
 /**
@@ -1327,7 +1359,7 @@ export function useCreateSite(projectId: string | null | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (params: CreateSiteParams) => {
+    mutationFn: async ({ analytics, ...params }: CreateSiteParams) => {
       if (!projectId) {
         throw new Error('Project ID is required')
       }
@@ -1336,15 +1368,79 @@ export function useCreateSite(projectId: string | null | undefined) {
         params.siteId && params.siteId.trim() !== ''
           ? params.siteId.trim()
           : ID.unique()
-      return await projectSdk.sites.create({
+      const site = await projectSdk.sites.create({
         ...params,
         siteId,
-      } as Extract<Parameters<typeof projectSdk.sites.create>[0], object>)
+        framework: z.enum(Framework).parse(params.framework),
+        buildRuntime: z.enum(BuildRuntime).parse(params.buildRuntime),
+        adapter: params.adapter
+          ? z.enum(Adapter).parse(params.adapter)
+          : undefined,
+        scopes:
+          params.scopes &&
+          z.array(z.enum(ProjectKeyScopes)).parse(params.scopes),
+      })
+      if (!analytics) return site
+      // Best effort: a refusal such as the Free plan's property limit must not fail the create.
+      try {
+        return await projectSdk.sites.updateAnalytics({
+          siteId: site.$id,
+          enabled: true,
+        })
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error, translate('Failed to enable analytics')),
+        )
+        return site
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: Dependencies.SITES,
       })
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'properties', projectId],
+      })
+    },
+  })
+}
+
+/**
+ * Turns a site's analytics on or off. Turning it on links a property named
+ * after the site, creating one on first use, and injects the tracker into
+ * pages served on the site's production domains. Turning it off stops the
+ * injection and keeps the property and its data.
+ */
+export function useUpdateSiteAnalytics(
+  projectId: string | null | undefined,
+  siteId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId || !siteId) {
+        throw new Error('Project ID and Site ID are required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .sites.updateAnalytics({ siteId, enabled })
+    },
+    // Awaited, so the mutation stays pending until a property the call
+    // created is in the list: a card reading the list never flashes unlinked.
+    onSuccess: async (site) => {
+      queryClient.setQueryData(
+        siteQueryOptions(projectId, siteId).queryKey,
+        site,
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['sites', 'project', projectId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['analytics', 'properties', projectId],
+        }),
+      ])
     },
   })
 }
@@ -1491,7 +1587,7 @@ export function useDeleteSiteVariable(
  */
 export interface CreateVcsDeploymentParams {
   siteId: string
-  type: 'branch' | 'tag' | 'commit'
+  type: VCSReferenceType
   reference: string
   activate?: boolean
 }
@@ -1510,7 +1606,7 @@ export function useCreateVcsDeployment(projectId: string | null | undefined) {
       const projectSdk = sdk.forProject(projectId)
       return await projectSdk.sites.createVcsDeployment({
         siteId: params.siteId,
-        type: params.type as unknown,
+        type: params.type,
         reference: params.reference,
         activate: params.activate,
       })
@@ -1534,7 +1630,7 @@ export interface CreateTemplateDeploymentParams {
   repository: string
   owner: string
   rootDirectory?: string
-  type: 'branch' | 'tag' | 'commit'
+  type: TemplateReferenceType
   reference: string
   activate?: boolean
 }
@@ -1557,8 +1653,8 @@ export function useCreateTemplateDeployment(
         siteId: params.siteId,
         repository: params.repository,
         owner: params.owner,
-        rootDirectory: params.rootDirectory,
-        type: params.type as unknown,
+        rootDirectory: params.rootDirectory ?? '',
+        type: params.type,
         reference: params.reference,
         activate: params.activate,
       })
@@ -1632,9 +1728,6 @@ export function useCreateSiteDomainRule(projectId: string | null | undefined) {
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]
@@ -1666,7 +1759,13 @@ export function useCreateSiteDomainRule(projectId: string | null | undefined) {
         siteId,
       })
     },
-    onSuccess: () => {
+    onSuccess: async (_rule, { siteId }) => {
+      // Refetch, not invalidate: the domains list is unmounted behind the
+      // add route and uses refetchOnMount: false, so it would stay stale
+      // when the wizard is left on its verify step.
+      await queryClient.refetchQueries({
+        queryKey: ['proxy-rules', 'site', projectId, siteId],
+      })
       queryClient.invalidateQueries({
         queryKey: ['proxy-rules'],
       })

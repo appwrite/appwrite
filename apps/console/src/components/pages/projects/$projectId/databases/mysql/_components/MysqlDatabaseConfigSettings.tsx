@@ -122,6 +122,7 @@ export function MysqlDatabaseReplicasCard({
 }: MysqlDatabaseSettingsCardProps) {
   const t = useT()
   const { features } = useConsoleProfile()
+  const { project } = useProject(projectId)
   const source = useReplicationSource({
     projectId,
     databaseId,
@@ -375,7 +376,9 @@ export function MysqlDatabaseReplicasCard({
               className="h-8 shrink-0 text-[13px]"
               asChild
             >
-              <ContactSalesLink>{t('Contact sales')}</ContactSalesLink>
+              <ContactSalesLink source="replicas" orgId={project?.teamId}>
+                {t('Contact sales')}
+              </ContactSalesLink>
             </Button>
           </div>
         ) : null}
@@ -673,23 +676,14 @@ export function MysqlDatabasePitrCard({
     updateMutation.isPending,
   )
 
-  const pricing = useMemo(
-    () =>
-      getDedicatedDatabaseCreatePricing(
-        organizationPlan,
-        specificationsData?.pricing ?? null,
-      ),
-    [organizationPlan, specificationsData?.pricing],
+  const specification = specificationsData?.specifications.find(
+    (spec) => spec.slug === database.specification,
   )
-
-  const basePriceUsd = useMemo(() => {
-    const specs = mapDedicatedDatabaseSpecifications(
-      specificationsData?.specifications,
-    )
-    return (
-      specs.find((spec) => spec.id === database.specification)?.priceUsd ?? 0
-    )
-  }, [database.specification, specificationsData?.specifications])
+  const pricing = getDedicatedDatabaseCreatePricing(
+    organizationPlan,
+    specification,
+  )
+  const basePriceUsd = specification?.price ?? 0
 
   const pitrCost = calculateDedicatedDatabaseMonthlyCost({
     basePriceUsd,

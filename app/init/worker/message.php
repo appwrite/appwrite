@@ -51,7 +51,7 @@ return function (Container $container): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(), ['databaseFactory']);
+    $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Message $message) => $databaseFactory->platform(metadata: ['scope' => 'worker.' . $message->getQueue()]), ['databaseFactory', 'message']);
 
     $container->set('projectContext', function (Message $message): ProjectContext {
         $payload = $message->getPayload();
@@ -60,7 +60,7 @@ return function (Container $container): void {
         return ProjectContext::fromArray(\is_array($project) ? $project : []);
     }, ['message']);
 
-    $container->set('project', function (Message $message, Document $console, Database $dbForPlatform) {
+    $container->set('project', function (Message $message, ProjectContext $projectContext, Document $console, Database $dbForPlatform) {
         $payload = $message->getPayload();
         $project = new Document($payload['project'] ?? []);
 
@@ -76,18 +76,23 @@ return function (Container $container): void {
 
         Span::add('project.id', $project->getId());
 
-        return $project;
-    }, ['message', 'console', 'dbForPlatform']);
+        if ($projectContext->sequence !== '' && (string) $project->getSequence() !== $projectContext->sequence) {
+            return new Document();
+        }
 
-    $container->set('dbForProject', fn (DatabaseFactory $databaseFactory, Document $project, Database $dbForPlatform) => $project->isEmpty() || $project->getId() === 'console'
+        return $project;
+    }, ['message', 'projectContext', 'console', 'dbForPlatform']);
+
+    $container->set('dbForProject', fn (DatabaseFactory $databaseFactory, Document $project, Database $dbForPlatform, Message $message) => $project->isEmpty() || $project->getId() === 'console'
         ? $dbForPlatform
         : $databaseFactory->project(
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
-        ), ['databaseFactory', 'project', 'dbForPlatform']);
+            metadata: ['scope' => 'worker.' . $message->getQueue()],
+        ), ['databaseFactory', 'project', 'dbForPlatform', 'message']);
 
-    $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
-        return function (Document $project) use ($databaseFactory, $dbForPlatform): Database {
+    $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Message $message) {
+        return function (Document $project) use ($databaseFactory, $dbForPlatform, $message): Database {
             if ($project->getId() === 'console') {
                 return $dbForPlatform;
             }
@@ -99,13 +104,14 @@ return function (Container $container): void {
 
             return $databaseFactory->project(
                 $project,
-                APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER
+                APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+                metadata: ['scope' => 'worker.' . $message->getQueue()],
             );
         };
-    }, ['databaseFactory', 'dbForPlatform']);
+    }, ['databaseFactory', 'dbForPlatform', 'message']);
 
-    $container->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $messageProject) {
-        return function (Document $database, ?Document $project = null) use ($databaseFactory, $messageProject): Database {
+    $container->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $messageProject, Message $message) {
+        return function (Document $database, ?Document $project = null) use ($databaseFactory, $messageProject, $message): Database {
             $project ??= $messageProject;
 
             // Backwards-compatibility: older or seeded legacy databases may not have a DSN stored
@@ -118,9 +124,10 @@ return function (Container $container): void {
                 $databaseConfig,
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+                metadata: ['scope' => 'worker.' . $message->getQueue()],
             );
         };
-    }, ['databaseFactory', 'project']);
+    }, ['databaseFactory', 'project', 'message']);
 
     $container->set('abuseRetention', function () {
         return \time() - (int) System::getEnv('_APP_MAINTENANCE_RETENTION_ABUSE', 86400); // 1 day
@@ -182,6 +189,10 @@ return function (Container $container): void {
 
     $container->set('deviceForCache', function (Document $project, Telemetry $telemetry) {
         return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_CACHE . '/app-' . $project->getId()));
+    }, ['project', 'telemetry']);
+
+    $container->set('deviceForVideos', function (Document $project, Telemetry $telemetry) {
+        return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_VIDEOS . '/app-' . $project->getId()));
     }, ['project', 'telemetry']);
 
     // Only the Builds worker uses this, handing template-into-repo pushes to

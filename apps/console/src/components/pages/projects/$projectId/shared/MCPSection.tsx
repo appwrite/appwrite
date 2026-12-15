@@ -8,7 +8,7 @@ import {
   MCP_OPENCODE_CONFIG_SNIPPET,
   MCP_SELF_HOSTED_DOCS_URL,
   MCP_SERVER_URL,
-  getCursorMcpInstallUrl,
+  getGrokBuildMcpInstallUrl,
   getMcpClaudeCodeInstallCommand,
   getSelfHostedClaudeCodeInstallCommand,
   getSelfHostedCodexConfig,
@@ -44,16 +44,16 @@ export interface MCPSectionProps {
   parts?: 'all' | 'install' | 'try'
 }
 
-type McpToolId =
+export type McpToolId =
   | 'claude-code'
   | 'chatgpt'
   | 'codex'
-  | 'cursor'
+  | 'grok-build'
   | 'claude-desktop'
   | 'vscode'
   | 'opencode'
 
-type McpToolConfig = {
+export type McpToolConfig = {
   id: McpToolId
   name: string
   iconPath: string
@@ -68,7 +68,8 @@ function jsonSnippet(value: unknown): string {
 
 const MCP_MORE_TOOLS_DOCS_HREF = '/docs/tooling/ai/mcp-servers'
 
-function getCloudMcpTools(t: Translator): McpToolConfig[] {
+/** Hosted MCP install steps per client (OAuth, no API key). */
+export function getCloudMcpTools(t: Translator): McpToolConfig[] {
   return [
     {
       id: 'claude-code',
@@ -94,12 +95,12 @@ function getCloudMcpTools(t: Translator): McpToolConfig[] {
       code: MCP_CODEX_INSTALL_COMMAND,
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
       language: 'json',
       code: jsonSnippet(MCP_EDITOR_CONFIG_SNIPPET),
-      installUrl: getCursorMcpInstallUrl(),
+      installUrl: getGrokBuildMcpInstallUrl(),
     },
     {
       id: 'claude-desktop',
@@ -149,9 +150,9 @@ function getSelfHostedMcpTools(
       code: getSelfHostedCodexConfig(projectId, endpoint),
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
       language: 'json',
       code: editorConfig,
     },
@@ -181,7 +182,7 @@ function getSelfHostedMcpTools(
 
 /**
  * MCP server section: Cloud uses the remote Appwrite MCP server with per-tool
- * install instructions; self-hosted uses local uvx + API key. Cursor and VS Code
+ * install instructions; self-hosted uses local uvx + API key. Grok Build and VS Code
  * include a one-click Install action on Cloud. Reused in project settings
  * Overview and Connect project modal.
  */

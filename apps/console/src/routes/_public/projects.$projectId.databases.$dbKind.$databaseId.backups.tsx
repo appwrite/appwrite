@@ -10,6 +10,7 @@ import {
   backupArchivesQueryOptions,
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
+import { projectEnvironmentId } from '@/lib/project-environments'
 
 const TABLES_PER_PAGE = 100
 
@@ -19,7 +20,7 @@ export const Route = createFileRoute(
   beforeLoad: ({ params }) => {
     if (!getActiveProfileFeatures().databaseBackups) {
       throw redirect({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: {
           projectId: params.projectId,
           dbKind: params.dbKind,
@@ -29,13 +30,6 @@ export const Route = createFileRoute(
       })
     }
   },
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -44,7 +38,9 @@ export const Route = createFileRoute(
 
     if (!projectId || !databaseId) return
 
-    await queryClient.ensureQueryData(projectQueryOptions(projectId))
+    const project = await queryClient.ensureQueryData(
+      projectQueryOptions(projectId),
+    )
     await queryClient.ensureQueryData(
       databaseQueryOptions(projectId, databaseId, dbKind as DatabaseRouteKind),
     )
@@ -59,30 +55,41 @@ export const Route = createFileRoute(
       ),
     )
 
-    await Promise.all([
-      queryClient.prefetchQuery(
-        backupPoliciesQueryOptions(
-          projectId,
-          databaseId,
-          dbKind as DatabaseRouteKind,
+    // An environment is backed up with its project: its backup routes refuse,
+    // so nothing is asked of them
+    if (!projectEnvironmentId(project)) {
+      await Promise.all([
+        queryClient.prefetchQuery(
+          backupPoliciesQueryOptions(
+            projectId,
+            databaseId,
+            dbKind as DatabaseRouteKind,
+          ),
         ),
-      ),
-      queryClient.prefetchQuery(
-        backupArchivesQueryOptions(
-          projectId,
-          databaseId,
-          0,
-          10,
-          dbKind as DatabaseRouteKind,
+        queryClient.prefetchQuery(
+          backupArchivesQueryOptions(
+            projectId,
+            databaseId,
+            0,
+            10,
+            dbKind as DatabaseRouteKind,
+          ),
         ),
-      ),
-    ]).catch(() => {})
+      ]).catch(() => {})
+    }
 
     const database = queryClient.getQueryData<{ name?: string }>(
       databaseQueryOptions(projectId, databaseId, dbKind as DatabaseRouteKind).queryKey,
     )
     return { database }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
+      },
+    ],
+  }),
   component: BackupsPage,
 })
 

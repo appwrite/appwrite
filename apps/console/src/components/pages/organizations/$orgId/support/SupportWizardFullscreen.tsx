@@ -22,6 +22,7 @@ import {
   getSupportAnalyticsEvent,
 } from '@/lib/support'
 import { toast } from 'sonner'
+import { trackEvent } from '@/lib/analytics'
 import { GrowthError } from '@/lib/growth'
 import {
   Activity,
@@ -35,6 +36,7 @@ import {
 import { cn } from '@/lib/utils'
 import { APPWRITE_SUPPORT_EMAIL } from '@/lib/utils/error-formatting'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
+import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useT } from '@/lib/i18n/translate'
 
@@ -173,16 +175,10 @@ export function SupportWizardFullscreen() {
           projectId && projectId !== NO_PROJECT_VALUE ? projectId : undefined,
         attachment: attachment ?? undefined,
       })
-      const eventName = getSupportAnalyticsEvent()
-      if (typeof window !== 'undefined' && (window as unknown).track) {
-        ;(window as unknown).track(eventName, {})
-      }
+      trackEvent(getSupportAnalyticsEvent())
       setSubmitted(true)
     } catch (err) {
-      const eventName = getSupportAnalyticsEvent()
-      if (typeof window !== 'undefined' && (window as unknown).track) {
-        ;(window as unknown).track(eventName, { error: String(err) })
-      }
+      trackEvent(getSupportAnalyticsEvent(), { error: String(err) })
       const errMessage = err instanceof Error ? err.message : String(err)
       if (errMessage.includes('Attachment must be')) {
         setSubmitError({ kind: 'attachment', message: errMessage })
@@ -240,14 +236,19 @@ export function SupportWizardFullscreen() {
       {/* Enterprise / 24/7 CTA */}
       <div className="rounded-xl border border-border bg-card overflow-hidden">
         <div className="px-6 py-4">
-          <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-            {t('Need 24/7 or enterprise support?')}
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
+              {t('Need 24/7 or enterprise support?')}
+            </h3>
+            <EnterpriseBadge />
+          </div>
           <p className="text-[13px] text-muted-foreground mt-2 leading-relaxed">
             {t('Get dedicated support and SLAs for your organization.')}
           </p>
           <Button variant="outline" size="sm" className="mt-4 w-full" asChild>
-            <ContactSalesLink>{t('Contact sales')}</ContactSalesLink>
+            <ContactSalesLink source="support-ticket" orgId={orgId}>
+              {t('Contact sales')}
+            </ContactSalesLink>
           </Button>
         </div>
       </div>
@@ -400,7 +401,11 @@ export function SupportWizardFullscreen() {
               <div className="border-t border-border px-6 py-4 bg-muted/30">
                 <p className="text-[13px] text-muted-foreground">
                   {t('Need 24/7 or enterprise support?')}{' '}
-                  <ContactSalesLink className="font-medium text-foreground underline hover:no-underline">
+                  <ContactSalesLink
+                    source="support-ticket"
+                    orgId={orgId}
+                    className="font-medium text-foreground underline hover:no-underline"
+                  >
                     {t('Contact sales')}
                   </ContactSalesLink>
                 </p>

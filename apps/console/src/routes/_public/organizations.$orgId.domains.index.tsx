@@ -8,15 +8,17 @@ import {
   DOMAINS_DEFAULT_SORT_BY,
   DOMAINS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
-import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { DOMAINS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 
 const DEFAULT_PAGE = 1
 
 export const Route = createFileRoute('/_public/organizations/$orgId/domains/')({
   head: () => ({ meta: [{ title: pageTitle('Domains', 'Organization') }] }),
   validateSearch: listSearchSchema,
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return
 
     const { orgId } = params
@@ -27,7 +29,7 @@ export const Route = createFileRoute('/_public/organizations/$orgId/domains/')({
       routeSearch,
       {
         page: DEFAULT_PAGE,
-        limit: GRID_DEFAULT_PAGE_SIZE,
+        limit: DOMAINS_DEFAULT_PAGE_SIZE,
       },
     )
     const sortBy = sort?.sortBy ?? DOMAINS_DEFAULT_SORT_BY

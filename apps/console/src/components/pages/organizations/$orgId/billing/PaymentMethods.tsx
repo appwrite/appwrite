@@ -29,11 +29,16 @@ import {
   useBillingPlans,
   useOrganizationPlan,
   usePaymentMethods,
+  useSetupPaymentMethodMandate,
   useUpdateOrganizationPaymentMethod} from '@/lib/react-query/hooks'
 import { toast } from 'sonner'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { useAuth } from '@/components/global/auth/RequireAuth'
 import type { Models } from '@appwrite.io/console'
 import { CannotRemovePrimaryPaymentMethodModal } from './CannotRemovePrimaryPaymentMethodModal'
 import { OrgPaymentMethodContextMenu } from './OrgPaymentMethodContextMenu'
+import { UpdateCardAddress } from './UpdateCardAddress'
+import { fetchCardBillingAddress } from '@/lib/appwrite/card-billing-address'
 import { useT } from '@/lib/i18n/translate'
 
 /**
@@ -70,6 +75,7 @@ export function PaymentMethods({
   const { paymentMethods: allPaymentMethods, isLoading: methodsLoading } =
     usePaymentMethods()
   const [cannotRemovePrimaryOpen, setCannotRemovePrimaryOpen] = useState(false)
+  const [addressMethodId, setAddressMethodId] = useState<string | null>(null)
 
   const isPaidPlan = useMemo(() => {
     if (plan) return (plan.price ?? 0) > 0
@@ -135,7 +141,7 @@ export function PaymentMethods({
       pm.$id !== organization?.backupPaymentMethodId,
   )
 
-  const handleSetPrimary = async (paymentMethodId: string) => {
+  const setPrimary = async (paymentMethodId: string) => {
     if (!orgId) return
 
     try {
@@ -150,6 +156,19 @@ export function PaymentMethods({
           : t('Failed to update payment method'),
       )
     }
+  }
+
+  const handleSetPrimary = async (paymentMethodId: string) => {
+    // Cloud keeps the organization's old address when the new primary card
+    // has none, so collect one first. Undefined (unknown) goes ahead.
+    const address = await fetchCardBillingAddress(paymentMethodId).catch(
+      () => undefined,
+    )
+    if (address === null) {
+      setAddressMethodId(paymentMethodId)
+      return
+    }
+    await setPrimary(paymentMethodId)
   }
 
   const handleSetBackup = async (paymentMethodId: string) => {
@@ -231,7 +250,7 @@ export function PaymentMethods({
   if (!hasPrimaryAssigned && completedPaymentMethods.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-        <div className="px-6 py-4 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <h3 className="text-[15px] font-semibold text-foreground">
             {t('Payment methods')}
           </h3>
@@ -275,7 +294,7 @@ export function PaymentMethods({
     <>
     <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
       {/* Header */}
-      <div className="px-6 py-4 flex items-center justify-between gap-4">
+      <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <h3 className="text-[15px] font-semibold text-foreground">
           {t('Payment methods')}
         </h3>
@@ -501,6 +520,18 @@ export function PaymentMethods({
       onReplacePrimary={handleSetPrimary}
       onAddNew={onAddPaymentMethod ? () => onAddPaymentMethod() : undefined}
     />
+    {addressMethodId && (
+      <UpdateCardAddress
+        paymentMethodId={addressMethodId}
+        onOpenChange={(open) => {
+          if (!open) setAddressMethodId(null)
+        }}
+        onSuccess={() => {
+          setAddressMethodId(null)
+          void setPrimary(addressMethodId)
+        }}
+      />
+    )}
     </>
   )
 }
@@ -534,6 +565,27 @@ function PaymentMethodCard({
 
   const hasError = method.failed || method.expired
   const errorMessage = hasError ? method.lastError || null : null
+
+  const { account } = useAuth()
+  const setupMandateMutation = useSetupPaymentMethodMandate()
+  const needsMandate =
+    method.country?.toLowerCase() === 'in' && !method.mandateId
+  // The setup endpoint only accepts the signed-in user's own cards.
+  const ownsCard = method.userId === (account as Models.User | undefined)?.$id
+
+  const handleSetupMandate = async () => {
+    try {
+      await setupMandateMutation.mutateAsync({
+        paymentMethodId: method.$id,
+        providerMethodId: method.providerMethodId,
+        name: method.name ?? '',
+        state: method.state || undefined,
+      })
+      toast.success(t('Auto-pay is set up'))
+    } catch (error) {
+      toast.error(getErrorMessage(error, t('Failed to set up auto-pay')))
+    }
+  }
 
   return (
     <OrgPaymentMethodContextMenu
@@ -582,6 +634,48 @@ function PaymentMethodCard({
               <AlertCircle className="h-3.5 w-3.5 shrink-0 translate-y-px" />
               <span>{errorMessage}</span>
             </p>
+          )}
+          {needsMandate && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p className="text-[12px] leading-4 text-muted-foreground">
+                {t(
+                  'The bank asks for an OTP on automatic payments with this card. Set up auto-pay so payments up to $150 go through without one.',
+                )}
+              </p>
+              {ownsCard ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[12px]"
+                  onClick={handleSetupMandate}
+                  disabled={setupMandateMutation.isPending}
+                >
+                  {t('Set up auto-pay')}
+                </Button>
+              ) : (
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span tabIndex={0}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-[12px]"
+                          disabled
+                        >
+                          {t('Set up auto-pay')}
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="text-[12px]">
+                        {t('Only the card owner can set up auto-pay')}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
+            </div>
           )}
         </div>
       </div>

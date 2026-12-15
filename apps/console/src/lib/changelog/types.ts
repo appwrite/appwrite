@@ -9,6 +9,7 @@ export type ChangelogTag =
   | 'domains'
   | 'realtime'
   | 'firewall'
+  | 'monitors'
   // Developer Tools
   | 'console'
   | 'mcp'

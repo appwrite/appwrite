@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Event\Message;
 
+use Appwrite\Alert\Severity;
 use Appwrite\Event\Message\Notification as NotificationMessage;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +35,8 @@ final class NotificationTest extends TestCase
                 'documentId' => 'document-1',
             ],
             platform: ['name' => 'test-platform'],
+            headers: ['List-Unsubscribe' => '<https://example.test/unsubscribe>'],
+            type: Severity::Error,
         );
 
         $payload = $message->toArray();
@@ -57,6 +60,8 @@ final class NotificationTest extends TestCase
             $payload['events']
         );
         $this->assertSame(['name' => 'test-platform'], $payload['platform']);
+        $this->assertSame(['List-Unsubscribe' => '<https://example.test/unsubscribe>'], $payload['headers']);
+        $this->assertSame('error', $payload['type']);
 
         $this->assertSame($payload, NotificationMessage::fromArray($payload)->toArray());
     }

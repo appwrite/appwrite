@@ -13,6 +13,7 @@ use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Authorization as AuthorizationException;
+use Utopia\Database\Exception\Limit as LimitException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -86,39 +87,55 @@ class Delete extends Action
 
         $this->validate($profile, $team, $dbForProject);
 
-        if ($project->getId() === 'console') {
-            // Quick check:
-            // fetch up to 2 owners to determine if only one exists
-            $ownersCount = $dbForProject->count(
+        // An organization must keep a confirmed owner, whoever deletes the membership: a session, or an API key.
+        // Locking the team first serializes concurrent changes to its owners; counting after the delete,
+        // in the same transaction, keeps an unauthorized caller on the 401 path.
+        $isConfirmedOwner = $project->getId() === 'console'
+            && $membership->getAttribute('confirm', false)
+            && \in_array('owner', $membership->getAttribute('roles', []), true);
+
+        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $membership, $team, $isConfirmedOwner) {
+            if ($isConfirmedOwner) {
+                $dbForProject->getDocument('teams', $team->getId(), forUpdate: true);
+            }
+
+            // Re-read under a lock, a concurrent accept may have confirmed it since the read above
+            $current = $authorization->skip(fn () => $dbForProject->getDocument('memberships', $membership->getId(), forUpdate: true));
+
+            try {
+                $deleted = $dbForProject->deleteDocument('memberships', $membership->getId());
+            } catch (AuthorizationException $exception) {
+                throw new Exception(Exception::USER_UNAUTHORIZED);
+            }
+
+            // Only the request that removed the row uncounts it, so concurrent deletes count once
+            if ($deleted && $current->getAttribute('confirm')) {
+                try {
+                    $authorization->skip(fn () => $dbForProject->decreaseDocumentAttribute('teams', $team->getId(), 'total', 1, 0));
+                } catch (LimitException) {
+                    // Already 0 after drift; the removal must still go through
+                }
+            }
+
+            if (!$isConfirmedOwner) {
+                return;
+            }
+
+            $owners = $dbForProject->count(
                 collection: 'memberships',
                 queries: [
                     Query::containsAny('roles', ['owner']),
-                    Query::equal('teamInternalId', [$team->getSequence()])
+                    Query::equal('teamInternalId', [$team->getSequence()]),
+                    Query::equal('confirm', [true]),
                 ],
-                max: 2
+                max: 1
             );
 
-            // Is the deletion being requested by the user on their own membership and they are also the owner?
-            $isSelfOwner =
-                in_array('owner', $membership->getAttribute('roles')) &&
-                $membership->getAttribute('userInternalId') === $user->getSequence();
-
-            if ($ownersCount === 1 && $isSelfOwner) {
-                /**
-                 * Prevent removal if the user is the only owner, this is because -
-                 *
-                 * 1. Other roles [if exists] can neither add a new owner nor delete the organization.
-                 * 2. If the only owner is removed, while there were no other members, the organization isn't marked for deletion and stays in a limbo.
-                 */
+            if ($owners === 0) {
+                // Other roles can neither add an owner nor delete the organization, so it would be left unmanageable
                 throw new Exception(Exception::MEMBERSHIP_DELETION_PROHIBITED, 'There must be at least one owner in the organization.');
             }
-        }
-
-        try {
-            $dbForProject->deleteDocument('memberships', $membership->getId());
-        } catch (AuthorizationException $exception) {
-            throw new Exception(Exception::USER_UNAUTHORIZED);
-        }
+        });
 
         $dbForProject->purgeCachedDocument('users', $profile->getId());
 
@@ -137,10 +154,6 @@ class Delete extends Action
                     'userInternalId' => $successor->getAttribute('userInternalId'),
                 ]));
             }
-        }
-
-        if ($membership->getAttribute('confirm')) { // Count only confirmed members
-            $authorization->skip(fn () => $dbForProject->decreaseDocumentAttribute('teams', $team->getId(), 'total', 1, 0));
         }
 
         $queueForEvents

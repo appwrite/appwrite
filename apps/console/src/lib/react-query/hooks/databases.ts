@@ -12,7 +12,7 @@ import {
   keepPreviousData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import {
   Query,
   ID,
@@ -72,12 +72,8 @@ import {
   hasTablesDatabaseMigrationCutover,
   parseTablesDatabaseMigrationIdFromError,
 } from '@/lib/databases/tables-database-migration'
-import {
-  isAppwriteHttpStatus,
-  isHttpNotFoundError,
-} from '@/lib/utils/error-formatting'
+import { isHttpNotFoundError } from '@/lib/utils/error-formatting'
 import { translate } from '@/lib/i18n/translate'
-import { readDatabaseSpecification } from '@/lib/databases/database-compute'
 import { waitForDatabaseRealtimeEvent } from '@/lib/realtime/wait-for-database-realtime'
 import { normalizeDedicatedRealtimeEngine } from '@/lib/realtime/dedicated-database-cache'
 import { buildPostgresListSchemasSql } from '@/lib/postgres-sql'
@@ -508,19 +504,21 @@ function readProductDatabaseSpecification(db: Models.Database): string | null {
 }
 
 function readProductDatabaseLifecycleStatus(
-  db: Models.Database,
+  db: Pick<Models.Database, 'error' | 'containerStatus'> & {
+    // Older servers sent the lifecycle state directly.
+    status?: Models.Database['status'] | string
+  },
 ): string | null {
-  const value = db.status as unknown
+  const value = db.status
   if (typeof value === 'string' && value.trim()) return value.trim()
   // SDK types `status` as DatabaseStatus (health object). Treat ready as the
   // lifecycle string the rest of the console expects for badges/cards.
   if (value && typeof value === 'object') {
-    const status = value as Models.DatabaseStatus
-    if (status.ready === true) return 'ready'
+    if (value.ready === true) return 'ready'
     // `health` is a live probe: new compute reads unhealthy until its pods come
     // up. Only `error` or a failed container means the backing has failed.
     if (db.error?.trim() || db.containerStatus === 'failed') return 'failed'
-    if (status.health === 'unhealthy' || status.health === 'degraded') {
+    if (value.health === 'unhealthy' || value.health === 'degraded') {
       return 'provisioning'
     }
   }
@@ -754,10 +752,8 @@ function mergeProjectDatabasesById(
   return [...byId.values()]
 }
 
-function flattenDocumentForTableRow(
-  doc: Record<string, unknown>,
-): Record<string, unknown> {
-  const base: Record<string, unknown> = {
+function flattenDocumentForTableRow(doc: Models.DefaultDocument) {
+  const base = {
     $id: doc.$id,
     $sequence: doc.$sequence,
     $createdAt: doc.$createdAt,
@@ -772,12 +768,11 @@ function flattenDocumentForTableRow(
 }
 
 export function mapCollectionAttributesToColumnLike(
-  attributes: unknown[] | undefined,
-): unknown[] {
+  attributes: Models.Collection['attributes'] | undefined,
+) {
   if (!Array.isArray(attributes)) return []
   return attributes
-    .map((raw) => {
-      const a = raw as Record<string, unknown>
+    .map((a) => {
       const key = getCollectionAttributeKey(a)
       if (!key) return null
       const type = String(a.type ?? 'string')
@@ -785,23 +780,19 @@ export function mapCollectionAttributesToColumnLike(
         ...a,
         key,
         type,
-        status: (a.status as string) || 'available',
+        status: a.status || 'available',
       }
     })
     .filter((col) => col !== null)
 }
 
-function normalizeIndexesForTableUi<T extends Record<string, unknown>>(
-  indexes: T[] | undefined,
-): T[] {
-  if (!indexes?.length) return []
-  return indexes.map((idx) => {
-    const cols = idx.columns ?? idx.attributes
-    return {
-      ...idx,
-      columns: Array.isArray(cols) ? cols : [],
-    } as T
-  })
+function normalizeIndexesForTableUi(
+  indexes: Models.Index[] | undefined,
+): Models.ColumnIndex[] {
+  return (indexes ?? []).map((index) => ({
+    ...index,
+    columns: index.attributes ?? [],
+  }))
 }
 
 // ============================================================================
@@ -834,7 +825,16 @@ export async function fetchProjectDatabases(
   const searchArg = search?.trim() || undefined
   const mergeQueries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(MERGED_DATABASE_LIST_LIMIT),
   ]
@@ -913,7 +913,16 @@ export async function fetchProjectProductDatabases(
   const searchArg = search?.trim() || undefined
   const queries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(limit),
     Query.offset(page * limit),
@@ -1084,15 +1093,7 @@ export async function fetchProjectDatabase(
       return null
     }
 
-    return buildProjectDatabaseDetail(db) as Database & {
-      enabled: boolean
-      createdAt: string
-      updatedAt: string
-      hasBackupPolicy: boolean
-      backupPolicy: Record<string, unknown> | null
-      backupPolicyCount: number
-      databaseType: DatabaseType
-    }
+    return buildProjectDatabaseDetail(db)
   } catch {
     return null
   }
@@ -1593,12 +1594,6 @@ export async function updateProjectDatabase(
   return await projectSdk.tablesDB.update(payload)
 }
 
-/**
- * Migrate a serverless TablesDB database onto a dedicated specification.
- * Only valid while the database is still serverless (`database_not_serverless`
- * if already dedicated). Dedicated tier changes use
- * `updateTablesDatabaseSpecification` instead.
- */
 export async function deleteTablesDatabaseMigration(
   projectId: string,
   databaseId: string,
@@ -1646,6 +1641,12 @@ async function startTablesDatabaseProductMigration(
   })
 }
 
+/**
+ * Migrate a serverless TablesDB database onto a dedicated specification.
+ * Only valid while the database is still serverless (`database_not_serverless`
+ * if already dedicated). Dedicated tier changes use
+ * `updateProductDatabaseSpecification` instead.
+ */
 export async function createTablesDatabaseMigration(
   projectId: string,
   databaseId: string,
@@ -1662,77 +1663,39 @@ export async function createTablesDatabaseMigration(
 
   await clearAbortableTablesDatabaseMigrations(projectId, databaseId)
 
-  const runProductMigration = async () => {
-    try {
-      return await startTablesDatabaseProductMigration(
-        projectSdk,
-        databaseId,
-        trimmed,
-      )
-    } catch (tablesMigrationError) {
-      const message =
-        tablesMigrationError instanceof Error
-          ? tablesMigrationError.message
-          : String(tablesMigrationError ?? '')
-      const alreadyExists =
-        message.toLowerCase().includes('migration record already exists') ||
-        message.toLowerCase().includes('already exists for this database')
-      if (alreadyExists) {
-        const migrationId =
-          parseTablesDatabaseMigrationIdFromError(tablesMigrationError)
-        if (migrationId) {
-          await deleteTablesDatabaseMigration(
-            projectId,
-            databaseId,
-            migrationId,
-          )
-        } else {
-          await clearAbortableTablesDatabaseMigrations(projectId, databaseId)
-        }
-        return startTablesDatabaseProductMigration(
-          projectSdk,
-          databaseId,
-          trimmed,
-        )
-      }
-      throw tablesMigrationError
-    }
-  }
-
   try {
-    return await runProductMigration()
-  } catch (tablesMigrationError) {
-    const routeMissing =
-      isAppwriteHttpStatus(tablesMigrationError, 404) ||
-      isHttpNotFoundError(tablesMigrationError)
-    if (!routeMissing) {
-      throw tablesMigrationError
-    }
-  }
+    return await startTablesDatabaseProductMigration(
+      projectSdk,
+      databaseId,
+      trimmed,
+    )
+  } catch (error) {
+    const message = (
+      error instanceof Error ? error.message : String(error ?? '')
+    ).toLowerCase()
+    const alreadyExists =
+      message.includes('migration record already exists') ||
+      message.includes('already exists for this database')
+    if (!alreadyExists) throw error
 
-  // Cloud may expose shared→dedicated for TablesDB-backed compute on the MySQL
-  // engine migration route before (or instead of) tablesDB /migrations.
-  return projectSdk.mysql.createMigration({
-    databaseId,
-    targetType: 'dedicated',
-    specification: trimmed,
-  })
+    const migrationId = parseTablesDatabaseMigrationIdFromError(error)
+    if (migrationId) {
+      await deleteTablesDatabaseMigration(projectId, databaseId, migrationId)
+    } else {
+      await clearAbortableTablesDatabaseMigrations(projectId, databaseId)
+    }
+    return startTablesDatabaseProductMigration(projectSdk, databaseId, trimmed)
+  }
 }
 
-/** True when TablesDB already runs on dedicated MySQL compute (not shared/serverless). */
+/** True when TablesDB itself reports a dedicated specification (not shared/serverless). */
 async function isTablesDatabaseOnDedicatedCompute(
   projectId: string,
   databaseId: string,
 ): Promise<boolean> {
-  const engineDb = await fetchDedicatedDatabaseById(projectId, databaseId, {
-    type: 'engine',
-    engine: 'mysql',
-  })
-  if (!engineDb?.$id) return false
-  const spec = readDatabaseSpecification(engineDb.specification)
-  if (!spec || isServerlessDatabaseSpecId(spec)) return false
-  const status = coerceTrimmedString(engineDb.status).toLowerCase()
-  return status !== 'deleted' && status !== 'failed'
+  const database = await sdk.forProject(projectId).tablesDB.get({ databaseId })
+  const specification = readProductDatabaseSpecification(database)
+  return !!specification && !isServerlessDatabaseSpecId(specification)
 }
 
 export function tablesDatabaseMigrationsQueryKey(
@@ -1853,7 +1816,6 @@ export async function updateProductDatabaseSpecification(
   databaseId: string,
   dbKind: DatabaseRouteKind,
   specification: string,
-  currentSpecification?: string | null,
   name?: string,
 ) {
   if (!projectId || !databaseId) {
@@ -1870,7 +1832,19 @@ export async function updateProductDatabaseSpecification(
       databaseId,
     )
     if (!onDedicated) {
-      return createTablesDatabaseMigration(projectId, databaseId, trimmed)
+      try {
+        return await createTablesDatabaseMigration(
+          projectId,
+          databaseId,
+          trimmed,
+        )
+      } catch (error) {
+        // The read can miss the dedicated backing (no specification on the
+        // response); the server knows, so resize instead of migrating.
+        if ((error as { type?: string })?.type !== 'database_not_serverless') {
+          throw error
+        }
+      }
     }
   }
 
@@ -2022,19 +1996,13 @@ export async function fetchDatabaseSpecifications(
     !isDatabaseSpecificationsSupported() ||
     !isDatabaseSpecificationsSourceSupported(source)
   ) {
-    return { specifications: [], total: 0, pricing: null }
+    return { specifications: [], total: 0 }
   }
 
-  const response = await dedicatedDatabaseService(
+  return dedicatedDatabaseService(
     sdk.forProject(projectId),
     source,
   ).listSpecifications()
-
-  return {
-    specifications: response.specifications ?? [],
-    total: response.total ?? response.specifications?.length ?? 0,
-    pricing: response.pricing ?? null,
-  }
 }
 
 /**
@@ -2043,7 +2011,7 @@ export async function fetchDatabaseSpecifications(
  */
 export async function fetchMergedDatabaseSpecifications(projectId: string) {
   if (!projectId || !isDatabaseSpecificationsSupported()) {
-    return { specifications: [], total: 0, pricing: null }
+    return { specifications: [], total: 0 }
   }
 
   const sources = enabledDatabaseSpecificationsSources()
@@ -2052,13 +2020,9 @@ export async function fetchMergedDatabaseSpecifications(projectId: string) {
   )
 
   const byId = new Map<string, Models.DedicatedDatabaseSpecification>()
-  let pricing: Models.DedicatedDatabaseSpecificationPricing | null = null
 
   for (const result of settled) {
     if (result.status !== 'fulfilled') continue
-    if (!pricing && result.value.pricing) {
-      pricing = result.value.pricing
-    }
     for (const spec of result.value.specifications) {
       const key = spec.slug?.trim()
       if (!key || byId.has(key)) continue
@@ -2070,7 +2034,6 @@ export async function fetchMergedDatabaseSpecifications(projectId: string) {
   return {
     specifications,
     total: specifications.length,
-    pricing,
   }
 }
 
@@ -2773,24 +2736,22 @@ async function enrichCollectionsForVisualizer(
           queries: [Query.limit(VISUALIZER_DOCUMENT_SAMPLE_SIZE)],
           total: false,
         })
-        sampleRows = (
-          (docsResponse.documents ?? []) as Record<string, unknown>[]
-        ).map((doc) => flattenDocumentForTableRow(doc))
+        sampleRows = (docsResponse.documents ?? []).map(
+          flattenDocumentForTableRow,
+        )
       } catch {
         sampleRows = []
       }
 
       const columns = buildCollectionIndexableAttributes(
-        collection.attributes as unknown[] | undefined,
+        collection.attributes,
         sampleRows,
       )
 
       return {
         ...collection,
         columns,
-        indexes: normalizeIndexesForTableUi(
-          collection.indexes as Array<Record<string, unknown>> | undefined,
-        ),
+        indexes: normalizeIndexesForTableUi(collection.indexes),
       }
     },
   )
@@ -3023,7 +2984,7 @@ export async function fetchProjectTableRows(
       queries,
       total: true,
     })
-    const docs = (response.documents ?? []) as Record<string, unknown>[]
+    const docs = response.documents ?? []
     return {
       rows: docs.map((d) => flattenDocumentForTableRow(d)),
       total: response.total ?? 0,
@@ -3038,7 +2999,7 @@ export async function fetchProjectTableRows(
   })
 
   return {
-    rows: response.rows || response.documents || [],
+    rows: response.rows ?? [],
     total: response.total || 0,
   }
 }
@@ -3074,7 +3035,7 @@ export async function fetchProjectTableRow(
         documentId: rowId,
         ...(queries ? { queries } : {}),
       })
-      return flattenDocumentForTableRow(doc as Record<string, unknown>)
+      return flattenDocumentForTableRow(doc)
     }
     if (kind === DatabaseType.Vectorsdb) {
       const doc = await projectSdk.vectorsDB.getDocument({
@@ -3083,7 +3044,7 @@ export async function fetchProjectTableRow(
         documentId: rowId,
         ...(queries ? { queries } : {}),
       })
-      return flattenDocumentForTableRow(doc as Record<string, unknown>)
+      return flattenDocumentForTableRow(doc)
     }
     return await projectSdk.tablesDB.getRow({
       databaseId,
@@ -3218,9 +3179,7 @@ export async function fetchProjectTableIndexes(
         total: true,
       })
       return {
-        indexes: normalizeIndexesForTableUi(
-          response.indexes as Record<string, unknown>[] | undefined,
-        ),
+        indexes: normalizeIndexesForTableUi(response.indexes),
         total: response.total ?? 0,
       }
     } catch {
@@ -3237,9 +3196,7 @@ export async function fetchProjectTableIndexes(
         total: true,
       })
       return {
-        indexes: normalizeIndexesForTableUi(
-          response.indexes as Record<string, unknown>[] | undefined,
-        ),
+        indexes: normalizeIndexesForTableUi(response.indexes),
         total: response.total ?? 0,
       }
     } catch {
@@ -3300,42 +3257,35 @@ export async function getProjectTable(
   const projectSdk = sdk.forProject(projectId)
   const kind = resolveProjectDatabaseType(dbKind)
 
-  let response: Record<string, unknown> | null = null
-
+  let response: Models.Table | Models.Collection | Models.VectorsdbCollection
   if (kind === DatabaseType.Documentsdb) {
-    response = (await projectSdk.documentsDB.getCollection({
+    response = await projectSdk.documentsDB.getCollection({
       databaseId,
       collectionId: tableId,
-    })) as unknown as Record<string, unknown>
+    })
   } else if (kind === DatabaseType.Vectorsdb) {
-    response = (await projectSdk.vectorsDB.getCollection({
+    response = await projectSdk.vectorsDB.getCollection({
       databaseId,
       collectionId: tableId,
-    })) as unknown as Record<string, unknown>
+    })
   } else {
-    response = (await projectSdk.tablesDB.getTable({
-      databaseId,
-      tableId,
-    })) as unknown as Record<string, unknown>
+    response = await projectSdk.tablesDB.getTable({ databaseId, tableId })
   }
 
-  const rowSecurity =
-    response.rowSecurity === true || response.documentSecurity === true
-
   return {
-    $id: response.$id as string,
-    name: (response.name as string) || 'Unnamed Table',
-    databaseId: databaseId,
+    $id: response.$id,
+    name: response.name || 'Unnamed Table',
+    databaseId,
     enabled: response.enabled !== false,
-    rowSecurity,
-    $permissions: (response.$permissions as string[]) || [],
-    $createdAt: (response.$createdAt as string) || new Date().toISOString(),
+    rowSecurity:
+      'rowSecurity' in response
+        ? response.rowSecurity
+        : response.documentSecurity,
+    $permissions: response.$permissions ?? [],
+    $createdAt: response.$createdAt || new Date().toISOString(),
     $updatedAt:
-      (response.$updatedAt as string) ||
-      (response.$createdAt as string) ||
-      new Date().toISOString(),
-    dimension:
-      typeof response.dimension === 'number' ? response.dimension : undefined,
+      response.$updatedAt || response.$createdAt || new Date().toISOString(),
+    dimension: 'dimension' in response ? response.dimension : undefined,
   }
 }
 
@@ -3472,7 +3422,7 @@ export async function createTextEmbeddings(
   }
 
   const projectSdk = sdk.forProject(projectId)
-  return await projectSdk.vectorsDB.createTextEmbeddings({
+  return await projectSdk.embeddings.createTextEmbeddings({
     texts,
     ...(model ? { model } : {}),
   })
@@ -3502,7 +3452,6 @@ export async function createProjectTableRow(
 
   const projectSdk = sdk.forProject(projectId)
   const kind = resolveProjectDatabaseType(dbKind)
-  const { ID } = await import('@appwrite.io/console')
   const id = rowId || (data.$id as string) || ID.unique()
 
   let payload = { ...data } as Record<string, unknown>
@@ -3522,10 +3471,10 @@ export async function createProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: id,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions && permissions.length > 0 ? { permissions } : {}),
     })
-    return flattenDocumentForTableRow(created as Record<string, unknown>)
+    return flattenDocumentForTableRow(created)
   }
 
   if (kind === DatabaseType.Vectorsdb) {
@@ -3533,17 +3482,17 @@ export async function createProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: id,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions && permissions.length > 0 ? { permissions } : {}),
     })
-    return flattenDocumentForTableRow(created as Record<string, unknown>)
+    return flattenDocumentForTableRow(created)
   }
 
   return await projectSdk.tablesDB.createRow({
     databaseId,
     tableId,
     rowId: id,
-    data: payload as Record<string, any>,
+    data: payload,
     ...(permissions && permissions.length > 0 ? { permissions } : {}),
   })
 }
@@ -3581,10 +3530,10 @@ export async function updateProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: rowId,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions !== undefined ? { permissions } : {}),
     })
-    return flattenDocumentForTableRow(updated as Record<string, unknown>)
+    return flattenDocumentForTableRow(updated)
   }
 
   if (kind === DatabaseType.Vectorsdb) {
@@ -3592,17 +3541,17 @@ export async function updateProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: rowId,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions !== undefined ? { permissions } : {}),
     })
-    return flattenDocumentForTableRow(updated as Record<string, unknown>)
+    return flattenDocumentForTableRow(updated)
   }
 
   return await projectSdk.tablesDB.updateRow({
     databaseId,
     tableId,
     rowId,
-    data: payload as Record<string, any>,
+    data: payload,
     ...(permissions !== undefined ? { permissions } : {}),
   })
 }
@@ -3641,7 +3590,6 @@ export async function createProjectTableRows(
   // Bulk insert is only supported for TablesDB; Documents/Vectors always insert one-by-one below.
   if (!hasRelationshipColumns && kind === DatabaseType.Tablesdb) {
     try {
-      const { ID } = await import('@appwrite.io/console')
       const rowsToInsert = rows.map((row) => {
         const rowRec = row as Record<string, unknown>
         const rowData = { ...rowRec }
@@ -5200,20 +5148,20 @@ export function useProjectTables(
   const tables = useMemo(() => {
     if (!tablesData?.tables) return []
 
-    return tablesData.tables.map((table: unknown) => {
-      const t = table as Record<string, unknown>
-      const attrs = t.attributes as unknown[] | undefined
-      const idxs = t.indexes as unknown[] | undefined
-      return {
-        $id: t.$id as string,
-        name: (t.name as string) || 'Unnamed Table',
+    return tablesData.tables.map(
+      (table): Collection => ({
+        $id: table.$id,
+        name: table.name || 'Unnamed Table',
         databaseId: databaseId || '',
-        rows: (t.total as number) || 0,
-        columns: attrs?.length || 0,
-        indexes: idxs?.length || 0,
-        enabled: t.enabled !== false,
-      }
-    }) as Collection[]
+        rows:
+          'total' in table && typeof table.total === 'number' ? table.total : 0,
+        dimension: 'dimension' in table ? table.dimension : undefined,
+        columns:
+          ('columns' in table ? table.columns : table.attributes)?.length ?? 0,
+        indexes: table.indexes?.length ?? 0,
+        enabled: table.enabled !== false,
+      }),
+    )
   }, [tablesData, databaseId])
 
   const totalPages = useMemo(() => {

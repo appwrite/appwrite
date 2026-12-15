@@ -1,12 +1,6 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { pageTitle } from '@/lib/utils/page-title'
 import { isCloudProfile } from '@/lib/console-profiles'
-import {
-  postgresDatabaseQueryOptions,
-  projectQueryOptions,
-  isPostgresEngine,
-} from '@/lib/react-query/hooks'
-import { ensureConsoleSqlApiStatements } from '@/lib/databases/sql-api-statements'
 import { throwRedirectIfDedicatedDatabaseProvisioning } from '@/lib/databases/dedicated-database-provisioning-access'
 import { postgresNav } from '@/lib/postgres-database-routes'
 import { DatabaseTypeUnavailable } from '@/components/pages/projects/$projectId/databases/_components/DatabaseTypeUnavailable'
@@ -26,6 +20,14 @@ export const Route = createFileRoute(
     if (!isCloudProfile()) {
       return
     }
+
+    const [
+      { projectQueryOptions },
+      { postgresDatabaseQueryOptions, isPostgresEngine },
+    ] = await Promise.all([
+      import('@/lib/react-query/hooks/projects'),
+      import('@/lib/react-query/hooks/postgres-databases'),
+    ])
 
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
     const database = await queryClient.ensureQueryData(
@@ -53,24 +55,6 @@ export const Route = createFileRoute(
       location.pathname,
       postgresNav({ projectId, databaseId }).sql(),
     )
-
-    try {
-      const { database: updated, updated: didUpdate } =
-        await ensureConsoleSqlApiStatements(
-          projectId,
-          databaseId,
-          'postgresql',
-          database,
-        )
-      if (didUpdate && updated) {
-        queryClient.setQueryData(
-          postgresDatabaseQueryOptions(projectId, databaseId).queryKey,
-          updated,
-        )
-      }
-    } catch {
-      /* First DDL statement retries if the allow-list PATCH fails here */
-    }
   },
   component: PostgresDatabaseLayout,
 })

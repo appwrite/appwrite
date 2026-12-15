@@ -1,0 +1,9 @@
+# Build context for apps/worker-screenshots/Dockerfile: only the root Cargo
+# manifest (inherited by crates/*), the workspace crates, and this app.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+!apps/worker-screenshots
+**/target

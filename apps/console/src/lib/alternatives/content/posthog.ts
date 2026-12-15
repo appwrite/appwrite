@@ -25,8 +25,8 @@ export const posthogAlternativeContent: AlternativeContent = {
           competitor: { value: 'Persistent', note: 'Built for identifying users' },
         },
         {
-          label: 'Do Not Track and GPC',
-          appwrite: { value: true, note: 'Honored by default' },
+          label: 'Do Not Track',
+          appwrite: { value: true, note: 'Honored by default in the Web SDK' },
           competitor: { value: 'partial', note: 'Do Not Track is an SDK option' },
         },
         {
@@ -150,7 +150,7 @@ export const posthogAlternativeContent: AlternativeContent = {
     {
       question: 'Can I track events from my server with Appwrite?',
       answer:
-        'Yes. Send events over REST or with any Appwrite server SDK, from your backend or an Appwrite Function. With an API key you can attach a user ID, and client code only ever uses a public snippet ID.',
+        'Yes. Send events over REST or with any Appwrite server SDK, from your backend or an Appwrite Function. With an API key you can attach a user ID, and client code only ever uses a public property ID.',
       links: [{ label: 'Server-side tracking', href: '/docs/products/analytics/server-side' }],
     },
     {

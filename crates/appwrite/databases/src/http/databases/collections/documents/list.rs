@@ -1,0 +1,966 @@
+//! `GET /v1/databases/:databaseId/collections/:collectionId/documents`:
+//! `Modules/Databases/Http/Databases/Collections/Documents/XList.php`, which TablesDB's
+//! `listRows` extends ([`list`]).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use futures_util::TryFutureExt;
+use serde_json::Value as Json;
+use utopia_database::adapter::{ExtraConnection, Spare};
+use utopia_database::database::Hook;
+use utopia_database::query::ParsedQuery;
+use utopia_database::{Document, Kind as Failure, PermissionType, Query};
+use utopia_http::Response;
+use utopia_query::{CursorDirection, Method};
+use utopia_validators::object::{Nullable, Range};
+
+use appwrite_core::database::LIMIT_COUNT;
+use appwrite_core::database::cursor::{cursor_id, set_cursor};
+use appwrite_core::platform::{Context, ListedQuery, Route};
+use appwrite_core::telemetry::ListTimeoutStage as Stage;
+use appwrite_core::unported::{Reason as _, refuse};
+use appwrite_core::{Error, ErrorType, Result};
+
+use super::get::queries;
+use crate::api::{self, METRIC_READS, Parents};
+use crate::list_cache::{self, ListCache};
+use crate::metadata::{Graph, Metadata};
+use crate::model::{self, Kind};
+use crate::transaction::{self, Staged};
+use crate::unported::{TimingOut, Unported};
+use crate::{Api, DOCUMENTS_READ};
+
+pub const ROUTE: Route = route!(
+    GET "/v1/databases/:databaseId/collections/:collectionId/documents",
+    namespace: "databases",
+    name: "listDocuments",
+    sdk: "listDocuments",
+    scopes: DOCUMENTS_READ,
+    usage: "database/{request.databaseId}/collection/{request.collectionId}/documents",
+    action: action
+);
+
+// Tag only the error selected for the response. The outer layer owns the counter.
+fn tagged(context: &mut Context, api: Api, stage: Stage, error: Error) -> Error {
+    if error.kind == ErrorType::DatabaseTimeout && api == Api::Collections && context.state.http.list_timeouts_enabled()
+    {
+        context.extensions.insert(stage);
+    }
+    error
+}
+
+/// The longest `ttl` (`Range(0, 86400)`).
+const TTL_MAX: i64 = 86400;
+
+/// `GET /v1/databases/:databaseId/collections/:collectionId/documents`.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    list(context, Api::Collections).await
+}
+
+/// `Documents\XList::action()`: the documents (rows) of the collection the queries select, and
+/// how many there are up to `APP_LIMIT_COUNT` unless `total` is false.
+pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
+    let db = context.db().map_err(|e| tagged(context, api, Stage::Parent, e))?;
+    let uid = api::uid(&db);
+    let database_id = context.required_str("databaseId", &uid)?;
+    let collection_id = context.required_str(api.group_param(), &uid)?;
+    let queries = queries(context)?;
+    let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
+    let include_total = context.optional_bool("total", true)?;
+    let ttl = context.optional("ttl", Json::from(0), &Range::new(0, TTL_MAX))?;
+    let ttl = Range::value(&ttl).unwrap_or(0);
+
+    let database =
+        api::database(context, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
+    let parents = api::collection(context, api, &db, database, &collection_id)
+        .await
+        .map_err(|e| tagged(context, api, Stage::Parent, e))?;
+
+    let mut queries = Query::parse_queries(&queries, false)?;
+    let Some(databases_db) =
+        context.databases_db(&parents.database).await.map_err(|e| tagged(context, api, Stage::Tenant, e))?
+    else {
+        return Err(refuse(context, Unported::DedicatedDatabase));
+    };
+    // A list within a transaction that stages nothing in the collection reads the stored rows
+    // as a plain list does (`TransactionState::listDocuments()`). One that stages rows there
+    // lays them over the stored ones (`listPlainDocuments()`), served here for the queries
+    // `transaction::listable()` accepts and the operations `transaction::replay_table()`
+    // replays. Its `find()` keeps relationships a plain list skips, and it refuses
+    // aggregations: both stay with PHP, as does any other list over staged rows.
+    let mut staged = None;
+    if let Json::String(transaction_id) = &transaction_id {
+        if parents.has_relationships() {
+            return Err(refuse(context, Unported::Transaction));
+        }
+        if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await? {
+            let logs = transaction::logs(&db, &transaction).await?;
+            if transaction::touches(&logs, &parents.table) {
+                match transaction::replay_table(&logs, &parents.table) {
+                    Some(entries) if entries.is_empty() => {}
+                    Some(entries) if transaction::listable(&queries, &parents.collection) => staged = Some(entries),
+                    _ => return Err(refuse(context, Unported::Transaction)),
+                }
+            }
+        }
+    }
+    if queries.iter().any(|q| q.method().is_join()) {
+        return Err(refuse(context, Unported::Join));
+    }
+    let spare = databases_db.adapter().spare_connections();
+    let in_flight = match spare.filter(|_| appwrite_core::fallback::serves(&context.state, &context.request)) {
+        Some(spare) => match LISTS.admit(&context.project.id, &parents.table, spare) {
+            Ok(in_flight) => Some(in_flight),
+            Err(Refusal::Php(reason)) => return Err(refuse(context, reason)),
+            Err(Refusal::TimingOut(reason)) => {
+                let error = timing_out(context, reason.name());
+                return Err(tagged(context, api, Stage::Refusal, error));
+            }
+            Err(Refusal::Capped) => {
+                let error = timing_out(context, CAPPED);
+                return Err(tagged(context, api, Stage::Refusal, error));
+            }
+        },
+        None => None,
+    };
+    // A list that times out here marks its collection's lists as timing out.
+    let fail = |error: utopia_database::Error| {
+        let error = failed(api, &collection_id, error);
+        if let Some(in_flight) = &in_flight {
+            in_flight.answered(&error);
+        }
+        error
+    };
+    let selects = queries.iter().any(|q| q.method() == Method::Select);
+    let graph = Graph::load(&db, &parents, selects).await.map_err(|error| {
+        let error = Error::from(error);
+        if let Some(in_flight) = &in_flight {
+            in_flight.answered(&error);
+        }
+        tagged(context, api, Stage::Graph, error)
+    })?;
+    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
+    databases_db.add_hook(Hook::decorator(metadata.clone()))?;
+
+    if let Some(id) = cursor_id(&queries)? {
+        let cursor = queries.iter().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore));
+        let direction = match cursor.map(|q| q.method()) {
+            Some(Method::CursorBefore) => CursorDirection::Before,
+            _ => CursorDirection::After,
+        };
+        let not_found = || {
+            let kind = php_std::string::ucfirst(api.resource().as_bytes()).into_owned();
+            let kind = String::from_utf8_lossy(&kind);
+            Error::with_message(
+                ErrorType::GeneralCursorNotFound,
+                format!("{kind} '{id}' for the 'cursor' value not found."),
+            )
+        };
+        // `resolve_cursor()` reads the cursor with authorization skipped and copies its order
+        // values into the cursor: read it as the caller first, so a cursor they cannot read
+        // answers exactly like one that does not exist (`XList.php`).
+        if !api::trusted(context) {
+            let read = databases_db.get_document(&parents.table, &id, Vec::new(), false);
+            let readable = databases_db
+                .skip_relationships(read)
+                .await
+                .map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
+            if readable.is_empty() {
+                return Err(not_found());
+            }
+        }
+        let resolved = databases_db.resolve_cursor(&parents.table, &id, direction, queries.clone()).await;
+        let document = resolved.map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
+        if document.is_empty() {
+            return Err(not_found());
+        }
+        set_cursor(&mut queries, document);
+    }
+
+    let started = Instant::now();
+    let parsed = Query::group_by_type(&queries).map_err(&fail)?;
+    if !transaction_id.is_null() && parsed.is_aggregation() {
+        return Err(refuse(context, Unported::Transaction));
+    }
+    let kind = if parsed.is_aggregation() || parsed.distinct { Kind::Aggregate } else { Kind::Document };
+    // `Operations::counts()`: a row of an aggregation or of a `distinct` read is one operation.
+    let counts = |documents: &[Document]| match kind {
+        Kind::Document => metadata.counts(&parents.table, documents),
+        Kind::Aggregate => vec![1; documents.len()],
+    };
+    let read = || read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
+    let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
+
+    // A list within a transaction is never cached (`XList.php`).
+    let (documents, total, reads) = if let Some(staged) = staged {
+        if let Some(in_flight) = &in_flight {
+            in_flight.reading();
+        }
+        let listed = staged_list(&databases_db, &parents, &queries, &parsed, &staged, include_total);
+        let Some((mut documents, total)) = listed.await.map_err(&fail)? else {
+            return Err(refuse(context, Unported::Transaction));
+        };
+        // `stampTransactionRead()`.
+        for document in &mut documents {
+            document.put("$databaseId", database_id.as_str().into());
+            document.put(api.context_attribute(), collection_id.as_str().into());
+        }
+        let reads = counts(&documents).iter().sum();
+        (documents, total, reads)
+    } else if ttl > 0 && transaction_id.is_null() {
+        let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
+        let roles = db.authorization().roles();
+        let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
+        // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
+        let saves = !context.state.is_shadow();
+
+        // The version is taken before every query below, so this response is read from and
+        // saved under the version it was queried at (`XList.php`).
+        let version = cache.version().await;
+        let version = version.as_deref();
+        let cached = cache.load(&field(list_cache::DOCUMENTS), ttl, version).await;
+        let cached = cached.and_then(list_cache::cached_documents);
+        let hit = cached.is_some();
+        let (documents, reads) = match cached {
+            Some(documents) => {
+                let operations = cache.load(&field(list_cache::OPERATIONS), ttl, version).await;
+                let reads = match list_cache::cached_operations(operations, documents.len()) {
+                    Some(counts) => counts.iter().sum(),
+                    None => documents.len() as i64,
+                };
+                (documents, reads)
+            }
+            None => {
+                if let Some(in_flight) = &in_flight {
+                    in_flight.reading();
+                }
+                let documents = read().await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
+                let counts = counts(&documents);
+                if saves && !documents.is_empty() {
+                    let fields = vec![
+                        (field(list_cache::DOCUMENTS), list_cache::documents_value(&documents)),
+                        (field(list_cache::OPERATIONS), list_cache::operations_value(&counts)),
+                    ];
+                    cache.save(fields, version).await;
+                }
+                (documents, counts.iter().sum())
+            }
+        };
+
+        let total = if include_total {
+            let total_field = field(list_cache::TOTAL);
+            match list_cache::cached_total(cache.load(&total_field, ttl, version).await) {
+                Some(total) => total,
+                None => {
+                    let total = count().await.map_err(|e| tagged(context, api, Stage::Count, fail(e)))?;
+                    if saves {
+                        cache.save(vec![(total_field, list_cache::total_value(total))], version).await;
+                    }
+                    total
+                }
+            }
+        } else {
+            0
+        };
+        context.response_headers.push((list_cache::HEADER, if hit { "hit" } else { "miss" }.to_owned()));
+        (documents, total, reads)
+    } else {
+        let extra = (include_total && !context.state.is_shadow()).then(|| extra(&databases_db)).flatten();
+        let total = include_total.then(count);
+        if let Some(in_flight) = &in_flight {
+            in_flight.reading();
+        }
+        let page = read().map_err(|e| (Stage::Page, e));
+        let total = total.map(|future| future.map_err(|e| (Stage::Count, e)));
+        let (documents, total) = page_and_total(page, total, extra.is_some())
+            .await
+            .map_err(|(stage, e)| tagged(context, api, stage, fail(e)))?;
+        drop(extra);
+        let reads = counts(&documents).iter().sum();
+        (documents, total, reads)
+    };
+    let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
+
+    let database_sequence = parents.database_sequence();
+    context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
+
+    let response = model::list(context, api, total, documents, kind);
+    let listed =
+        ListedQuery { duration_ms, database: &parents.database, collection: &parents.collection, queries: &queries };
+    context.state.hooks.after_query(context, &listed);
+    Ok(response)
+}
+
+/// `find()`, or `aggregate()` for an aggregation; relationships are loaded only for a select.
+async fn read(
+    db: &utopia_database::Database,
+    parents: &Parents,
+    queries: &[Query],
+    aggregation: bool,
+    selects: bool,
+) -> utopia_database::Result<Vec<Document>> {
+    if aggregation {
+        let rows = db.aggregate(&parents.table, queries.to_vec()).await?;
+        return rows.into_iter().map(Document::new).collect();
+    }
+    let find = db.find(&parents.table, queries.to_vec(), PermissionType::Read);
+    if selects { find.await } else { db.skip_relationships(find).await }
+}
+
+/// `TransactionState::listPlainDocuments()` and `countDocuments()` over `staged`, the rows the
+/// transaction stages in the collection ([`transaction::replay_table()`]), for the queries
+/// [`transaction::listable()`] accepts: the page and its total (`0` without `total`). The
+/// filters pick the staged rows and the database the stored ones, read past the staged rows
+/// (`limit` raised by their number, so dropping every one still leaves the page full); the
+/// order, offset and limit apply to the merged set. `None` where the staged rows hold values
+/// Rust does not match or order as PHP does.
+async fn staged_list(
+    db: &utopia_database::Database,
+    parents: &Parents,
+    queries: &[Query],
+    parsed: &ParsedQuery,
+    staged: &[(String, Staged)],
+    include_total: bool,
+) -> utopia_database::Result<Option<(Vec<Document>, i64)>> {
+    // `resolveStaged()`: the staged rows stored and readable by the caller, then those of them
+    // the filters match, in batches of as many IDs as a query takes.
+    let ids: Vec<String> = staged.iter().map(|(id, _)| id.clone()).collect();
+    let chunk = db.max_query_values().max(1) as usize;
+    let mut stored = Vec::new();
+    for batch in ids.chunks(chunk) {
+        let read = vec![Query::equal("$id", batch.to_vec()), Query::limit(batch.len() as i64)];
+        stored.extend(db.find(&parents.table, read, PermissionType::Read).await?);
+    }
+    let mut stored_matches = HashSet::new();
+    let stored_ids: Vec<String> = stored.iter().map(|row| row.id().to_owned()).collect();
+    for batch in stored_ids.chunks(chunk) {
+        let mut filtered = parsed.filters.clone();
+        filtered.push(Query::equal("$id", batch.to_vec()));
+        filtered.push(Query::limit(batch.len() as i64));
+        for row in db.find(&parents.table, filtered, PermissionType::Read).await? {
+            stored_matches.insert(row.id().to_owned());
+        }
+    }
+    let stored: HashMap<String, Document> = stored.into_iter().map(|row| (row.id().to_owned(), row)).collect();
+    let Some(resolved) = transaction::resolve(staged, &stored, &stored_matches, &parsed.filters) else {
+        return Ok(None);
+    };
+
+    let limit = parsed.limit.unwrap_or(transaction::DEFAULT_LIMIT);
+    let offset = parsed.offset.unwrap_or(0);
+    if offset.saturating_add(limit) > LIMIT_COUNT {
+        return Err(utopia_database::Error::query(format!(
+            "Offset and limit together cannot exceed {LIMIT_COUNT} when reading a transaction's uncommitted changes. Use cursor pagination instead."
+        )));
+    }
+    let mut window: Vec<Query> = queries
+        .iter()
+        .filter(|q| !matches!(q.method(), Method::Limit | Method::Offset | Method::CursorAfter | Method::CursorBefore))
+        .cloned()
+        .collect();
+    window.push(Query::limit(offset + limit + staged.len() as i64));
+
+    let orders = transaction::orders(&parsed.order_attributes, &parsed.order_types);
+    let staged_ids: HashSet<&str> = staged.iter().map(|(id, _)| id.as_str()).collect();
+    let mut rows = Vec::new();
+    for row in db.find(&parents.table, window, PermissionType::Read).await? {
+        if !staged_ids.contains(row.id()) {
+            let key = transaction::sort_key(&row, &orders, None);
+            rows.push((row, key));
+        }
+    }
+    let matching = resolved.iter().filter(|row| row.matches).count() as i64;
+    for row in resolved.into_iter().filter(|row| row.matches) {
+        let key = transaction::sort_key(&row.document, &orders, row.pending);
+        rows.push((row.document, key));
+    }
+    let keys: Vec<&[transaction::Key]> = rows.iter().map(|(_, key)| key.as_slice()).collect();
+    if !transaction::sortable(&keys, orders.len()) {
+        return Ok(None);
+    }
+    // `usort()` is stable, as is `sort_by()`.
+    rows.sort_by(|(_, a), (_, b)| transaction::compare_keys(a, b, &orders));
+    let page = rows.into_iter().skip(offset.max(0) as usize).take(limit.max(0) as usize).map(|(row, _)| row).collect();
+
+    // `countDocuments()`: the stored count, less the staged rows it counted, plus those that match.
+    let total = if include_total {
+        let counted = db.count(&parents.table, queries.to_vec(), Some(LIMIT_COUNT)).await?;
+        (counted - stored_matches.len() as i64 + matching).max(0)
+    } else {
+        0
+    };
+    Ok(Some((page, total)))
+}
+
+/// Leave to read the page and its total on a connection each, when `db` can lend both without
+/// waiting, is less than half busy, and fewer than [`most`] lists of its pool already do: a
+/// pool outside a transaction. A busier pool (or the database behind it) has no room for a
+/// second statement per list, which would only lengthen the queue. A shadow is never asked:
+/// its pool is short already.
+fn extra(db: &utopia_database::Database) -> Option<ExtraConnection> {
+    let adapter = db.adapter();
+    adapter.spare_connections().filter(|spare| room(*spare))?;
+    adapter.extra_connection(most)
+}
+
+/// How many lists of a pool of `size` read their page and total at once: lists arriving
+/// together each see the pool idle, and this bounds the connections they add.
+fn most(size: usize) -> usize {
+    (size / 4).max(1)
+}
+
+/// [`extra`]'s half-busy rule for a pool with `spare` connections free.
+fn room(spare: Spare) -> bool {
+    spare.free >= 2 && spare.free * 2 > spare.size
+}
+
+/// How many lists one project of a pool of `size` has in flight at most, past [`most`] only
+/// while the pool is [`calm`]: half the pool.
+fn share(size: usize) -> usize {
+    (size / 2).max(most(size))
+}
+
+/// The connections a list holds at most: its page and its total.
+const PER_LIST: usize = 2;
+
+/// The connections a pool keeps free for other callers while a project lists past [`most`].
+const RESERVE: usize = 2;
+
+/// Whether a pool with `spare` connections lends a project one more list past [`most`]: no
+/// caller waits, and once this list and the project's `pending` ones (admitted, not reading
+/// yet: those of a burst) take [`PER_LIST`] connections each, [`RESERVE`] are still free. The
+/// project's lists already reading hold theirs, which `spare` no longer counts as free.
+fn calm(spare: Spare, pending: usize) -> bool {
+    spare.waiting == 0 && spare.free >= (pending + 1) * PER_LIST + RESERVE
+}
+
+/// How long the longest waiter for a connection of a pool has waited, with a quarter of the
+/// pool's size waiting ([`most`]), before its new lists are left to PHP.
+const SHED_WAIT: Duration = Duration::from_millis(500);
+
+/// How long a collection's lists count as timing out after one of them timed out here
+/// ([`Lists::admit`]). Longer than a statement may run (15 s), so a collection whose lists keep
+/// timing out stays marked while they do, and it ends a minute after they stop.
+const TIMING_OUT: Duration = Duration::from_secs(60);
+
+/// How many lists of a project's collection run here at once while its lists time out
+/// ([`Lists::admit`]): each holds up to [`PER_LIST`] connections on a statement that may run to
+/// the statement limit (15 s), so a project whose own scans time out does not keep the database
+/// scanning for its lists past these.
+const TIMING_OUT_LISTS: usize = 2;
+
+/// The reason logged for a list past [`TIMING_OUT_LISTS`] ([`timing_out`]).
+const CAPPED: &str = "tableLists";
+
+/// The lists of each project in flight in this process.
+static LISTS: LazyLock<Lists> = LazyLock::new(Lists::default);
+
+/// A pool and a project of it: the project's ID and the pool's [`Spare::pool`].
+type Key = (String, usize);
+
+/// A collection of a project on a pool: its [`Key`] and the collection's table.
+type Table = (String, usize, String);
+
+/// The lists in flight in a process, by project and the pool they read from
+/// ([`Spare::pool`]), and the collections whose lists timed out lately. Where PHP serves
+/// what the process declines, a list is left to PHP while its pool is under pressure
+/// ([`pressed`]), or while its project already has [`most`] lists in flight here and a caller
+/// waits for the pool or its lists would leave less than [`RESERVE`] free ([`calm`]), or [`share`] of them whatever the pool: a
+/// project's slow lists hold a quarter of a contended pool (half with their totals read at
+/// once), at most half of a calm one plus their totals' quarter, and the rest stays for other
+/// projects and reads by id. A project whose lists arrive together while the pool is calm keeps
+/// them here, and once others wait for the pool its lists past [`most`] go to PHP again.
+///
+/// A list left to PHP because its pool is under pressure ([`pressed`]) while its collection's
+/// lists time out here is answered with the timeout at once instead. PHP reads the same
+/// database, under the same statement limit (15 s, `APP_DATABASE_TIMEOUT_MILLISECONDS_API`): it
+/// would time out too, after holding one of its workers and one of the database's connections
+/// to do so. A list left to PHP only for its project's share ([`Unported::ProjectLists`]) still
+/// goes there, under the cap below: its pool has room, and PHP may well answer it. Its lists of
+/// other collections are still left to PHP.
+///
+/// While a collection's lists time out, its project runs at most [`TIMING_OUT_LISTS`] lists of
+/// it here at once, however calm the pool: the rest are answered with the timeout at once
+/// ([`Refusal::Capped`]), not left to PHP. PHP would run each of them to its statement limit on
+/// the same database (fra1, 2026-12-13 14:15: one project's ~30 lists at once timed out at
+/// 15 s on 2 connections each, and the shard read 3-6x its rows).
+#[derive(Default)]
+struct Lists {
+    held: Mutex<HashMap<Key, Held>>,
+    /// When a list of each collection last timed out.
+    timed_out: Mutex<HashMap<Table, Instant>>,
+}
+
+/// A project's lists in flight on a pool: all of them, those not reading yet, and how many of
+/// each collection (its table).
+#[derive(Default)]
+struct Held {
+    lists: usize,
+    pending: usize,
+    tables: HashMap<String, usize>,
+}
+
+/// Why a list is not read here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// PHP serves it.
+    Php(Unported),
+    /// It would be left to PHP for this reason, under pool pressure, but its collection's lists
+    /// time out.
+    TimingOut(Unported),
+    /// Its collection's lists time out and its project already runs [`TIMING_OUT_LISTS`] of
+    /// them here.
+    Capped,
+}
+
+/// A list counted in its project's [`Lists`] until dropped.
+struct InFlight<'a> {
+    lists: &'a Lists,
+    key: Key,
+    table: String,
+    pending: AtomicBool,
+}
+
+/// Whether a pool with `spare` is under pressure: a quarter of its size waits for a connection
+/// ([`most`]), the longest of them for [`SHED_WAIT`] or more.
+fn pressed(spare: Spare) -> bool {
+    spare.waiting >= most(spare.size) && spare.longest_wait >= SHED_WAIT
+}
+
+impl Lists {
+    /// Leave for a list of `project`'s `table` on a pool with `spare`, or why it is not read
+    /// here. Decided before the list asks for a connection, so it never waits to be refused.
+    fn admit(&self, project: &str, table: &str, spare: Spare) -> std::result::Result<InFlight<'_>, Refusal> {
+        let key = (project.to_owned(), spare.pool);
+        let marked = self.timing_out(&key, table);
+        if pressed(spare) {
+            return Err(if marked { Refusal::TimingOut(Unported::PoolWait) } else { Refusal::Php(Unported::PoolWait) });
+        }
+        let mut lists = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = lists.entry(key.clone()).or_default();
+        if marked && held.tables.get(table).copied().unwrap_or(0) >= TIMING_OUT_LISTS {
+            return Err(Refusal::Capped);
+        }
+        if held.lists >= share(spare.size) || (held.lists >= most(spare.size) && !calm(spare, held.pending)) {
+            return Err(Refusal::Php(Unported::ProjectLists));
+        }
+        held.lists += 1;
+        held.pending += 1;
+        *held.tables.entry(table.to_owned()).or_default() += 1;
+        Ok(InFlight { lists: self, key, table: table.to_owned(), pending: AtomicBool::new(true) })
+    }
+
+    /// Whether a list of `key`'s `table` timed out here in the last [`TIMING_OUT`].
+    fn timing_out(&self, (project, pool): &Key, table: &str) -> bool {
+        let timed_out = self.timed_out.lock().unwrap_or_else(PoisonError::into_inner);
+        timed_out.get(&(project.clone(), *pool, table.to_owned())).is_some_and(|at| at.elapsed() < TIMING_OUT)
+    }
+
+    /// A list of `table` timed out: forgets the tables whose last timeout is past [`TIMING_OUT`].
+    fn time_out(&self, table: Table) {
+        let mut timed_out = self.timed_out.lock().unwrap_or_else(PoisonError::into_inner);
+        timed_out.retain(|_, at| at.elapsed() < TIMING_OUT);
+        timed_out.insert(table, Instant::now());
+    }
+}
+
+impl InFlight<'_> {
+    /// The list starts reading: the connections it takes are no longer free in the pool's
+    /// [`Spare`], so [`calm`] stops counting them for it.
+    fn reading(&self) {
+        if self.pending.swap(false, Ordering::Relaxed) {
+            let mut lists = self.lists.held.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(held) = lists.get_mut(&self.key) {
+                held.pending -= 1;
+            }
+        }
+    }
+
+    /// The list failed with `error`: a timeout marks its collection's lists.
+    fn answered(&self, error: &Error) {
+        if error.kind == ErrorType::DatabaseTimeout {
+            let (project, pool) = &self.key;
+            self.lists.time_out((project.clone(), *pool, self.table.clone()));
+        }
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        let mut lists = self.lists.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = lists.get_mut(&self.key) {
+            held.lists -= 1;
+            if *self.pending.get_mut() {
+                held.pending -= 1;
+            }
+            if let Some(count) = held.tables.get_mut(&self.table) {
+                *count -= 1;
+                if *count == 0 {
+                    held.tables.remove(&self.table);
+                }
+            }
+            if held.lists == 0 {
+                lists.remove(&self.key);
+            }
+        }
+    }
+}
+
+/// The answer to a list refused for `reason` while its collection's lists time out:
+/// `database_timeout`, as PHP would answer it, logged and counted (`unported.requests`, reason
+/// `timingOut`) beside the lists left to PHP.
+fn timing_out(context: &Context, reason: &'static str) -> Error {
+    tracing::info!(
+        reason,
+        project = context.project.id.as_str(),
+        route = context.route.path,
+        "list answered as timed out: its collection's lists time out"
+    );
+    appwrite_core::unported::count(&context.state, TimingOut, context.route.path);
+    Error::new(ErrorType::DatabaseTimeout)
+}
+
+/// The page and its total (`0` without `total`): read at once, on two connections, when
+/// `together`, else the page first. The page's error comes first either way, as PHP reads them,
+/// and answers as soon as the page fails: the count still running is dropped with its statement.
+async fn page_and_total<T, E>(
+    page: impl Future<Output = Result<T, E>>,
+    total: Option<impl Future<Output = Result<i64, E>>>,
+    together: bool,
+) -> Result<(T, i64), E> {
+    match total {
+        None => Ok((page.await?, 0)),
+        Some(total) if together => {
+            let mut page = std::pin::pin!(page);
+            let mut total = std::pin::pin!(total);
+            utopia_async::select! {
+                read = &mut page => Ok((read?, total.await?)),
+                counted = &mut total => {
+                    let read = page.await?;
+                    Ok((read, counted?))
+                }
+            }
+        }
+        Some(total) => {
+            let page = page.await?;
+            Ok((page, total.await?))
+        }
+    }
+}
+
+/// The error a database failure of the list is answered with (`XList.php`'s `catch` blocks).
+fn failed(api: Api, collection_id: &str, error: utopia_database::Error) -> Error {
+    match error.kind() {
+        Failure::NotFound => api.parent_not_found(collection_id),
+        Failure::Order => {
+            let (documents, attribute) = match api {
+                Api::Collections => ("documents", "attribute"),
+                Api::Tables => ("rows", "column"),
+            };
+            Error::with_message(
+                ErrorType::DatabaseQueryOrderNull,
+                format!(
+                    "The order {attribute} '{}' had a null value. Cursor pagination requires all {documents} order {attribute} values are non-null.",
+                    error.attribute().unwrap_or("")
+                ),
+            )
+        }
+        Failure::Limit => Error::new(ErrorType::DatabaseQueryOutOfRange),
+        _ => Error::from(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `XList.php:207-221`.
+    #[test]
+    fn failures_answer_as_php_s_catch_blocks() {
+        let order = || utopia_database::Error::order("null", Some("pages".to_owned()));
+        let error = failed(Api::Tables, "people", order());
+        assert_eq!(error.kind.name(), "database_query_order_null");
+        assert_eq!(
+            error.message,
+            "The order column 'pages' had a null value. Cursor pagination requires all rows order column values are non-null."
+        );
+        let error = failed(Api::Collections, "books", order());
+        assert_eq!(
+            error.message,
+            "The order attribute 'pages' had a null value. Cursor pagination requires all documents order attribute values are non-null."
+        );
+        let missing = utopia_database::Error::new(Failure::NotFound, "Collection not found");
+        let error = failed(Api::Collections, "books", missing);
+        assert_eq!(error.kind.name(), "collection_not_found");
+        assert_eq!(error.message, "Collection with the requested ID 'books' could not be found.");
+        let limit = utopia_database::Error::new(Failure::Limit, "too big");
+        assert_eq!(failed(Api::Tables, "people", limit).kind.name(), "database_query_out_of_range");
+        let timeout = utopia_database::Error::new(Failure::Timeout, "slow");
+        assert_eq!(failed(Api::Tables, "people", timeout).kind.name(), "database_timeout");
+        let query = utopia_database::Error::new(Failure::Query, "Invalid query");
+        assert_eq!(failed(Api::Tables, "people", query).kind.name(), "general_query_invalid");
+    }
+
+    /// A pool of 24 lets 6 lists read at once, 10 lets 2, Cloud's dedicated pools of 4 one.
+    #[test]
+    fn a_pool_lends_a_quarter_of_its_connections_to_lists_reading_at_once() {
+        assert_eq!([24, 10, 4, 2, 1].map(most), [6, 2, 1, 1, 1]);
+    }
+
+    /// Server-ce's pools of 24 read at once while 11 are out at most, Cloud's dedicated pools of
+    /// 4 while one is; a pool of 1, or one over a transaction, never.
+    #[test]
+    fn a_list_reads_at_once_only_on_a_pool_less_than_half_busy() {
+        let spare = |free, size| room(Spare { free, size, waiting: 0, longest_wait: Duration::ZERO, pool: 1 });
+        assert!(spare(24, 24) && spare(13, 24));
+        assert!(!spare(12, 24) && !spare(1, 24));
+        assert!(spare(4, 4) && spare(3, 4) && !spare(2, 4));
+        assert!(spare(2, 2) && !spare(1, 1) && !spare(0, 24));
+    }
+
+    /// A project has a quarter of a contended pool's connections in lists at once, the next
+    /// answered by PHP until one ends; other projects, and its lists on another pool, are not
+    /// held by it.
+    #[test]
+    fn a_project_lists_at_once_on_a_quarter_of_a_contended_pool() {
+        let lists = Lists::default();
+        let pool = Spare { free: 0, size: 24, waiting: 1, longest_wait: Duration::ZERO, pool: 1 };
+        let mut held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        let other = lists.admit("p2", "t1", pool).ok().unwrap();
+        let dedicated = lists.admit("p1", "t1", Spare { pool: 2, ..pool }).ok().unwrap();
+        held.pop();
+        let again = lists.admit("p1", "t1", pool).ok().unwrap();
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        drop((held, again, other, dedicated));
+        assert!(lists.held.lock().unwrap().is_empty());
+        let small = Spare { free: 1, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: 3 };
+        let only = lists.admit("p1", "t1", small).ok().unwrap();
+        assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::Php(Unported::ProjectLists))));
+        drop(only);
+    }
+
+    /// While no caller waits for its pool and its lists not reading yet, this one included,
+    /// would leave two connections free at two each, a project's lists run here up to half the
+    /// pool; once a caller waits, or the next list would eat into the reserve, its lists past a
+    /// quarter go to PHP.
+    #[test]
+    fn a_project_lists_on_half_of_a_calm_pool() {
+        assert_eq!([24, 10, 4, 2, 1].map(share), [12, 5, 2, 1, 1]);
+        let lists = Lists::default();
+        let idle = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let mut held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", idle).ok().unwrap()).collect();
+        held.iter().for_each(InFlight::reading);
+        let lent = Spare { free: 12, ..idle };
+        let busy = Spare { waiting: 1, ..lent };
+        assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::Php(Unported::ProjectLists))));
+        held.extend((0..5).map(|_| lists.admit("p1", "t1", lent).ok().unwrap()));
+        assert!(matches!(lists.admit("p1", "t1", lent), Err(Refusal::Php(Unported::ProjectLists))));
+        held.push(lists.admit("p1", "t1", Spare { free: 14, ..idle }).ok().unwrap());
+        let plenty = Spare { free: 100, ..idle };
+        assert!(matches!(lists.admit("p1", "t1", plenty), Err(Refusal::Php(Unported::ProjectLists))));
+        held.truncate(5);
+        held.push(lists.admit("p1", "t1", busy).ok().unwrap());
+        assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::Php(Unported::ProjectLists))));
+        let small = Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: 3 };
+        let first = lists.admit("p1", "t1", small).ok().unwrap();
+        first.reading();
+        let second = lists.admit("p1", "t1", small).ok().unwrap();
+        assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::Php(Unported::ProjectLists))));
+        drop((held, first, second));
+        assert!(lists.held.lock().unwrap().is_empty());
+    }
+
+    /// A burst admitted before any of it reads counts every list of it at two connections:
+    /// with 2, 3, 7 or 15 free its lists past a quarter go to PHP. Once the quarter reads, its
+    /// connections are no longer free, and one more list runs with four free, the next, counted
+    /// with it, not.
+    #[test]
+    fn a_burst_past_a_quarter_keeps_the_reserve() {
+        for free in [2, 3, 7, 15] {
+            let lists = Lists::default();
+            let pool = Spare { free, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+            let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
+            for _ in 0..6 {
+                assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+            }
+            drop(held);
+            assert!(lists.held.lock().unwrap().is_empty());
+        }
+        let lists = Lists::default();
+        let pool = Spare { free: 16, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let mut held: Vec<_> = (0..7).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
+        held.iter().for_each(InFlight::reading);
+        let left = Spare { free: 3, ..pool };
+        assert!(matches!(lists.admit("p1", "t1", left), Err(Refusal::Php(Unported::ProjectLists))));
+        held.truncate(6);
+        let four = Spare { free: 4, ..pool };
+        held.push(lists.admit("p1", "t1", four).ok().unwrap());
+        assert!(matches!(lists.admit("p1", "t1", four), Err(Refusal::Php(Unported::ProjectLists))));
+        drop(held);
+        assert!(lists.held.lock().unwrap().is_empty());
+    }
+
+    /// A list joins a short or thin wait for the pool, and is left to PHP once a quarter of the
+    /// pool waits and the longest waiter has waited [`SHED_WAIT`].
+    #[test]
+    fn a_list_is_left_to_php_only_under_pool_pressure() {
+        let lists = Lists::default();
+        let waited =
+            |waiting, ms| Spare { free: 0, size: 24, waiting, longest_wait: Duration::from_millis(ms), pool: 1 };
+        assert!(matches!(lists.admit("p1", "t1", waited(6, 500)), Err(Refusal::Php(Unported::PoolWait))));
+        assert!(matches!(lists.admit("p1", "t1", waited(40, 15_000)), Err(Refusal::Php(Unported::PoolWait))));
+        let short = [waited(0, 0), waited(1, 5_000), waited(5, 2_000), waited(40, 499)]
+            .map(|spare| lists.admit("p1", "t1", spare).ok().unwrap());
+        drop(short);
+        assert!(lists.held.lock().unwrap().is_empty());
+    }
+
+    /// While a collection's lists time out, its project runs [`TIMING_OUT_LISTS`] of them at
+    /// once on an idle pool, and the next is answered as timed out here: not left to PHP. A
+    /// list that ends makes room; other projects and the project's other collections are not
+    /// capped; the cap ends with the mark, [`TIMING_OUT`] after the last timeout.
+    #[test]
+    fn a_collection_whose_lists_time_out_runs_two_of_a_project_s_lists_at_once() {
+        let lists = Lists::default();
+        let idle = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let first = lists.admit("p1", "t1", idle).ok().unwrap();
+        first.answered(&Error::new(ErrorType::DatabaseTimeout));
+        let second = lists.admit("p1", "t1", idle).ok().unwrap();
+        assert!(matches!(lists.admit("p1", "t1", idle), Err(Refusal::Capped)));
+        let others = [("p1", "t2"), ("p2", "t1"), ("p2", "t1"), ("p2", "t1")]
+            .map(|(project, table)| lists.admit(project, table, idle).ok().unwrap());
+        let other_pool = lists.admit("p1", "t1", Spare { pool: 2, ..idle }).ok().unwrap();
+        drop(first);
+        let third = lists.admit("p1", "t1", idle).ok().unwrap();
+        assert!(matches!(lists.admit("p1", "t1", idle), Err(Refusal::Capped)));
+        let long_ago = Instant::now().checked_sub(TIMING_OUT).unwrap();
+        lists.timed_out.lock().unwrap().insert(("p1".to_owned(), 1, "t1".to_owned()), long_ago);
+        let fourth = lists.admit("p1", "t1", idle).ok().unwrap();
+        drop((second, third, fourth, others, other_pool));
+        assert!(lists.held.lock().unwrap().is_empty());
+    }
+
+    /// While a collection's lists time out, what would be left to PHP under pool pressure is
+    /// answered as timed out here. Its lists past [`TIMING_OUT_LISTS`] on a pool that is not
+    /// pressed are answered so too, and those under it still run; other projects, the
+    /// project's other collections and its lists on other pools are still left to PHP; the mark
+    /// ends [`TIMING_OUT`] after the last timeout.
+    #[test]
+    fn a_collection_whose_lists_time_out_is_not_left_to_php_under_pressure() {
+        let lists = Lists::default();
+        let pool = Spare { free: 0, size: 24, waiting: 1, longest_wait: Duration::ZERO, pool: 1 };
+        let pressed = Spare { free: 0, waiting: 6, longest_wait: Duration::from_secs(1), ..pool };
+        let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
+        held[0].answered(&Error::new(ErrorType::GeneralQueryInvalid));
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        held[0].answered(&Error::new(ErrorType::DatabaseTimeout));
+        // Six lists of `t1` already run: past [`TIMING_OUT_LISTS`] while they time out.
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Capped)));
+        assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::TimingOut(Unported::PoolWait))));
+        assert!(matches!(lists.admit("p1", "t2", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p2", "t1", pressed), Err(Refusal::Php(Unported::PoolWait))));
+        let other_pool = Spare { pool: 2, ..pressed };
+        assert!(matches!(lists.admit("p1", "t1", other_pool), Err(Refusal::Php(Unported::PoolWait))));
+        let under = lists.admit("p2", "t1", pool).ok().unwrap();
+        drop(held);
+        let again = lists.admit("p1", "t1", pool).ok().unwrap();
+        let long_ago = Instant::now().checked_sub(TIMING_OUT).unwrap();
+        lists.timed_out.lock().unwrap().insert(("p1".to_owned(), 1, "t1".to_owned()), long_ago);
+        assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::Php(Unported::PoolWait))));
+        drop((under, again));
+    }
+
+    /// A fresh process after a restart: its pool is full and idle, a project's first quarter of
+    /// lists read and time out, and its next lists past that quarter, refused for its share with
+    /// no caller waiting long, go to PHP as before the timeout and are never answered as timed
+    /// out here (fra1, 2026-12-13). Once the pool is pressed, they are; once it no longer is,
+    /// they go to PHP again.
+    #[test]
+    fn a_timeout_on_an_idle_pool_caps_the_project_s_lists_of_the_collection() {
+        let lists = Lists::default();
+        let idle = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", idle).ok().unwrap()).collect();
+        held.iter().for_each(InFlight::reading);
+        let short = Spare { free: 2, ..idle };
+        assert!(matches!(lists.admit("p1", "t1", short), Err(Refusal::Php(Unported::ProjectLists))));
+        held.iter().for_each(|list| list.answered(&Error::new(ErrorType::DatabaseTimeout)));
+        for free in [24, 3, 2, 0] {
+            let calm = Spare { free, ..idle };
+            assert!(matches!(lists.admit("p1", "t1", calm), Err(Refusal::Capped)));
+        }
+        let waiting = Spare { free: 0, waiting: 5, longest_wait: Duration::from_secs(10), ..idle };
+        assert!(matches!(lists.admit("p1", "t1", waiting), Err(Refusal::Capped)));
+        let pressed = Spare { waiting: 6, longest_wait: Duration::from_millis(500), ..waiting };
+        assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::TimingOut(Unported::PoolWait))));
+        let eased = Spare { longest_wait: Duration::from_millis(499), ..pressed };
+        assert!(matches!(lists.admit("p1", "t1", eased), Err(Refusal::Capped)));
+        // Its other collections are not capped.
+        assert!(matches!(lists.admit("p1", "t2", short), Err(Refusal::Php(Unported::ProjectLists))));
+        drop(held);
+        assert!(lists.held.lock().unwrap().is_empty());
+        assert!(lists.timed_out.lock().unwrap().contains_key(&("p1".to_owned(), 1, "t1".to_owned())));
+    }
+
+    type Read<T> = std::pin::Pin<Box<dyn Future<Output = std::result::Result<T, &'static str>> + Send>>;
+
+    fn ok<T: Send + 'static>(value: T) -> Read<T> {
+        Box::pin(async move { Ok(value) })
+    }
+
+    fn err<T: Send + 'static>(error: &'static str) -> Read<T> {
+        Box::pin(async move { Err(error) })
+    }
+
+    /// The page's error answers when both fail, read at once or one after the other; the total's
+    /// only when the page is read.
+    #[utopia_async::test]
+    async fn the_page_s_error_comes_before_the_total_s() {
+        for together in [true, false] {
+            assert_eq!(page_and_total(err::<()>("page"), Some(err("total")), together).await, Err("page"));
+            assert_eq!(page_and_total(ok(()), Some(err("total")), together).await, Err("total"));
+            assert_eq!(page_and_total(err::<()>("page"), Some(ok(2)), together).await, Err("page"));
+            assert_eq!(page_and_total(ok("page"), Some(ok(2)), together).await, Ok(("page", 2)));
+            assert_eq!(page_and_total(ok("page"), None::<Read<i64>>, together).await, Ok(("page", 0)));
+        }
+    }
+
+    /// One after the other, the total is not read once the page failed.
+    #[utopia_async::test]
+    async fn a_failed_page_is_not_counted_one_after_the_other() {
+        let counted = std::sync::atomic::AtomicBool::new(false);
+        let total = async {
+            counted.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(2)
+        };
+        assert_eq!(page_and_total(err::<()>("page"), Some(total), false).await, Err("page"));
+        assert!(!counted.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Together, a failed page answers at once, without waiting for a count still running.
+    #[utopia_async::test]
+    async fn together_a_failed_page_does_not_wait_for_the_count() {
+        let total = std::future::pending::<std::result::Result<i64, &str>>();
+        let answered = page_and_total(err::<()>("page"), Some(total), true);
+        let answered = utopia_async::timeout(std::time::Duration::from_secs(5), answered).await;
+        assert_eq!(answered.ok(), Some(Err("page")));
+    }
+
+    /// Together, the page sees the total counted before it ends: the two overlap.
+    #[utopia_async::test]
+    async fn together_the_total_is_counted_while_the_page_is_read() {
+        let counted = utopia_async::sync::Notify::new();
+        let page = async {
+            let waited = utopia_async::timeout(std::time::Duration::from_secs(5), counted.notified()).await;
+            Ok::<_, &str>(waited.is_ok())
+        };
+        let total = async {
+            counted.notify_one();
+            Ok(2)
+        };
+        assert_eq!(page_and_total(page, Some(total), true).await, Ok((true, 2)));
+    }
+}

@@ -35,12 +35,7 @@ export function readInitTicketStorageConfigFromEnv(
 }
 
 export function getInitTicketStorageConfig(): InitTicketStorageConfig {
-  if (typeof import.meta !== 'undefined' && import.meta.env) {
-    return readInitTicketStorageConfigFromEnv(
-      import.meta.env as unknown as EnvRecord,
-    )
-  }
-  return readInitTicketStorageConfigFromEnv(process.env as EnvRecord)
+  return readInitTicketStorageConfigFromEnv(import.meta.env ?? process.env)
 }
 
 export function isInitTicketStorageConfigured(): boolean {
@@ -51,5 +46,5 @@ export function isInitTicketStorageConfigured(): boolean {
 export function getInitTicketStorageFileViewUrl(fileId: string): string {
   const { endpoint, projectId, bucketId } = getInitTicketStorageConfig()
   const params = new URLSearchParams({ project: projectId })
-  return `${endpoint}/storage/buckets/${bucketId}/files/${fileId}/view?${params.toString()}`
+  return `${endpoint}/storage/buckets/${encodeURIComponent(bucketId)}/files/${encodeURIComponent(fileId)}/view?${params.toString()}`
 }

@@ -239,6 +239,87 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(['name' => 'Cy'], $staged[0]->getArrayCopy());
     }
 
+    public function testReadOverMoreStagedRowsThanAQueryTakesValues(): void
+    {
+        $transaction = $this->shop();
+        $staged = $this->store->getMaxQueryValues() + 1;
+        $orders = \array_map(static fn (int $i): array => ['$id' => 'staged' . $i, 'customerId' => 'cy', 'total' => $i], \range(1, $staged));
+        $this->stage($transaction, 'bulkCreate', null, $orders, self::ORDERS_INTERNAL_ID);
+        $distinct = [Query::distinct(), Query::select(['customerId'])];
+
+        $this->assertSame(3 + $staged, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId()));
+        $this->assertCount(25, $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId()));
+        $this->assertSame(3, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $distinct));
+        $this->assertSame($staged, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::distinct(), Query::select(['total'])]), 'the stored totals 10, 15 and 20 are among the staged ones');
+    }
+
+    public function testDistinctReadWithoutIdsAppliesStagedWrites(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(15), ['total' => 16], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'delete', $this->order(20), [], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'cy', 'total' => 1], self::ORDERS_INTERNAL_ID);
+        $queries = [Query::distinct(), Query::select(['customerId', 'total']), Query::orderAsc('total')];
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries);
+
+        $this->assertSame([['cy', 1], ['ada', 10], ['bob', 16]], $this->values($rows, ['customerId', 'total']));
+        $this->assertSame(3, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
+    }
+
+    public function testDistinctReadWithoutIdsListsAValueAStoredRowAlsoHoldsOnce(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(15), ['customerId' => 'ada'], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'ada', 'total' => 1], self::ORDERS_INTERNAL_ID);
+        $queries = [Query::distinct(), Query::select(['customerId'])];
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries);
+
+        $this->assertSame([['ada']], $this->values($rows, ['customerId']));
+        $this->assertSame(1, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
+    }
+
+    public function testDistinctReadWithoutIdsFiltersByTheStagedValues(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(10), ['total' => 5], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'delete', $this->order(20), [], self::ORDERS_INTERNAL_ID);
+        $queries = [Query::distinct(), Query::select(['customerId']), Query::greaterThan('total', 12)];
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries);
+
+        $this->assertSame([['bob']], $this->values($rows, ['customerId']));
+        $this->assertSame(1, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $queries));
+    }
+
+    public function testDistinctReadWithoutIdsOrderedByAnUnselectedAttributeIsRejected(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'update', $this->order(15), ['total' => 5], self::ORDERS_INTERNAL_ID);
+
+        $this->expectException(QueryException::class);
+
+        $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::distinct(), Query::select(['customerId']), Query::orderAsc('total')]);
+    }
+
+    public function testDistinctReadWithoutIdsOrdersAndPagesTheMergedValues(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'cy', 'total' => 30], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'delete', $this->order(20), [], self::ORDERS_INTERNAL_ID);
+
+        $rows = $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), [
+            Query::distinct(),
+            Query::select(['total']),
+            Query::orderDesc('total'),
+            Query::limit(2),
+            Query::offset(1),
+        ]);
+
+        $this->assertSame([[15], [10]], $this->values($rows, ['total']));
+    }
+
     /**
      * @return list<Query>
      */
@@ -259,6 +340,19 @@ final class TransactionStateTest extends TestCase
     {
         return \array_values(\array_map(
             static fn (Document $row): array => [$row->getId(), $row->getAttribute('name'), $row->getAttribute('ord.total')],
+            $rows,
+        ));
+    }
+
+    /**
+     * @param array<Document> $rows
+     * @param list<string> $attributes
+     * @return list<list<mixed>>
+     */
+    private function values(array $rows, array $attributes): array
+    {
+        return \array_values(\array_map(
+            static fn (Document $row): array => \array_map($row->getAttribute(...), $attributes),
             $rows,
         ));
     }
@@ -381,6 +475,15 @@ final class TransactionStateTest extends TestCase
         $this->assertSame([['dee', 'Abe', null], ['ada', 'Ada', null]], $page([Query::cursorBefore($bob)]), 'before a stored row');
         $this->assertSame([['ada', 'Ada', null], ['bob', 'Bob', null], ['cy', 'Cy', null]], $page([Query::cursorAfter(new Document(['$id' => 'dee', 'name' => 'Abe']))]), 'after a staged row');
         $this->assertSame([['ada', 'Ada', null], ['bob', 'Bob', null]], $page([Query::cursorBefore(new Document(['$id' => 'cy', 'name' => 'Cy'])), Query::limit(2)]), 'the rows nearest before a staged row');
+    }
+
+    public function testOffsetPastTheWindowInATransactionIsRejected(): void
+    {
+        $transaction = $this->shopWithStagedCreates();
+
+        $this->expectException(QueryException::class);
+
+        $this->state->listDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), [Query::offset(APP_LIMIT_COUNT), Query::limit(1)]);
     }
 
     public function testOrderOnAnAttributeTheReadSelectsAwayStillOrdersStoredRows(): void
@@ -515,6 +618,87 @@ final class TransactionStateTest extends TestCase
         $pending = [$this->pending($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID)];
 
         $this->assertSame(20, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId(), pending: $pending)->getAttribute('total'));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function upsertActions(): array
+    {
+        return [
+            'upsert' => ['upsert'],
+            'bulkUpsert' => ['bulkUpsert'],
+        ];
+    }
+
+    #[DataProvider('upsertActions')]
+    public function testUpsertAfterAStagedDeleteStartsANewDocument(string $action): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'delete', $order, [], self::ORDERS_INTERNAL_ID);
+        $data = ['customerId' => 'cy'];
+        $this->stage($transaction, $action, $order, $action === 'bulkUpsert' ? [['$id' => $order, ...$data]] : $data, self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId());
+
+        $this->assertSame('cy', $document->getAttribute('customerId'));
+        $this->assertNull($document->getAttribute('total'), 'the deleted row\'s total is not merged back in');
+    }
+
+    public function testJoinedCountAfterAStagedDeleteAndUpsertMatchesTheList(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'delete', 'bob', []);
+        $this->stage($transaction, 'upsert', 'bob', ['name' => 'Robert']);
+
+        $rows = $this->state->listDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers());
+
+        $this->assertSame(\count($rows), $this->state->countDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers()));
+    }
+
+    public function testUpsertAfterAStagedCreateKeepsItsOtherAttributes(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'create', 'new', ['$id' => 'new', 'customerId' => 'bob', 'total' => 7], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', 'new', ['total' => 9], self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId());
+
+        $this->assertSame(['bob', 9], [$document->getAttribute('customerId'), $document->getAttribute('total')]);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, int}>
+     */
+    public static function upsertsAfterAnIncrement(): array
+    {
+        return [
+            'of another attribute keeps the increment' => [['customerId' => 'cy'], 20],
+            'of the incremented attribute replaces it' => [['total' => 30], 30],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    #[DataProvider('upsertsAfterAnIncrement')]
+    public function testUpsertAfterAStagedIncrement(array $data, int $total): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', $order, $data, self::ORDERS_INTERNAL_ID);
+
+        $this->assertSame($total, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId())->getAttribute('total'));
+    }
+
+    public function testUpsertOfANewDocumentCarriesItsId(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'upsert', 'new', ['customerId' => 'cy'], self::ORDERS_INTERNAL_ID);
+
+        $this->assertSame('new', $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId())->getId());
     }
 
     private function order(int $total): string

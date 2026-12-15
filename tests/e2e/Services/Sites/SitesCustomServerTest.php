@@ -374,6 +374,152 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals(204, $response['headers']['status-code']); // domain available as site is deleted
     }
 
+    public function testProjectUserCannotReadRules(): void
+    {
+        $projectId = $this->getProject()['$id'];
+
+        $siteId = $this->setupSite([
+            'siteId' => Id::unique(),
+            'name' => 'Test Site',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './',
+            'fallbackFile' => '',
+        ]);
+
+        $sitesDomain = \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
+        $rule = $this->client->call(Client::METHOD_POST, '/proxy/rules/site', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'domain' => Id::unique() . '.' . $sitesDomain,
+            'siteId' => $siteId,
+        ]);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $ruleId = $rule['body']['$id'];
+
+        $email = 'rules-reader-' . Id::unique() . '@localhost.test';
+        $account = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $account['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $session['headers']['status-code']);
+
+        $userHeaders = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session['cookies']['a_session_' . $projectId],
+        ];
+
+        // Test for FAILURE
+        $rules = $this->client->call(Client::METHOD_GET, '/proxy/rules', $userHeaders);
+        $this->assertSame(401, $rules['headers']['status-code']);
+        $this->assertArrayNotHasKey('rules', $rules['body']);
+
+        $read = $this->client->call(Client::METHOD_GET, '/proxy/rules/' . $ruleId, $userHeaders);
+        $this->assertSame(401, $read['headers']['status-code']);
+        $this->assertArrayNotHasKey('domain', $read['body']);
+
+        // Test for SUCCESS
+        $read = $this->client->call(Client::METHOD_GET, '/proxy/rules/' . $ruleId, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()));
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame($rule['body']['domain'], $read['body']['domain']);
+
+        $this->cleanupSite($siteId);
+    }
+
+    public function testVariablesIsolatedFromFunction(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', $headers, [
+            'functionId' => Id::unique(),
+            'name' => 'Isolated Function',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertSame(201, $function['headers']['status-code']);
+        $functionId = $function['body']['$id'];
+
+        $site = $this->client->call(Client::METHOD_POST, '/sites', $headers, [
+            'siteId' => Id::unique(),
+            'name' => 'Isolated Site',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './',
+            'fallbackFile' => '',
+        ]);
+        $this->assertSame(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'];
+
+        $functionVariable = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'FUNCTION_ONLY',
+            'value' => 'function-value',
+        ]);
+        $this->assertSame(201, $functionVariable['headers']['status-code']);
+
+        $siteVariable = $this->client->call(Client::METHOD_POST, '/sites/' . $siteId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'SITE_ONLY',
+            'value' => 'site-value',
+        ]);
+        $this->assertSame(201, $siteVariable['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $site = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId, $headers);
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($site['body']['vars'], 'key'), 'Site get returned variables of another resource');
+
+        $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $headers);
+        $this->assertSame(200, $function['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($function['body']['vars'], 'key'), 'Function get returned variables of another resource');
+
+        $variables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $variables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $sites = $this->client->call(Client::METHOD_GET, '/sites', $headers);
+        $this->assertSame(200, $sites['headers']['status-code']);
+        $this->assertSame(1, $sites['body']['total']);
+        $this->assertSame(['SITE_ONLY'], \array_column($sites['body']['sites'][0]['vars'], 'key'), 'Site list leaked a function variable or dropped its own');
+
+        $functions = $this->client->call(Client::METHOD_GET, '/functions', $headers);
+        $this->assertSame(200, $functions['headers']['status-code']);
+        $this->assertSame(1, $functions['body']['total']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($functions['body']['functions'][0]['vars'], 'key'), 'Function list leaked a site variable or dropped its own');
+    }
+
     public function testVariables(): void
     {
         $site = $this->createSite([
@@ -989,6 +1135,67 @@ final class SitesCustomServerTest extends Scope
         $this->cleanupSite($siteId);
     }
 
+    public function testScopesWithinKey(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['sites.read', 'sites.write', 'users.read']),
+        ];
+        $params = [
+            'name' => 'Scopes within key',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+        ];
+
+        /**
+         * Test for SUCCESS
+         */
+        $site = $this->client->call(Client::METHOD_POST, '/sites', $headers, [
+            'siteId' => Id::unique(),
+            ...$params,
+            'scopes' => ['users.read'],
+        ]);
+        $this->assertSame(201, $site['headers']['status-code']);
+        $this->assertSame(['users.read'], $site['body']['scopes']);
+
+        $siteId = $site['body']['$id'];
+
+        $site = $this->updateSite(['$id' => $siteId, ...$params, 'scopes' => ['users.read', 'users.write']]);
+        $this->assertSame(200, $site['headers']['status-code']);
+
+        // Scopes the site already has are kept by a key that lacks them
+        $site = $this->client->call(Client::METHOD_PUT, '/sites/' . $siteId, $headers, [
+            ...$params,
+            'scopes' => ['users.read', 'users.write'],
+        ]);
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame(['users.read', 'users.write'], $site['body']['scopes']);
+
+        /**
+         * Test for FAILURE
+         */
+        $site = $this->client->call(Client::METHOD_POST, '/sites', $headers, [
+            'siteId' => Id::unique(),
+            ...$params,
+            'scopes' => ['users.read', 'databases.write'],
+        ]);
+        $this->assertSame(401, $site['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_UNAUTHORIZED_SCOPE, $site['body']['type']);
+
+        $site = $this->client->call(Client::METHOD_PUT, '/sites/' . $siteId, $headers, [
+            ...$params,
+            'scopes' => ['users.read', 'users.write', 'databases.write'],
+        ]);
+        $this->assertSame(401, $site['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_UNAUTHORIZED_SCOPE, $site['body']['type']);
+
+        $site = $this->getSite($siteId);
+        $this->assertSame(['users.read', 'users.write'], $site['body']['scopes']);
+
+        $this->cleanupSite($siteId);
+    }
+
     public function testScopes(): void
     {
         $site = $this->createSite([
@@ -1015,6 +1222,15 @@ final class SitesCustomServerTest extends Scope
 
         $this->setupSiteDomain($siteId);
 
+        $secret = 'secret-' . \bin2hex(\random_bytes(8));
+        $variable = $this->createVariable($siteId, [
+            'variableId' => Id::unique(),
+            'key' => 'SECRET_FOR_TESTS',
+            'value' => $secret,
+            'secret' => true,
+        ]);
+        $this->assertEquals(201, $variable['headers']['status-code']);
+
         $deploymentId = $this->setupDeployment($siteId, [
             'code' => $this->packageSite('astro'),
             'activate' => 'true'
@@ -1023,12 +1239,26 @@ final class SitesCustomServerTest extends Scope
         // Build-time key (APPWRITE_SITE_API_KEY) can call the API with granted scopes
         $deployment = $this->getDeployment($siteId, $deploymentId);
         $this->assertEquals(200, $deployment['headers']['status-code']);
-        $this->assertStringContainsStringIgnoringCase('200 OK', $deployment['body']['buildLogs']);
-        $this->assertStringContainsStringIgnoringCase('"total":', $deployment['body']['buildLogs']);
-        $this->assertStringContainsStringIgnoringCase('"users":', $deployment['body']['buildLogs']);
+        $buildLogs = $deployment['body']['buildLogs'];
+        $this->assertStringContainsStringIgnoringCase('200 OK', $buildLogs);
+        $this->assertStringContainsStringIgnoringCase('"total":', $buildLogs);
+        $this->assertStringContainsStringIgnoringCase('"users":', $buildLogs);
 
-        $this->assertEquals(1, \preg_match('/KEY_FOR_TESTS=(\S+)/', $deployment['body']['buildLogs'], $matches));
-        $this->assertEphemeralKey($matches[1], ['users.read']);
+        // Neither the build key nor a secret variable printed by the build is stored in its logs
+        $this->assertStringContainsString('KEY_FOR_TESTS=***', (string) $buildLogs);
+        $this->assertStringNotContainsString(API_KEY_EPHEMERAL . '_ey', (string) $buildLogs);
+        $this->assertStringContainsString('SECRET_FOR_TESTS=***', (string) $buildLogs);
+        $this->assertStringNotContainsString($secret, (string) $buildLogs);
+
+        $marker = 'KEY_CLAIMS_FOR_TESTS=';
+        $start = \strpos((string) $buildLogs, $marker);
+        $this->assertNotFalse($start, 'The build must print the key claims');
+        $rest = \substr((string) $buildLogs, $start + \strlen($marker));
+        $encoded = \substr($rest, 0, \strspn($rest, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'));
+        $claims = \json_decode(\base64_decode(\strtr($encoded, '-_', '+/')), true);
+        $granted = Config::getParam('computeScopes', [])['sites'] ?? [];
+        $this->assertEquals($this->getProject()['$id'], $claims['projectId'] ?? null);
+        $this->assertEquals(\array_values(\array_unique(\array_merge(['users.read'], $granted))), $claims['scopes'] ?? null);
 
         // Runtime key (x-appwrite-key header) can call the API with granted scopes
         $domain = $this->getSiteDomain($siteId);
@@ -1403,6 +1633,76 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertEquals(400, $site['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $site['body']['type']);
+
+        $this->cleanupSite($siteId);
+    }
+
+    public function testUpdateSitePreservesOmittedSettings(): void
+    {
+        $site = $this->createSite([
+            'siteId' => Id::unique(),
+            'name' => 'Site Settings Test',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'enabled' => false,
+            'logging' => false,
+            'timeout' => 20,
+            'installCommand' => 'npm install',
+            'buildCommand' => 'npm run build',
+            'startCommand' => 'npm start',
+            'outputDirectory' => './dist',
+            'adapter' => 'static',
+            'fallbackFile' => '404.html',
+            'deploymentRetention' => 14,
+        ]);
+
+        $this->assertEquals(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'] ?? '';
+        $this->assertFalse($site['body']['enabled']);
+        $this->assertFalse($site['body']['logging']);
+        $this->assertEquals(20, $site['body']['timeout']);
+        $this->assertEquals('npm install', $site['body']['installCommand']);
+        $this->assertEquals('npm run build', $site['body']['buildCommand']);
+        $this->assertEquals('npm start', $site['body']['startCommand']);
+        $this->assertEquals('./dist', $site['body']['outputDirectory']);
+        $this->assertEquals('static', $site['body']['adapter']);
+        $this->assertEquals('404.html', $site['body']['fallbackFile']);
+        $this->assertEquals(14, $site['body']['deploymentRetention']);
+
+        // Perform a partial PUT update omitting those fields
+        $updated = $this->updateSite([
+            '$id' => $siteId,
+            'name' => 'Site Settings Updated',
+            'framework' => 'other',
+        ]);
+
+        $this->assertEquals(200, $updated['headers']['status-code']);
+        $this->assertEquals('Site Settings Updated', $updated['body']['name']);
+        $this->assertFalse($updated['body']['enabled']);
+        $this->assertFalse($updated['body']['logging']);
+        $this->assertEquals(20, $updated['body']['timeout']);
+        $this->assertEquals('npm install', $updated['body']['installCommand']);
+        $this->assertEquals('npm run build', $updated['body']['buildCommand']);
+        $this->assertEquals('npm start', $updated['body']['startCommand']);
+        $this->assertEquals('./dist', $updated['body']['outputDirectory']);
+        $this->assertEquals('static', $updated['body']['adapter']);
+        $this->assertEquals('404.html', $updated['body']['fallbackFile']);
+        $this->assertEquals(14, $updated['body']['deploymentRetention']);
+
+        // Assert values are preserved in the database
+        $fetched = $this->getSite($siteId);
+        $this->assertEquals(200, $fetched['headers']['status-code']);
+        $this->assertEquals('Site Settings Updated', $fetched['body']['name']);
+        $this->assertFalse($fetched['body']['enabled']);
+        $this->assertFalse($fetched['body']['logging']);
+        $this->assertEquals(20, $fetched['body']['timeout']);
+        $this->assertEquals('npm install', $fetched['body']['installCommand']);
+        $this->assertEquals('npm run build', $fetched['body']['buildCommand']);
+        $this->assertEquals('npm start', $fetched['body']['startCommand']);
+        $this->assertEquals('./dist', $fetched['body']['outputDirectory']);
+        $this->assertEquals('static', $fetched['body']['adapter']);
+        $this->assertEquals('404.html', $fetched['body']['fallbackFile']);
+        $this->assertEquals(14, $fetched['body']['deploymentRetention']);
 
         $this->cleanupSite($siteId);
     }
@@ -1791,6 +2091,67 @@ final class SitesCustomServerTest extends Scope
 
         $this->cleanupDeployment($siteId, $deploymentIdActive);
         $this->cleanupDeployment($siteId, $deploymentIdInactive);
+        $this->cleanupSite($siteId);
+    }
+
+    #[Retry(count: 3)]
+    public function testSiteStreaming(): void
+    {
+        $siteId = $this->setupSite([
+            'siteId' => Id::unique(),
+            'name' => 'Streaming site',
+            'framework' => 'astro',
+            'adapter' => 'ssr',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './dist',
+            'buildCommand' => 'npm run build',
+            'installCommand' => 'npm ci',
+            'fallbackFile' => '',
+        ]);
+
+        $this->setupDeployment($siteId, [
+            'code' => $this->packageSite('astro'),
+            'activate' => 'true',
+        ]);
+
+        $domain = $this->setupSiteDomain($siteId);
+
+        // Note when each piece of the page reaches the visitor.
+        $measure = function (string $path) use ($domain): array {
+            $body = '';
+            $arrivals = [];
+            $request = \curl_init('http://' . $domain . $path);
+            \curl_setopt_array($request, [
+                CURLOPT_HTTPHEADER => ['Accept-Encoding: identity'],
+                CURLOPT_TIMEOUT => 60,
+                CURLOPT_WRITEFUNCTION => function ($handle, string $chunk) use (&$body, &$arrivals): int {
+                    $body .= $chunk;
+                    foreach (['first', 'second', 'third'] as $text) {
+                        if (!isset($arrivals[$text]) && \str_contains($body, $text)) {
+                            $arrivals[$text] = \microtime(true);
+                        }
+                    }
+                    return \strlen($chunk);
+                },
+            ]);
+            \curl_exec($request);
+
+            return [\curl_getinfo($request, CURLINFO_RESPONSE_CODE), $arrivals];
+        };
+
+        // The page renders over 4s; buffered, every piece would arrive together at the end.
+        [$status, $arrivals] = $measure('/stream');
+        $this->assertSame(200, $status);
+        $this->assertCount(3, $arrivals);
+        $this->assertGreaterThan(1.5, $arrivals['second'] - $arrivals['first']);
+        $this->assertGreaterThan(1.5, $arrivals['third'] - $arrivals['second']);
+
+        // An error status stays buffered, so the proxy can still replace it with an error page.
+        [$status, $arrivals] = $measure('/stream?code=500');
+        $this->assertSame(500, $status);
+        $this->assertCount(3, $arrivals);
+        $this->assertLessThan(0.5, $arrivals['third'] - $arrivals['first']);
+
         $this->cleanupSite($siteId);
     }
 
@@ -2736,9 +3097,13 @@ final class SitesCustomServerTest extends Scope
             $deployment = $this->getDeployment($siteId, $deploymentId);
 
             $this->assertEquals('ready', $deployment['body']['status']);
+            $buildLogs = (string) $deployment['body']['buildLogs'];
+            $screenshotsCaptured = ! empty($deployment['body']['screenshotLight'])
+                && ! empty($deployment['body']['screenshotDark']);
             $this->assertTrue(
-                \str_contains((string) $deployment['body']['buildLogs'], 'Screenshot capturing finished.')
-                || \str_contains((string) $deployment['body']['buildLogs'], 'Screenshot capturing failed.'),
+                \str_contains($buildLogs, 'Screenshot capturing finished.')
+                || \str_contains($buildLogs, 'Screenshot capturing failed.')
+                || $screenshotsCaptured,
                 'Screenshot worker did not finish: ' . json_encode($deployment['body'], JSON_PRETTY_PRINT)
             );
         }, 120000, 500);
@@ -3351,14 +3716,10 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals(301, $response['headers']['status-code']);
         $this->assertStringContainsString('/auth/preview', (string) $response['headers']['location']);
 
-        $jwtObj = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 900, 0);
-        $apiKey = $jwtObj->encode([
-            Key::PURPOSE_CLAIM => Key::PURPOSE,
-            'projectCheckDisabled' => true,
-            'previewAuthDisabled' => true,
-        ]);
+        $apiKey = $this->createPreviewKey($deploymentDomain, $deploymentId);
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
-            'x-appwrite-key' => API_KEY_EPHEMERAL . '_' . $apiKey,
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertStringContainsString("Hello Appwrite", (string) $response['body']);
@@ -3366,7 +3727,8 @@ final class SitesCustomServerTest extends Scope
         $this->assertGreaterThan($contentLength, $response['headers']['content-length']);
 
         $response = $proxyClient->call(Client::METHOD_GET, '/non-existing-path', followRedirects: false, headers: [
-            'x-appwrite-key' => API_KEY_EPHEMERAL . '_' . $apiKey,
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(404, $response['headers']['status-code']);
         $this->assertStringContainsString("Page not found", (string) $response['body']);
@@ -3374,6 +3736,94 @@ final class SitesCustomServerTest extends Scope
         $this->assertGreaterThan($contentLength, $response['headers']['content-length']);
 
         $this->cleanupSite($siteId);
+    }
+
+    public function testSitePreviewKeyBoundToRule(): void
+    {
+        $siteId = $this->setupSite([
+            'siteId' => Id::unique(),
+            'name' => 'Preview key site',
+            'framework' => 'other',
+            'adapter' => 'static',
+            'buildRuntime' => 'static-1',
+            'outputDirectory' => './',
+            'buildCommand' => '',
+            'installCommand' => '',
+            'fallbackFile' => '',
+        ]);
+        $this->assertNotEmpty($siteId);
+
+        $deploymentId = $this->setupDeployment($siteId, [
+            'code' => $this->packageSite('static'),
+            'activate' => 'true'
+        ]);
+        $this->assertNotEmpty($deploymentId);
+        $otherDeploymentId = $this->setupDeployment($siteId, [
+            'code' => $this->packageSite('static'),
+        ]);
+        $this->assertNotEmpty($otherDeploymentId);
+
+        $domain = $this->getDeploymentDomain($deploymentId);
+        $otherDomain = $this->getDeploymentDomain($otherDeploymentId);
+        $apiKey = $this->createPreviewKey($domain, $deploymentId);
+
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://' . $domain);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Hello Appwrite', (string) $response['body']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
+            'x-appwrite-hostname' => $otherDomain,
+        ]);
+        $this->assertSame(301, $response['headers']['status-code']);
+        $this->assertStringContainsString('/auth/preview', (string) $response['headers']['location']);
+
+        $proxyClient->setEndpoint('http://' . $otherDomain);
+        $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
+        ]);
+        $this->assertSame(301, $response['headers']['status-code']);
+
+        $jwt = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 900, 0);
+        $unbound = $jwt->encode([
+            Key::PURPOSE_CLAIM => Key::PURPOSE,
+            'projectCheckDisabled' => true,
+            'previewAuthDisabled' => true,
+        ]);
+        $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
+            'x-appwrite-key' => API_KEY_EPHEMERAL . '_' . $unbound,
+        ]);
+        $this->assertSame(301, $response['headers']['status-code']);
+
+        $this->cleanupSite($siteId);
+    }
+
+    private function createPreviewKey(string $hostname, string $deploymentId): string
+    {
+        $jwt = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 900, 0);
+
+        return API_KEY_EPHEMERAL . '_' . $jwt->encode([
+            Key::PURPOSE_CLAIM => Key::PURPOSE,
+            'hostname' => $hostname,
+            'projectId' => $this->getProject()['$id'],
+            'deploymentId' => $deploymentId,
+            'hostnameOverride' => true,
+            'previewAuthDisabled' => true,
+        ]);
     }
 
     public function testSiteCors(): void
@@ -3470,6 +3920,13 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertNotSame($deploymentMd5, $buildMd5);
 
+        $unscoped = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/deployments/' . $deploymentId . '/download', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['users.read']),
+        ], ['type' => 'source']);
+        $this->assertSame(401, $unscoped['headers']['status-code']);
+
         // Range bounds are inclusive and an end past the last byte is clamped to it.
         $size = \strlen($response['body']);
 
@@ -3495,6 +3952,29 @@ final class SitesCustomServerTest extends Scope
         ]);
 
         $this->assertEquals(416, $rejected['headers']['status-code']);
+
+        // A plain tar keeps its format on download, whatever the extension's casing.
+        $tarPath = \sys_get_temp_dir() . '/appwrite-site-' . \uniqid('', true) . '.tar';
+        Console::execute((new Command('tar'))
+            ->flag('-cf')
+            ->argument($tarPath)
+            ->option('-C', \realpath(__DIR__ . '/../../../resources/sites/static-single-file'))
+            ->argument('.'), '', $this->stdout, $this->stderr);
+
+        $deployment = $this->createDeployment($siteId, [
+            'code' => new \CURLFile($tarPath, 'application/x-tar', 'code.TAR'),
+            'activate' => 'false',
+        ]);
+        \unlink($tarPath);
+
+        $this->assertEquals(202, $deployment['headers']['status-code']);
+        $deploymentId = $deployment['body']['$id'];
+        $this->waitDeploymentReady($siteId, $deploymentId);
+
+        $response = $this->getDeploymentDownload($siteId, $deploymentId, 'source');
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('application/x-tar', $response['headers']['content-type']);
+        $this->assertEquals('attachment; filename="' . $deploymentId . '-source.tar"', $response['headers']['content-disposition']);
 
         $this->cleanupSite($siteId);
     }
@@ -3684,6 +4164,15 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals($deploymentId1, $site['body']['latestDeploymentId']);
         $this->assertEquals('ready', $site['body']['latestDeploymentStatus']);
 
+        $deployment = $this->deleteDeployment($siteId, $deploymentId1);
+        $this->assertEquals(204, $deployment['headers']['status-code']);
+
+        $site = $this->getSite($siteId);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertEmpty($site['body']['latestDeploymentId']);
+        $this->assertEmpty($site['body']['latestDeploymentCreatedAt']);
+        $this->assertEmpty($site['body']['latestDeploymentStatus']);
+
         $this->cleanupSite($siteId);
     }
 
@@ -3862,6 +4351,97 @@ final class SitesCustomServerTest extends Scope
         $this->assertSame(301, $response['headers']['status-code']);
         $this->assertStringContainsString('/auth/preview', (string) $response['headers']['location']);
 
+        // Failure: Confirmed membership for another project only
+        $otherProjectId = Id::unique();
+        $scopedEmail = \uniqid() . 'scoped@appwrite.io';
+        $scopedUser = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], [
+            'userId' => Id::unique(),
+            'email' => $scopedEmail,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $scopedUser['headers']['status-code']);
+
+        $scopedMembership = $this->client->call(Client::METHOD_POST, '/teams/' . $teamId . '/memberships', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $cookie,
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $teamId,
+        ], [
+            'email' => $scopedEmail,
+            'roles' => ['project-' . $otherProjectId . '-developer'],
+            'url' => 'http://localhost:5000/join-us#title',
+        ]);
+        $this->assertSame(201, $scopedMembership['headers']['status-code']);
+        $this->assertFalse($scopedMembership['body']['confirm']);
+
+        $invite = $this->getLastEmailByAddress($scopedEmail, function (array $email): void {
+            $this->assertStringContainsString('/join-us', (string) ($email['html'] ?? ''));
+        });
+        $tokens = $this->extractQueryParamsFromEmailLink($invite['html']);
+
+        // Signed in, as accepting signed out claims the unverified account and revokes its password
+        $scopedSession = $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], [
+            'email' => $scopedEmail,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $scopedSession['headers']['status-code']);
+
+        $confirm = $this->client->call(Client::METHOD_PATCH, '/teams/' . $teamId . '/memberships/' . $scopedMembership['body']['$id'] . '/status', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $scopedSession['cookies']['a_session_console'],
+            'x-appwrite-project' => 'console',
+        ], [
+            'userId' => $tokens['userId'],
+            'secret' => $tokens['secret'],
+        ]);
+        $this->assertSame(200, $confirm['headers']['status-code']);
+        $this->assertTrue($confirm['body']['confirm']);
+
+        $scopedJwt = $this->client->call(Client::METHOD_POST, '/account/jwts', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $scopedSession['cookies']['a_session_console'],
+            'x-appwrite-project' => 'console',
+        ], []);
+        $this->assertSame(201, $scopedJwt['headers']['status-code']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact', headers: [
+            'cookie' => 'a_jwt_console=' . $scopedJwt['body']['jwt']
+        ], followRedirects: false);
+        $this->assertSame(301, $response['headers']['status-code']);
+        $this->assertStringContainsString('/auth/preview', (string) $response['headers']['location']);
+
+        // Success: Same member after granting this project's developer role
+        $roleUpdate = $this->client->call(Client::METHOD_PATCH, '/teams/' . $teamId . '/memberships/' . $scopedMembership['body']['$id'], [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $cookie,
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $teamId,
+        ], [
+            'roles' => ['project-' . $this->getProject()['$id'] . '-developer'],
+        ]);
+        $this->assertSame(200, $roleUpdate['headers']['status-code']);
+
+        $this->assertEventually(function () use ($proxyClient, $scopedJwt) {
+            $response = $proxyClient->call(Client::METHOD_GET, '/contact', headers: [
+                'cookie' => 'a_jwt_console=' . $scopedJwt['body']['jwt']
+            ], followRedirects: false);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertStringContainsString('Contact page', (string) $response['body']);
+            $this->assertStringContainsString('Preview by', (string) $response['body']);
+        });
+
         // Failure: Session missing (old bad, new ok)
         $session = $this->client->call(Client::METHOD_DELETE, '/account/sessions/current', array_merge([
             'origin' => 'http://localhost',
@@ -3877,8 +4457,59 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals(301, $response['headers']['status-code']);
         $this->assertStringContainsString('/auth/preview', (string) $response['headers']['location']);
 
-        // Failure: User missing
-        $cookie = 'a_session_console=' .$this->getRoot()['session'];
+        // Failure: Blocked user (must not use getRoot(); blocking poisons later tests in this worker)
+        $blockedEmail = \uniqid() . 'blocked-preview@appwrite.io';
+        $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], [
+            'userId' => Id::unique(),
+            'email' => $blockedEmail,
+            'password' => 'password',
+        ]);
+
+        $adminCookie = 'a_session_console=' . $this->getRoot()['session'];
+        $blockedMembership = $this->client->call(Client::METHOD_POST, '/teams/' . $teamId . '/memberships', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $adminCookie,
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $teamId,
+        ], [
+            'email' => $blockedEmail,
+            'roles' => ['developer'],
+            'url' => 'http://localhost:5000/join-us#title',
+        ]);
+        $this->assertSame(201, $blockedMembership['headers']['status-code']);
+
+        $invite = $this->getLastEmailByAddress($blockedEmail, function (array $email): void {
+            $this->assertStringContainsString('/join-us', (string) ($email['html'] ?? ''));
+        });
+        $tokens = $this->extractQueryParamsFromEmailLink($invite['html']);
+
+        $blockedSession = $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], [
+            'email' => $blockedEmail,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $blockedSession['headers']['status-code']);
+
+        $confirm = $this->client->call(Client::METHOD_PATCH, '/teams/' . $teamId . '/memberships/' . $blockedMembership['body']['$id'] . '/status', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $blockedSession['cookies']['a_session_console'],
+            'x-appwrite-project' => 'console',
+        ], [
+            'userId' => $tokens['userId'],
+            'secret' => $tokens['secret'],
+        ]);
+        $this->assertSame(200, $confirm['headers']['status-code']);
+
+        $cookie = 'a_session_console=' . $blockedSession['cookies']['a_session_console'];
         $jwt = $this->client->call(Client::METHOD_POST, '/account/jwts', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
@@ -4189,15 +4820,9 @@ final class SitesCustomServerTest extends Scope
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
 
-        $jwtObj = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 900, 0);
-        $apiKey = $jwtObj->encode([
-            Key::PURPOSE_CLAIM => Key::PURPOSE,
-            'projectCheckDisabled' => true,
-            'previewAuthDisabled' => true,
-        ]);
-
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
-            'x-appwrite-key' => API_KEY_EPHEMERAL . '_' . $apiKey,
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->createPreviewKey($deploymentDomain, $deploymentId),
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
         $deployment = $this->getDeployment($siteId, $deploymentId);
@@ -4238,8 +4863,10 @@ final class SitesCustomServerTest extends Scope
         $this->assertEquals(301, $response['headers']['status-code']);
 
         // deployment is still building error page
+        $apiKey = $this->createPreviewKey($deploymentDomain, $deploymentId);
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
-            'x-appwrite-key' => API_KEY_EPHEMERAL . '_' . $apiKey,
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertStringContainsString("Deployment is still building", (string) $response['body']);
@@ -4254,7 +4881,8 @@ final class SitesCustomServerTest extends Scope
 
         // deployment failed error page
         $response = $proxyClient->call(Client::METHOD_GET, '/', followRedirects: false, headers: [
-            'x-appwrite-key' => API_KEY_EPHEMERAL . '_' . $apiKey,
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $apiKey,
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertStringContainsString("Deployment build failed", (string) $response['body']);
@@ -4401,11 +5029,11 @@ final class SitesCustomServerTest extends Scope
             'framework' => 'other',
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['deploymentRetention']);
+        $this->assertSame(90, $response['body']['deploymentRetention']);
 
         $response = $this->getSite($siteIdToUpdate);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['deploymentRetention']);
+        $this->assertSame(90, $response['body']['deploymentRetention']);
 
         // Failed update flow
         $response = $this->updateSite([

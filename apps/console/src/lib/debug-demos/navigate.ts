@@ -18,6 +18,8 @@ import {
   type DebugDemoSession,
 } from '@/lib/debug-demos/session'
 import { setDebugOverride } from '@/lib/debug-overrides'
+import { ONBOARDING_PATH } from '@/lib/onboarding/flow'
+import { startOnboardingSimulation } from '@/lib/onboarding/simulation'
 
 type DemoNavigate = (options: NavigateOptions) => void
 
@@ -44,6 +46,10 @@ function applyDemoSideEffects(demo: DebugDemoEntry) {
   }
   if (demo.type === 'community-wizard') {
     setDebugOverride('previewCommunitySupportWizard', true)
+    return
+  }
+  if (demo.type === 'onboarding') {
+    startOnboardingSimulation()
   }
 }
 
@@ -90,6 +96,10 @@ export function resolveDemoIdFromLocation(
     return 'product-community-share'
   }
 
+  if (pathname === ONBOARDING_PATH) {
+    return 'console-onboarding'
+  }
+
   return undefined
 }
 
@@ -106,6 +116,10 @@ export function navigateToDemoTarget(
   }
   if (demo.type === 'community-share-examples') {
     navigate({ to: '/debug/community-share-examples', replace })
+    return
+  }
+  if (demo.type === 'onboarding') {
+    navigate({ to: ONBOARDING_PATH, search: { step: 'community' }, replace })
     return
   }
   if (demo.type === 'fullscreen-loader' || demo.type === 'community-wizard') {

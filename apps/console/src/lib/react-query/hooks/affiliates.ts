@@ -13,8 +13,8 @@ import {
   type UsageChartPoint,
 } from '@/lib/usage/usage-events-common'
 import {
-  isUsageChartIntervalValidForRange,
-  resolveUsageChartIntervalForRange,
+  resolveUsageChartIntervalWithin,
+  toUsageInterval,
 } from '@/lib/usage/chart-interval'
 import {
   getStableUsageChartDateRange,
@@ -76,11 +76,11 @@ export function resolveAffiliateUsageInterval(
   interval: AffiliateUsageInterval,
   dateRange: DateRange | undefined,
 ): AffiliateUsageInterval {
-  const resolved = resolveUsageChartIntervalForRange(interval, dateRange)
-  if (resolved === '1m' || resolved === '15m') {
-    return isUsageChartIntervalValidForRange('1h', dateRange) ? '1h' : '1d'
-  }
-  return resolved
+  return resolveUsageChartIntervalWithin(
+    interval,
+    dateRange,
+    AFFILIATE_USAGE_INTERVALS,
+  )
 }
 
 /** Short codes for invite URLs (vs ~20-char ID.unique()). CustomId-safe: a-z A-Z 0-9. */
@@ -95,7 +95,8 @@ export function generateAffiliateLinkId(
   crypto.getRandomValues(bytes)
   let id = ''
   for (let i = 0; i < length; i++) {
-    id += AFFILIATE_LINK_ID_ALPHABET[bytes[i]! % AFFILIATE_LINK_ID_ALPHABET.length]!
+    id +=
+      AFFILIATE_LINK_ID_ALPHABET[bytes[i]! % AFFILIATE_LINK_ID_ALPHABET.length]!
   }
   return id
 }
@@ -198,7 +199,7 @@ export async function fetchAffiliateUsage(
       AFFILIATE_METRICS.signups,
       AFFILIATE_METRICS.conversions,
     ],
-    interval: params.interval,
+    interval: toUsageInterval(params.interval),
     startAt: params.startAt,
     endAt: params.endAt,
     queries: params.linkId
@@ -359,7 +360,7 @@ export function useAffiliateLinks(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
 ) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
+  const { data, isLoading, isFetching, isSuccess, error, refetch } = useQuery(
     affiliateLinksQueryOptions(page, limit),
   )
 
@@ -368,6 +369,7 @@ export function useAffiliateLinks(
     total: data?.total ?? 0,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }
@@ -377,7 +379,7 @@ export function useAffiliateReferrals(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
 ) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
+  const { data, isLoading, isFetching, isSuccess, error, refetch } = useQuery(
     affiliateReferralsQueryOptions(page, limit),
   )
 
@@ -386,6 +388,7 @@ export function useAffiliateReferrals(
     total: data?.total ?? 0,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }
@@ -395,7 +398,7 @@ export function useAffiliateRewards(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
 ) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
+  const { data, isLoading, isFetching, isSuccess, error, refetch } = useQuery(
     affiliateRewardsQueryOptions(page, limit),
   )
 
@@ -404,6 +407,7 @@ export function useAffiliateRewards(
     total: data?.total ?? 0,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }

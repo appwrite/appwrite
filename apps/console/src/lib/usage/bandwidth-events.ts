@@ -10,11 +10,13 @@ import {
   mergeChartPointsSeries,
   mergeTopEndpoints,
   sumUsageChartPoints,
+  TOP_ENDPOINTS_DIMENSIONS,
   type FetchUsageOverviewOptions,
   type ProjectUsageChartOverview,
   type ProjectUsageTopEndpointsOverview,
   type UsageChartInterval,
   type UsageChartPoint,
+  type UsageMetricSeriesResult,
   type UsageTopEndpoint,
 } from '@/lib/usage/usage-events-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
@@ -136,29 +138,41 @@ export async function fetchProjectBandwidthOverview(
   options?: FetchUsageOverviewOptions,
 ): Promise<ProjectBandwidthOverview> {
   const includeBreakdown = options?.includeBreakdown !== false
+  const includeChart = options?.includeChart !== false
   const queries = options?.queries
+  const resourceId = options?.resourceId
+  const resourceType = options?.resourceType
   const logRetentionHours =
     options?.logRetentionHours ?? DEFAULT_USAGE_LOG_RETENTION_HOURS
 
   const [chartSeriesByMetric, breakdownByMetric] = await Promise.all([
-    fetchUsageMetricsChartSeriesByMetric(
-      projectId,
-      BANDWIDTH_EVENT_METRICS,
-      dateRange,
-      interval,
-      queries,
-      logRetentionHours,
-    ),
+    includeChart
+      ? fetchUsageMetricsChartSeriesByMetric(
+          projectId,
+          BANDWIDTH_EVENT_METRICS,
+          dateRange,
+          interval,
+          queries,
+          logRetentionHours,
+          resourceId,
+          resourceType,
+        )
+      : Promise.resolve(
+          new Map<
+            string,
+            Pick<UsageMetricSeriesResult, 'chartPoints' | 'previousChartPoints'>
+          >(),
+        ),
     includeBreakdown
       ? fetchUsageMetricsBreakdownByMetric(
           projectId,
           BANDWIDTH_EVENT_METRICS,
           dateRange,
-          ['path'],
+          TOP_ENDPOINTS_DIMENSIONS,
           OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
           queries,
-          undefined,
-          undefined,
+          resourceId,
+          resourceType,
           logRetentionHours,
         )
       : Promise.resolve(new Map<string, UsageTopEndpoint[]>()),

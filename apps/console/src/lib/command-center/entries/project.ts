@@ -12,12 +12,11 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  Joystick,
   Key,
   LayoutDashboard,
-  ListTree,
   MessageSquare,
   Plug,
-  Radio,
   Settings,
   Users,
   Zap,
@@ -32,7 +31,6 @@ import {
   canSeeActivityNav,
   canSeeProjectNavItem,
 } from '@/lib/console-access-checks'
-import { loadDebugOverrides } from '@/lib/debug-overrides'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import { registerCommands } from '../registry'
@@ -74,14 +72,18 @@ const PROJECT_NAV: CommandEntry[] = [
       'agent',
       'agents',
       'cursor',
+      'grok',
+      'grok build',
       'claude',
       'codex',
+      'opencode',
       'vscode',
+      'windsurf',
+      'zed',
+      'chatgpt',
       'connect',
     ],
-    available: (ctx) =>
-      loadDebugOverrides().showProjectAgents &&
-      canShowAgentMcpConnectCta(ctx.access, ctx.features),
+    available: (ctx) => canShowAgentMcpConnectCta(ctx.access, ctx.features),
     to: (ctx) => `/projects/${ctx.projectId}/agents`,
   },
   {
@@ -109,12 +111,12 @@ const PROJECT_NAV: CommandEntry[] = [
     to: (ctx) => `/projects/${ctx.projectId}/api-keys`,
   },
   {
-    id: 'project.nav.explorer',
+    id: 'project.nav.playground',
     scopes: ['project'],
     kind: 'navigation',
-    label: 'Explorer',
-    description: 'Browse and test Appwrite REST API endpoints',
-    icon: ListTree,
+    label: 'Playground',
+    description: 'Test REST API endpoints and Realtime subscriptions',
+    icon: Joystick,
     shortcut: 'G X',
     keywords: [
       'api',
@@ -124,9 +126,15 @@ const PROJECT_NAV: CommandEntry[] = [
       'reference',
       'endpoints',
       'methods',
+      'realtime',
+      'channels',
+      'websocket',
+      'pubsub',
+      'live',
     ],
-    available: (ctx) => canShowConnectSection(ctx.access, ctx.features),
-    to: (ctx) => `/projects/${ctx.projectId}/explorer`,
+    available: (ctx) =>
+      canSeeProjectNavItem(ctx.access, ctx.features, 'playground'),
+    to: (ctx) => `/projects/${ctx.projectId}/playground`,
   },
   {
     id: 'project.nav.auth',
@@ -193,7 +201,6 @@ const PROJECT_NAV: CommandEntry[] = [
     shortcut: 'G V',
     keywords: ['video', 'streaming', 'hls', 'dash', 'renditions', 'subtitles'],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
     to: (ctx) => `/projects/${ctx.projectId}/videos`,
   },
@@ -221,16 +228,6 @@ const PROJECT_NAV: CommandEntry[] = [
       Boolean(ctx.features.activity) &&
       canSeeActivityNav(ctx.access, ctx.features),
     to: (ctx) => `/projects/${ctx.projectId}/activity`,
-  },
-  {
-    id: 'project.nav.realtime',
-    scopes: ['project'],
-    kind: 'navigation',
-    label: 'Realtime',
-    description: 'Realtime channels and live messages',
-    icon: Radio,
-    keywords: ['realtime', 'channels', 'websocket', 'pubsub', 'live'],
-    to: (ctx) => `/projects/${ctx.projectId}/realtime`,
   },
   {
     id: 'project.nav.usage',

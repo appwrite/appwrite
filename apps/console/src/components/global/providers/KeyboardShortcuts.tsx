@@ -98,8 +98,8 @@ export function KeyboardShortcutsProvider({
         }
         return
       }
-      if (section === 'explorer') {
-        navigate({ to: '/projects/$projectId/explorer', params: { projectId } })
+      if (section === 'playground') {
+        navigate({ to: '/projects/$projectId/playground', params: { projectId } })
         return
       }
       if (section === 'auth') {
@@ -134,7 +134,7 @@ export function KeyboardShortcutsProvider({
         navigate({ to: '/projects/$projectId/settings', params: { projectId } })
         return
       }
-      navigate({ to: `/projects/${projectId}/${section}` as never })
+      navigate({ to: `/projects/${projectId}/${section}` })
     },
     [navigate, projectId, project?.teamId],
   )
@@ -206,19 +206,19 @@ export function KeyboardShortcutsProvider({
         })
       } else if (type === 'bucket') {
         navigate({
-          to: '/projects/$projectId/storage/',
+          to: '/projects/$projectId/storage',
           params: { projectId },
           search: { create: 'bucket' },
         })
       } else if (type === 'user') {
         navigate({
-          to: '/projects/$projectId/auth',
+          to: '/projects/$projectId/auth/users',
           params: { projectId },
           search: { create: 'user' },
         })
       } else if (type === 'team') {
         navigate({
-          to: '/projects/$projectId/auth',
+          to: '/projects/$projectId/auth/teams',
           params: { projectId },
           search: { create: 'team' },
         })
@@ -234,7 +234,7 @@ export function KeyboardShortcutsProvider({
         })
       } else if (type === 'video') {
         navigate({
-          to: '/projects/$projectId/videos/',
+          to: '/projects/$projectId/videos',
           params: { projectId },
           search: { create: 'video' },
         })
@@ -300,7 +300,9 @@ export function KeyboardShortcutsProvider({
     if (canShowConnectSection(access, features)) {
       shortcuts['g i'] = () => navigateToSection('apps')
       shortcuts['g k'] = () => navigateToSection('api-keys')
-      shortcuts['g x'] = () => navigateToSection('explorer')
+    }
+    if (canSeeProjectNavItem(access, features, 'playground')) {
+      shortcuts['g x'] = () => navigateToSection('playground')
     }
     if (canSeeProjectNavItem(access, features, 'databases')) {
       shortcuts['g d'] = () => navigateToSection('databases')
@@ -317,7 +319,7 @@ export function KeyboardShortcutsProvider({
     if (canSeeProjectNavItem(access, features, 'sites')) {
       shortcuts['g w'] = () => navigateToSection('sites')
     }
-    if (features.videos && canSeeProjectNavItem(access, features, 'videos')) {
+    if (canSeeProjectNavItem(access, features, 'videos')) {
       shortcuts['g v'] = () => navigateToSection('videos')
     }
     if (features.activity && canSeeActivityNav(access, features)) {
@@ -350,7 +352,7 @@ export function KeyboardShortcutsProvider({
     if (canCreateTeam(access, features)) {
       shortcuts['c t'] = () => onCreateResource('team')
     }
-    if (features.videos && canCreateVideo(access, features)) {
+    if (canCreateVideo(access, features)) {
       shortcuts['c v'] = () => onCreateResource('video')
     }
 

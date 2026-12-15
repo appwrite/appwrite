@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { buildInitGlobeConfig } from '@/lib/init/init-globe-theme'
 import {
   getHtmlThemeKey,
@@ -13,12 +13,8 @@ function subscribeToTheme(onStoreChange: () => void) {
     attributeFilter: ['class'],
   })
 
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  media.addEventListener('change', onStoreChange)
-
   return () => {
     observer.disconnect()
-    media.removeEventListener('change', onStoreChange)
   }
 }
 
@@ -38,10 +34,13 @@ export function useGlobeThemeConfig(): {
     () => 'pending',
   )
 
-  const config: GlobeConfig | null =
-    mounted && themeKey !== 'pending'
-      ? buildInitGlobeConfig(isResolvedThemeDarkChrome(themeKey))
-      : null
+  const config = useMemo(
+    () =>
+      mounted && themeKey !== 'pending'
+        ? buildInitGlobeConfig(isResolvedThemeDarkChrome(themeKey))
+        : null,
+    [mounted, themeKey],
+  )
 
   return { config, themeKey }
 }

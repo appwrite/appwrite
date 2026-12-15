@@ -207,7 +207,7 @@ test.describe('invoice awaiting authentication (mocked API)', () => {
 
     await expect(dialog).toBeHidden()
     const history = page.locator('#payment-history')
-    await expect(history.getByText('paid', { exact: true })).toBeVisible()
+    await expect(history.getByText('Paid', { exact: true })).toBeVisible()
     await expect(history.getByText('Action required')).toHaveCount(0)
     await expect(
       history.getByRole('button', { name: /^Authorize/ }),

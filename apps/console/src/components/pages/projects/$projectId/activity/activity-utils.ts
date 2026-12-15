@@ -10,10 +10,31 @@ import {
   type CountryLookups,
 } from '@/lib/locale/country-lookups'
 
-/** Older audit rows may still expose split country fields. */
-type ActivityEventCountryFields = Models.ActivityEvent & {
-  countryCode?: string
-  countryName?: string
+/** Older audit rows can include the device and country fields from a session. */
+export type ActivityEvent = Models.ActivityEvent &
+  Partial<
+    Pick<
+      Models.Session,
+      | 'countryCode'
+      | 'countryName'
+      | 'clientCode'
+      | 'clientName'
+      | 'clientType'
+      | 'clientVersion'
+      | 'clientEngine'
+      | 'clientEngineVersion'
+      | 'osName'
+      | 'osCode'
+      | 'osVersion'
+      | 'deviceBrand'
+      | 'deviceModel'
+      | 'deviceName'
+    >
+  >
+
+/** Why the actor made the request (`X-Appwrite-Reason`); empty when none was given. */
+export function getActivityReason(event: Models.ActivityEvent): string {
+  return event.reason?.trim() ?? ''
 }
 
 /** Pretty-printed full audit row (same shape as the API / drawer raw JSON). */
@@ -22,12 +43,8 @@ export function formatActivityEventJson(event: Models.ActivityEvent): string {
 }
 
 /** ISO-3166-1 alpha-2 code from `country` (current API) or legacy `countryCode`. */
-export function getActivityCountryCode(
-  event: Models.ActivityEvent,
-): string | null {
-  const legacyCode = normalizeCountryCode(
-    (event as ActivityEventCountryFields).countryCode,
-  )
+export function getActivityCountryCode(event: ActivityEvent): string | null {
+  const legacyCode = normalizeCountryCode(event.countryCode)
   if (legacyCode) return legacyCode.toLowerCase()
 
   const fromCountry = normalizeCountryCode(event.country)
@@ -36,10 +53,10 @@ export function getActivityCountryCode(
 
 /** Human-readable country label for table cells and the activity drawer. */
 export function getActivityCountryDisplayName(
-  event: Models.ActivityEvent,
+  event: ActivityEvent,
   lookups?: CountryLookups | null,
 ): string | null {
-  const legacyName = (event as ActivityEventCountryFields).countryName?.trim()
+  const legacyName = event.countryName?.trim()
   if (legacyName) return legacyName
 
   const code = getActivityCountryCode(event)

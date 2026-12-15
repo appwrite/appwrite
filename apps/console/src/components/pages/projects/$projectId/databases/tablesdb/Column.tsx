@@ -20,6 +20,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
 import {
+  type MappedTableColumnListItem,
   formatInt64Bound,
   INT64_MAX,
   INT64_MIN,
@@ -78,10 +79,25 @@ export interface ColumnFormData {
     | number
     | bigint
     | boolean
-    | [number, number]
+    | number[]
     | number[][]
     | number[][][]
     | null
+}
+
+export function parseRelationshipType(value?: string) {
+  if (
+    value === 'oneToOne' ||
+    value === 'oneToMany' ||
+    value === 'manyToOne' ||
+    value === 'manyToMany'
+  )
+    return value
+}
+
+export function parseOnDelete(value?: string) {
+  if (value === 'setNull' || value === 'cascade' || value === 'restrict')
+    return value
 }
 
 const VARCHAR_SIZE_MIN = 1
@@ -103,7 +119,7 @@ interface ColumnDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSubmit: (data: ColumnFormData) => Promise<void>
-  column?: unknown // Existing column for edit mode
+  column?: MappedTableColumnListItem | null // Existing column for edit mode
   projectId: string
   databaseId: string
   currentTableId?: string
@@ -185,6 +201,23 @@ function getRelationshipPreviewText(
       }
     default:
       return null
+  }
+}
+
+// Number inputs accept exponent and sign characters; block them on both typing and paste.
+function blockChars(chars: string[]) {
+  return {
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (chars.includes(e.key)) {
+        e.preventDefault()
+      }
+    },
+    onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => {
+      const text = e.clipboardData.getData('text')
+      if (chars.some((c) => text.includes(c))) {
+        e.preventDefault()
+      }
+    },
   }
 }
 
@@ -280,7 +313,7 @@ export function ColumnDrawer({
       ) as ColumnType
 
       const data: ColumnFormData = {
-        key: column.key || column.name || '',
+        key: column.key,
         type: effectiveType,
         required: column.required || false,
         array: column.array || false,
@@ -288,7 +321,7 @@ export function ColumnDrawer({
       }
 
       if (effectiveType === 'string') {
-        data.size = column.size
+        data.size = column.size ?? undefined
         data.encrypt = column.encrypt || false
       } else if (effectiveType === 'varchar') {
         data.size = column.size ?? 255
@@ -304,17 +337,22 @@ export function ColumnDrawer({
         effectiveType === 'bigint' ||
         effectiveType === 'double'
       ) {
-        data.min = column.min
-        data.max = column.max
+        // Columns created without bounds store the type's full range; show those as empty.
+        const unbounded =
+          effectiveType === 'double' ? Number.MAX_VALUE : Number(INT64_MAX)
+        const bound = <T,>(value: T) =>
+          Math.abs(Number(value)) === unbounded ? undefined : value
+        data.min = bound(column.min)
+        data.max = bound(column.max)
       } else if (effectiveType === 'enum') {
         data.elements = column.elements || []
         setEnumElements(column.elements || [])
       } else if (effectiveType === 'relationship') {
-        data.relatedTableId = column.relatedTableId || column.relatedTable
-        data.relationshipType = column.relationshipType || column.relationType
+        data.relatedTableId = column.relatedTableId
+        data.relationshipType = parseRelationshipType(column.relationshipType)
         data.twoWay = column.twoWay || false
         data.twoWayKey = column.twoWayKey
-        data.onDelete = column.onDelete || 'setNull'
+        data.onDelete = parseOnDelete(column.onDelete) ?? 'setNull'
       }
 
       setFormData(data)
@@ -349,32 +387,17 @@ export function ColumnDrawer({
       formData.relatedTableId &&
       !isEditMode
     ) {
-      if (relatedTable && !formData.key) {
+      if (relatedTable) {
         // Convert table name to camelCase
         const camelCase = relatedTable.name
           .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) => {
             return index === 0 ? word.toLowerCase() : word.toUpperCase()
           })
           .replace(/\s+/g, '')
-        setFormData((prev) => ({ ...prev, key: camelCase }))
+        setFormData((prev) => (prev.key ? prev : { ...prev, key: camelCase }))
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.type, formData.relatedTableId, relatedTable, isEditMode])
-
-  // Auto-generate two-way key from current table name
-  useEffect(() => {
-    if (
-      formData.type === 'relationship' &&
-      formData.twoWay &&
-      !formData.twoWayKey &&
-      !isEditMode
-    ) {
-      // We don't have current table name here, so we'll let user set it
-      // This would need to be passed as a prop if needed
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.type, formData.twoWay, isEditMode])
 
   const handleOpenChange = (newOpen: boolean) => {
     if (!isLoading) {
@@ -546,7 +569,7 @@ export function ColumnDrawer({
       await onSubmit(submitData)
       handleOpenChange(false)
       // Don't show toast for suggestions - parent handles it
-      if (!(column as unknown)?.isSuggestion) {
+      if (!column?.isSuggestion) {
         toast.success(
           isEditMode
             ? t('Column updated successfully')
@@ -568,8 +591,16 @@ export function ColumnDrawer({
   const showDefaultValueCheckbox = isSpatialType && !formData.required
   const currentTableName = currentTable?.name || t('Current table')
   const relatedTableName = relatedTable?.name || t('Related table')
+  // The child side stores the parent's relation type, so read it from this table's side.
+  const isChildSide = isEditMode && column?.side === 'child'
+  const shownRelationshipType =
+    isChildSide && formData.relationshipType === 'oneToMany'
+      ? 'manyToOne'
+      : isChildSide && formData.relationshipType === 'manyToOne'
+        ? 'oneToMany'
+        : formData.relationshipType
   const relationshipPreview = getRelationshipPreviewText(
-    formData.relationshipType,
+    shownRelationshipType,
     currentTableName,
     relatedTableName,
     t,
@@ -700,6 +731,7 @@ export function ColumnDrawer({
                       const size = parseInt(e.target.value) || 0
                       setFormData((prev) => ({ ...prev, size }))
                     }}
+                    {...blockChars(['e', 'E', '+', '-', '.'])}
                     placeholder={t('Enter size')}
                     min={formData.encrypt ? 150 : 1}
                     disabled={isLoading}
@@ -742,6 +774,7 @@ export function ColumnDrawer({
                         size: size || undefined,
                       }))
                     }}
+                    {...blockChars(['e', 'E', '+', '-', '.'])}
                     placeholder="255"
                     min={formData.encrypt ? 150 : VARCHAR_SIZE_MIN}
                     max={VARCHAR_SIZE_MAX}
@@ -866,7 +899,7 @@ export function ColumnDrawer({
                       <Input
                         id="column-min"
                         type="number"
-                        value={formData.min ?? ''}
+                        value={formData.min?.toString() ?? ''}
                         onChange={(e) => {
                           const min =
                             e.target.value === ''
@@ -876,8 +909,13 @@ export function ColumnDrawer({
                                 : parseInt(e.target.value, 10)
                           setFormData((prev) => ({ ...prev, min }))
                         }}
+                        {...blockChars(
+                          formData.type === 'integer'
+                            ? ['e', 'E', '+', '.']
+                            : ['e', 'E', '+'],
+                        )}
                         placeholder={t('Enter min')}
-                        step={formData.type === 'double' ? 0.1 : 1}
+                        step={formData.type === 'double' ? 'any' : 1}
                         disabled={isLoading}
                       />
                     )}
@@ -918,7 +956,7 @@ export function ColumnDrawer({
                       <Input
                         id="column-max"
                         type="number"
-                        value={formData.max ?? ''}
+                        value={formData.max?.toString() ?? ''}
                         onChange={(e) => {
                           const max =
                             e.target.value === ''
@@ -928,8 +966,13 @@ export function ColumnDrawer({
                                 : parseInt(e.target.value, 10)
                           setFormData((prev) => ({ ...prev, max }))
                         }}
+                        {...blockChars(
+                          formData.type === 'integer'
+                            ? ['e', 'E', '+', '.']
+                            : ['e', 'E', '+'],
+                        )}
                         placeholder={t('Enter max')}
-                        step={formData.type === 'double' ? 0.1 : 1}
+                        step={formData.type === 'double' ? 'any' : 1}
                         disabled={isLoading}
                       />
                     )}
@@ -1160,11 +1203,11 @@ export function ColumnDrawer({
                         Relation <span className="text-destructive">*</span>
                       </Label>
                       <Select
-                        value={formData.relationshipType || ''}
+                        value={shownRelationshipType || ''}
                         onValueChange={(value) => {
                           setFormData((prev) => ({
                             ...prev,
-                            relationshipType: value as unknown,
+                            relationshipType: parseRelationshipType(value),
                           }))
                         }}
                         disabled={isLoading || isEditMode}
@@ -1188,6 +1231,17 @@ export function ColumnDrawer({
                       {errors.relationshipType && (
                         <p className="text-[12px] text-destructive">
                           {errors.relationshipType}
+                        </p>
+                      )}
+                      {isEditMode && formData.twoWay && (
+                        <p className="text-[12px] text-muted-foreground">
+                          {isChildSide
+                            ? t(
+                                'Child side: this column was added by the relationship created on the related table.',
+                              )
+                            : t(
+                                'Parent side: the relationship was created on this table.',
+                              )}
                         </p>
                       )}
                     </div>
@@ -1245,7 +1299,7 @@ export function ColumnDrawer({
                         onValueChange={(value) => {
                           setFormData((prev) => ({
                             ...prev,
-                            onDelete: value as unknown,
+                            onDelete: parseOnDelete(value),
                           }))
                         }}
                         disabled={isLoading}
@@ -1530,9 +1584,17 @@ export function ColumnDrawer({
                               : parseFloat(e.target.value)
                       setFormData((prev) => ({ ...prev, xdefault: value }))
                     }}
-                    min={formData.type === 'bigint' ? undefined : formData.min}
-                    max={formData.type === 'bigint' ? undefined : formData.max}
-                    step={formData.type === 'double' ? 0.1 : 1}
+                    min={
+                      formData.type === 'bigint'
+                        ? undefined
+                        : formData.min?.toString()
+                    }
+                    max={
+                      formData.type === 'bigint'
+                        ? undefined
+                        : formData.max?.toString()
+                    }
+                    step={formData.type === 'double' ? 'any' : 1}
                     placeholder={t('Enter value')}
                     disabled={isLoading}
                   />

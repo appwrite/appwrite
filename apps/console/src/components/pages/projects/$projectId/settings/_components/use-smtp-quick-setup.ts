@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useRef, useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { projectQueryOptions, useUpdateSMTP } from '@/lib/react-query/hooks'
@@ -116,12 +116,11 @@ export function useSmtpQuickSetup({
     }
   }, [callProvider, failWith, project, provider])
 
+  const wasActive = useRef(false)
   useEffect(() => {
-    if (!active) return
-    void loadDomains()
-    // Reload only when the flow opens; edits in between must not reset the form.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active])
+    if (active && !wasActive.current) void loadDomains()
+    wasActive.current = active
+  }, [active, loadDomains])
 
   const changeDomain = useCallback(
     (nextId: string) => {
@@ -186,9 +185,9 @@ export function useSmtpQuickSetup({
         senderName: name,
         senderEmail: email,
         replyTo: project?.smtpReplyToEmail || '',
-        host: provider.smtp.host,
+        host: provider.smtp.host(selectedDomain),
         port: provider.smtp.port,
-        username: provider.smtp.username(selectedDomain.name),
+        username: provider.smtp.username(selectedDomain),
         password: created.secret,
         secure: provider.smtp.secure,
       })
@@ -228,11 +227,14 @@ export function useSmtpQuickSetup({
 
   /** Relay settings the provider will use, resolved for the selected domain. */
   const serverSettings: ReadonlyArray<{ label: string; value: string }> = [
-    { label: 'Server host', value: provider.smtp.host },
+    {
+      label: 'Server host',
+      value: selectedDomain ? provider.smtp.host(selectedDomain) : '',
+    },
     { label: 'Server port', value: String(provider.smtp.port) },
     {
       label: 'Username',
-      value: provider.smtp.username(selectedDomain?.name ?? ''),
+      value: selectedDomain ? provider.smtp.username(selectedDomain) : '',
     },
     { label: 'Secure protocol', value: provider.smtp.secure.toUpperCase() },
   ]
