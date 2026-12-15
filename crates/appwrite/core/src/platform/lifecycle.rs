@@ -163,6 +163,9 @@ pub(super) struct Pending {
     body: bytes::Bytes,
     results: utopia_telemetry::Counter,
     route: &'static str,
+    /// The error type answered, if any: [`super::layers::TelemetryLayer`] takes it from the
+    /// response before [`finish_dry_run`] runs.
+    error: &'static str,
 }
 
 /// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
@@ -177,7 +180,8 @@ async fn dry_run(
     let (results, path) = (platform.state.dry_run_results.clone(), route.path);
     let mut response = run.scope(serve(platform, request, route, params)).await;
     let body = response.staged().cloned().unwrap_or_default();
-    response.extensions_mut().insert(Pending { run, body, results, route: path });
+    let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
+    response.extensions_mut().insert(Pending { run, body, results, route: path, error });
     response
 }
 
@@ -186,13 +190,12 @@ async fn dry_run(
 /// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
 /// (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
-    let Some(Pending { run, body, results, route }) = response.extensions_mut().remove::<Pending>() else {
+    let Some(Pending { run, body, results, route, error }) = response.extensions_mut().remove::<Pending>() else {
         return response;
     };
     let status = response.status().as_u16();
     let result = WriteResult::of(status, response.has_header(unported::HEADER));
     results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(route))]);
-    let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
     tracing::info!(
         metric = "rust_shadow_dry_run_result",
         result = result.name(),

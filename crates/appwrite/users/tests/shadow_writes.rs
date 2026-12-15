@@ -1191,8 +1191,27 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     rig.done();
 }
 
+/// The log lines written while it is the subscriber's writer.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[utopia_async::test]
 async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_that_are_gone() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
     let rig = Rig::new("create-delete").await;
     let create = r#"{"userId":"unique()","email":"bob@example.com","name":"Bob"}"#;
 
@@ -1207,6 +1226,9 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     // Run again over what PHP left, the create finds the user it made.
     let (status, body) = send(&rig.shadowed, "POST", "/v1/users", &replay_body(create, &json!({}), &[]), &REPLAY).await;
     assert_eq!(status, 409, "{body}");
+    let logged = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    let ended = logged.lines().find(|line| line.contains("shadow dry run ended")).unwrap();
+    assert!(ended.contains("status=409") && ended.contains("error=\"user_already_exists\""), "{ended}");
 
     // Told that neither document existed, and the ids PHP generated, it answers as PHP did.
     let absent = json!({ "users": { user_id.as_str(): null }, "targets": { target_id.as_str(): null } });
