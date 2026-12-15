@@ -245,13 +245,24 @@ async fn excluded_writes_reach_php_before_effects() {
             assert!(sent.lock().unwrap().is_empty());
         }
     }
+    let headers = [("x-appwrite-key", key.as_str())];
+    let increment = format!("{BOOKS}/b1/pages/increment");
+    for content_type in ["text/plain", ""] {
+        let answer = support::send_raw(&platform, "PATCH", &increment, &headers, content_type, b"{}").await;
+        assert_eq!(answer.body, json!({"php":true}), "{}", answer.raw);
+        let request = sent.lock().unwrap().pop().unwrap();
+        assert!(request.starts_with(&format!("PATCH {increment} HTTP/1.1\r\n")));
+        assert!(request.ends_with("\r\n\r\n{}"));
+    }
     settle().await;
     assert!(files() == before, "SQLite changed");
     assert_eq!(support::effects(&commands), Vec::<String>::new());
     assert!(cache.take_purged().is_empty());
 
-    // A single write stays here and exercises the same recorders.
-    let headers = [("x-appwrite-key", key.as_str())];
+    // The same bytes with a JSON media type use the default increment locally.
+    let added =
+        support::send_raw(&platform, "PATCH", &increment, &headers, "application/json; charset=utf-8", b"{}").await;
+    assert_eq!(added.body["pages"], 413, "{}", added.raw);
     let create = json!({"rowId":"r2", "data":{"name":"Grace"}});
     let created = send_json(&platform, "POST", PEOPLE, &headers, Some(&create)).await;
     assert_eq!(created.status, 201, "{}", created.raw);
