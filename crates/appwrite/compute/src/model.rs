@@ -191,6 +191,7 @@ pub static DEPLOYMENT: Model = Model {
         rule("status", "enum", Default::Str("")),
         string("buildLogs", ""),
         integer("buildDuration", 0),
+        optional(rule("buildStartedAt", "datetime", Default::Null)),
         string("providerRepositoryName", ""),
         string("providerRepositoryOwner", ""),
         string("providerRepositoryUrl", ""),
@@ -357,7 +358,17 @@ pub fn format(render: Render, kind: Kind, list: bool, content: &mut Content) {
                 content.set(key("size"), size);
                 let build_time = or(content, "buildDuration", Plain::from(""));
                 content.set(key("buildTime"), build_time);
-                unset(content, &["sourceSize", "buildDuration", "totalSize", "screenshotLight", "screenshotDark"]);
+                unset(
+                    content,
+                    &[
+                        "sourceSize",
+                        "buildDuration",
+                        "buildStartedAt",
+                        "totalSize",
+                        "screenshotLight",
+                        "screenshotDark",
+                    ],
+                );
             }
             Kind::Variable => unset(content, &["secret"]),
             Kind::Site | Kind::Execution | Kind::Headers => {}
