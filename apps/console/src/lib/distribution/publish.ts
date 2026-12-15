@@ -1,8 +1,9 @@
-import type { DistributionCheck } from '@/lib/appwrite/distribution'
+import { DistributionCheckSeverity, type Models } from '@appwrite.io/console'
 import { parseVersionCode } from '@/lib/distribution/builds'
 import {
   RELEASE_NOTES_LOCALE,
   RELEASE_VERSION_MAX_LENGTH,
+  type ReleaseNotes,
 } from '@/lib/distribution/releases'
 
 export const PUBLISH_STEPS = [
@@ -25,13 +26,13 @@ export type TargetSelection = {
   selected: boolean
 }
 
-type CheckIssue = { severity: string }
+type CheckIssue = Pick<Models.DistributionCheckIssue, 'severity'>
 
-type CheckResult = { issues: readonly CheckIssue[] }
+type CheckResult = { issues?: readonly CheckIssue[] | null }
 
 export type TargetCheck =
   | { status: 'running' }
-  | { status: 'done'; check: DistributionCheck }
+  | { status: 'done'; check: Models.DistributionCheck }
   | { status: 'failed'; error: string }
 
 export type ReleaseMode = 'new' | 'existing'
@@ -66,7 +67,9 @@ export function checkKey(targetId: string, track: string): string {
 }
 
 export function hasBlockingIssues(check: CheckResult): boolean {
-  return check.issues.some((issue) => issue.severity === 'error')
+  return (check.issues ?? []).some(
+    (issue) => issue.severity === DistributionCheckSeverity.Error,
+  )
 }
 
 export type TargetsState =
@@ -104,9 +107,7 @@ export function isReleaseValid(release: ReleaseDraft): boolean {
   return version.length > 0 && version.length <= RELEASE_VERSION_MAX_LENGTH
 }
 
-export function releaseNotes(
-  release: ReleaseDraft,
-): Record<string, string> | undefined {
+export function releaseNotes(release: ReleaseDraft): ReleaseNotes | undefined {
   const notes = release.notes.trim()
   return notes ? { [RELEASE_NOTES_LOCALE]: notes } : undefined
 }

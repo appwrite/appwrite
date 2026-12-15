@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,10 +11,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type {
-  DistributionRelease,
-  UpdateDistributionReleaseParams,
-} from '@/lib/appwrite/distribution'
 import {
   RELEASE_VERSION_MAX_LENGTH,
   notesError,
@@ -21,16 +18,20 @@ import {
   rowsToNotes,
   sameNotes,
   versionError,
+  type ReleaseNotes,
 } from '@/lib/distribution/releases'
 import { useT } from '@/lib/i18n/translate'
-import { useUpdateDistributionRelease } from '@/lib/react-query/hooks'
+import {
+  useUpdateDistributionRelease,
+  type UpdateDistributionReleaseParams,
+} from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { ReleaseNotesFields } from './ReleaseNotesFields'
 
 type UpdateReleaseProps = {
   projectId: string
-  release: DistributionRelease | null
+  release: Models.DistributionRelease | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -64,20 +65,21 @@ function UpdateReleaseContent({
   onClose,
 }: {
   projectId: string
-  release: DistributionRelease
+  release: Models.DistributionRelease
   onClose: () => void
 }) {
   const t = useT()
   const updateRelease = useUpdateDistributionRelease(projectId)
   const [version, setVersion] = useState(release.version)
-  const [rows, setRows] = useState(() => notesToRows(release.notes))
+  const currentNotes = release.notes as ReleaseNotes
+  const [rows, setRows] = useState(() => notesToRows(currentNotes))
 
   const trimmed = version.trim()
   const notes = rowsToNotes(rows)
   const changes: Omit<UpdateDistributionReleaseParams, 'appId' | 'releaseId'> =
     {
       ...(trimmed !== release.version ? { version: trimmed } : {}),
-      ...(sameNotes(notes, release.notes) ? {} : { notes }),
+      ...(sameNotes(notes, currentNotes) ? {} : { notes }),
     }
   const versionMessage = versionError(version)
   const valid = trimmed.length > 0 && !versionMessage && !notesError(rows)

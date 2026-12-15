@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import {
+  DistributionFramework,
+  DistributionPlatform,
+  type Models,
+} from '@appwrite.io/console'
 import { toast } from 'sonner'
 import type { ConnectRepositoryValue } from '@/components/global/shared/ConnectRepositorySection'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import { Button } from '@/components/ui/button'
-import type {
-  CreateDistributionAppParams,
-  DistributionApp,
-  DistributionFramework,
-  DistributionPlatform,
-} from '@/lib/appwrite/distribution'
 import { isValidIdentifier } from '@/lib/distribution/identifiers'
 import { isRepositorySaved } from '@/lib/distribution/repository'
 import { useT } from '@/lib/i18n/translate'
 import {
+  type CreateDistributionAppParams,
   useCreateDistributionApp,
   useCreateDistributionTarget,
   useProject,
@@ -47,13 +47,15 @@ export function CreateAppView({ projectId }: { projectId: string }) {
 
   const [stepIndex, setStepIndex] = useState(0)
   const [name, setName] = useState('')
-  const [framework, setFramework] = useState<DistributionFramework>('flutter')
+  const [framework, setFramework] = useState<DistributionFramework>(
+    DistributionFramework.Flutter,
+  )
   const [platforms, setPlatforms] = useState<DistributionPlatform[]>(
-    frameworkPlatforms('flutter'),
+    frameworkPlatforms(DistributionFramework.Flutter),
   )
   const [identifiers, setIdentifiers] = useState<
     Record<DistributionPlatform, string>
-  >({ ios: '', android: '' })
+  >({ [DistributionPlatform.Ios]: '', [DistributionPlatform.Android]: '' })
   const [source, setSource] = useState<AppSource>('repository')
   const [repository, setRepository] =
     useState<ConnectRepositoryValue>(NO_REPOSITORY)
@@ -107,7 +109,9 @@ export function CreateAppView({ projectId }: { projectId: string }) {
     }
   }
 
-  const createTargets = async (app: DistributionApp): Promise<boolean> => {
+  const createTargets = async (
+    app: Models.DistributionApp,
+  ): Promise<boolean> => {
     const results = await Promise.allSettled(
       platforms.map((platform) =>
         createTarget.mutateAsync({
@@ -146,7 +150,7 @@ export function CreateAppView({ projectId }: { projectId: string }) {
           }
         : {}),
     }
-    let app: DistributionApp
+    let app: Models.DistributionApp
     try {
       app = await createApp.mutateAsync(params)
     } catch (error) {

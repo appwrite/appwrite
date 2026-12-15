@@ -1,8 +1,8 @@
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
 import { useUpdateDistributionApp } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -11,7 +11,7 @@ const NAME_MAX_LENGTH = 128
 
 interface NameCardProps {
   projectId: string
-  app: DistributionApp
+  app: Models.DistributionApp
 }
 
 export function NameCard({ projectId, app }: NameCardProps) {

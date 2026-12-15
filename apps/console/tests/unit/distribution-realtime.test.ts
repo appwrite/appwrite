@@ -327,6 +327,43 @@ describe('targets', () => {
   })
 })
 
+describe('listings', () => {
+  test.each(['create', 'update', 'delete'])(
+    'a listing %s refetches the listings, the listing and the checks of its app',
+    async (action) => {
+      const listings = await observe(
+        ['distribution-listings', PROJECT, APP, 0, 25],
+        { total: 0, listings: [] },
+      )
+      const listing = await observe(
+        ['distribution-listing', PROJECT, APP, 'listing1'],
+        { $id: 'listing1' },
+      )
+      const otherListing = await observe(
+        ['distribution-listing', PROJECT, APP, 'listing2'],
+        { $id: 'listing2' },
+      )
+      const check = await observe(
+        ['distribution-check', PROJECT, APP, 'target1', null],
+        { ready: true, issues: [] },
+      )
+      const otherApp = await observe(
+        ['distribution-check', PROJECT, 'app2', 'target9', null],
+        { ready: true, issues: [] },
+      )
+
+      handle(childEvents('listings', 'listing1', action), row('listing1'))
+      await settle()
+
+      expect(listings.fetches()).toBe(2)
+      expect(listing.fetches()).toBe(2)
+      expect(otherListing.fetches()).toBe(1)
+      expect(check.fetches()).toBe(2)
+      expect(otherApp.fetches()).toBe(1)
+    },
+  )
+})
+
 describe('builds', () => {
   test('update merges into the detail, the pages, the latest build and the release builds', async () => {
     const build = row('build1', { status: 'building', targetId: 'target1' })
@@ -1131,6 +1168,49 @@ describe('submissions', () => {
 
     expect(forRelease.fetches()).toBe(2)
     expect(release.fetches()).toBe(2)
+  })
+
+  test('update during a fetch refetches so the older answer cannot overwrite it', async () => {
+    const queryKey = [
+      'distribution-submissions',
+      PROJECT,
+      APP,
+      'release',
+      'release1',
+    ]
+    let stored = [row('submission1', { status: 'reviewing' })]
+    let fetches = 0
+    let answer: (() => void) | undefined
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: async () => {
+        fetches++
+        const rows = stored
+        if (fetches === 2) {
+          await new Promise<void>((resolve) => {
+            answer = resolve
+          })
+        }
+        return rows
+      },
+    })
+    unsubscribes.push(observer.subscribe(() => {}))
+    await settle()
+    void queryClient.invalidateQueries({ queryKey })
+    for (let attempt = 0; attempt < 50 && !answer; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    stored = [row('submission1', { status: 'canceled' })]
+    handle(childEvents('submissions', 'submission1', 'update'), {
+      $id: 'submission1',
+      status: 'canceled',
+    })
+    answer?.()
+    await settle()
+
+    expect(cached(queryKey)).toEqual(stored)
+    expect(fetches).toBe(3)
   })
 
   test('without a release id every release of the app is refreshed', async () => {

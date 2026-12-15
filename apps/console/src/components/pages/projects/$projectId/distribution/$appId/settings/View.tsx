@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from '@tanstack/react-router'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
+import type { Models } from '@appwrite.io/console'
 import { useDistributionApp } from '@/lib/react-query/hooks'
 import { DangerZoneCard } from '../../_components/DangerZoneCard'
 import { GitAutomationCard } from '../../_components/GitAutomationCard'
@@ -9,7 +9,7 @@ import { StatusCard } from '../../_components/StatusCard'
 import { TriggersCard } from '../../_components/TriggersCard'
 
 type ViewProps = {
-  initialData?: { app: DistributionApp }
+  initialData?: { app: Models.DistributionApp }
 }
 
 export function View({ initialData }: ViewProps = {}) {

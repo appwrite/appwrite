@@ -1,4 +1,4 @@
-import type { DistributionPlatform } from '@/lib/appwrite/distribution'
+import { DistributionPlatform } from '@appwrite.io/console'
 
 const IDENTIFIER_MAX_LENGTH = 256
 
@@ -43,18 +43,20 @@ export function isValidIdentifier(
     return false
   }
   const segments = identifier.split('.')
-  if (platform === 'ios') return segments.every(isBundleSegment)
+  if (platform === DistributionPlatform.Ios)
+    return segments.every(isBundleSegment)
   return segments.length >= 2 && segments.every(isPackageSegment)
 }
 
 const IDENTIFIER_LABELS: Record<DistributionPlatform, string> = {
-  ios: 'Bundle ID',
-  android: 'Package name',
+  [DistributionPlatform.Ios]: 'Bundle ID',
+  [DistributionPlatform.Android]: 'Package name',
 }
 
 const IDENTIFIER_HINTS: Record<DistributionPlatform, string> = {
-  ios: 'Letters, numbers, hyphens and periods, as registered in your Apple Developer account.',
-  android:
+  [DistributionPlatform.Ios]:
+    'Letters, numbers, hyphens and periods, as registered in your Apple Developer account.',
+  [DistributionPlatform.Android]:
     'At least two parts separated by periods, each starting with a letter, as in your Gradle applicationId.',
 }
 

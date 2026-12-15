@@ -1,4 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import {
   Table,
@@ -8,7 +9,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { AppLatestBuild, AppRepository } from './AppDetails'
 import { AppFrameworkIcon } from './AppFrameworkIcon'
@@ -22,7 +22,7 @@ export function AppsTable({
   apps,
 }: {
   projectId: string
-  apps: DistributionApp[]
+  apps: Models.DistributionApp[]
 }) {
   const t = useT()
   const navigate = useNavigate()

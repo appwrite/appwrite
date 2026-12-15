@@ -1,62 +1,68 @@
 import { Apple, Smartphone } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type {
+import {
   DistributionFramework,
   DistributionPlatform,
   DistributionProvider,
-} from '@/lib/appwrite/distribution'
+} from '@appwrite.io/console'
 import { cn } from '@/lib/utils'
 
 export const PLATFORMS = [
-  'ios',
-  'android',
-] as const satisfies readonly DistributionPlatform[]
+  DistributionPlatform.Ios,
+  DistributionPlatform.Android,
+] as const
 
 export const FRAMEWORKS = [
-  'flutter',
-  'react-native',
-  'android',
-  'ios',
-] as const satisfies readonly DistributionFramework[]
+  DistributionFramework.Flutter,
+  DistributionFramework.Reactnative,
+  DistributionFramework.Android,
+  DistributionFramework.Ios,
+] as const
 
 const FRAMEWORK_PLATFORMS: Record<
   DistributionFramework,
   readonly DistributionPlatform[]
 > = {
-  flutter: ['ios', 'android'],
-  'react-native': ['ios', 'android'],
-  android: ['android'],
-  ios: ['ios'],
+  [DistributionFramework.Flutter]: [
+    DistributionPlatform.Ios,
+    DistributionPlatform.Android,
+  ],
+  [DistributionFramework.Reactnative]: [
+    DistributionPlatform.Ios,
+    DistributionPlatform.Android,
+  ],
+  [DistributionFramework.Android]: [DistributionPlatform.Android],
+  [DistributionFramework.Ios]: [DistributionPlatform.Ios],
 }
 
 export const PLATFORM_PROVIDERS: Record<
   DistributionPlatform,
   DistributionProvider
 > = {
-  ios: 'apple',
-  android: 'google',
+  [DistributionPlatform.Ios]: DistributionProvider.Apple,
+  [DistributionPlatform.Android]: DistributionProvider.Google,
 }
 
 const PLATFORM_ICONS: Record<DistributionPlatform, LucideIcon> = {
-  ios: Apple,
-  android: Smartphone,
+  [DistributionPlatform.Ios]: Apple,
+  [DistributionPlatform.Android]: Smartphone,
 }
 
 const PLATFORM_LABELS: Record<DistributionPlatform, string> = {
-  ios: 'iOS',
-  android: 'Android',
+  [DistributionPlatform.Ios]: 'iOS',
+  [DistributionPlatform.Android]: 'Android',
 }
 
 const FRAMEWORK_LABELS: Record<DistributionFramework, string> = {
-  flutter: 'Flutter',
-  'react-native': 'React Native',
-  android: 'Android',
-  ios: 'iOS',
+  [DistributionFramework.Flutter]: 'Flutter',
+  [DistributionFramework.Reactnative]: 'React Native',
+  [DistributionFramework.Android]: 'Android',
+  [DistributionFramework.Ios]: 'iOS',
 }
 
 const PROVIDER_LABELS: Record<DistributionProvider, string> = {
-  apple: 'App Store Connect',
-  google: 'Google Play',
+  [DistributionProvider.Apple]: 'App Store Connect',
+  [DistributionProvider.Google]: 'Google Play',
 }
 
 export function frameworkPlatforms(

@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react'
+import type { Models } from '@appwrite.io/console'
 import { useParams } from '@tanstack/react-router'
 import { AlertCircle, Loader2, Package, Upload } from 'lucide-react'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type {
-  DistributionArtifact,
-  DistributionArtifactList,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { canWriteDistributionApp } from '@/lib/console-access-checks'
 import { pageAfterEmptyResult } from '@/lib/distribution/paging'
 import { useT } from '@/lib/i18n/translate'
@@ -27,8 +23,8 @@ import { DeleteArtifact } from './_components/DeleteArtifact'
 import { UploadArtifact } from './_components/UploadArtifact'
 
 export type ArtifactsInitialData = {
-  artifacts: DistributionArtifactList
-  targets: DistributionTarget[]
+  artifacts: Models.DistributionArtifactList
+  targets: Models.DistributionTarget[]
 }
 
 type ViewProps = {
@@ -47,7 +43,9 @@ export function View({ initialData }: ViewProps = {}) {
   const [requestedPage, setRequestedPage] = useState(1)
   const [displayedPage, setDisplayedPage] = useState(1)
   const [uploading, setUploading] = useState(false)
-  const [deleting, setDeleting] = useState<DistributionArtifact | null>(null)
+  const [deleting, setDeleting] = useState<Models.DistributionArtifact | null>(
+    null,
+  )
 
   const requested = useDistributionArtifacts(
     projectId,

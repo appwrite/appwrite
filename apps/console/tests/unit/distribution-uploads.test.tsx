@@ -1,8 +1,19 @@
-import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  test,
+} from 'bun:test'
 import { registerDom, unregisterDom } from './dom.ts'
-import { AppwriteException, type UploadProgress } from '@appwrite.io/console'
+import {
+  AppwriteException,
+  type Models,
+  type UploadProgress,
+} from '@appwrite.io/console'
 import * as actualSdk from '@/lib/appwrite/sdk'
-import type { DistributionArtifact } from '@/lib/appwrite/distribution'
 
 registerDom({ url: 'http://localhost/' })
 const { act, cleanup, renderHook } = await import('@testing-library/react')
@@ -11,14 +22,22 @@ type Upload = {
   projectId: string
   appId: string
   file: File
-  artifactId?: string
   onProgress: (progress: UploadProgress) => void
-  resolve: (artifact: Pick<DistributionArtifact, '$id'>) => void
+  resolve: (artifact: Pick<Models.DistributionArtifact, '$id'>) => void
+  reject: (error: unknown) => void
+}
+
+type Deletion = {
+  projectId: string
+  appId: string
+  artifactId: string
+  resolve: () => void
   reject: (error: unknown) => void
 }
 
 const realSdk = { ...actualSdk }
 const sent: Upload[] = []
+const deleted: Deletion[] = []
 
 mock.module('@/lib/appwrite/sdk', () => ({
   ...actualSdk,
@@ -28,19 +47,17 @@ mock.module('@/lib/appwrite/sdk', () => ({
         createArtifact: ({
           appId,
           file,
-          artifactId,
           onProgress,
-        }: Pick<Upload, 'appId' | 'file' | 'artifactId' | 'onProgress'>) =>
+        }: Pick<Upload, 'appId' | 'file' | 'onProgress'>) =>
           new Promise((resolve, reject) => {
-            sent.push({
-              projectId,
-              appId,
-              file,
-              artifactId,
-              onProgress,
-              resolve,
-              reject,
-            })
+            sent.push({ projectId, appId, file, onProgress, resolve, reject })
+          }),
+        deleteArtifact: ({
+          appId,
+          artifactId,
+        }: Pick<Deletion, 'appId' | 'artifactId'>) =>
+          new Promise<void>((resolve, reject) => {
+            deleted.push({ projectId, appId, artifactId, resolve, reject })
           }),
       },
     }),
@@ -78,8 +95,10 @@ function progress(id: string, value: number): UploadProgress {
 }
 
 afterEach(() => {
+  jest.useRealTimers()
   act(() => started.splice(0).forEach(dismissArtifactUpload))
   sent.splice(0)
+  deleted.splice(0)
   takeArtifactUploadRefreshes('project1')
   takeArtifactUploadRefreshes('project2')
   cleanup()
@@ -221,12 +240,11 @@ describe('artifact uploads', () => {
     expect(result.current[0].status).toBe('completed')
   })
 
-  test('resumes a failed upload under the artifact the server created', async () => {
-    const { upload, request } = start('project1', 'shop.aab')
-    const { result } = renderHook(() => useArtifactUploads('project1'))
-    act(() => request.onProgress(progress('artifact1', 45)))
+  async function failPartially(projectId: string, name: string) {
+    const failed = start(projectId, name)
+    act(() => failed.request.onProgress(progress('artifact1', 45)))
     await act(async () =>
-      request.reject(
+      failed.request.reject(
         new AppwriteException(
           'Artifact upload is busy',
           429,
@@ -234,32 +252,157 @@ describe('artifact uploads', () => {
         ),
       ),
     )
+    return failed
+  }
+
+  test('deletes the partial artifact before uploading the file again', async () => {
+    const { upload, request } = await failPartially('project1', 'shop.aab')
+    const { result } = renderHook(() => useArtifactUploads('project1'))
     expect(result.current[0]).toMatchObject({
       status: 'failed',
       error: 'Artifact upload is busy',
+      artifactId: 'artifact1',
     })
+    takeArtifactUploadRefreshes('project1')
 
     act(() => retryArtifactUpload(upload.id))
 
-    expect(sent).toHaveLength(2)
-    const retry = sent[1]
-    expect(request.artifactId).toBeUndefined()
-    expect(retry.file).toBe(request.file)
-    expect(retry.appId).toBe('app1')
-    expect(retry.artifactId).toBe('artifact1')
+    expect(deleted).toEqual([
+      expect.objectContaining({
+        projectId: 'project1',
+        appId: 'app1',
+        artifactId: 'artifact1',
+      }),
+    ])
+    expect(sent).toHaveLength(1)
     expect(result.current[0]).toMatchObject({
       id: upload.id,
       status: 'uploading',
       progress: 0,
       error: undefined,
-      artifactId: 'artifact1',
+      artifactId: undefined,
     })
 
-    await act(async () => retry.resolve({ $id: 'artifact1' }))
+    await act(async () => deleted[0].resolve())
+
+    expect(sent).toHaveLength(2)
+    const retry = sent[1]
+    expect(retry.file).toBe(request.file)
+    expect(retry.appId).toBe('app1')
+
+    act(() => retry.onProgress(progress('artifact2', 45)))
+    await act(async () => retry.resolve({ $id: 'artifact2' }))
     expect(result.current[0]).toMatchObject({
       status: 'completed',
-      artifactId: 'artifact1',
+      artifactId: 'artifact2',
     })
+    expect(takeArtifactUploadRefreshes('project1')).toEqual([
+      { appId: 'app1', artifactId: 'artifact1', completed: false },
+      { appId: 'app1', artifactId: 'artifact2', completed: false },
+      { appId: 'app1', artifactId: 'artifact2', completed: true },
+    ])
+  })
+
+  test('uploads the file again when the partial artifact cannot be deleted', async () => {
+    const { upload } = await failPartially('project1', 'shop.aab')
+    const { result } = renderHook(() => useArtifactUploads('project1'))
+    takeArtifactUploadRefreshes('project1')
+
+    act(() => retryArtifactUpload(upload.id))
+    await act(async () =>
+      deleted[0].reject(
+        new AppwriteException(
+          'Artifact not found.',
+          404,
+          'distribution_artifact_not_found',
+        ),
+      ),
+    )
+
+    expect(deleted).toHaveLength(1)
+    expect(sent).toHaveLength(2)
+    expect(result.current[0].status).toBe('uploading')
+    expect(takeArtifactUploadRefreshes('project1')).toEqual([
+      { appId: 'app1', artifactId: 'artifact1', completed: false },
+    ])
+  })
+
+  test('refreshes the artifact list as soon as the partial artifact is deleted', async () => {
+    const { upload } = await failPartially('project1', 'shop.aab')
+    let renders = 0
+    renderHook(() => {
+      renders += 1
+      return useArtifactUploads('project1')
+    })
+    takeArtifactUploadRefreshes('project1')
+    act(() => retryArtifactUpload(upload.id))
+    const before = renders
+
+    await act(async () => deleted[0].resolve())
+
+    expect(renders).toBeGreaterThan(before)
+    expect(takeArtifactUploadRefreshes('project1')).toEqual([
+      { appId: 'app1', artifactId: 'artifact1', completed: false },
+    ])
+  })
+
+  function rateLimited() {
+    return new AppwriteException(
+      'Rate limit for the current endpoint has been exceeded.',
+      429,
+      'general_rate_limit_exceeded',
+    )
+  }
+
+  test('deletes the partial artifact again once when it is rate limited', async () => {
+    const { upload } = await failPartially('project1', 'shop.aab')
+    takeArtifactUploadRefreshes('project1')
+    jest.useFakeTimers()
+
+    act(() => retryArtifactUpload(upload.id))
+    await act(async () => deleted[0].reject(rateLimited()))
+    expect(deleted).toHaveLength(1)
+    expect(sent).toHaveLength(1)
+
+    await act(async () => jest.advanceTimersByTime(1_000))
+    expect(deleted).toHaveLength(2)
+    expect(deleted[1].artifactId).toBe('artifact1')
+    expect(sent).toHaveLength(1)
+
+    await act(async () => deleted[1].resolve())
+    expect(sent).toHaveLength(2)
+    expect(takeArtifactUploadRefreshes('project1')).toEqual([
+      { appId: 'app1', artifactId: 'artifact1', completed: false },
+    ])
+  })
+
+  test('uploads the file again when the retried deletion is rate limited too', async () => {
+    const { upload } = await failPartially('project1', 'shop.aab')
+    takeArtifactUploadRefreshes('project1')
+    jest.useFakeTimers()
+
+    act(() => retryArtifactUpload(upload.id))
+    await act(async () => deleted[0].reject(rateLimited()))
+    await act(async () => jest.advanceTimersByTime(1_000))
+    await act(async () => deleted[1].reject(rateLimited()))
+
+    expect(deleted).toHaveLength(2)
+    expect(sent).toHaveLength(2)
+    expect(takeArtifactUploadRefreshes('project1')).toEqual([
+      { appId: 'app1', artifactId: 'artifact1', completed: false },
+    ])
+  })
+
+  test('sends nothing when the retry is cancelled while the partial artifact is deleted', async () => {
+    const { upload } = await failPartially('project1', 'shop.aab')
+    const { result } = renderHook(() => useArtifactUploads('project1'))
+
+    act(() => retryArtifactUpload(upload.id))
+    act(() => cancelArtifactUpload(upload.id))
+    await act(async () => deleted[0].resolve())
+
+    expect(sent).toHaveLength(1)
+    expect(result.current).toEqual([])
   })
 
   test('restarts a failed upload the server never created', async () => {
@@ -277,8 +420,8 @@ describe('artifact uploads', () => {
 
     act(() => retryArtifactUpload(upload.id))
 
+    expect(deleted).toEqual([])
     expect(sent).toHaveLength(2)
-    expect(sent[1].artifactId).toBeUndefined()
     expect(result.current[0].status).toBe('uploading')
     expect(result.current[0].artifactId).toBeUndefined()
   })

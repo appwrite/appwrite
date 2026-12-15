@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,7 +11,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { DistributionSubmission } from '@/lib/appwrite/distribution'
 import {
   MAX_ROLLOUT_PERCENT,
   MIN_ROLLOUT_PERCENT,
@@ -27,7 +27,7 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 type UpdateRolloutProps = {
   projectId: string
-  submission: DistributionSubmission | null
+  submission: Models.DistributionSubmission | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -61,7 +61,7 @@ function UpdateRolloutContent({
   onClose,
 }: {
   projectId: string
-  submission: DistributionSubmission
+  submission: Models.DistributionSubmission
   onClose: () => void
 }) {
   const t = useT()

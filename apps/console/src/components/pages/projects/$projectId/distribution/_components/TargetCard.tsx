@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  DistributionPlatform,
+  DistributionVersionStrategy,
+} from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { Button } from '@/components/ui/button'
@@ -15,14 +20,6 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import type {
-  DistributionConnection,
-  DistributionSigningIdentity,
-  DistributionTarget,
-  DistributionTargetConfiguration,
-  DistributionTargetSettingsParams,
-  DistributionVersionStrategy,
-} from '@/lib/appwrite/distribution'
 import {
   identifierHint,
   identifierLabel,
@@ -32,6 +29,7 @@ import { useT } from '@/lib/i18n/translate'
 import {
   useDeleteDistributionTarget,
   useUpdateDistributionTarget,
+  type UpdateDistributionTargetParams,
 } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -51,7 +49,10 @@ import {
   VERSION_STRATEGY_LABELS,
   specificationLabel,
   type ConfigurationKey,
+  type TargetConfiguration,
 } from './target-options'
+
+type TargetSettings = Omit<UpdateDistributionTargetParams, 'appId' | 'targetId'>
 
 type TargetForm = {
   identifier: string
@@ -89,7 +90,8 @@ const TEXT_FIELDS: readonly TextField[] = [
   'specification',
 ]
 
-function toForm(target: DistributionTarget): TargetForm {
+function toForm(target: Models.DistributionTarget): TargetForm {
+  const configuration = target.configuration as TargetConfiguration
   return {
     identifier: target.identifier,
     connectionId: target.connectionId,
@@ -105,24 +107,24 @@ function toForm(target: DistributionTarget): TargetForm {
     configuration: Object.fromEntries(
       CONFIGURATION_FIELDS[target.platform].map(({ key }) => [
         key,
-        target.configuration[key] ?? '',
+        configuration[key] ?? '',
       ]),
     ),
   }
 }
 
 function toConfiguration(
-  target: DistributionTarget,
+  target: Models.DistributionTarget,
   form: TargetForm,
-): DistributionTargetConfiguration | undefined {
+): TargetConfiguration | undefined {
+  const configuration = target.configuration as TargetConfiguration
   const changed = CONFIGURATION_FIELDS[target.platform].some(
     ({ key }) =>
-      (form.configuration[key] ?? '').trim() !==
-      (target.configuration[key] ?? ''),
+      (form.configuration[key] ?? '').trim() !== (configuration[key] ?? ''),
   )
   if (!changed) return undefined
   const merged: Record<string, string | undefined> = {
-    ...target.configuration,
+    ...configuration,
   }
   for (const { key } of CONFIGURATION_FIELDS[target.platform]) {
     merged[key] = (form.configuration[key] ?? '').trim()
@@ -133,10 +135,10 @@ function toConfiguration(
 }
 
 function toChanges(
-  target: DistributionTarget,
+  target: Models.DistributionTarget,
   form: TargetForm,
-): DistributionTargetSettingsParams {
-  const changes: DistributionTargetSettingsParams = {}
+): TargetSettings {
+  const changes: TargetSettings = {}
   for (const field of TEXT_FIELDS) {
     if (form[field] === target[field]) continue
     const value = form[field].trim()
@@ -160,10 +162,10 @@ function isValidTimeout(value: string): boolean {
 
 type TargetCardProps = {
   projectId: string
-  target: DistributionTarget
+  target: Models.DistributionTarget
   canEdit: boolean
-  initialConnections?: DistributionConnection[]
-  initialSigningIdentities?: DistributionSigningIdentity[]
+  initialConnections?: Models.DistributionConnection[]
+  initialSigningIdentities?: Models.DistributionSigningIdentity[]
 }
 
 export function TargetCard({
@@ -184,7 +186,7 @@ export function TargetCard({
   const changes = toChanges(target, form)
   const hasChanges = Object.keys(changes).length > 0
   const identifierValid =
-    changes.identifier === undefined ||
+    changes.identifier == null ||
     isValidIdentifier(target.platform, changes.identifier)
   const timeoutValid = isValidTimeout(form.timeout)
   const permissionReason = canEdit
@@ -299,7 +301,7 @@ export function TargetCard({
               </p>
             )}
           </div>
-          {target.platform === 'ios' ? (
+          {target.platform === DistributionPlatform.Ios ? (
             <div className="space-y-2">
               <Label htmlFor={`${prefix}-store-app-id`} className="text-[13px]">
                 {t('App Store app ID')}
@@ -388,7 +390,7 @@ export function TargetCard({
               </SelectContent>
             </Select>
             <p className="text-[12px] text-muted-foreground">
-              {form.versionStrategy === 'automatic'
+              {form.versionStrategy === DistributionVersionStrategy.Automatic
                 ? t('Appwrite assigns the next build number to every build.')
                 : t('Builds use the build number from your project.')}{' '}
               {t('Last build number:')} {target.versionCode}

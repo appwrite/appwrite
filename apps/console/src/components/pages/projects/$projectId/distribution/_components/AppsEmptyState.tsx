@@ -1,3 +1,4 @@
+import { DistributionPlatform } from '@appwrite.io/console'
 import { Check, Hammer, Loader2, Package, Send, Smartphone } from 'lucide-react'
 import {
   ProductEmptyStateCreateButton,
@@ -32,8 +33,16 @@ const STEPS: ProductEmptyStateStep[] = [
 ]
 
 const BUILDS = [
-  { platform: 'android', file: 'app-release.aab', status: 'ready' },
-  { platform: 'ios', file: 'Runner.ipa', status: 'building' },
+  {
+    platform: DistributionPlatform.Android,
+    file: 'app-release.aab',
+    status: 'ready',
+  },
+  {
+    platform: DistributionPlatform.Ios,
+    file: 'Runner.ipa',
+    status: 'building',
+  },
 ] as const
 
 const STORES = ['Google Play', 'App Store Connect'] as const

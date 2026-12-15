@@ -11,8 +11,8 @@ import { registerDom, unregisterDom } from './dom.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import { Distribution } from '@/lib/appwrite/distribution'
-import type { DistributionConnection } from '@/lib/appwrite/distribution'
+import { Distribution } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import {
   useCreateDistributionAndroidSigningIdentity,
   useCreateDistributionGoogleConnection,
@@ -30,7 +30,7 @@ describe('distribution mutations holding secrets', () => {
     registerDom()
     spies.push(
       spyOn(Distribution.prototype, 'createGoogleConnection').mockResolvedValue(
-        { $id: 'connection' } as DistributionConnection,
+        { $id: 'connection' } as Models.DistributionConnection,
       ),
       spyOn(Distribution.prototype, 'listConnections').mockResolvedValue({
         connections: [],

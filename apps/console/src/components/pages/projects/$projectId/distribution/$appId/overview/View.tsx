@@ -1,13 +1,9 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { Target } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type {
-  DistributionConnection,
-  DistributionSigningIdentity,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { canShowDistributionSubmissions } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -20,9 +16,9 @@ import { StoreTasks } from './_components/StoreTasks'
 import { TargetReadiness } from './_components/TargetReadiness'
 
 export type OverviewInitialData = {
-  targets: DistributionTarget[]
-  connections: DistributionConnection[]
-  signingIdentities: DistributionSigningIdentity[]
+  targets: Models.DistributionTarget[]
+  connections: Models.DistributionConnection[]
+  signingIdentities: Models.DistributionSigningIdentity[]
 }
 
 type ViewProps = {

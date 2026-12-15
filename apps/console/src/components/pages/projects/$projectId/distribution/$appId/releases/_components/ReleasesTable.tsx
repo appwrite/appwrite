@@ -1,4 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import {
   Copy,
   ExternalLink,
@@ -32,7 +33,6 @@ import {
 } from '@/components/global/shared/ContextMenuIcon'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
-import type { DistributionRelease } from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { fetchDistributionRelease } from '@/lib/react-query/hooks'
 import {
@@ -51,10 +51,10 @@ const HEAD_CLASS =
 type ReleasesTableProps = {
   projectId: string
   appId: string
-  releases: DistributionRelease[]
+  releases: Models.DistributionRelease[]
   canWrite: boolean
-  onUpdate: (release: DistributionRelease) => void
-  onDelete: (release: DistributionRelease) => void
+  onUpdate: (release: Models.DistributionRelease) => void
+  onDelete: (release: Models.DistributionRelease) => void
 }
 
 function releasePath(
@@ -79,7 +79,7 @@ export function ReleasesTable({
     ? undefined
     : t("You don't have permission to update releases.")
 
-  const open = (release: DistributionRelease) =>
+  const open = (release: Models.DistributionRelease) =>
     void navigate({
       to: '/projects/$projectId/distribution/$appId/releases/$releaseId',
       params: { projectId, appId, releaseId: release.$id },

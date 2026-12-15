@@ -1,13 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { DistributionProvider } from '@appwrite.io/console'
+import type { DistributionSubmissionStatus, Models } from '@appwrite.io/console'
 import type { LucideIcon } from 'lucide-react'
 import { Pause, Percent, Play, Rocket, Send, XCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
-import type {
-  DistributionSubmission,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import type { AnalyticsActionId } from '@/lib/analytics-actions'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { rolloutPercent, submissionActions } from '@/lib/distribution/status'
@@ -64,7 +62,7 @@ function stepLabel(step: string, t: Translator): ReactNode {
   )
 }
 
-function availableControls(submission: DistributionSubmission): {
+function availableControls(submission: Models.DistributionSubmission): {
   controls: SubmissionControl[]
   rollout: boolean
 } {
@@ -80,10 +78,10 @@ function availableControls(submission: DistributionSubmission): {
 
 type TargetSubmissionsProps = {
   projectId: string
-  target: DistributionTarget
-  submissions: DistributionSubmission[]
+  target: Models.DistributionTarget
+  submissions: Models.DistributionSubmission[]
   canManage: boolean
-  onSubmit: (target: DistributionTarget) => void
+  onSubmit: (target: Models.DistributionTarget) => void
 }
 
 export function TargetSubmissions({
@@ -98,10 +96,11 @@ export function TargetSubmissions({
     ? null
     : t("You don't have permission to manage submissions.")
   const [request, setRequest] = useState<SubmissionControlRequest | null>(null)
-  const [rolloutFor, setRolloutFor] = useState<DistributionSubmission | null>(
-    null,
-  )
-  const [requested, setRequested] = useState<Record<string, string>>({})
+  const [rolloutFor, setRolloutFor] =
+    useState<Models.DistributionSubmission | null>(null)
+  const [requested, setRequested] = useState<
+    Record<string, DistributionSubmissionStatus>
+  >({})
 
   useEffect(() => {
     setRequested((current) => {
@@ -164,7 +163,7 @@ export function TargetSubmissions({
             const changeRequested =
               requested[submission.$id] === submission.status
             const facts: Fact[] = [
-              ...(submission.provider === 'google'
+              ...(submission.provider === DistributionProvider.Google
                 ? [
                     {
                       label: t('Rollout'),

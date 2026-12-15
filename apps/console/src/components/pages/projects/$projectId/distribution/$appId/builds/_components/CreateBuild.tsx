@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import {
+  DistributionReferenceType,
+  DistributionVersionStrategy,
+} from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,11 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type {
-  DistributionApp,
-  DistributionBuildReferenceType,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import {
   REFERENCE_TYPES,
   REFERENCE_TYPE_LABELS,
@@ -37,38 +37,40 @@ type CreateBuildProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
-  app: DistributionApp
-  targets: DistributionTarget[]
+  app: Models.DistributionApp
+  targets: Models.DistributionTarget[]
 }
 
 type BuildDraft = {
   targetId: string
-  type: DistributionBuildReferenceType
+  type: DistributionReferenceType
   reference: string
   versionName: string
   versionCode: string
 }
 
-const REFERENCE_PLACEHOLDERS: Record<DistributionBuildReferenceType, string> = {
-  branch: 'main',
-  tag: 'v1.0.0',
-  commit: '9f1c2e7',
+const REFERENCE_PLACEHOLDERS: Record<DistributionReferenceType, string> = {
+  [DistributionReferenceType.Branch]: 'main',
+  [DistributionReferenceType.Tag]: 'v1.0.0',
+  [DistributionReferenceType.Commit]: '9f1c2e7',
 }
 
 const PREFIX = 'create-build'
 
-function nextVersionCode(target: DistributionTarget | undefined): string {
+function nextVersionCode(
+  target: Models.DistributionTarget | undefined,
+): string {
   return target ? String(target.versionCode + 1) : ''
 }
 
 function emptyDraft(
-  app: DistributionApp,
-  targets: DistributionTarget[],
+  app: Models.DistributionApp,
+  targets: Models.DistributionTarget[],
 ): BuildDraft {
   const target = targets[0]
   return {
     targetId: target?.$id ?? '',
-    type: 'branch',
+    type: DistributionReferenceType.Branch,
     reference: app.providerBranch,
     versionName: '',
     versionCode: nextVersionCode(target),
@@ -88,7 +90,7 @@ export function CreateBuild({
   const createBuild = useCreateDistributionBuild(projectId)
 
   const target = targets.find((item) => item.$id === draft.targetId)
-  const manual = target?.versionStrategy === 'manual'
+  const manual = target?.versionStrategy === DistributionVersionStrategy.Manual
   const reference = draft.reference.trim()
   const versionCode = parseVersionCode(draft.versionCode)
   const versionCodeInvalid =
@@ -111,11 +113,12 @@ export function CreateBuild({
       ),
     })
 
-  const selectType = (type: DistributionBuildReferenceType) =>
+  const selectType = (type: DistributionReferenceType) =>
     setDraft({
       ...draft,
       type,
-      reference: type === 'branch' ? app.providerBranch : '',
+      reference:
+        type === DistributionReferenceType.Branch ? app.providerBranch : '',
     })
 
   const handleSubmit = (event: FormEvent) => {
@@ -207,7 +210,7 @@ export function CreateBuild({
                 <Select
                   value={draft.type}
                   onValueChange={(value) =>
-                    selectType(value as DistributionBuildReferenceType)
+                    selectType(value as DistributionReferenceType)
                   }
                   disabled={busy}
                 >

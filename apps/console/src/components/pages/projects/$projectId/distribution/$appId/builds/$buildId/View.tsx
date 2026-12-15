@@ -11,6 +11,8 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
+import { DistributionBuildStatus } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { BuildLogsCard } from '@/components/global/shared/BuildLogsCard'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { EmptyState } from '@/components/global/shared/EmptyState'
@@ -18,10 +20,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type {
-  DistributionBuild,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { canWriteDistributionApp } from '@/lib/console-access-checks'
 import {
   buildDuration,
@@ -58,8 +56,8 @@ import { CancelBuild } from '../_components/CancelBuild'
 import { DeleteBuild } from '../_components/DeleteBuild'
 
 export type BuildInitialData = {
-  build: DistributionBuild
-  targets: DistributionTarget[]
+  build: Models.DistributionBuild
+  targets: Models.DistributionTarget[]
 }
 
 type ViewProps = {
@@ -157,8 +155,12 @@ export function View({ initialData }: ViewProps = {}) {
     hasRepository: !!app && hasRepository(app),
   }
   const { retry, isRetrying } = useRetryBuild(projectId, targets)
-  const [canceling, setCanceling] = useState<DistributionBuild | null>(null)
-  const [deleting, setDeleting] = useState<DistributionBuild | null>(null)
+  const [canceling, setCanceling] = useState<Models.DistributionBuild | null>(
+    null,
+  )
+  const [deleting, setDeleting] = useState<Models.DistributionBuild | null>(
+    null,
+  )
 
   const backToBuilds = (
     <Button
@@ -255,7 +257,7 @@ export function View({ initialData }: ViewProps = {}) {
         </div>
       </div>
 
-      {build.status === 'failed' ? (
+      {build.status === DistributionBuildStatus.Failed ? (
         <Alert variant="destructive" data-testid="build-error">
           <AlertCircle />
           <AlertTitle>{t('Build failed')}</AlertTitle>

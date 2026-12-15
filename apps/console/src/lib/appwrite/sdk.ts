@@ -16,6 +16,7 @@ import {
   Backups,
   Client,
   Console,
+  Distribution,
   Functions,
   Growth,
   ImageFormat,
@@ -56,7 +57,6 @@ import {
   Reviews,
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
-import { Distribution } from '@/lib/appwrite/distribution'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
@@ -509,6 +509,15 @@ export function createRegionalConsoleRealtime(projectId: string): Realtime {
   c.setEndpoint(getProjectApiEndpoint(projectId)).setProject('console')
   return new Realtime(c)
 }
+
+export type MethodParams<T> = T extends {
+  (params: infer P): unknown
+  (...args: never[]): unknown
+}
+  ? P extends object
+    ? NonNullable<P>
+    : never
+  : never
 
 // Create a Project SDK instance (raw) on a client, wrapped below for slow-call reporting
 const createProjectSdkRaw = (clientProject: Client) => ({

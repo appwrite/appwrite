@@ -1,8 +1,8 @@
+import type { Models } from '@appwrite.io/console'
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
-import type { DistributionTarget } from '@/lib/appwrite/distribution'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import {
   checkKey,
@@ -23,7 +23,7 @@ const STATE_HINTS: Partial<Record<TargetsState, string>> = {
 }
 
 type PublishTargetsProps = {
-  targets: DistributionTarget[]
+  targets: Models.DistributionTarget[]
   selections: Record<string, TargetSelection>
   tracks: Record<string, string>
   checks: Record<string, TargetCheck>
@@ -145,7 +145,8 @@ function CheckResult({ check }: { check: TargetCheck | undefined }) {
       </p>
     )
   }
-  if (check.check.issues.length === 0) {
+  const issues = check.check.issues ?? []
+  if (issues.length === 0) {
     return (
       <p className="flex items-center gap-1.5 ps-7 text-[13px] text-foreground">
         <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
@@ -155,7 +156,7 @@ function CheckResult({ check }: { check: TargetCheck | undefined }) {
   }
   return (
     <div className="ms-7 overflow-hidden rounded-lg border border-border">
-      <CheckIssues issues={check.check.issues} />
+      <CheckIssues issues={issues} />
     </div>
   )
 }

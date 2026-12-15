@@ -1,5 +1,5 @@
 import { GitBranch } from 'lucide-react'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
+import type { Models } from '@appwrite.io/console'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { BuildStatusBadge } from './status-badges'
@@ -8,7 +8,7 @@ export function AppRepository({
   app,
   className,
 }: {
-  app: DistributionApp
+  app: Models.DistributionApp
   className?: string
 }) {
   const t = useT()
@@ -34,7 +34,7 @@ export function AppRepository({
   )
 }
 
-export function AppLatestBuild({ app }: { app: DistributionApp }) {
+export function AppLatestBuild({ app }: { app: Models.DistributionApp }) {
   const t = useT()
   if (!app.latestBuildStatus) {
     return (

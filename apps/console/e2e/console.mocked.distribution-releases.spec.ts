@@ -1,9 +1,11 @@
 import type { Locator, Page } from '@playwright/test'
-import type {
-  DistributionArtifact,
-  DistributionRelease,
-  DistributionSubmission,
-} from '@/lib/appwrite/distribution'
+import {
+  DistributionArtifactSource,
+  DistributionArtifactStatus,
+  DistributionReleaseStatus,
+  DistributionSubmissionStatus,
+  type Models,
+} from '@appwrite.io/console'
 import {
   DISTRIBUTION_IDS,
   artifactsFixtures,
@@ -57,7 +59,7 @@ function corsHeaders(origin: string | undefined): Record<string, string> {
 function storeSubmission(
   mock: DistributionMock,
   submissionId: string,
-): DistributionSubmission {
+): Models.DistributionSubmission {
   const found = mock.store.submissions.find(
     (submission) => submission.$id === submissionId,
   )
@@ -68,7 +70,7 @@ function storeSubmission(
 function storeArtifact(
   mock: DistributionMock,
   artifactId: string,
-): DistributionArtifact {
+): Models.DistributionArtifact {
   const found = mock.store.artifacts.find(
     (artifact) => artifact.$id === artifactId,
   )
@@ -359,7 +361,9 @@ test.describe('distribution releases', () => {
       row.getByRole('button', { name: 'Pause rollout' }),
     ).toBeDisabled()
 
-    mock.change('submissions', submissions.production, { status: 'halted' })
+    mock.change('submissions', submissions.production, {
+      status: DistributionSubmissionStatus.Halted,
+    })
     await expect(row.getByTestId('submission-status')).toHaveText('Halted')
     await expect(row.getByTestId('submission-change-requested')).toHaveCount(0)
   })
@@ -794,7 +798,8 @@ test.describe('distribution releases', () => {
     page,
   }) => {
     const mock = await mockDistributionApi(page)
-    storeArtifact(mock, artifacts.shopIos).status = 'processing'
+    storeArtifact(mock, artifacts.shopIos).status =
+      DistributionArtifactStatus.Processing
     await page.goto(releasesPath(releases.active))
     await mock.realtime.connected()
 
@@ -803,7 +808,9 @@ test.describe('distribution releases', () => {
       .getByRole('button', { name: 'Submit build' })
     await expectTooltip(submit, "This build's artifact is still processing.")
 
-    mock.change('artifacts', artifacts.shopIos, { status: 'ready' })
+    mock.change('artifacts', artifacts.shopIos, {
+      status: DistributionArtifactStatus.Ready,
+    })
     await expect(submit).toBeEnabled()
   })
 
@@ -811,11 +818,11 @@ test.describe('distribution releases', () => {
     const shopIos = artifactsFixtures().find(
       (artifact) => artifact.$id === artifacts.shopIos,
     )!
-    const previous: DistributionArtifact = {
+    const previous: Models.DistributionArtifact = {
       ...shopIos,
       $id: 'artifact000000000000099',
       $createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
-      source: 'upload',
+      source: DistributionArtifactSource.Upload,
       buildId: '',
       name: 'Runner-41.ipa',
       buildNumber: '41',
@@ -830,7 +837,8 @@ test.describe('distribution releases', () => {
       .getByTestId(`release-build-${builds.shopReady}`)
       .getByRole('button', { name: 'Submit build' })
     await expect(submit).toBeEnabled()
-    storeArtifact(mock, artifacts.shopIos).status = 'processing'
+    storeArtifact(mock, artifacts.shopIos).status =
+      DistributionArtifactStatus.Processing
     await submit.click()
 
     const dialog = page.getByRole('dialog')
@@ -875,7 +883,7 @@ test.describe('distribution releases', () => {
   test('returns to the last page when the current page empties', async ({
     page,
   }) => {
-    const drafts: DistributionRelease[] = Array.from(
+    const drafts: Models.DistributionRelease[] = Array.from(
       { length: 7 },
       (_, index) => {
         const createdAt = new Date(
@@ -888,7 +896,7 @@ test.describe('distribution releases', () => {
           appId: SHOP,
           version: `0.${index + 1}.0`,
           notes: {},
-          status: 'draft',
+          status: DistributionReleaseStatus.Draft,
         }
       },
     )

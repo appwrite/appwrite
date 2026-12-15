@@ -1,4 +1,17 @@
-import type { DistributionGoogleServiceAccount } from '@/lib/appwrite/distribution'
+export type ConnectionAccount = {
+  teamId?: string
+  teamName?: string
+  issuerId?: string
+  keyId?: string
+  clientEmail?: string
+  projectId?: string
+}
+
+export type GoogleServiceAccount = {
+  client_email: string
+  private_key: string
+  project_id?: string
+}
 
 export const APP_STORE_CONNECT_KEYS_URL =
   'https://appstoreconnect.apple.com/access/integrations/api'
@@ -63,7 +76,7 @@ export function applePrivateKeyError(privateKey: string): string | null {
 }
 
 export type ServiceAccountResult =
-  | { serviceAccount: DistributionGoogleServiceAccount; error: null }
+  | { serviceAccount: GoogleServiceAccount; error: null }
   | { serviceAccount: null; error: string }
 
 export function parseServiceAccount(text: string): ServiceAccountResult {
@@ -100,7 +113,7 @@ export function parseServiceAccount(text: string): ServiceAccountResult {
         'The key needs client_email and private_key. Download a new JSON key.',
     }
   }
-  const serviceAccount: DistributionGoogleServiceAccount = {
+  const serviceAccount: GoogleServiceAccount = {
     client_email: key.client_email,
     private_key: key.private_key,
     ...(typeof key.project_id === 'string' && key.project_id

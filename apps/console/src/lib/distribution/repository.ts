@@ -1,10 +1,23 @@
-import type {
-  DistributionApp,
-  DistributionAppRepositoryParams,
-} from '@/lib/appwrite/distribution'
+import type { Distribution, Models } from '@appwrite.io/console'
+import type { MethodParams } from '@/lib/appwrite/sdk'
 import { triggerPatternsEqual } from '@/lib/git-build-triggers'
 
-type RepositoryField = keyof DistributionAppRepositoryParams
+export type RepositoryParams = Pick<
+  MethodParams<Distribution['updateApp']>,
+  | 'installationId'
+  | 'providerRepositoryId'
+  | 'providerBranch'
+  | 'providerRootDirectory'
+  | 'providerBranches'
+  | 'providerPaths'
+  | 'providerTags'
+  | 'providerSilentMode'
+  | 'providerComments'
+  | 'providerDeployments'
+  | 'providerStatuses'
+>
+
+type RepositoryField = keyof RepositoryParams
 
 const REPOSITORY_FIELDS = Object.keys({
   installationId: true,
@@ -21,8 +34,8 @@ const REPOSITORY_FIELDS = Object.keys({
 } satisfies Record<RepositoryField, true>) as RepositoryField[]
 
 function isFieldSaved(
-  sent: DistributionAppRepositoryParams[RepositoryField],
-  saved: DistributionApp[RepositoryField],
+  sent: RepositoryParams[RepositoryField],
+  saved: Models.DistributionApp[RepositoryField],
 ): boolean {
   if (Array.isArray(sent) && Array.isArray(saved)) {
     return triggerPatternsEqual(sent, saved)
@@ -31,8 +44,8 @@ function isFieldSaved(
 }
 
 export function unsavedRepositoryFields(
-  sent: DistributionAppRepositoryParams,
-  app: DistributionApp,
+  sent: RepositoryParams,
+  app: Models.DistributionApp,
 ): RepositoryField[] {
   return REPOSITORY_FIELDS.filter(
     (field) =>
@@ -41,8 +54,8 @@ export function unsavedRepositoryFields(
 }
 
 export function isRepositorySaved(
-  sent: DistributionAppRepositoryParams,
-  app: DistributionApp,
+  sent: RepositoryParams,
+  app: Models.DistributionApp,
 ): boolean {
   return unsavedRepositoryFields(sent, app).length === 0
 }

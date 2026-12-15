@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
+import type { Models } from '@appwrite.io/console'
 import { FileUp, Package, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,7 +12,6 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type { DistributionTarget } from '@/lib/appwrite/distribution'
 import {
   ARTIFACT_EXTENSIONS,
   isArtifactFile,
@@ -25,7 +25,7 @@ import { PlatformIcon, platformLabel } from '../../../_components/platform'
 type UploadArtifactProps = {
   projectId: string
   appId: string
-  targets: DistributionTarget[]
+  targets: Models.DistributionTarget[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }
