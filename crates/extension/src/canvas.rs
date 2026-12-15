@@ -125,8 +125,9 @@ fn drawing(object: &ZendObject) -> Result<Drawing, Error> {
     })?;
     let font = property::<&ZendObject>(object, "font")?;
     let font = ZendClassObject::<Font>::from_zend_obj(font)
-        .and_then(|font| font.try_borrow().ok())
-        .ok_or_else(|| invalid("$font must be a Utopia\\Image\\Font"))?;
+        .ok_or_else(|| invalid("$font must be a Utopia\\Image\\Font"))?
+        .try_borrow()
+        .map_err(|error| invalid(error.to_string()))?;
     Ok(Drawing::Text {
         text: property(object, "text")?,
         font: Arc::clone(&font.0),

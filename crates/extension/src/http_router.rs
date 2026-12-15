@@ -260,10 +260,9 @@ pub fn request_shutdown() {
     if ROUTER.load(Ordering::Acquire).is_null() {
         return;
     }
-    STATE.with(|state| {
-        if let Ok(mut state) = state.try_borrow_mut() {
-            *state = State::new();
-        }
+    STATE.with(|state| match state.try_borrow_mut() {
+        Ok(mut state) => *state = State::new(),
+        Err(_) => engine::error("Cannot reset the router while it is in use"),
     });
     ROUTE_MATCH_CLASS.with(|class| class.set(std::ptr::null()));
     SLOTS.with(|slots| slots.iter().for_each(|slot| slot.set(std::ptr::null_mut())));
