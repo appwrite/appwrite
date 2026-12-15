@@ -747,11 +747,13 @@ class Jobs extends Action
         } catch (\Exception) {
             $emittedAt = new \DateTime();
         }
-        // A complete that arrived first already ended the build; finalize below would stamp now.
-        $endedAt = $deployment->getAttribute('buildEndedAt') ?: DateTime::format(\min($emittedAt, new \DateTime()));
+        // A complete that arrived first ended the build while it still ran. A failed
+        // artifact stamps an end too, but its build is failed with duration pending.
+        $completed = !empty($deployment->getAttribute('buildEndedAt')) && $deployment->getAttribute('status') !== 'failed';
+        $endedAt = $completed ? $deployment->getAttribute('buildEndedAt') : DateTime::format(\min($emittedAt, new \DateTime()));
         // A worker that ran still uploads its output, so a complete follows; a job
         // that never started sends none.
-        $completes = empty($deployment->getAttribute('buildEndedAt')) && $exit->error?->code !== ErrorCode::JobFailed;
+        $completes = !$completed && $exit->error?->code !== ErrorCode::JobFailed;
 
         // Seal a failed outcome before recording duration: readiness uses duration
         // as evidence of exit, including when a failed callback is retried.
