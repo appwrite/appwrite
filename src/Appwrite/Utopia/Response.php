@@ -315,6 +315,7 @@ class Response extends SwooleResponse
     public const MODEL_POLICY_DENY_REALTIME_GUESTS = 'policyDenyRealtimeGuests';
     public const MODEL_POLICY_PASSKEY = 'policyPasskey';
     public const MODEL_POLICY_ACCOUNT_DEVICES = 'policyAccountDevices';
+    public const MODEL_POLICY_INTEGRITY = 'policyIntegrity';
     public const MODEL_AUTH_PROVIDER = 'authProvider';
     public const MODEL_AUTH_PROVIDER_LIST = 'authProviderList';
     public const MODEL_PLATFORM_APPLE = 'platformApple';
