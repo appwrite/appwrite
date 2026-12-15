@@ -583,6 +583,7 @@ Response::setModel(new PolicyDenyFreeEmail());
 Response::setModel(new PolicyDenyCorporateEmail());
 Response::setModel(new PolicyDenyRealtimeGuests());
 Response::setModel(new PolicyAccountDevices());
+Response::setModel(new PolicyIntegrity());
 Response::setModel(new AuthProvider());
 Response::setModel(new PlatformWeb());
 Response::setModel(new PlatformApple());
