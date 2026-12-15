@@ -287,10 +287,6 @@ const ACTOR_TYPE_KEY_ORGANIZATION = 'keyOrganization';
  */
 const ONBOARDING_STATUS_COMPLETED = 'completed';
 const ONBOARDING_STATUS_SKIPPED = 'skipped';
-// Onboarding stage that counts a project's successful requests from its own app or server code
-// (any caller but the Console team) and completes once there are more than the threshold.
-const ONBOARDING_APP_REQUESTS = 'app.requests';
-const ONBOARDING_APP_REQUESTS_THRESHOLD = 10;
 
 /**
  * MFA

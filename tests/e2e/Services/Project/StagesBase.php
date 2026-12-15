@@ -28,7 +28,7 @@ trait StagesBase
         $this->assertContains('functions.create', $ids);
         $this->assertContains('cli.install', $ids);
         $this->assertContains('mcp.install', $ids);
-        $this->assertContains('app.requests', $ids);
+        $this->assertContains('app.request', $ids);
 
         foreach ($response['body']['stages'] as $stage) {
             $this->assertSame($stage['id'], $stage['sdk']);
@@ -267,82 +267,58 @@ trait StagesBase
         $this->assertSame('pending', $this->getStage($projectId, 'monitors.createHttpMonitor')['status']);
     }
 
-    public function testAppRequestsCompleteAfterThresholdIgnoringConsole(): void
+    public function testAppRequestIgnoresConsoleAndCompletesOnKeyRequest(): void
     {
         $project = $this->getProject(fresh: true);
         $projectId = $project['$id'];
-        $key = [
+
+        $this->assertSame('pending', $this->getStage($projectId, 'app.request')['status']);
+
+        // The Console team browsing the project is not the project's app talking to Appwrite.
+        $console = $this->client->call(Client::METHOD_GET, '/users', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-mode' => 'admin',
+        ]);
+        $this->assertSame(200, $console['headers']['status-code']);
+
+        $server = $this->client->call(Client::METHOD_GET, '/users', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $project['apiKey'],
-        ];
+        ]);
+        $this->assertSame(200, $server['headers']['status-code']);
 
-        $this->assertSame('pending', $this->getStage($projectId, ONBOARDING_APP_REQUESTS)['status']);
-
-        // The Console team browsing the project is not the project's app talking to Appwrite.
-        for ($i = 0; $i < 3; $i++) {
-            $console = $this->client->call(Client::METHOD_GET, '/users', [
-                'origin' => 'http://localhost',
-                'content-type' => 'application/json',
-                'cookie' => 'a_session_console=' . $this->getRoot()['session'],
-                'x-appwrite-project' => $projectId,
-                'x-appwrite-mode' => 'admin',
-            ]);
-            $this->assertSame(200, $console['headers']['status-code']);
-        }
-
-        // Up to the threshold the stage stays pending; Console requests counted would pass it.
-        for ($i = 0; $i < ONBOARDING_APP_REQUESTS_THRESHOLD; $i++) {
-            $response = $this->client->call(Client::METHOD_GET, '/users', $key);
-            $this->assertSame(200, $response['headers']['status-code']);
-        }
-        \sleep(2);
-        $this->assertSame('pending', $this->getStage($projectId, ONBOARDING_APP_REQUESTS)['status']);
-
-        $response = $this->client->call(Client::METHOD_GET, '/users', $key);
-        $this->assertSame(200, $response['headers']['status-code']);
-
-        $stage = $this->awaitStage($projectId, ONBOARDING_APP_REQUESTS, ONBOARDING_STATUS_COMPLETED);
+        // A completed stage is never rewritten, so a key actor proves the Console call didn't count.
+        $stage = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
         $this->assertNotEmpty($stage['at']);
         $this->assertSame(ACTOR_TYPE_KEY_PROJECT, $stage['actorType']);
     }
 
-    public function testAppRequestsCountOnlySuccessAndKeepCountingWhenSkipped(): void
+    public function testAppRequestSkipsFailedRequestsAndCompletesOnClientRequest(): void
     {
         $project = $this->getProject(fresh: true);
         $projectId = $project['$id'];
-        $guest = [
+
+        // A failed request doesn't count.
+        $failed = $this->client->call(Client::METHOD_GET, '/users/' . ID::unique(), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertSame(404, $failed['headers']['status-code']);
+
+        $ping = $this->client->call(Client::METHOD_GET, '/ping', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
-        ];
+        ]);
+        $this->assertSame(200, $ping['headers']['status-code']);
 
-        // Failed requests don't count.
-        for ($i = 0; $i <= ONBOARDING_APP_REQUESTS_THRESHOLD; $i++) {
-            $failed = $this->client->call(Client::METHOD_GET, '/users/' . ID::unique(), [
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $projectId,
-                'x-appwrite-key' => $project['apiKey'],
-            ]);
-            $this->assertSame(404, $failed['headers']['status-code']);
-        }
-
-        for ($i = 0; $i < 5; $i++) {
-            $this->assertSame(200, $this->client->call(Client::METHOD_GET, '/ping', $guest)['headers']['status-code']);
-        }
-        \sleep(2);
-        $this->assertSame('pending', $this->getStage($projectId, ONBOARDING_APP_REQUESTS)['status']);
-
-        // Skipping it in the Console keeps the 5 already counted.
-        $skip = $this->updateStage($projectId, ONBOARDING_APP_REQUESTS, true);
-        $this->assertSame(200, $skip['headers']['status-code']);
-        $this->assertSame(ONBOARDING_STATUS_SKIPPED, $skip['body']['status']);
-
-        for ($i = 0; $i < ONBOARDING_APP_REQUESTS_THRESHOLD - 4; $i++) {
-            $this->assertSame(200, $this->client->call(Client::METHOD_GET, '/ping', $guest)['headers']['status-code']);
-        }
-
-        $stage = $this->awaitStage($projectId, ONBOARDING_APP_REQUESTS, ONBOARDING_STATUS_COMPLETED);
+        // A guest actor, not the key: the failed key request left the stage pending.
+        $stage = $this->awaitStage($projectId, 'app.request', ONBOARDING_STATUS_COMPLETED);
         $this->assertSame(ACTOR_TYPE_GUEST, $stage['actorType']);
     }
 

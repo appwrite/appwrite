@@ -86,8 +86,6 @@ class Update extends Action
                     'status' => ONBOARDING_STATUS_SKIPPED,
                     'at' => DateTime::now(),
                     'actorType' => $this->resolveActorType($apiKey, $user, $mode),
-                    // A counting stage (app.requests) keeps its count when skipped.
-                    ...(isset($row['count']) ? ['count' => $row['count']] : []),
                 ];
 
                 $project = $dbForPlatform->skipFilters(

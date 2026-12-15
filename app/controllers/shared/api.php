@@ -1375,7 +1375,6 @@ Http::shutdown()
         $sdkLanguage = $request->getHeaderLine('x-sdk-language', '');
         // A request from the project's own app or server code: the same callers that count
         // towards the project's requests (RequestCompleted above), so not the Console team.
-        // Counted under ONBOARDING_APP_REQUESTS until the project passes the threshold.
         $appRequest = $project->getId() !== 'console' && ! $user->isPrivileged($authorization->getRoles());
         if (! $appRequest
             && ($sdkLabel === false || $sdkLabel === null)
@@ -1419,9 +1418,11 @@ Http::shutdown()
             $methods[$installKey] = true;
         }
 
-        $countRequest = $appRequest && isset($onboarding[ONBOARDING_APP_REQUESTS]);
+        if ($appRequest && isset($onboarding['app.request'])) {
+            $methods['app.request'] = true;
+        }
 
-        if ($methods === [] && ! $countRequest) {
+        if ($methods === []) {
             return;
         }
 
@@ -1443,9 +1444,6 @@ Http::shutdown()
             $byMethod = [];
         }
 
-        // The app-requests stage stops counting once it is completed.
-        $countRequest = $countRequest && (($byMethod[ONBOARDING_APP_REQUESTS]['status'] ?? null) !== ONBOARDING_STATUS_COMPLETED);
-
         $actorType = ($apiKey !== null && $apiKey->getRole() === User::ROLE_KEYS)
             ? match ($apiKey->getType()) {
                 API_KEY_ACCOUNT => ACTOR_TYPE_KEY_ACCOUNT,
@@ -1458,84 +1456,41 @@ Http::shutdown()
             : ACTOR_TYPE_GUEST);
 
         $now = DateTime::now();
-
-        /**
-         * Marks this request's stages completed in $byMethod.
-         *
-         * @param array<string, mixed> $byMethod
-         * @return bool whether anything changed
-         */
-        $complete = function (array &$byMethod) use ($methods, $now, $actorType): bool {
-            $dirty = false;
-            foreach (\array_keys($methods) as $method) {
-                $row = $byMethod[$method] ?? null;
-                $status = \is_array($row) ? ($row['status'] ?? null) : null;
-                // Skipped stages still upgrade to completed once the user actually performs the action.
-                if ($status === ONBOARDING_STATUS_COMPLETED) {
-                    continue;
-                }
-                $byMethod[$method] = [
-                    'status' => ONBOARDING_STATUS_COMPLETED,
-                    'at' => $now,
-                    'actorType' => $actorType,
-                ];
-                $dirty = true;
+        $dirty = false;
+        foreach (\array_keys($methods) as $method) {
+            $row = $byMethod[$method] ?? null;
+            $status = \is_array($row) ? ($row['status'] ?? null) : null;
+            // Skipped stages still upgrade to completed once the user actually performs the action.
+            if ($status === ONBOARDING_STATUS_COMPLETED) {
+                continue;
             }
+            $byMethod[$method] = [
+                'status' => ONBOARDING_STATUS_COMPLETED,
+                'at' => $now,
+                'actorType' => $actorType,
+            ];
+            $dirty = true;
+        }
 
-            return $dirty;
-        };
-
-        // updateDocument never uses cache, so skip the subqueries.
-        $write = fn (array $value) => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-            fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                'onboarding' => $value,
-            ])),
-            APP_PROJECTS_SUBQUERIES
-        ));
-
-        $lockKey = 'lock:platform:' . $project->getSequence() . ':onboarding';
+        if (! $dirty) {
+            return;
+        }
 
         try {
-            if (! $countRequest) {
-                if (! $complete($byMethod)) {
-                    return;
-                }
-
-                // last write overwriting the other's stage on multiple request
-                // onboarding is not a native array attribute, it is a string with json filter.
-                // we do not have a query operator for array merge keys
-                $lock->tryWithKey($lockKey, fn () => $write($byMethod), target: 'projects');
-
-                return;
-            }
-
-            // Counting must not drop requests that arrive together, so wait for the lock (instead
-            // of skipping on contention) and count on the stored map, not this request's copy of
-            // the project. At most ONBOARDING_APP_REQUESTS_THRESHOLD + 1 writes per project.
-            $lock->withKey($lockKey, function () use ($authorization, $dbForPlatform, $project, $complete, $write, $now, $actorType): void {
-                $stored = $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                    fn () => $dbForPlatform->getDocument('projects', $project->getId()),
+            // last write overwriting the other's stage on multiple request
+            // onboarding is not a native array attribute, it is a string with json filter.
+            // we do not have a query operator for array merge keys
+            $lock->tryWithKey(
+                'lock:platform:' . $project->getSequence() . ':onboarding',
+                // updateDocument never uses cache, so skip the subqueries.
+                fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
+                    fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                        'onboarding' => $byMethod,
+                    ])),
                     APP_PROJECTS_SUBQUERIES
-                ))->getAttribute('onboarding', []);
-                if (! \is_array($stored)) {
-                    $stored = [];
-                }
-
-                $dirty = $complete($stored);
-                $row = \is_array($stored[ONBOARDING_APP_REQUESTS] ?? null) ? $stored[ONBOARDING_APP_REQUESTS] : [];
-                if (($row['status'] ?? null) !== ONBOARDING_STATUS_COMPLETED) {
-                    $count = (int) ($row['count'] ?? 0) + 1;
-                    $stored[ONBOARDING_APP_REQUESTS] = $count > ONBOARDING_APP_REQUESTS_THRESHOLD
-                        ? ['status' => ONBOARDING_STATUS_COMPLETED, 'at' => $now, 'actorType' => $actorType, 'count' => $count]
-                        // Pending (or skipped in the Console) until the threshold is passed.
-                        : [...$row, 'count' => $count];
-                    $dirty = true;
-                }
-
-                if ($dirty) {
-                    $write($stored);
-                }
-            }, target: 'projects');
+                )),
+                target: 'projects',
+            );
         } catch (\Throwable) {
             // Missing `onboarding` attribute on upgraded installs must not break the request lifecycle.
         }
