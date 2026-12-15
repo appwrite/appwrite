@@ -441,4 +441,4 @@ Runtime logs are on for every project on Appwrite Cloud. Open any function or si
 - [Runtime logs for Functions](/docs/products/functions/logs)
 - [Runtime and request logs for Sites](/docs/products/sites/logs)
 - [Engine logs for PostgreSQL databases](/docs/products/databases/postgresql/monitoring#logs)
-- [Sign up for Appwrite Cloud](/sign-in)
+- [Sign up for Appwrite Cloud](/sign-up)
