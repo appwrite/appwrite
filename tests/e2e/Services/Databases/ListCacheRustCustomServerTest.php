@@ -98,8 +98,10 @@ final class ListCacheRustCustomServerTest extends Scope
         $original = ['title' => 'First', 'count' => 1, 'tags' => ['a', 'b']];
         $updated = ['title' => 'Second', 'count' => 2, 'tags' => ['b', 'a', 'b']];
         $upserted = ['title' => 'Third', 'count' => 3, 'tags' => ['c']];
-        $seed = $php->call(Client::METHOD_POST, $rows, $owner, ['rowId' => 'stored', 'data' => $original]);
-        $this->assertSame(201, $seed['headers']['status-code']);
+        foreach (['stored', 'removable'] as $rowId) {
+            $seed = $php->call(Client::METHOD_POST, $rows, $owner, ['rowId' => $rowId, 'data' => $original]);
+            $this->assertSame(201, $seed['headers']['status-code']);
+        }
 
         foreach (['rollback', 'commit'] as $finish) {
             $started = $php->call(Client::METHOD_POST, '/tablesdb/transactions', $owner, ['ttl' => 120]);
@@ -111,6 +113,8 @@ final class ListCacheRustCustomServerTest extends Scope
             $warm = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $original);
             $this->assertRowView($php, "{$rows}/new", $owner, $tx, null);
             $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
+            $this->assertRowView($php, "{$rows}/removable", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/removable", $other, $tx, $original);
 
             $created = $php->call(Client::METHOD_POST, $rows, $owner, $tx + ['rowId' => 'new', 'data' => $original]);
             $this->assertSame(201, $created['headers']['status-code']);
@@ -126,10 +130,15 @@ final class ListCacheRustCustomServerTest extends Scope
             $put = $php->call(Client::METHOD_PUT, "{$rows}/stored", $owner, $tx + ['data' => $upserted]);
             $this->assertSame(201, $put['headers']['status-code']);
             $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $upserted);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
 
-            $deleted = $php->call(Client::METHOD_DELETE, "{$rows}/new", $owner, $tx);
-            $this->assertSame(204, $deleted['headers']['status-code']);
-            $this->assertRowView($php, "{$rows}/new", $owner, $tx, null);
+            foreach (['new' => null, 'removable' => $original] as $rowId => $outside) {
+                $path = "{$rows}/{$rowId}";
+                $deleted = $php->call(Client::METHOD_DELETE, $path, $owner, $tx);
+                $this->assertSame(204, $deleted['headers']['status-code']);
+                $this->assertRowView($php, $path, $owner, $tx, null);
+                $this->assertRowView($php, $path, $other, $tx, $outside);
+            }
 
             $finished = $php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $owner, [$finish => true]);
             $this->assertSame(200, $finished['headers']['status-code']);
@@ -137,6 +146,7 @@ final class ListCacheRustCustomServerTest extends Scope
             $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $expected);
             $this->assertRowView($php, "{$rows}/stored", $other, [], $expected);
             $this->assertRowView($php, "{$rows}/new", $owner, [], null);
+            $this->assertRowView($php, "{$rows}/removable", $other, [], $finish === 'commit' ? null : $original);
         }
     }
 
