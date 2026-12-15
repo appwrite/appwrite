@@ -959,8 +959,11 @@ class Gitea extends Git
 
         $responseHeaders = $response['headers'] ?? [];
         $responseHeadersStatusCode = $responseHeaders['status-code'] ?? 0;
+        if ($responseHeadersStatusCode === 404) {
+            throw new RepositoryNotFound('Commit not found.');
+        }
         if ($responseHeadersStatusCode >= 400) {
-            throw new Exception('Commit not found or inaccessible');
+            throw new Exception('Commit not found or inaccessible.', $responseHeadersStatusCode);
         }
 
         $responseBody = $response['body'] ?? [];
