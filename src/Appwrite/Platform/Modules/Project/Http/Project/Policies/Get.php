@@ -270,6 +270,13 @@ class Get extends Action
                 ]),
                 Response::MODEL_POLICY_ACCOUNT_DEVICES,
             ],
+            'integrity' => [
+                new Document([
+                    '$id' => 'integrity',
+                    'mode' => $auths['integrity'] ?? Mode::Disabled->value,
+                ]),
+                Response::MODEL_POLICY_INTEGRITY,
+            ],
             default => null,
         };
     }
