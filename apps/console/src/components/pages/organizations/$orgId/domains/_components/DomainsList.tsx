@@ -4,6 +4,7 @@ import type { Models } from '@appwrite.io/console'
 import { AppwriteMarkIcon } from '@/components/global/shared/AppwriteMarkIcon'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { HostnameFaviconIcon } from '@/components/global/shared/HostnameFaviconIcon'
+import { getRegistrantVerification } from '@/lib/domains/registrant-verification'
 import {
   getDomainTransferStatusLabel,
   isDomainTransferInProgress,
@@ -29,15 +30,19 @@ const COLUMN_CLASSNAMES = {
   added: 'hidden w-28 shrink-0 text-end @[720px]:block',
 } as const
 
-type DomainState = 'transfer' | 'active' | 'pending'
+type DomainState = 'transfer' | 'unverified' | 'overdue' | 'active' | 'pending'
 
-function domainState(domain: Models.Domain): DomainState {
+function domainState(domain: Models.Domain, now: number): DomainState {
   if (isDomainTransferInProgress(domain)) return 'transfer'
+  const verification = getRegistrantVerification(domain, now)
+  if (verification) return verification.overdue ? 'overdue' : 'unverified'
   return domain.nameservers?.toLowerCase() === 'appwrite' ? 'active' : 'pending'
 }
 
 const STATE_DOT_CLASSNAMES: Record<DomainState, string> = {
   transfer: 'bg-blue-500',
+  unverified: 'bg-amber-500',
+  overdue: 'bg-red-500',
   active: 'bg-emerald-500',
   pending: 'bg-amber-500',
 }
@@ -83,15 +88,19 @@ function DomainRow({
   now: number
 }) {
   const t = useT()
-  const state = domainState(domain)
+  const state = domainState(domain, now)
   const status =
     state === 'transfer'
       ? domain.transferStatus
         ? `${t('Transfer in progress')} · ${t(getDomainTransferStatusLabel(domain.transferStatus))}`
         : t('Transfer in progress')
-      : state === 'active'
-        ? t('DNS managed by Appwrite')
-        : t('Nameservers not pointed to Appwrite')
+      : state === 'unverified'
+        ? t('Registrant verification pending')
+        : state === 'overdue'
+          ? t('Registrant verification overdue')
+          : state === 'active'
+            ? t('DNS managed by Appwrite')
+            : t('Nameservers not pointed to Appwrite')
   const registeredWithAppwrite = domain.registrar?.toLowerCase() === 'appwrite'
 
   return (
