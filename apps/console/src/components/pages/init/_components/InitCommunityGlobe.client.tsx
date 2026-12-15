@@ -9,14 +9,6 @@ import { World } from '@/components/ui/globe'
 import type { InitCommunityCountry } from '@/lib/init/types'
 import { cn } from '@/lib/utils'
 
-function serializeCommunityCountries(
-  countries: InitCommunityCountry[],
-): string {
-  return countries
-    .map((country) => `${country.code}:${country.count}`)
-    .join('|')
-}
-
 type InitCommunityGlobeProps = {
   countries: InitCommunityCountry[]
   className?: string
@@ -40,13 +32,9 @@ export function InitCommunityGlobe({
   const globeHostRef = useRef<HTMLDivElement>(null)
   const [globeActive, setGlobeActive] = useState(false)
   const { config: globeConfig, themeKey } = useGlobeThemeConfig()
-  const countriesKey = useMemo(
-    () => serializeCommunityCountries(countries),
-    [countries],
-  )
   const brandRgb = useMemo(
     () => (globeConfig ? getInitGlobeBrandRgb() : 'rgb(253, 54, 110)'),
-    [globeConfig, themeKey],
+    [globeConfig],
   )
   const trail = useMemo(
     () =>
@@ -63,11 +51,11 @@ export function InitCommunityGlobe({
             ),
           ] as const)
         : undefined,
-    [brandRgb, electric, globeConfig, themeKey],
+    [brandRgb, electric, globeConfig],
   )
   const globePresence = useMemo(
     () => buildInitGlobePresenceData(countries, brandRgb, trail),
-    [brandRgb, countriesKey, trail],
+    [brandRgb, countries, trail],
   )
 
   useEffect(() => {

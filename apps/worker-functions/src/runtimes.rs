@@ -182,7 +182,13 @@ const CATALOG: &[RuntimeSpec] = &[
         family: "dotnet",
         name: ".NET",
         start_command: "bash helpers/server.sh",
-        versions: &[("6.0", ALL_ARCHES), ("7.0", ALL_ARCHES), ("8.0", ALL_ARCHES), ("10", ALL_ARCHES)],
+        versions: &[
+            ("6.0", ALL_ARCHES),
+            ("7.0", ALL_ARCHES),
+            ("8.0", ALL_ARCHES),
+            ("10", ALL_ARCHES),
+            ("11", X86_ARM64),
+        ],
     },
     RuntimeSpec {
         family: "java",
@@ -196,6 +202,7 @@ const CATALOG: &[RuntimeSpec] = &[
             ("21.0", ALL_ARCHES),
             ("22", ALL_ARCHES),
             ("25", ALL_ARCHES),
+            ("27", X86_ARM64),
         ],
     },
     RuntimeSpec {
@@ -220,6 +227,7 @@ const CATALOG: &[RuntimeSpec] = &[
             ("1.9", ALL_ARCHES),
             ("2.0", ALL_ARCHES),
             ("2.3", ALL_ARCHES),
+            ("2.5", X86_ARM64),
         ],
     },
     RuntimeSpec {
@@ -271,6 +279,7 @@ const CATALOG: &[RuntimeSpec] = &[
             ("3.38", X86_ARM64),
             ("3.41", X86_ARM64),
             ("3.44", X86_ARM64),
+            ("3.47", X86_ARM64),
         ],
     },
 ];
@@ -391,6 +400,22 @@ mod tests {
         let node18_v2 = reg.get("v2", "node-18.0").unwrap();
         assert_eq!(node18_v2.image, "openruntimes/node:v2-18.0");
         assert!(reg.get("v2", "node-22").is_none());
+    }
+
+    #[test]
+    fn resolves_latest_runtimes_on_both_architectures() {
+        for arch in [Arch::X86, Arch::Arm64] {
+            let reg = RuntimeRegistry::for_arch(Some(arch), &[]);
+            for (key, image) in [
+                ("java-27", "openruntimes/java:v5-27"),
+                ("kotlin-2.5", "openruntimes/kotlin:v5-2.5"),
+                ("dotnet-11", "openruntimes/dotnet:v5-11"),
+                ("flutter-3.47", "openruntimes/flutter:v5-3.47"),
+            ] {
+                let runtime = reg.get("v5", key).unwrap_or_else(|| panic!("{key} missing on {arch:?}"));
+                assert_eq!(runtime.image, image);
+            }
+        }
     }
 
     #[test]

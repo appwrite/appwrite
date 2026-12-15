@@ -13,19 +13,27 @@ appwrite-core.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
+crc32fast.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 http.workspace = true
 libc.workspace = true
+md-5.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+time.workspace = true
 tracing.workspace = true
 utopia-async.workspace = true
+# The response cache's filesystem side (`app-<projectId>/<key>`), as the `context` hook reads it.
+utopia-cache.workspace = true
 utopia-compression = { workspace = true, default-features = false, features = ["zlib", "zstd"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-dsn.workspace = true
 utopia-http.workspace = true
+# Previews: the codecs PHP's ext-utopia `Canvas` is built with, but libheif (AVIF and HEIC
+# are refused to PHP) and rav1e (no pure-Rust AVIF). libwebp writes lossy WebP as PHP does.
+utopia-image = { workspace = true, features = ["libwebp"] }
 utopia-storage = { workspace = true, features = ["s3"] }
 utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }

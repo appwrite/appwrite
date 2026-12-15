@@ -51,6 +51,7 @@ pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: &cr
     let state = context.state.clone();
     let project = context.project.clone();
     let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
+    Databases::scope(&db, &context.scope());
     let owner_sequence = match &owner {
         KeyOwner::Project => project.sequence.clone(),
         KeyOwner::User { sequence, .. } | KeyOwner::Team { sequence, .. } => sequence.clone(),

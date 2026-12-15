@@ -20,6 +20,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
 import {
+  type MappedTableColumnListItem,
   formatInt64Bound,
   INT64_MAX,
   INT64_MIN,
@@ -78,10 +79,25 @@ export interface ColumnFormData {
     | number
     | bigint
     | boolean
-    | [number, number]
+    | number[]
     | number[][]
     | number[][][]
     | null
+}
+
+export function parseRelationshipType(value?: string) {
+  if (
+    value === 'oneToOne' ||
+    value === 'oneToMany' ||
+    value === 'manyToOne' ||
+    value === 'manyToMany'
+  )
+    return value
+}
+
+export function parseOnDelete(value?: string) {
+  if (value === 'setNull' || value === 'cascade' || value === 'restrict')
+    return value
 }
 
 const VARCHAR_SIZE_MIN = 1
@@ -103,7 +119,7 @@ interface ColumnDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSubmit: (data: ColumnFormData) => Promise<void>
-  column?: unknown // Existing column for edit mode
+  column?: MappedTableColumnListItem | null // Existing column for edit mode
   projectId: string
   databaseId: string
   currentTableId?: string
@@ -297,7 +313,7 @@ export function ColumnDrawer({
       ) as ColumnType
 
       const data: ColumnFormData = {
-        key: column.key || column.name || '',
+        key: column.key,
         type: effectiveType,
         required: column.required || false,
         array: column.array || false,
@@ -305,7 +321,7 @@ export function ColumnDrawer({
       }
 
       if (effectiveType === 'string') {
-        data.size = column.size
+        data.size = column.size ?? undefined
         data.encrypt = column.encrypt || false
       } else if (effectiveType === 'varchar') {
         data.size = column.size ?? 255
@@ -332,11 +348,11 @@ export function ColumnDrawer({
         data.elements = column.elements || []
         setEnumElements(column.elements || [])
       } else if (effectiveType === 'relationship') {
-        data.relatedTableId = column.relatedTableId || column.relatedTable
-        data.relationshipType = column.relationshipType || column.relationType
+        data.relatedTableId = column.relatedTableId
+        data.relationshipType = parseRelationshipType(column.relationshipType)
         data.twoWay = column.twoWay || false
         data.twoWayKey = column.twoWayKey
-        data.onDelete = column.onDelete || 'setNull'
+        data.onDelete = parseOnDelete(column.onDelete) ?? 'setNull'
       }
 
       setFormData(data)
@@ -371,32 +387,17 @@ export function ColumnDrawer({
       formData.relatedTableId &&
       !isEditMode
     ) {
-      if (relatedTable && !formData.key) {
+      if (relatedTable) {
         // Convert table name to camelCase
         const camelCase = relatedTable.name
           .replace(/(?:^\w|[A-Z]|\b\w)/g, (word, index) => {
             return index === 0 ? word.toLowerCase() : word.toUpperCase()
           })
           .replace(/\s+/g, '')
-        setFormData((prev) => ({ ...prev, key: camelCase }))
+        setFormData((prev) => (prev.key ? prev : { ...prev, key: camelCase }))
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.type, formData.relatedTableId, relatedTable, isEditMode])
-
-  // Auto-generate two-way key from current table name
-  useEffect(() => {
-    if (
-      formData.type === 'relationship' &&
-      formData.twoWay &&
-      !formData.twoWayKey &&
-      !isEditMode
-    ) {
-      // We don't have current table name here, so we'll let user set it
-      // This would need to be passed as a prop if needed
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.type, formData.twoWay, isEditMode])
 
   const handleOpenChange = (newOpen: boolean) => {
     if (!isLoading) {
@@ -568,7 +569,7 @@ export function ColumnDrawer({
       await onSubmit(submitData)
       handleOpenChange(false)
       // Don't show toast for suggestions - parent handles it
-      if (!(column as unknown)?.isSuggestion) {
+      if (!column?.isSuggestion) {
         toast.success(
           isEditMode
             ? t('Column updated successfully')
@@ -890,7 +891,7 @@ export function ColumnDrawer({
                       <Input
                         id="column-min"
                         type="number"
-                        value={formData.min ?? ''}
+                        value={formData.min?.toString() ?? ''}
                         onChange={(e) => {
                           const min =
                             e.target.value === ''
@@ -947,7 +948,7 @@ export function ColumnDrawer({
                       <Input
                         id="column-max"
                         type="number"
-                        value={formData.max ?? ''}
+                        value={formData.max?.toString() ?? ''}
                         onChange={(e) => {
                           const max =
                             e.target.value === ''
@@ -1198,7 +1199,7 @@ export function ColumnDrawer({
                         onValueChange={(value) => {
                           setFormData((prev) => ({
                             ...prev,
-                            relationshipType: value as unknown,
+                            relationshipType: parseRelationshipType(value),
                           }))
                         }}
                         disabled={isLoading || isEditMode}
@@ -1279,7 +1280,7 @@ export function ColumnDrawer({
                         onValueChange={(value) => {
                           setFormData((prev) => ({
                             ...prev,
-                            onDelete: value as unknown,
+                            onDelete: parseOnDelete(value),
                           }))
                         }}
                         disabled={isLoading}
@@ -1564,8 +1565,16 @@ export function ColumnDrawer({
                               : parseFloat(e.target.value)
                       setFormData((prev) => ({ ...prev, xdefault: value }))
                     }}
-                    min={formData.type === 'bigint' ? undefined : formData.min}
-                    max={formData.type === 'bigint' ? undefined : formData.max}
+                    min={
+                      formData.type === 'bigint'
+                        ? undefined
+                        : formData.min?.toString()
+                    }
+                    max={
+                      formData.type === 'bigint'
+                        ? undefined
+                        : formData.max?.toString()
+                    }
                     step={formData.type === 'double' ? 'any' : 1}
                     placeholder={t('Enter value')}
                     disabled={isLoading}
