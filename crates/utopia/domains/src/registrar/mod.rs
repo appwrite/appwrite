@@ -395,6 +395,7 @@ enum Operation {
     Update,
     Nameservers,
     Resend,
+    Cancel,
 }
 impl Operation {
     fn unclear(self, code: u16, message: &str) -> Error {
@@ -406,6 +407,7 @@ impl Operation {
             Self::Update => "updateDomain",
             Self::Nameservers => "updateNameservers",
             Self::Resend => "resendVerification",
+            Self::Cancel => "cancelPurchase",
         };
         Error::Unconfirmed { operation, code, message: message.into(), order_id: None }
     }
@@ -417,3 +419,6 @@ impl Operation {
         error
     }
 }
+
+mod opensrs;
+pub use opensrs::OpenSrs;

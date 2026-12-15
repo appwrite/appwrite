@@ -93,3 +93,9 @@ Treat `Error::Unconfirmed` as a change that may already have happened. Check pro
 ### Name.com
 
 With `registrar`, construct `NameCom::new(username, token)`. Use `with_client` for a single-attempt transport and `with_timeout` for the total deadline (default ten seconds). Availability primes the price cache for the minimum term. Purchases and transfers request WHOIS privacy. Changes require explicit confirmation, including the returned nameservers or changed domain fields. Provider diagnostics are filtered to avoid exposing contact details.
+
+### OpenSRS
+
+`OpenSrs::new(key, username, password)` uses Horizon by default. It signs the complete XCP envelope. Use `with_endpoint` to select an HTTPS origin and `with_client` for a single-attempt transport. Privacy changes are unsupported. Cancellation applies to the account's pending and declined orders. As in PHP, clear the domain's cached quote before switching term or registration type.
+
+The renewal request carries the PHP adapter's fixed current expiration year (2022). Verify this field before enabling renewals. A successful order requires a complete response with a positive acknowledgement and an ID.

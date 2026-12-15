@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE OPS_envelope SYSTEM 'ops.dtd'>
+<OPS_envelope>
+<header>
+<version>0.9</version>
+</header>
+<body>
+<data_block>
+<dt_assoc>
+<item key='protocol'>XCP</item>
+<item key='object'>DOMAIN</item>
+<item key='action'>SW_REGISTER</item>
+
+<item key="attributes">
+<dt_assoc>
+<item key='domain'>example.net</item>
+<item key='periodYears'>1</item>
+<item key="contact_set">
+<dt_assoc>
+<item key='owner'>
+<dt_assoc>
+<item key='first_name'>Test</item>
+<item key='last_name'>Tester</item>
+<item key='email'>testing@test.com</item>
+<item key='phone'>+18031234567</item>
+<item key='address1'>123 Main St</item>
+<item key='city'>San Francisco</item>
+<item key='state'>CA</item>
+<item key='postal_code'>94105</item>
+<item key='country'>US</item>
+<item key='owner'>Test Tester</item>
+<item key='org_name'>Test Inc</item>
+</dt_assoc>
+</item>
+<item key='admin'>
+<dt_assoc>
+<item key='first_name'>Test</item>
+<item key='last_name'>Tester</item>
+<item key='email'>testing@test.com</item>
+<item key='phone'>+18031234567</item>
+<item key='address1'>123 Main St</item>
+<item key='city'>San Francisco</item>
+<item key='state'>CA</item>
+<item key='postal_code'>94105</item>
+<item key='country'>US</item>
+<item key='owner'>Test Tester</item>
+<item key='org_name'>Test Inc</item>
+</dt_assoc>
+</item>
+<item key='tech'>
+<dt_assoc>
+<item key='first_name'>Test</item>
+<item key='last_name'>Tester</item>
+<item key='email'>testing@test.com</item>
+<item key='phone'>+18031234567</item>
+<item key='address1'>123 Main St</item>
+<item key='city'>San Francisco</item>
+<item key='state'>CA</item>
+<item key='postal_code'>94105</item>
+<item key='country'>US</item>
+<item key='owner'>Test Tester</item>
+<item key='org_name'>Test Inc</item>
+</dt_assoc>
+</item>
+<item key='billing'>
+<dt_assoc>
+<item key='first_name'>Test</item>
+<item key='last_name'>Tester</item>
+<item key='email'>testing@test.com</item>
+<item key='phone'>+18031234567</item>
+<item key='address1'>123 Main St</item>
+<item key='city'>San Francisco</item>
+<item key='state'>CA</item>
+<item key='postal_code'>94105</item>
+<item key='country'>US</item>
+<item key='owner'>Test Tester</item>
+<item key='org_name'>Test Inc</item>
+</dt_assoc>
+</item>
+</dt_assoc>
+</item>
+<item key='custom_tech_contact'>0</item>
+<item key='custom_nameservers'>1</item>
+<item key='reg_username'>test-user</item>
+<item key='reg_password'>test-pass</item>
+<item key='reg_type'>new</item>
+<item key='handle'>process</item>
+<item key='f_whois_privacy'>1</item>
+<item key='auto_renew'>0</item>
+<item key="nameserver_list">
+<dt_array>
+<dt_assoc>
+<item key='name'>ns1.systemdns.com</item>
+<item key='sortorder'>0</item>
+</dt_assoc>
+<dt_assoc>
+<item key='name'>ns2.systemdns.com</item>
+<item key='sortorder'>1</item>
+</dt_assoc>
+</dt_array>
+</item>
+</dt_assoc>
+</item>
+</dt_assoc>
+</data_block>
+</body>
+</OPS_envelope>
