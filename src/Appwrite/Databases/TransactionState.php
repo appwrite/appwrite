@@ -409,8 +409,14 @@ class TransactionState
         $selected = $this->selected($parsed);
         [$removed, $added] = $this->stagedDistinct($dbForDatabases, $collectionId, $staged, $queries, $parsed);
 
+        $window = \array_values(\array_filter(
+            $queries,
+            static fn (Query $query): bool => !\in_array($query->getMethod(), [Method::Limit, Method::Offset], true),
+        ));
+        $window[] = Query::limit($offset + $limit + \count($removed));
+
         $rows = [];
-        foreach ($dbForDatabases->find($collectionId, [...$this->unpaged($queries), Query::limit($offset + $limit + \count($removed))]) as $row) {
+        foreach ($dbForDatabases->find($collectionId, $window) as $row) {
             if (!isset($removed[$this->valuesKey($row, $selected)])) {
                 $rows[] = $row;
             }
@@ -544,20 +550,6 @@ class TransactionState
 
             return \is_int($value) ? (float) $value : $value;
         }, $attributes));
-    }
-
-    /**
-     * $queries without their limit, offset and cursor.
-     *
-     * @param array<Query> $queries
-     * @return list<Query>
-     */
-    private function unpaged(array $queries): array
-    {
-        return \array_values(\array_filter(
-            $queries,
-            static fn (Query $query): bool => !\in_array($query->getMethod(), [Method::Limit, Method::Offset, Method::CursorAfter, Method::CursorBefore], true),
-        ));
     }
 
     /**
