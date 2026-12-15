@@ -458,8 +458,15 @@ export function LogsListView({
       }),
       replace: true,
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchSelected, selectedExecutionQuery.isError])
+  }, [
+    fetchSelected,
+    selectedExecutionQuery.isError,
+    selectedExecutionQuery.error,
+    resourceVariant,
+    location.pathname,
+    navigate,
+    t,
+  ])
 
   const handleDeleted = (executionId: string) => {
     setSelectedIds((prev) => {

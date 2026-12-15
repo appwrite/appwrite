@@ -51,6 +51,7 @@ trait DatabasesBase
     use Totals;
     use DottedPaths;
     use ErrorMessages;
+    use RelationshipIndexes;
 
     /**
      * Static caches for test data - keyed by project ID to support parallel test runs

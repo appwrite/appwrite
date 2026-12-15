@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ec609a7a97d86f79836b73ed8c3d7006",
+    "content-hash": "d117aa103f60cfe17e0acec7e4f60d38",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -169,16 +169,16 @@
         },
         {
             "name": "appwrite/php-runtimes",
-            "version": "0.20.8",
+            "version": "0.20.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/runtimes.git",
-                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2"
+                "reference": "b202e3445fd3b6537446b7f1be27a5cb39538bbd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/ac2bbde3432a098899ecab50c246b4bff7a330b2",
-                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2",
+                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/b202e3445fd3b6537446b7f1be27a5cb39538bbd",
+                "reference": "b202e3445fd3b6537446b7f1be27a5cb39538bbd",
                 "shasum": ""
             },
             "require": {
@@ -218,9 +218,10 @@
             ],
             "support": {
                 "issues": "https://github.com/appwrite/runtimes/issues",
-                "source": "https://github.com/appwrite/runtimes/tree/0.20.8"
+                "source": "https://github.com/appwrite/runtimes/tree/0.20.9"
             },
-            "time": "2026-12-09T15:27:07+00:00"
+            "time": "2026-12-14T10:16:47+00:00",
+            "published-time": "2026-12-14T10:28:14+00:00"
         },
         {
             "name": "brick/math",
@@ -4465,16 +4466,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "dev-collection-level-column-permissions",
+            "version": "10.5.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "1ab527b9d83d97e38eae5127b7e3cfbb88558356"
+                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/1ab527b9d83d97e38eae5127b7e3cfbb88558356",
-                "reference": "1ab527b9d83d97e38eae5127b7e3cfbb88558356",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/61440b183656dfa91bf708e0d6796db25738fe8f",
+                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f",
                 "shasum": ""
             },
             "require": {
@@ -4532,10 +4533,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/collection-level-column-permissions"
+                "source": "https://github.com/utopia-php/database/tree/10.5.1"
             },
-            "time": "2026-12-15T06:22:32+00:00",
-            "published-time": "2026-12-15T06:22:45+00:00"
+            "time": "2026-12-11T07:24:12+00:00",
+            "published-time": "2026-12-11T07:32:47+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -4637,70 +4638,6 @@
                 "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
             "time": "2026-12-04T20:07:16+00:00"
-        },
-        {
-            "name": "utopia-php/video",
-            "version": "0.0.7",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/utopia-php/video.git",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/video/zipball/ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "shasum": ""
-            },
-            "require": {
-                "ext-dom": "*",
-                "ext-json": "*",
-                "php": ">=8.2",
-                "utopia-php/console": "0.1.* || ^0.2"
-            },
-            "require-dev": {
-                "laravel/pint": "1.*",
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "11.*",
-                "swoole/ide-helper": "6.2.5"
-            },
-            "suggest": {
-                "ext-swoole": "Needed to run the library inside Swoole coroutines."
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "Utopia\\Video\\": "src/Video"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Shimon Newman",
-                    "email": "shimon@appwrite.io"
-                }
-            ],
-            "description": "A simple library to probe, encode and package video for adaptive streaming",
-            "keywords": [
-                "cmaf",
-                "dash",
-                "ffmpeg",
-                "framework",
-                "hls",
-                "php",
-                "streaming",
-                "upf",
-                "utopia",
-                "video"
-            ],
-            "support": {
-                "issues": "https://github.com/utopia-php/video/issues",
-                "source": "https://github.com/utopia-php/video/tree/0.0.7"
-            },
-            "time": "2026-11-21T13:26:31+00:00"
         },
         {
             "name": "web-auth/cose-lib",
@@ -7867,18 +7804,9 @@
             "time": "2026-11-24T12:48:40+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "utopia-php/database",
-            "version": "dev-collection-level-column-permissions",
-            "alias": "10.5.999",
-            "alias_normalized": "10.5.999.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {
-        "utopia-php/database": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

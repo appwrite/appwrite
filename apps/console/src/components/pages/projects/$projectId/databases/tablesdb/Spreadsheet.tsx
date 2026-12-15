@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
@@ -562,7 +563,7 @@ interface RowEditDrawerProps {
   focusedField?: string | null
   /** When set, drawer opens with this tab selected (e.g. 'data' for Update row, 'permissions' from context menu) */
   initialTab?: 'data' | 'permissions'
-  columns?: TableColumn[]
+  columns: TableColumn[]
   onSave: (
     rowId: string | null,
     data: Record<string, string | number | bigint | boolean | unknown[] | null>,
@@ -970,7 +971,7 @@ function RowEditDrawer({
   row,
   focusedField,
   initialTab,
-  columns = [],
+  columns,
   onSave,
   isSaving = false,
   presentation = 'drawer',
@@ -1086,7 +1087,17 @@ function RowEditDrawer({
   }, [presentation, open, row?.$id, columns, row])
 
   // Update form data when row changes - only when row actually changes
+  const initializedRow = useRef<{
+    id: string | undefined
+    columns: typeof columns
+  } | null>(null)
   useEffect(() => {
+    // Refetches of the same row must not replace an in-progress draft.
+    const previous = initializedRow.current
+    if (previous && previous.id === row?.$id && previous.columns === columns)
+      return
+    initializedRow.current = { id: row?.$id, columns }
+
     if (row) {
       // Preserve null values explicitly; normalize array columns (e.g. comma-separated string → array)
       const initialData: Record<
@@ -1098,16 +1109,7 @@ function RowEditDrawer({
         if (!key || key.startsWith('$')) return
 
         const value = row.data[key]
-        const columnInfo = getColumnInfo(key)
-        initialData[key] =
-          value === null || value === undefined
-            ? null
-            : (normalizeValueForColumn(value, columnInfo) as
-              | string
-              | number
-              | boolean
-              | unknown[]
-              | null)
+        initialData[key] = normalizeValueForColumn(value, column)
       })
       initialData['$createdAt'] = row.$createdAt ?? null
       initialData['$updatedAt'] = row.$updatedAt ?? null
@@ -1140,8 +1142,7 @@ function RowEditDrawer({
       // Reset custom row ID when creating new row
       setCustomRowId(undefined)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row?.$id, columns]) // Re-run when row ID changes or columns change
+  }, [row, columns])
 
   // Switch to data tab when a field is focused (cell clicked)
   // Also set initial tab when drawer opens (unless parent passed initialTab e.g. "Update permissions")
@@ -3285,13 +3286,11 @@ export function RowsSpreadsheet({
     }
   }, [urlDriven, rowsSortBy, rowsSortOrder, sortBy, sortOrder])
 
-  useEffect(() => {
+  // Sample the latest URL when entering a different table. Within the table,
+  // keep the displayed page in place until the requested page finishes loading.
+  const resetTableView = useEventCallback(() => {
     setSelectedRows(new Set())
     setDeleteDialogOpen(false)
-    // Reset requested + displayed list state together so table switches do not
-    // keep the previous table's page/search/filters and fire a second listRows.
-    // Depend only on table identity (not page/search) so in-table pagination
-    // can still keep the previous page visible until the next page loads.
     if (!urlDriven) {
       setRequestedPage(1)
       setDisplayedPage(1)
@@ -3317,8 +3316,18 @@ export function RowsSpreadsheet({
       if (rowsUrlLimit != null) setPageSize(rowsUrlLimit)
       hasInitedDisplayedRef.current = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on table/route identity change
-  }, [location.pathname, projectId, databaseId, tableId, urlDriven])
+  })
+
+  useEffect(() => {
+    resetTableView()
+  }, [
+    location.pathname,
+    projectId,
+    databaseId,
+    tableId,
+    urlDriven,
+    resetTableView,
+  ])
 
   const effectiveSearch = urlDriven ? (rowsUrlSearch ?? '') : ''
   const effectivePageSize = urlDriven ? rowsUrlLimit : pageSize
@@ -3779,9 +3788,8 @@ export function RowsSpreadsheet({
   /** From cached account prefs (same source as loaders) - avoids default-width flash + extra account.get on navigation. */
   const rowColumnWidthsFromPrefs = useMemo((): Record<string, number> => {
     if (!databaseId || !tableId) return {}
-    const prefs = (account as { prefs?: UserPrefs } | undefined)?.prefs
     const raw = getDatabaseTableRowColumnWidthsFromPrefs(
-      prefs,
+      account?.prefs,
       databaseId,
       tableId,
     )
@@ -3911,9 +3919,9 @@ export function RowsSpreadsheet({
       window.removeEventListener('resize', measure)
     }
     // columnResizeLayoutKey tracks column set; rowColumnWidths / scroll / resize drive layout.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- columns array identity changes every render
   }, [
     columnResizeLayoutKey,
+    columns.length,
     rowGridLayoutKey,
     rowColumnWidths,
     useInlineDocumentPane,
@@ -4277,7 +4285,7 @@ export function RowsSpreadsheet({
   useEffect(() => {
     const hash = window.location.hash
     if (hash) openRowDrawerFromHash(hash, rows, apiColumns)
-  }, [rows, openRowDrawerFromHash])
+  }, [rows, apiColumns, openRowDrawerFromHash])
 
   useEffect(() => {
     const onHashChange = () => {
@@ -4290,7 +4298,7 @@ export function RowsSpreadsheet({
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [rows, openRowDrawerFromHash])
+  }, [rows, apiColumns, openRowDrawerFromHash])
 
   // Create/Update row mutation
   const saveRowMutation = useMutation({
@@ -6112,7 +6120,7 @@ export function ColumnsSpreadsheet({
         ? limitFromSearch!
         : getLimit(url, COLUMNS_INDEXES_DEFAULT_PAGE_SIZE)
     return { page, limit }
-  }, [location.pathname, location.search, search?.page, search?.limit])
+  }, [location, search?.page, search?.limit])
   const columnsPage = columnsListParams.page
   const columnsLimit = columnsListParams.limit
   const columnsPageIndexed = Math.max(0, columnsPage - 1)
@@ -6435,7 +6443,7 @@ export function ColumnsSpreadsheet({
         replace: true,
       })
     }
-  }, [location.search, location.pathname, navigate])
+  }, [location, navigate])
 
   const handleEditColumn = (column: MappedTableColumnListItem) => {
     setSelectedColumn(column)

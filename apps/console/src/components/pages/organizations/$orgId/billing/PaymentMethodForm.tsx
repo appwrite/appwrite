@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import { Button } from '@/components/ui/button'
@@ -44,7 +45,7 @@ import {
 } from '@/lib/react-query/hooks'
 import type { Models } from '@appwrite.io/console'
 import { maskCardNumber } from './utils'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 import { captureExceptionWithContext } from '@/components/global/providers/SentryContext'
 
 export interface PaymentMethodFormProps {
@@ -194,9 +195,6 @@ export function PaymentMethodForm({
   const paymentElementRef = useRef<StripePaymentElement | null>(null)
   const stripeContainerRef = useRef<HTMLDivElement>(null)
   const addressContainerRef = useRef<HTMLDivElement>(null)
-  const createPaymentMethodMutationRef = useRef(
-    null as ReturnType<typeof useCreatePaymentMethod> | null,
-  )
   // Tracks the currently in-flight submit so we can abort it when the user
   // closes/cancels the form mid-way. Stripe.js calls don't accept signals,
   // so aborting only prevents post-await state updates - but that's enough
@@ -204,16 +202,25 @@ export function PaymentMethodForm({
   const submitAbortRef = useRef<AbortController | null>(null)
 
   const createPaymentMethodMutation = useCreatePaymentMethod()
-  createPaymentMethodMutationRef.current = createPaymentMethodMutation
+  const { mutateAsync: createPaymentMethod } = createPaymentMethodMutation
   const setPaymentMethodProviderMutation = useSetPaymentMethodProvider()
   const setDefaultPaymentMethodMutation =
     useSetOrganizationDefaultPaymentMethod()
   const setBackupPaymentMethodMutation = useSetOrganizationBackupPaymentMethod()
-  const deletePaymentMethodMutation = useDeletePaymentMethod()
+  const { mutate: deletePaymentMethod } = useDeletePaymentMethod()
   const { paymentMethods: allPaymentMethods } = usePaymentMethods({
     enabled: open,
   })
 
+  // Sample the current list at initialization. A list refetch must not remount Stripe.
+  const findIncompleteMethod = useEventCallback(() =>
+    allPaymentMethods?.find(
+      (method) =>
+        method.clientSecret &&
+        !method.providerMethodId &&
+        !skippedPaymentMethodIds.includes(method.$id),
+    ),
+  )
   const { theme } = useTheme()
 
   const stripePublishableKey =
@@ -248,12 +255,7 @@ export function PaymentMethodForm({
 
         // Read the list once - depending on it in effect deps would re-init the
         // form every time the query invalidates.
-        const existingIncomplete = allPaymentMethods?.find(
-          (method: Models.PaymentMethod) =>
-            method.clientSecret &&
-            !method.providerMethodId &&
-            !skippedPaymentMethodIds.includes(method.$id),
-        )
+        const existingIncomplete = findIncompleteMethod()
 
         let paymentMethod: Models.PaymentMethod
         let secret: string
@@ -262,8 +264,7 @@ export function PaymentMethodForm({
           paymentMethod = existingIncomplete
           secret = existingIncomplete.clientSecret!
         } else {
-          paymentMethod =
-            await createPaymentMethodMutationRef.current!.mutateAsync()
+          paymentMethod = await createPaymentMethod()
           secret = paymentMethod.clientSecret!
         }
         if (!mounted) return
@@ -293,14 +294,14 @@ export function PaymentMethodForm({
           (existingIntent?.status === 'canceled' ||
             retrieveError?.code === 'resource_missing')
         ) {
-          deletePaymentMethodMutation.mutate(
+          deletePaymentMethod(
             { paymentMethodId: existingIncomplete.$id },
             {
               onError: (err) =>
                 toast.error(
                   err instanceof Error
                     ? err.message
-                    : t('Failed to delete payment method'),
+                    : translate('Failed to delete payment method'),
                 ),
             },
           )
@@ -372,7 +373,9 @@ export function PaymentMethodForm({
           if (mounted) setIsStripeLoading(false)
         } catch (mountError) {
           if (mounted) {
-            setError(t('Failed to mount payment form. Please try again.'))
+            setError(
+              translate('Failed to mount payment form. Please try again.'),
+            )
             setIsStripeLoading(false)
             console.error('Stripe mount error:', mountError)
             onErrorRef.current?.(
@@ -388,7 +391,7 @@ export function PaymentMethodForm({
           setError(
             err instanceof Error
               ? err.message
-              : t('Failed to initialize payment form'),
+              : translate('Failed to initialize payment form'),
           )
           setIsStripeLoading(false)
           console.error('Stripe initialization error:', err)
@@ -419,12 +422,12 @@ export function PaymentMethodForm({
         if (elementsRef.current) elementsRef.current = null
       })
     }
-    // See comment above - we intentionally exclude allPaymentMethods and the
-    // mutation object to keep the Stripe form from reloading when the list
-    // refetches.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     open,
+    embedded,
+    createPaymentMethod,
+    deletePaymentMethod,
+    findIncompleteMethod,
     hasStripePublicKey,
     stripePublishableKey,
     theme,
@@ -831,7 +834,7 @@ export function PaymentMethodForm({
                   ])
                   // Unlinked, so this only removes the Appwrite row. Without
                   // it every later open lands back on this recovery step.
-                  deletePaymentMethodMutation.mutate(
+                  deletePaymentMethod(
                     { paymentMethodId },
                     {
                       onError: (err) =>

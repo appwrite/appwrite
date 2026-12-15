@@ -13,6 +13,7 @@
 
 mod context;
 mod hooks;
+pub(crate) use hooks::init::router::Declined as HostDeclined;
 mod layers;
 mod lifecycle;
 mod read_ahead;
@@ -66,6 +67,8 @@ pub struct ReadAhead<'a> {
     pub authorization: &'a Arc<Authorization>,
     /// The route's path parameters.
     pub params: &'a [(String, Value)],
+    /// The request's `scope` ([`crate::database::Databases::scope`]), for a database the route opens.
+    pub scope: &'a str,
 }
 
 impl ReadAhead<'_> {
@@ -216,6 +219,8 @@ pub struct Labels {
     /// Rust only: the cache loads the route's action makes that can be started while the
     /// request is authenticated ([`ReadAhead`]); `None` for none.
     pub read_ahead: Option<ReadAheadFn>,
+    /// Decline a path PHP owns before applying this route's authentication and scopes.
+    pub before_auth: Option<fn(&mut Context) -> Result<()>>,
 }
 
 impl Labels {
@@ -236,6 +241,7 @@ impl Labels {
         resource_type: None,
         usage_resource: "",
         read_ahead: None,
+        before_auth: None,
     };
 }
 
@@ -434,6 +440,13 @@ impl ProjectPhase<'_> {
     pub fn serve_project(&mut self, project: Arc<Project>) {
         *self.project = project;
         *self.found = true;
+    }
+
+    /// Serve no project for the rest of the request, as for an ID no project has (PHP's empty
+    /// `project`): the named project's users and keys open nothing.
+    pub fn serve_unknown(&mut self) {
+        *self.project = Arc::new(Project::empty());
+        *self.found = false;
     }
 }
 

@@ -320,6 +320,12 @@ impl Databases {
         Ok(database)
     }
 
+    /// The `scope` of `database`'s metadata, next to its `host` and `project`: what its
+    /// statements are run for, written into their comments (`api.<METHOD>.<path>` for a request).
+    pub fn scope(database: &Database, scope: &str) {
+        database.set_metadata("scope", Value::from(scope));
+    }
+
     /// An authorization that checks nothing, for work done outside a
     /// request's permissions (PHP wraps it in `$authorization->skip()`).
     pub fn unchecked() -> Arc<Authorization> {
@@ -1076,7 +1082,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:2c1d696dcfac0af84157b09a8f94d85b",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:000aaf84bc062bb89c0a1953473e1042",
                 ]
             );
             assert_eq!(
@@ -1084,13 +1090,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:9472919e216ce00d4cafbf9a99d131e7"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5bcbf6c181ce9687a5db5e05dfbf0f63"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1103,7 +1109,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042"
             );
         });
     }

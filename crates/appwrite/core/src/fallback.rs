@@ -22,7 +22,8 @@
 //!
 //! A route `_APP_RUST_FALLBACK_RETIRED` names (a module, or `METHOD path`) is past its fallback's
 //! expiry: what it declines is never sent on, and the refusal is the answer, as without an
-//! endpoint. The rest of the process still falls back.
+//! endpoint. The rest of the process still falls back, as does a request declined for its host
+//! ([`HostDeclined`]): a customer's site may have a page at that path, which is not the route.
 //!
 //! `fallback.requests` {`outcome` (`forwarded`, `failed`, `looped` or `retired`), `reason`,
 //! `http.route`} counts the declined requests sent on, or that could not be or were not, with
@@ -38,6 +39,7 @@ use utopia_client::Client;
 use utopia_http::{Request, Response};
 use utopia_telemetry::{Counter, Value};
 
+use crate::platform::HostDeclined;
 use crate::telemetry::Matched;
 use crate::unported::{NotFound, Reason};
 
@@ -141,6 +143,7 @@ impl Fallback {
         let matched = declined.extensions().get::<Matched>().and_then(|matched| matched.route);
         let route = matched.unwrap_or("/*");
         if let Some(path) = matched
+            && !HostDeclined::names(&reason)
             && self.retires(request.method(), path)
         {
             self.count(Outcome::Retired, &reason, route);

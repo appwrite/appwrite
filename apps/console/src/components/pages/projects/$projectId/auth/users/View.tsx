@@ -2733,7 +2733,7 @@ function IdentitiesTab({
     <>
       <div className="space-y-4">
         <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-4 py-3">
-          <Info className="h-4 w-4 text-muted-foreground" />
+          <Info className="h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-[13px] text-muted-foreground">
             {t(
               'Identities link this user to accounts they sign in with elsewhere, such as an OAuth2 provider or an LDAP directory.',

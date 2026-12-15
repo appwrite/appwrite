@@ -5,6 +5,7 @@
  * Runtime detection, branch/root, domain, variables, then create + VCS deployment.
  */
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
@@ -267,12 +268,12 @@ export function RepositoryConfigView({
     },
   })
 
+  const detectRuntime = useEventCallback(() => {
+    if (!runtime) detectRuntimeMutation.mutate()
+  })
   useEffect(() => {
-    if (installationId && providerRepositoryId && !runtime) {
-      detectRuntimeMutation.mutate()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [installationId, providerRepositoryId])
+    if (installationId && providerRepositoryId) detectRuntime()
+  }, [installationId, providerRepositoryId, detectRuntime])
 
   // Both calls refresh the installation token, so either one can be the first
   // to report that the installation itself is what broke. Left unread, runtime

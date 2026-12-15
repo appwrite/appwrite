@@ -143,11 +143,8 @@ export function IndexDrawer({
       }
 
       setSuggestedKey(suggested)
-      if (!formData.key) {
-        setFormData((prev) => ({ ...prev, key: suggested }))
-      }
+      setFormData((prev) => (prev.key ? prev : { ...prev, key: suggested }))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.columns, existingIndexes, isEditMode])
 
   // Initialize form data from index
@@ -158,7 +155,7 @@ export function IndexDrawer({
           column: col,
           order:
             indexOrder(index.orders[idx]) ||
-            (formData.type === 'spatial' ? null : 'ASC'),
+            (index.type === 'spatial' ? null : 'ASC'),
           length: (index.lengths && index.lengths[idx]) || null,
         }),
       )
@@ -181,7 +178,6 @@ export function IndexDrawer({
       setSuggestedKey('')
       setErrors({})
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, open])
 
   // Reset columns when type changes

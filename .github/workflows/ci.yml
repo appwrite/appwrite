@@ -36,13 +36,24 @@ jobs:
   changes:
     name: Changes
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      server: ${{ steps.changes.outputs.server }}
-      extension: ${{ steps.changes.outputs.extension }}
-      services: ${{ steps.changes.outputs.services }}
-      groups: ${{ steps.changes.outputs.groups }}
-      databases: ${{ steps.changes.outputs.databases }}
-      modes: ${{ steps.changes.outputs.modes }}
+      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
+      extension: >-
+        ${{ github.event_name != 'pull_request'
+        || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
+      database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      services: ${{ steps.matrix.outputs.services }}
+      groups: ${{ steps.matrix.outputs.groups }}
+      databases: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
+        && '["MariaDB","PostgreSQL","MongoDB"]' || '["MariaDB"]' }}
+      modes: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
+        || steps.filter.outputs.database == 'true')
+        && '["dedicated","shared"]' || '["dedicated"]' }}
       # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
       # instead. Every runs-on below reads this one value.
       gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -51,17 +62,26 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          sparse-checkout: .github
 
-      - name: Compute changes
-        id: changes
+      - name: Filter the changed files
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+
+      - name: Choose the E2E services
+        id: matrix
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: node .github/scripts/changes.mjs
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared == 'true' }}
+        run: |
+          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
+            [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | "services=\($services | tojson)",
+              "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
+          ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
   dependencies:
     name: Checks / Dependencies
@@ -417,7 +437,11 @@ jobs:
                 | select(.name | IN("laravel/pint", "phpstan/phpstan", "rector/rector", "phpunit/phpunit"))
                 | {name, version}] | sort_by(.name)'
             }
-            if git diff --name-only "$BASE" HEAD | grep -qE '^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$' \
+            TOOLING='^(bin/monorepo|pint\.json)$'
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              TOOLING='^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$'
+            fi
+            if git diff --name-only "$BASE" HEAD | grep -qE "$TOOLING" \
               || [ "$(toolchain "$BASE")" != "$(toolchain HEAD)" ]; then
               CHANGED=$(ls packages)
             fi
@@ -553,6 +577,15 @@ jobs:
           extensions: ${{ steps.meta.outputs.extensions }}
           tools: composer:v2
           coverage: none
+
+      # video's e2e tier drives a real encoder. Ubuntu's ffmpeg is the 6.1 line, older than
+      # the 8.1 the worker image builds; the one test that needs a newer option skips on it.
+      - name: Install ffmpeg
+        if: env.PACKAGE == 'video'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
 
       - name: Download the utopia extension
         if: matrix.extension
@@ -1082,7 +1115,7 @@ jobs:
   database-compat-build:
     name: Tests / Database / Build the runner
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -1121,7 +1154,7 @@ jobs:
   database-compat:
     name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -1189,7 +1222,7 @@ jobs:
   database-crate:
     name: Tests / Database / Crate
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -1342,14 +1375,30 @@ jobs:
       # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
       # Traefik picks the router up a few seconds after the container starts, so each path gets up
       # to 30s to switch.
-      - name: Verify /v1/users and its account, teams, storage and messaging routes are served by Rust
+      - name: Verify the Rust API serves the expected routes
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
             docker compose exec -T appwrite curl -s -o /dev/null -D - -X "${2:-GET}" -H 'Host: appwrite.test' "http://appwrite.test$1" \
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
+          schema_paths=(
+            /v1/databases /v1/databases/unknown
+            /v1/databases/unknown/collections /v1/databases/unknown/collections/unknown
+            /v1/databases/unknown/collections/unknown/attributes
+            /v1/databases/unknown/collections/unknown/attributes/unknown
+            /v1/databases/unknown/collections/unknown/indexes
+            /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/tablesdb /v1/tablesdb/unknown
+            /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
+            /v1/tablesdb/unknown/tables/unknown/columns
+            /v1/tablesdb/unknown/tables/unknown/columns/unknown
+            /v1/tablesdb/unknown/tables/unknown/indexes
+            /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+          )
+          printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1383,6 +1432,12 @@ jobs:
           done
           for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
+            "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/increment" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
             "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
             served="$(backend "${route#* }" "${route%% *}")"
@@ -1392,6 +1447,38 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Run Databases and TablesDB against Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
+          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
+          schema='UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
+          numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
+          filter="/$writes|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          for suite in Databases TablesDB; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
+              --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
+          done
+
+          docker compose logs --no-log-prefix traefik \
+            | awk -F'"' '/"appwrite_rust_http@docker"/ && $2 ~ /^GET / && $3 ~ /^ 200 / {
+                split($2, request, " ")
+                sub(/[?].*/, "", request[2])
+                if (request[2] !~ /^\/v1\/(databases|tablesdb)\/transactions$/) print request[2]
+              }' > "$RUNNER_TEMP/rust-gets"
+          while read -r path; do
+            pattern=${path//unknown/[^\/]+}
+            if ! grep -Exq "$pattern" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust GET for $path"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/schema-paths"
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1475,7 +1562,15 @@ jobs:
           # autogravity, borders, radius, opacity, rotation and backgrounds, AVIF output, and
           # image-bomb.png's 60000x1, whose error PHP words with the declared size.
           EXPECTED: |-
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/databases/:databaseId transactionList
+            /v1/tablesdb/:databaseId transactionList
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
@@ -1771,8 +1866,7 @@ jobs:
       MODE: ${{ matrix.mode }}
       DOCUMENTSDB: ${{ matrix.service.documentsdb }}
       EMBEDDING: ${{ matrix.service.embedding }}
-      FUNCTIONAL: ${{ matrix.service.functional }}
-      PROCESSES: ${{ matrix.service.processes }}
+      ENTRY: ${{ toJSON(matrix.service) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1885,31 +1979,35 @@ jobs:
           _TESTS_OAUTH2_GITHUB_CLIENT_ID: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_ID }}
           _TESTS_OAUTH2_GITHUB_CLIENT_SECRET: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_SECRET }}
         run: |
-          SERVICE_PATH="/usr/src/code/tests/e2e/Services/$SERVICE"
-
-          FUNCTIONAL_FLAG=""
-          if [ "$FUNCTIONAL" = "true" ]; then
-            FUNCTIONAL_FLAG="--functional"
+          mapfile -t suites < <(jq -r '(.suites // [.])[] | [.name, (.functional | tostring), (.processes // "" | tostring)] | @tsv' <<< "$ENTRY")
+          failed=""
+          for row in "${suites[@]}"; do
+            IFS=$'\t' read -r suite functional processes <<< "$row"
+            FUNCTIONAL_FLAG=""
+            if [ "$functional" = "true" ]; then
+              FUNCTIONAL_FLAG="--functional"
+            fi
+            echo "::group::$suite"
+            docker compose exec -T \
+              -e CI \
+              -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              || failed="$failed $suite"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::E2E suites failed:$failed"
+            exit 1
           fi
-
-          PARATEST_PROCESSES="$PROCESSES"
-          if [ -z "$PARATEST_PROCESSES" ]; then
-            PARATEST_PROCESSES="$(nproc)"
-          fi
-
-          docker compose exec -T \
-            -e CI \
-            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-            appwrite vendor/bin/paratest --processes "$PARATEST_PROCESSES" $FUNCTIONAL_FLAG "$SERVICE_PATH" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$SERVICE/junit.xml"
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-e2e-${{ matrix.database }}-${{ matrix.mode }}-${{ matrix.service.name }}
-          path: tests/e2e/Services/${{ matrix.service.name }}/junit.xml
+          path: tests/e2e/Services/*/junit.xml
           retention-days: 14
           if-no-files-found: ignore
 
@@ -2158,6 +2256,7 @@ jobs:
       - name: Prepare benchmark before
         id: benchmark_before_prepare
         continue-on-error: true
+        timeout-minutes: 10
         env:
           BENCHMARK_BEFORE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -2169,6 +2268,7 @@ jobs:
           else
             docker build \
               --cache-from "$IMAGE:after" \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache" \
               --target development \
               --build-arg DEBUG=false \
               --build-arg TESTING=true \
@@ -2182,6 +2282,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-executions" \
               --tag appwrite-worker-executions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2191,6 +2292,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-functions/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-functions/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-functions" \
               --tag appwrite-worker-functions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2200,6 +2302,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-mails" \
               --tag appwrite-worker-mails-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2209,6 +2312,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-screenshots" \
               --tag appwrite-worker-screenshots-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2218,6 +2322,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-webhooks/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-webhooks/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-webhooks" \
               --tag appwrite-worker-webhooks-dev:before \
               /tmp/appwrite-benchmark-before
           fi

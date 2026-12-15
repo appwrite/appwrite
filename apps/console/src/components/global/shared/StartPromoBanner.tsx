@@ -72,12 +72,7 @@ export function StartPromoBanner() {
   const preview = isPreviewEnabled(bannerId)
 
   const dismissedFromPrefs = useMemo(
-    () =>
-      isConsoleBannerDismissed(
-        (account as { prefs?: Record<string, unknown> } | null | undefined)
-          ?.prefs,
-        bannerId,
-      ),
+    () => isConsoleBannerDismissed(account?.prefs, bannerId),
     [account?.prefs, bannerId],
   )
 
