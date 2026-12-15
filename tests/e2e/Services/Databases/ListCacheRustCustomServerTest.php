@@ -11,6 +11,8 @@ use Tests\E2E\Scopes\SchemaPolling;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
+use Utopia\Cache\Codec\Igbinary;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -241,12 +243,19 @@ final class ListCacheRustCustomServerTest extends Scope
         unset($fields[self::REDIS_VERSION_FIELD]);
         \ksort($fields);
 
-        // igbinary of ['time' => <int>, 'data' => <value>]: the value follows the `data` key.
-        $data = "\x11\x04data";
-        return \array_map(function (string $stored) use ($data): string {
+        // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.
+        [$codec, $data] = System::getEnv('_APP_CACHE_CODEC', 'igbinary') === 'msgpack'
+            ? [new MessagePack(), "\xa4data"]
+            : [new Igbinary(), "\x11\x04data"];
+        return \array_map(function (string $stored) use ($codec, $data): string {
+            $this->assertIsArray($codec->decode($stored));
+            if ($codec instanceof MessagePack) {
+                $deflated = (\ord($stored[3]) & MessagePack::DEFLATED) !== 0;
+                $stored = \substr($stored, 4);
+                $stored = $deflated ? (string) \gzuncompress($stored) : $stored;
+            }
             $at = \strpos($stored, $data);
             $this->assertNotFalse($at, 'not an envelope: ' . \bin2hex($stored));
-            $this->assertIsArray(\igbinary_unserialize($stored));
 
             return \bin2hex(\substr($stored, $at + \strlen($data)));
         }, $fields);

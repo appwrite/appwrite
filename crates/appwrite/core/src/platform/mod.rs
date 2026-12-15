@@ -219,6 +219,8 @@ pub struct Labels {
     /// Rust only: the cache loads the route's action makes that can be started while the
     /// request is authenticated ([`ReadAhead`]); `None` for none.
     pub read_ahead: Option<ReadAheadFn>,
+    /// Decline a path PHP owns before applying this route's authentication and scopes.
+    pub before_auth: Option<fn(&mut Context) -> Result<()>>,
 }
 
 impl Labels {
@@ -239,6 +241,7 @@ impl Labels {
         resource_type: None,
         usage_resource: "",
         read_ahead: None,
+        before_auth: None,
     };
 }
 
