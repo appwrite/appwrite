@@ -8,7 +8,7 @@
 //! The spy shares the inner adapter's [`State`], so the database's settings
 //! (database, namespace, tenant, authorization) reach the inner adapter.
 //! Its capabilities are the inner adapter's, with those the test adds or
-//! removes.
+//! removes. It intercepts the inner adapter's [`Upserts`] too.
 
 #![allow(dead_code)]
 
@@ -16,6 +16,7 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use futures_util::future::BoxFuture;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use crate::adapter::{
@@ -24,6 +25,7 @@ use crate::adapter::{
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
+use crate::change::Change;
 use crate::collection::Collection;
 use crate::document::Document;
 use crate::error::{Error, Result};
@@ -64,6 +66,10 @@ pub(crate) struct Seen<'a> {
     pub(crate) for_update: bool,
     /// The permission a `find()` reads under.
     pub(crate) for_permission: Option<PermissionType>,
+    /// The queries a `find()` is given.
+    pub(crate) queries: &'a [Query],
+    /// The documents a `find()` returned: empty before it.
+    pub(crate) found: &'a [Document],
 }
 
 impl<'a> Seen<'a> {
@@ -76,6 +82,8 @@ impl<'a> Seen<'a> {
             id: None,
             for_update: false,
             for_permission: None,
+            queries: &[],
+            found: &[],
         }
     }
 
@@ -99,12 +107,19 @@ impl<'a> Seen<'a> {
 /// What a [`Spy`] runs around each engine call.
 pub(crate) type Interceptor = Arc<dyn Fn(&Seen<'_>) -> Result<()> + Send + Sync>;
 
+/// What a [`Spy`] awaits around each engine call, after the [`Interceptor`]: the work the
+/// call is given, if any, as another connection's write landing in between. An error fails
+/// the call.
+pub(crate) type Interleave = Arc<dyn Fn(&Seen<'_>) -> Option<BoxFuture<'static, Result<()>>> + Send + Sync>;
+
 /// An adapter recording and intercepting another's engine calls. See the
 /// [module docs](self).
 pub(crate) struct Spy {
     inner: Arc<dyn Adapter>,
     interceptor: Mutex<Option<Interceptor>>,
-    pending: Mutex<Vec<(&'static str, futures_util::future::BoxFuture<'static, ()>)>>,
+    interleave: Mutex<Option<Interleave>>,
+    strategy: Mutex<Option<TransactionStrategy>>,
+    pending: Mutex<Vec<(&'static str, BoxFuture<'static, ()>)>>,
     calls: Mutex<Vec<String>>,
     added: Mutex<Vec<Capability>>,
     removed: Mutex<Vec<Capability>>,
@@ -117,6 +132,8 @@ impl Spy {
         Arc::new(Spy {
             inner,
             interceptor: Mutex::new(None),
+            interleave: Mutex::new(None),
+            strategy: Mutex::new(None),
             pending: Mutex::new(Vec::new()),
             calls: Mutex::new(Vec::new()),
             added: Mutex::new(Vec::new()),
@@ -147,9 +164,24 @@ impl Spy {
         *self.interceptor.lock().unwrap() = Some(Arc::new(interceptor));
     }
 
+    /// Awaits what `interleave` gives each engine call from now on, before and after it.
+    pub(crate) fn interleave(
+        &self,
+        interleave: impl Fn(&Seen<'_>) -> Option<BoxFuture<'static, Result<()>>> + Send + Sync + 'static,
+    ) {
+        *self.interleave.lock().unwrap() = Some(Arc::new(interleave));
+    }
+
+    /// Answers `transaction_strategy()` with `strategy` from now on:
+    /// [`TransactionStrategy::Direct`] runs a transaction's callback without one, as an engine
+    /// without transactions does.
+    pub(crate) fn strategy(&self, strategy: TransactionStrategy) {
+        *self.strategy.lock().unwrap() = Some(strategy);
+    }
+
     /// Runs `work` once, before the next call of `method` reaches the
     /// inner adapter (what PHP's tests do in an overriding method).
-    pub(crate) fn before_next(&self, method: &'static str, work: futures_util::future::BoxFuture<'static, ()>) {
+    pub(crate) fn before_next(&self, method: &'static str, work: BoxFuture<'static, ()>) {
         self.pending.lock().unwrap().push((method, work));
     }
 
@@ -208,7 +240,8 @@ impl Spy {
             utopia_async::sleep(latency).await;
         }
         self.calls.lock().unwrap().push(seen.method.to_owned());
-        self.run(seen)
+        self.run(seen)?;
+        self.interleaved(&seen).await
     }
 
     fn run(&self, seen: Seen<'_>) -> Result<()> {
@@ -219,11 +252,24 @@ impl Spy {
         }
     }
 
-    fn leave<T>(&self, mut seen: Seen<'_>, result: Result<T>) -> Result<T> {
+    async fn interleaved(&self, seen: &Seen<'_>) -> Result<()> {
+        let interleave = self.interleave.lock().unwrap().clone();
+        match interleave.and_then(|i| i(seen)) {
+            Some(work) => work.await,
+            None => Ok(()),
+        }
+    }
+
+    async fn leave<T>(&self, mut seen: Seen<'_>, result: Result<T>) -> Result<T> {
         let value = result?;
         seen.stage = Stage::After;
         self.run(seen)?;
+        self.interleaved(&seen).await?;
         Ok(value)
+    }
+
+    fn inner_upserts(&self) -> Result<&dyn Upserts> {
+        self.inner.upserts().ok_or_else(|| Error::database("Adapter does not support upserts"))
     }
 }
 
@@ -233,7 +279,7 @@ macro_rules! call {
         let seen = $seen;
         $self.enter(seen).await?;
         let result = $call.await;
-        $self.leave(seen, result)
+        $self.leave(seen, result).await
     }};
 }
 
@@ -310,7 +356,7 @@ impl Adapter for Spy {
     }
 
     fn upserts(&self) -> Option<&dyn Upserts> {
-        self.inner.upserts()
+        self.inner.upserts().map(|_| self as &dyn Upserts)
     }
 
     fn set_authorization(&self, authorization: Arc<Authorization>) {
@@ -446,7 +492,11 @@ impl Adapter for Spy {
     }
 
     async fn transaction_strategy(&self) -> Result<TransactionStrategy> {
-        self.inner.transaction_strategy().await
+        let strategy = *self.strategy.lock().unwrap();
+        match strategy {
+            Some(strategy) => Ok(strategy),
+            None => self.inner.transaction_strategy().await,
+        }
     }
 
     fn in_transaction(&self) -> bool {
@@ -712,15 +762,17 @@ impl Adapter for Spy {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
-        call!(
-            self,
-            Seen {
-                for_update: options.for_update,
-                for_permission: Some(options.for_permission),
-                ..Seen::of("find").on(collection)
-            },
-            self.inner.find(collection, queries, options)
-        )
+        let given = queries.clone();
+        let seen = Seen {
+            for_update: options.for_update,
+            for_permission: Some(options.for_permission),
+            queries: &given,
+            ..Seen::of("find").on(collection)
+        };
+        self.enter(seen).await?;
+        let found = self.inner.find(collection, queries, options).await?;
+        self.leave(Seen { found: &found, ..seen }, Ok(())).await?;
+        Ok(found)
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
@@ -747,5 +799,23 @@ impl Adapter for Spy {
 
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
+    }
+}
+
+#[async_trait]
+impl Upserts for Spy {
+    async fn upsert_document(&self, collection: &Collection, change: Change) -> Result<Document> {
+        let upserts = self.inner_upserts()?;
+        call!(self, Seen::of("upsertDocument").on(collection), upserts.upsert_document(collection, change))
+    }
+
+    async fn upsert_documents(
+        &self,
+        collection: &Collection,
+        changes: Vec<Change>,
+        increase: Option<&str>,
+    ) -> Result<Vec<Document>> {
+        let upserts = self.inner_upserts()?;
+        call!(self, Seen::of("upsertDocuments").on(collection), upserts.upsert_documents(collection, changes, increase))
     }
 }
