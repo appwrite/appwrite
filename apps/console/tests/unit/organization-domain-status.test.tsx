@@ -29,13 +29,14 @@ const children = ({ children }: { children?: ReactNode }) =>
 // The hooks pull in billing; loading Stripe would inject its script into the DOM
 mock.module('@stripe/stripe-js', () => ({ loadStripe: async () => null }))
 
+let tab = ''
 mock.module('@tanstack/react-router', () => ({
   ...actualRouter,
   Link: children,
   useNavigate: () => () => {},
   useParams: () => ({ orgId: 'org1', domainId: 'domain1' }),
   useLocation: () => ({
-    pathname: '/organizations/org1/domains/domain1',
+    pathname: `/organizations/org1/domains/domain1${tab}`,
     search: '',
     searchStr: '',
     hash: '',
@@ -94,7 +95,11 @@ const { DomainPrivacyCard } = await import(
   )
 )
 
-function renderView(nameservers: string, deadline?: string | null) {
+function renderView(
+  nameservers: string,
+  deadline?: string | null,
+  attributes: Partial<Models.Domain> = {},
+) {
   const domain = {
     $id: 'domain1',
     domain: 'example.com',
@@ -103,6 +108,7 @@ function renderView(nameservers: string, deadline?: string | null) {
     autoRenewal: false,
     registrantVerificationEmail: 'owner@example.com',
     registrantVerificationDeadline: deadline,
+    ...attributes,
   } as unknown as Models.Domain
   return render(
     createElement(
@@ -115,7 +121,10 @@ function renderView(nameservers: string, deadline?: string | null) {
   )
 }
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  tab = ''
+})
 
 afterAll(async () => {
   mock.restore()
@@ -231,6 +240,7 @@ describe('organization domain WHOIS privacy', () => {
       }
       return { enabled }
     })
+    call.mockClear()
     const view = renderCard()
     const toggle = view.getByRole('switch') as HTMLButtonElement
     const update = view.getByRole('button', {
@@ -254,6 +264,28 @@ describe('organization domain WHOIS privacy', () => {
     fireEvent.click(update)
     await waitFor(() => expect(call).toHaveBeenCalledTimes(3))
     await waitFor(() => expect(view.getByText('Disabled')).toBeTruthy())
+  })
+
+  test.each([
+    ['registered with Appwrite', { registrar: 'appwrite' }, true],
+    ['at another registrar', { registrar: '' }, false],
+    [
+      'being transferred',
+      { registrar: 'appwrite', transferStatus: 'pending_registry' },
+      false,
+    ],
+  ])('for a domain %s', (_, attributes, shown) => {
+    const call = spyOn(sdk.forConsole.domains.client, 'call').mockResolvedValue(
+      { enabled: true },
+    )
+    call.mockClear()
+    tab = '/settings'
+    const view = renderView('Appwrite', null, attributes)
+
+    expect(view.getByText('Auto renewal')).toBeTruthy()
+    expect(view.queryByText('WHOIS privacy') !== null).toBe(shown)
+    const paths = call.mock.calls.map(([, url]) => url.pathname)
+    expect(paths.some((path) => path.endsWith('/privacy'))).toBe(shown)
   })
 
   test('cannot be changed while the setting is unknown', async () => {
