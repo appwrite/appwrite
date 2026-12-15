@@ -1036,9 +1036,11 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Permissions are configured at the table or row level. You can select the permission model for each table in its settings. When Row Level Security (RLS) is enabled, you can also modify permissions per row when updating individual rows.': 'הרשאות מוגדרות ברמת הטבלה או השורה. אפשר לבחור את מודל ההרשאות לכל טבלה בהגדרותיה. כאשר אבטחה ברמת השורה (RLS) מופעלת, אפשר גם לשנות הרשאות לכל שורה בעת עדכון שורות בודדות.',
   'Permissions have been updated': 'ההרשאות עודכנו',
   'Pick an Appwrite database or a native SQL engine.': 'בחרו מסד נתונים של Appwrite או מנוע SQL נטיבי.', // pragma: allowlist secret
+  'Pick an Appwrite database or a native engine.': 'בחרו מסד נתונים של Appwrite או מנוע נטיבי.',
   Production: 'פרודקשן',
   'Production DocumentsDB': 'Production DocumentsDB',
   'Production MySQL': 'MySQL פרודקשן',
+  'Production MongoDB': 'MongoDB פרודקשן',
   'Production PostgreSQL': 'PostgreSQL פרודקשן',
   'Production TablesDB': 'Production TablesDB',
   'Production VectorsDB': 'Production VectorsDB',
@@ -1496,6 +1498,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Native databases': 'מסדי נתונים native',
   'Dedicated PostgreSQL and MySQL engines for teams that need direct SQL compatibility.':
     'מנועי PostgreSQL ו-MySQL ייעודיים לצוותים שצריכים תאימות SQL ישירה.',
+  'Dedicated PostgreSQL, MySQL, and MongoDB engines with their own drivers and tools.':
+    'מנועי PostgreSQL, MySQL ו-MongoDB ייעודיים עם הדרייברים והכלים שלהם.',
   'Dedicated managed PostgreSQL and MySQL engines you connect to with standard SQL clients.':
     'מנועי PostgreSQL ו-MySQL מנוהלים ייעודיים שמתחברים אליהם עם לקוחות SQL סטנדרטיים.',
   'Managed PostgreSQL hosting with full SQL, pgvector, and portable schemas for Prisma, Drizzle, and existing tooling.':

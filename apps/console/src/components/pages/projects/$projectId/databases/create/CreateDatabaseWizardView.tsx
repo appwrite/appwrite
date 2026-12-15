@@ -7,6 +7,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { Table as TableIcon, Braces, Layers } from 'lucide-react'
 import {
+  MongoDbLeafIcon,
   MySQLDolphinIcon,
   PostgresElephantIcon,
 } from '../_components/database-mascot-icons'
@@ -108,6 +109,8 @@ import {
 } from '@/lib/dedicated-database-id'
 import { postgresDatabaseHome } from '@/lib/postgres-database-routes'
 import { mysqlDatabaseHome } from '@/lib/mysql-database-routes'
+import { mongoDatabaseHome } from '@/lib/mongo-database-routes'
+import type { NativeDatabaseEngine } from '@/lib/databases/native-database-engines'
 import {
   formatDedicatedDatabaseRegionUnavailableDescription,
   projectSupportsDedicatedDatabaseCompute,
@@ -124,12 +127,15 @@ export type DatabaseTypeOption =
   | 'VectorsDB'
   | 'Postgres'
   | 'MySQL'
+  | 'MongoDB'
+
+type NativeDatabaseTypeOption = 'Postgres' | 'MySQL' | 'MongoDB'
 
 type DbTypeChoice = {
   id: DatabaseTypeOption
   label: string
   description: string
-  icon: 'table' | 'braces' | 'layers' | 'elephant' | 'dolphin'
+  icon: 'table' | 'braces' | 'layers' | 'elephant' | 'dolphin' | 'leaf'
   comingSoon?: boolean
 }
 
@@ -191,6 +197,13 @@ const DB_TYPE_GROUPS: {
           'A dedicated MySQL database for common relational workloads and existing MySQL applications.',
         icon: 'dolphin',
       },
+      {
+        id: 'MongoDB',
+        label: 'MongoDB',
+        description:
+          'A dedicated MongoDB database for document workloads, flexible schemas, and existing MongoDB applications.',
+        icon: 'leaf',
+      },
     ],
   },
 ]
@@ -210,12 +223,16 @@ function wizardBackend(t: DatabaseTypeOption): DatabaseType {
   return DatabaseType.Tablesdb
 }
 
-function isNativeDatabaseType(t: DatabaseTypeOption | null): t is 'Postgres' | 'MySQL' {
-  return t === 'Postgres' || t === 'MySQL'
+function isNativeDatabaseType(
+  t: DatabaseTypeOption | null,
+): t is NativeDatabaseTypeOption {
+  return t === 'Postgres' || t === 'MySQL' || t === 'MongoDB'
 }
 
-function nativeDatabaseEngine(t: 'Postgres' | 'MySQL'): 'postgres' | 'mysql' {
-  return t === 'Postgres' ? 'postgres' : 'mysql'
+function nativeDatabaseEngine(t: NativeDatabaseTypeOption): NativeDatabaseEngine {
+  if (t === 'Postgres') return 'postgres'
+  if (t === 'MongoDB') return 'mongo'
+  return 'mysql'
 }
 
 function specificationsSourceForWizardType(
@@ -227,6 +244,9 @@ function specificationsSourceForWizardType(
   }
   if (dbType === 'MySQL') {
     return dedicatedDatabaseSourceFromEngine('mysql')
+  }
+  if (dbType === 'MongoDB') {
+    return dedicatedDatabaseSourceFromEngine('mongodb')
   }
   return dedicatedDatabaseSourceFromDatabaseType(wizardBackend(dbType))
 }
@@ -273,6 +293,18 @@ export function CreateDatabaseWizardView({
     [specificationsData?.specifications],
   )
   const dedicatedCloudEnabled = isCloudDedicatedDatabasesEnabled()
+  // MongoDB is still behind its flag, like the database list and its routes.
+  const mongoEnabled = features.nativeDbsMongo
+  const dbTypeGroups = useMemo(
+    () =>
+      DB_TYPE_GROUPS.map((group) => ({
+        ...group,
+        options: group.options.filter(
+          (opt) => opt.id !== 'MongoDB' || mongoEnabled,
+        ),
+      })),
+    [mongoEnabled],
+  )
   const dedicatedTypeSpecSources = useMemo(() => {
     const items: { id: DatabaseTypeOption; source: DedicatedDatabaseSource }[] =
       []
@@ -296,8 +328,14 @@ export function CreateDatabaseWizardView({
         source: dedicatedDatabaseSourceFromEngine('mysql'),
       })
     }
+    if (mongoEnabled) {
+      items.push({
+        id: 'MongoDB',
+        source: dedicatedDatabaseSourceFromEngine('mongodb'),
+      })
+    }
     return items
-  }, [dedicatedCloudEnabled])
+  }, [dedicatedCloudEnabled, mongoEnabled])
   const dedicatedTypeSpecQueries = useQueries({
     queries: dedicatedTypeSpecSources.map(({ source }) => ({
       ...databaseSpecificationsQueryOptions(pid, source),
@@ -385,6 +423,9 @@ export function CreateDatabaseWizardView({
       if (opt.id === 'MySQL') {
         return resolveDedicatedType(opt, dedicatedCloudEnabled)
       }
+      if (opt.id === 'MongoDB') {
+        return resolveDedicatedType(opt, mongoEnabled)
+      }
       if (opt.id === 'DocumentsDB') {
         return resolveDedicatedType(opt, dedicatedCloudEnabled)
       }
@@ -395,6 +436,7 @@ export function CreateDatabaseWizardView({
     })
   }, [
     dedicatedCloudEnabled,
+    mongoEnabled,
     regionSupportsDedicatedCompute,
     planSupportsDedicatedCompute,
     dedicatedTypesWithoutCompute,
@@ -530,7 +572,7 @@ export function CreateDatabaseWizardView({
 
   useEffect(() => {
     setHaReplicaCount(DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT)
-    // Only Postgres and MySQL enable PITR at creation.
+    // Only the native engines enable PITR at creation.
     setPitrEnabled(isNativeDatabaseType(dbType))
   }, [dbType])
 
@@ -867,6 +909,15 @@ export function CreateDatabaseWizardView({
         })
         return
       }
+      if (dbType === 'MongoDB') {
+        navigate({
+          ...mongoDatabaseHome({
+            projectId: pid,
+            databaseId: database.$id,
+          }),
+        })
+        return
+      }
       navigate({
         to: '/projects/$projectId/databases',
         params: { projectId: pid },
@@ -1128,12 +1179,15 @@ export function CreateDatabaseWizardView({
             <h2 className="text-[15px] font-semibold text-foreground">
               {t('Choose database type')}
               <span className="ms-2 text-[13px] font-normal text-muted-foreground">
-                {t('Pick an Appwrite database or a native SQL engine.')} {/* pragma: allowlist secret */}
+                {mongoEnabled
+                  ? t('Pick an Appwrite database or a native engine.')
+                  : t('Pick an Appwrite database or a native SQL engine.')}{' '}
+                {/* pragma: allowlist secret */}
               </span>
             </h2>
           </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {DB_TYPE_GROUPS.map((group, groupIndex) => (
+            {dbTypeGroups.map((group, groupIndex) => (
               <div
                 key={group.title}
                 className={cn(
@@ -1150,7 +1204,11 @@ export function CreateDatabaseWizardView({
                     {group.title === 'Native databases' &&
                     !regionSupportsDedicatedCompute
                       ? regionUnavailableMessage
-                      : t(group.description)}
+                      : group.title === 'Native databases' && mongoEnabled
+                        ? t(
+                            'Dedicated PostgreSQL, MySQL, and MongoDB engines with their own drivers and tools.',
+                          )
+                        : t(group.description)}
                   </p>
                 </div>
                 <div className="space-y-4">
@@ -1186,6 +1244,9 @@ export function CreateDatabaseWizardView({
                         )}
                         {opt.icon === 'dolphin' && (
                           <MySQLDolphinIcon className="h-5 w-5" />
+                        )}
+                        {opt.icon === 'leaf' && (
+                          <MongoDbLeafIcon className="h-5 w-5" />
                         )}
                       </div>
                       <div className="min-w-0 flex-1 space-y-2">

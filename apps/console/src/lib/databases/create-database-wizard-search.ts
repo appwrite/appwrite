@@ -15,6 +15,7 @@ export type CreateDatabaseWizardInitialDbType =
   | 'VectorsDB'
   | 'Postgres'
   | 'MySQL'
+  | 'MongoDB'
 
 /** URL search value for opening the wizard with PostgreSQL selected. */
 export const CREATE_DATABASE_WIZARD_POSTGRES_SEARCH = {
@@ -31,6 +32,9 @@ export function parseCreateDatabaseWizardInitialDbType(
       return 'Postgres'
     case 'mysql':
       return 'MySQL'
+    case 'mongo':
+    case 'mongodb':
+      return 'MongoDB'
     case 'tablesdb':
       return 'TablesDB'
     case 'documentsdb':

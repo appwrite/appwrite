@@ -433,6 +433,12 @@ async function probeNativeDatabaseSchemasList(
 ): Promise<boolean> {
   try {
     const projectSdk = sdk.forProject(projectId)
+    if (engine === 'mongo') {
+      // Cloud has no MongoDB executions endpoint yet, so a command cannot be
+      // the probe: the database answering a get is the workspace being ready.
+      await projectSdk.mongo.get({ databaseId })
+      return true
+    }
     if (engine === 'postgres') {
       const sql = buildPostgresListSchemasSql({ limit: 1, offset: 0 })
       const execution = await projectSdk.postgresql.createExecution({
@@ -1900,7 +1906,8 @@ export async function deleteProjectDatabase(
 export type { NativeDatabaseEngine } from '@/lib/databases/native-database-engines'
 
 /**
- * Create a native Postgres or MySQL database via the engine-specific SDK service.
+ * Create a native PostgreSQL, MySQL or MongoDB database via the engine-specific
+ * SDK service.
  */
 export async function createNativeDatabase(
   projectId: string,
