@@ -440,8 +440,6 @@ impl Parts {
         self.report(method, result)
     }
 
-    // ---- Databases ----------------------------------------------------
-
     /// `create()`: a destination failure reaches the caller.
     pub(crate) async fn create(&self, name: Option<&str>) -> Result<bool> {
         let result = self.source.create(name).await?;
@@ -450,8 +448,6 @@ impl Parts {
         }
         Ok(result)
     }
-
-    // ---- Collections --------------------------------------------------
 
     /// `listCollections()`: the source's, without the source-only ones.
     pub(crate) async fn list_collections(&self, mirror: &Database, limit: i64, offset: i64) -> Result<Vec<Collection>> {
@@ -549,8 +545,6 @@ impl Parts {
         .await;
         self.report("deleteCollection", attempt)
     }
-
-    // ---- Attributes ---------------------------------------------------
 
     /// The attribute the write filters let through to the destination, or
     /// `None` when one drops it (`filterCreatedAttribute()`).
@@ -663,8 +657,6 @@ impl Parts {
         self.report("deleteAttribute", attempt)
     }
 
-    // ---- Indexes ------------------------------------------------------
-
     /// The index the write filters let through, or `None`.
     async fn filter_created_index(
         &self,
@@ -742,8 +734,6 @@ impl Parts {
         self.report("deleteIndex", attempt)
     }
 
-    // ---- Relationships and renames: on both, in order ---------------
-
     /// `createRelationship()`.
     pub(crate) async fn create_relationship(
         &self,
@@ -772,8 +762,6 @@ impl Parts {
         }
         Ok(result)
     }
-
-    // ---- Documents ----------------------------------------------------
 
     /// `createDocument()`.
     pub(crate) async fn create_document(

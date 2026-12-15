@@ -465,8 +465,6 @@ impl Database {
         }
     }
 
-    // ---- Adapter passthroughs ------------------------------------------
-
     /// `setDatabase()`.
     pub fn set_database(&self, name: &str) -> &Self {
         self.inner.adapter.set_database(name);
