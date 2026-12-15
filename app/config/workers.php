@@ -27,11 +27,6 @@ return [
         'queueEnv' => '_APP_STATS_RESOURCES_QUEUE_NAME',
         'coroutines' => 1,
     ],
-    'webhooks' => [
-        'queue' => Event::WEBHOOK_QUEUE_NAME,
-        'queueEnv' => '_APP_WEBHOOK_QUEUE_NAME',
-        'coroutines' => 8,
-    ],
     'deletes' => [
         'queue' => Event::DELETE_QUEUE_NAME,
         'queueEnv' => '_APP_DELETE_QUEUE_NAME',
