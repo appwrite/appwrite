@@ -474,6 +474,8 @@ final class NotificationsTest extends TestCase
                 'variables' => [
                     'user' => 'Go to https://www.evil.example',
                     'project' => 'evil.example/login',
+                    // The styled base prints the platform in the footer and in the logo's alt text.
+                    'platform' => 'evil.example/platform',
                     'redirect' => 'https://cloud.example.test/verify?userId=1&secret=2',
                     'accentColor' => 'rgba(253, 54, 110, 0.9)',
                     'logoUrl' => 'https://cloud.example.test/logo.png',
@@ -491,6 +493,8 @@ final class NotificationsTest extends TestCase
         $this->assertStringContainsString('Hello Go to https://www.evil.example,', \strip_tags($content));
         $this->assertStringNotContainsString('www.evil.example', $content);
         $this->assertStringNotContainsString('evil.example/login', $content);
+        $this->assertSame(1, \substr_count($content, 'evil.example/platform'));
+        $this->assertStringContainsString('alt="evil.example/platform logo"', $content);
 
         // The links the server built still work, in the button and where a template prints one bare.
         $this->assertStringContainsString('<a href="https://cloud.example.test/verify?userId=1&amp;secret=2">Confirm</a>', $content);
