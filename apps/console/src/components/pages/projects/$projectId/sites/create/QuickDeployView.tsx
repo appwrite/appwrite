@@ -23,7 +23,7 @@ import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { ExternalLink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ID } from '@appwrite.io/console'
+import { ID, TemplateReferenceType } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   useCreateSite,
@@ -36,6 +36,7 @@ import { BuildSettings } from './BuildSettings'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import type { WizardVariable } from './WizardContext'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { AnalyticsToggle } from './AnalyticsToggle'
@@ -236,7 +237,7 @@ export function QuickDeployView({
         repository: repo,
         owner: owner,
         rootDirectory: rootDirectory,
-        type: 'tag',
+        type: TemplateReferenceType.Tag,
         reference: initialBranch || 'main',
         activate: true,
       })
@@ -259,7 +260,7 @@ export function QuickDeployView({
         search: { siteId: site.$id, deploymentId: deployment.$id },
       })
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to create site'))
+      toast.error(getErrorMessage(error, t('Failed to create site')))
       // The site exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the site instead.
       if (createdSiteId) {

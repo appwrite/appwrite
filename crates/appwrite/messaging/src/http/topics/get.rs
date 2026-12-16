@@ -6,8 +6,8 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::TOPICS_READ;
-use crate::http::uid;
 use crate::model::{self, TOPIC};
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/topics/:topicId",
@@ -20,7 +20,7 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/messaging/topics/:topicId`.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let topic_id = context.required_str("topicId", &uid(&db))?;
+    let topic_id = context.required_str("topicId", &uid_for(&db))?;
 
     let topic = db.get_document("topics", &topic_id, Vec::new(), false).await?;
     if topic.is_empty() {

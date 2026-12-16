@@ -50,6 +50,7 @@
 //! | attribute values (`string\|int\|float\|bool`) | [`Value`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod error;
 mod memory;

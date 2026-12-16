@@ -12,12 +12,13 @@ import { epoch } from '@/lib/time'
  */
 
 /** How the list is ordered; anything but `category` shows one list instead of a section per category. */
-type Sort = 'category' | 'name' | 'released' | 'size' | 'lines' | 'examples' | 'status'
+type Sort = 'category' | 'name' | 'released' | 'speed' | 'size' | 'lines' | 'examples' | 'status'
 
 const SORTS: { id: Sort; label: string }[] = [
   { id: 'category', label: 'Category' },
   { id: 'name', label: 'Name' },
   { id: 'released', label: 'Recently released' },
+  { id: 'speed', label: 'Speed against PHP' },
   { id: 'size', label: 'Size (API items)' },
   { id: 'lines', label: 'Size (lines of Rust)' },
   { id: 'examples', label: 'Examples' },
@@ -57,6 +58,7 @@ function sorted(libs: LibrarySummary[], sort: Sort): LibrarySummary[] {
     category: by(() => 0),
     name: (a: LibrarySummary, b: LibrarySummary) => a.title.localeCompare(b.title),
     released: by((l) => epoch(l.released)),
+    speed: by((l) => l.bench?.speedup ?? -1),
     size: by((l) => (l.rust ? l.counts.items : -1)),
     lines: by((l) => l.size.rust?.total ?? -1),
     examples: by((l) => l.counts.examples),
@@ -66,7 +68,8 @@ function sorted(libs: LibrarySummary[], sort: Sort): LibrarySummary[] {
 }
 const BAR: Record<Status, string> = { rust: 'bg-ok', partial: 'bg-progress', switchable: 'bg-started', planned: 'bg-planned/40' }
 
-export function Catalog({ index, filters, set }: { index: Index; filters: Filters; set: (patch: Filters) => void }) {
+/** `progress`: the box on the move from PHP, left off where the page already shows those figures (the home page's hero). */
+export function Catalog({ index, filters, set, progress = true }: { index: Index; filters: Filters; set: (patch: Filters) => void; progress?: boolean }) {
   const bySlug = new Map(index.libraries.map((l) => [l.slug, l]))
   const count = (s: Status) => index.libraries.filter((l) => l.status === s).length
   const term = (filters.q ?? '').trim().toLowerCase()
@@ -83,33 +86,35 @@ export function Catalog({ index, filters, set }: { index: Index; filters: Filter
   const sort: Sort = filters.sort ?? 'category'
   return (
     <>
-      <div className="grid min-w-0 gap-3 border border-border bg-card p-4">
-        <p className="m-0 text-[13px] text-muted-foreground">
-          The libraries are moving from PHP to Rust one at a time. Appwrite loads each Rust crate through its PHP extension, so the classes keep their PHP names and the PHP source is deleted.
-        </p>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="text-[13px] font-medium">From PHP to Rust</span>
-          <span className="text-[13px] text-muted-foreground tabular-nums">{progressLine(index.libraries)}</span>
+      {progress ? (
+        <div className="grid min-w-0 gap-3 border border-border bg-card p-4">
+          <p className="m-0 text-[13px] text-muted-foreground">
+            The libraries are moving from PHP to Rust one at a time. Appwrite loads each Rust crate through its PHP extension, so the classes keep their PHP names and the PHP source is deleted.
+          </p>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-[13px] font-medium">From PHP to Rust</span>
+            <span className="text-[13px] text-muted-foreground tabular-nums">{progressLine(index.libraries)}</span>
+          </div>
+          <div className="flex h-2 overflow-hidden rounded-full bg-muted">
+            {STATUSES.map((s) => (
+              <span key={s} className={BAR[s]} style={{ width: `${(count(s) / (index.libraries.length || 1)) * 100}%` }} />
+            ))}
+          </div>
+          <p className="m-0 text-[12.5px] text-muted-foreground">
+            <span className="text-foreground tabular-nums">{formatCount(index.classes.rust)}</span> PHP classes are served from Rust, in{' '}
+            <span className="text-foreground tabular-nums">{formatCount(index.size.rust.total)}</span> lines of Rust ({formatCount(index.size.rust.code)} code).{' '}
+            <span className="text-foreground tabular-nums">{formatCount(index.classes.php)}</span> classes and {formatCount(index.size.php.total)} lines are still PHP.
+          </p>
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            {STATUSES.map((s) => (
+              <span key={s} className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground" title={STATUS[s].note}>
+                <StatusDot status={s} />
+                {STATUS[s].label} <span className="text-foreground tabular-nums">{count(s)}</span>
+              </span>
+            ))}
+          </div>
         </div>
-        <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-          {STATUSES.map((s) => (
-            <span key={s} className={BAR[s]} style={{ width: `${(count(s) / (index.libraries.length || 1)) * 100}%` }} />
-          ))}
-        </div>
-        <p className="m-0 text-[12.5px] text-muted-foreground">
-          <span className="text-foreground tabular-nums">{formatCount(index.classes.rust)}</span> PHP classes are served from Rust, in{' '}
-          <span className="text-foreground tabular-nums">{formatCount(index.size.rust.total)}</span> lines of Rust ({formatCount(index.size.rust.code)} code).{' '}
-          <span className="text-foreground tabular-nums">{formatCount(index.classes.php)}</span> classes and {formatCount(index.size.php.total)} lines are still PHP.
-        </p>
-        <div className="flex flex-wrap gap-x-5 gap-y-1">
-          {STATUSES.map((s) => (
-            <span key={s} className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground" title={STATUS[s].note}>
-              <StatusDot status={s} />
-              {STATUS[s].label} <span className="text-foreground tabular-nums">{count(s)}</span>
-            </span>
-          ))}
-        </div>
-      </div>
+      ) : null}
       <div id="libraries" className="trace-rule trace-bottom sticky top-14 z-10 -mx-2 grid scroll-mt-14 gap-3 border-b border-foreground bg-background px-2 pt-3 pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex h-9 min-w-0 flex-[1_1_280px] items-center gap-2 border border-border bg-card px-3 text-muted-foreground transition-colors focus-within:border-foreground">

@@ -68,11 +68,12 @@ export function SiteContextMenu({
     return <>{children}</>
   }
 
-  const navigateToTab = (tab: string) => {
-    const base = `/projects/${projectId}/sites/${site.$id}`
-    const path = tab === 'deployments' ? base : `${base}/${tab}`
+  const navigateToTab = (
+    tab: 'deployments' | 'domains' | 'logs' | 'variables' | 'settings',
+  ) => {
+    const base = '/projects/$projectId/sites/$siteId'
     navigate({
-      to: path as '/projects/$projectId/sites/$siteId/',
+      to: tab === 'deployments' ? base : `${base}/${tab}`,
       params: { projectId, siteId: site.$id },
     })
   }

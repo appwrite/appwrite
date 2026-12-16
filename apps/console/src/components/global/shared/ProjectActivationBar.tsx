@@ -27,6 +27,15 @@ import { isFullscreenWizardPath } from '@/lib/console-banners/init-recap-promo-p
 import { canShowGetStartedSection } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import { hasAccountMcpAgentConnected } from '@/lib/mcp-adoption'
+import { ONBOARDING_EVENTS } from '@/lib/onboarding/analytics'
+import {
+  formatCredits,
+  getOnboardingRewardCredits,
+  ONBOARDING_ACTIVATION_REWARD_CREDITS,
+  useOnboardingCreditsVariant,
+} from '@/lib/onboarding/rewards'
+import type { ConsoleAccountCache } from '@/lib/react-query/hooks/auth'
+import { useActivationRewards } from '@/lib/react-query/hooks/onboarding-flow'
 import {
   buildProjectFirstPrompt,
   getProjectActivationSource,
@@ -254,6 +263,40 @@ export function ProjectActivationBar({
     })
   }, [mcpConnected, mcpKnown, waitingShown])
 
+  // Accounts offered activation credits in the onboarding earn them here
+  // too, when the first request or the agent arrives after the flow closed.
+  const creditsAccount =
+    account && typeof account === 'object' && '$createdAt' in account
+      ? (account as { $id: string; $createdAt: string })
+      : null
+  const creditsVariant = useOnboardingCreditsVariant(creditsAccount)
+  const rewards = useActivationRewards({
+    account: account as ConsoleAccountCache | undefined,
+    orgId:
+      isCloud && creditsVariant === 'activation'
+        ? (cachedProject?.teamId ?? null)
+        : null,
+    projectId,
+    simulation: null,
+    poll: false,
+    onClaimed: (reward) => {
+      const credits = getOnboardingRewardCredits(reward)
+      trackEvent(ONBOARDING_EVENTS.creditsClaimed, {
+        reward,
+        credits,
+        step: 'project',
+      })
+      toast.success(
+        t('{amount} in credits added to your organization.').replace(
+          '{amount}',
+          formatCredits(credits),
+        ),
+      )
+    },
+  })
+  const requestCreditsOffered =
+    rewards.eligible && !rewards.claimed.includes('api')
+
   // `useAuth` types the account loosely; only a signed-in user has prefs.
   const accountPrefs =
     account && typeof account === 'object' && 'prefs' in account
@@ -405,12 +448,21 @@ export function ProjectActivationBar({
             {t('Waiting for your first request.')}
           </span>{' '}
           <span className="text-amber-700/75 dark:text-amber-400/75">
-            {t('Project created')}{' '}
-            <DateTooltip
-              date={cachedProject.$createdAt}
-              live
-              className="text-amber-700/75 dark:text-amber-400/75"
-            />
+            {requestCreditsOffered ? (
+              t('{amount} in credits pending.').replace(
+                '{amount}',
+                formatCredits(ONBOARDING_ACTIVATION_REWARD_CREDITS),
+              )
+            ) : (
+              <>
+                {t('Project created')}{' '}
+                <DateTooltip
+                  date={cachedProject.$createdAt}
+                  live
+                  className="text-amber-700/75 dark:text-amber-400/75"
+                />
+              </>
+            )}
           </span>
         </p>
       </div>

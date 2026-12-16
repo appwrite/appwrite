@@ -37,6 +37,7 @@
 //! measurement futures complete on their first poll when its wait does.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::future::Future;
 use std::time::Duration;

@@ -50,12 +50,7 @@ export function ProductHuntPromoBanner() {
   const [optimisticDismissed, setOptimisticDismissed] = useState(false)
 
   const dismissedFromPrefs = useMemo(
-    () =>
-      isConsoleBannerDismissed(
-        (account as { prefs?: Record<string, unknown> } | null | undefined)
-          ?.prefs,
-        PRODUCT_HUNT_BANNER_ID,
-      ),
+    () => isConsoleBannerDismissed(account?.prefs, PRODUCT_HUNT_BANNER_ID),
     [account?.prefs],
   )
 

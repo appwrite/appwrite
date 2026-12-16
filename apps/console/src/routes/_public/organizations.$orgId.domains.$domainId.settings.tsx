@@ -10,13 +10,6 @@ const STALE_TIME = 30 * 1000
 export const Route = createFileRoute(
   '/_public/organizations/$orgId/domains/$domainId/settings',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -55,6 +48,13 @@ export const Route = createFileRoute(
     ])
     return { domain }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
+      },
+    ],
+  }),
   component: DomainDetailPage,
 })
 

@@ -54,6 +54,7 @@
 //! ```
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 pub mod adapter;
 pub mod destinations;
@@ -73,7 +74,7 @@ pub use adapter::{
 pub use bytes::Bytes;
 pub use client::Client;
 pub use destinations::{Anywhere, Destinations, IpRange, PublicInternet};
-pub use error::Error;
+pub use error::{Error, SendError};
 pub use http::response::Parts as ResponseParts;
 pub use http::{HeaderMap, Method, Request, Response, StatusCode, Uri, Version};
 pub use hyper::HyperAdapter;

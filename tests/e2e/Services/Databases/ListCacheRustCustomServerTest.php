@@ -11,6 +11,8 @@ use Tests\E2E\Scopes\SchemaPolling;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
+use Utopia\Cache\Codec\Igbinary;
+use Utopia\Cache\Codec\MessagePack;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -37,8 +39,8 @@ final class ListCacheRustCustomServerTest extends Scope
     use DatabasesUrlHelpers;
     use SchemaPolling;
 
-    /** The field the Redis adapter versions a hash's writes with, not one of the list cache's. */
-    private const string REDIS_VERSION_FIELD = '__utopia_version__';
+    /** The fields the Redis adapter keeps in a hash (its version, and a purge's grace window), not the list cache's. */
+    private const array REDIS_FIELDS = ['__utopia_version__', '__utopia_tomb__'];
 
     private Client $rust;
     private \Redis $redis;
@@ -61,6 +63,115 @@ final class ListCacheRustCustomServerTest extends Scope
         if ($password !== '') {
             $this->redis->auth(\array_filter([System::getEnv('_APP_REDIS_USER', ''), $password]));
         }
+    }
+
+    public function testTransactionReadsAfterPhpStagesRowChanges(): void
+    {
+        $project = $this->getProject();
+        $key = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            ...$this->getHeaders(),
+        ];
+        $owner = $this->session($project['$id'], $this->member($key, []));
+        $other = $this->session($project['$id'], $this->member($key, []));
+
+        $database = $this->create($key, '/databases', ['databaseId' => Id::unique(), 'name' => 'Transactions']);
+        $table = $this->create($key, $this->getContainerUrl($database), [
+            'collectionId' => Id::unique(),
+            'name' => 'Books',
+            'permissions' => [Permission::read(Role::users()), Permission::write(Role::users())],
+        ]);
+        foreach ([
+            ['string', ['key' => 'title', 'size' => 64]],
+            ['integer', ['key' => 'count']],
+            ['string', ['key' => 'tags', 'size' => 64, 'array' => true]],
+        ] as [$type, $column]) {
+            $this->create($key, $this->getSchemaUrl($database, $table, $type), $column + ['required' => true]);
+        }
+        $this->waitForAllAttributes($database, $table);
+
+        // Bypass the proxy for writes, including PUT, which the proxy routes to Rust.
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $owner['host'] = $other['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
+        $rows = "/tablesdb/{$database}/tables/{$table}/rows";
+        $original = ['title' => 'First', 'count' => 1, 'tags' => ['a', 'b']];
+        $updated = ['title' => 'Second', 'count' => 2, 'tags' => ['b', 'a', 'b']];
+        $upserted = ['title' => 'Third', 'count' => 3, 'tags' => ['c']];
+        foreach (['stored', 'removable'] as $rowId) {
+            $seed = $php->call(Client::METHOD_POST, $rows, $owner, ['rowId' => $rowId, 'data' => $original]);
+            $this->assertSame(201, $seed['headers']['status-code']);
+        }
+
+        foreach (['rollback', 'commit'] as $finish) {
+            $started = $php->call(Client::METHOD_POST, '/tablesdb/transactions', $owner, ['ttl' => 120]);
+            $this->assertSame(201, $started['headers']['status-code']);
+            $id = $started['body']['$id'];
+            $tx = ['transactionId' => $id];
+
+            // Warm both readers before the first stage, including the empty operation list.
+            $warm = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/new", $owner, $tx, null);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
+            $this->assertRowView($php, "{$rows}/removable", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/removable", $other, $tx, $original);
+
+            $created = $php->call(Client::METHOD_POST, $rows, $owner, $tx + ['rowId' => 'new', 'data' => $original]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $this->assertRowView($php, "{$rows}/new", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/new", $other, $tx, null);
+
+            $changed = $php->call(Client::METHOD_PATCH, "{$rows}/stored", $owner, $tx + ['data' => $updated]);
+            $this->assertSame(200, $changed['headers']['status-code']);
+            $staged = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $updated);
+            $this->assertSame($warm['$updatedAt'], $staged['$updatedAt']);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
+
+            $put = $php->call(Client::METHOD_PUT, "{$rows}/stored", $owner, $tx + ['data' => $upserted]);
+            $this->assertSame(201, $put['headers']['status-code']);
+            $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $upserted);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
+
+            foreach (['new' => null, 'removable' => $original] as $rowId => $outside) {
+                $path = "{$rows}/{$rowId}";
+                $deleted = $php->call(Client::METHOD_DELETE, $path, $owner, $tx);
+                $this->assertSame(204, $deleted['headers']['status-code']);
+                $this->assertRowView($php, $path, $owner, $tx, null);
+                $this->assertRowView($php, $path, $other, $tx, $outside);
+            }
+
+            $finished = $php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $owner, [$finish => true]);
+            $this->assertSame(200, $finished['headers']['status-code']);
+            $expected = $finish === 'commit' ? $upserted : $original;
+            $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $expected);
+            $this->assertRowView($php, "{$rows}/stored", $other, [], $expected);
+            $this->assertRowView($php, "{$rows}/new", $owner, [], null);
+            $this->assertRowView($php, "{$rows}/removable", $other, [], $finish === 'commit' ? null : $original);
+        }
+    }
+
+    private function assertRowView(Client $php, string $path, array $headers, array $params, ?array $expected): array
+    {
+        $reference = $php->call(Client::METHOD_GET, $path, $headers, $params);
+        // A refusal must fail the comparison instead of forwarding the request back to PHP.
+        $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params);
+        $this->assertSame($reference['headers']['status-code'], $actual['headers']['status-code'], $path);
+        $this->assertSame($expected === null ? 404 : 200, $reference['headers']['status-code'], $path);
+
+        if ($expected === null) {
+            $this->assertSame('row_not_found', $reference['body']['type']);
+            // Development builds add runtime-specific diagnostics to the public error body.
+            foreach (['file', 'line', 'trace'] as $field) {
+                unset($reference['body'][$field], $actual['body'][$field]);
+            }
+        }
+        \ksort($reference['body']);
+        \ksort($actual['body']);
+        $this->assertSame($reference['body'], $actual['body'], $path);
+        foreach ($expected ?? [] as $field => $value) {
+            $this->assertSame($value, $actual['body'][$field], $field);
+        }
+        return $actual['body'];
     }
 
     public function testEachRuntimeServesWhatTheOtherCached(): void
@@ -238,15 +349,22 @@ final class ListCacheRustCustomServerTest extends Scope
     {
         $key = $this->keyOf($collectionId);
         $fields = $key === null ? [] : ($this->redis->hGetAll($key) ?: []);
-        unset($fields[self::REDIS_VERSION_FIELD]);
+        $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
-        // igbinary of ['time' => <int>, 'data' => <value>]: the value follows the `data` key.
-        $data = "\x11\x04data";
-        return \array_map(function (string $stored) use ($data): string {
+        // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.
+        [$codec, $data] = System::getEnv('_APP_CACHE_CODEC', 'igbinary') === 'msgpack'
+            ? [new MessagePack(), "\xa4data"]
+            : [new Igbinary(), "\x11\x04data"];
+        return \array_map(function (string $stored) use ($codec, $data): string {
+            $this->assertIsArray($codec->decode($stored));
+            if ($codec instanceof MessagePack) {
+                $deflated = (\ord($stored[3]) & MessagePack::DEFLATED) !== 0;
+                $stored = \substr($stored, 4);
+                $stored = $deflated ? (string) \gzuncompress($stored) : $stored;
+            }
             $at = \strpos($stored, $data);
             $this->assertNotFalse($at, 'not an envelope: ' . \bin2hex($stored));
-            $this->assertIsArray(\igbinary_unserialize($stored));
 
             return \bin2hex(\substr($stored, $at + \strlen($data)));
         }, $fields);

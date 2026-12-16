@@ -32,7 +32,7 @@ const START_PROMO_IMAGE_MASK_STYLE = {
   maskComposite: 'intersect',
 } as const
 
-const BLOG_POST_PATH = '/blog/post/introducing-appwrite-cloud-start-plan'
+const BLOG_POST_SLUG = 'introducing-appwrite-cloud-start-plan'
 
 /** After a completed entrance, remounts show the banner without animating. */
 let startPromoBannerSkipEntrance = false
@@ -72,12 +72,7 @@ export function StartPromoBanner() {
   const preview = isPreviewEnabled(bannerId)
 
   const dismissedFromPrefs = useMemo(
-    () =>
-      isConsoleBannerDismissed(
-        (account as { prefs?: Record<string, unknown> } | null | undefined)
-          ?.prefs,
-        bannerId,
-      ),
+    () => isConsoleBannerDismissed(account?.prefs, bannerId),
     [account?.prefs, bannerId],
   )
 
@@ -191,7 +186,8 @@ export function StartPromoBanner() {
           )}
         >
           <Link
-            to={BLOG_POST_PATH}
+            to="/blog/post/$slug"
+            params={{ slug: BLOG_POST_SLUG }}
             {...analyticsAttrs(banner.event!)}
             aria-label={`${headline}. ${subline} ${ctaLabel}`}
             className="group relative z-0 flex w-full cursor-pointer items-center justify-between gap-3 py-3 ps-4 pe-12 transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-28 sm:justify-center sm:gap-7 sm:px-9 sm:pe-12"

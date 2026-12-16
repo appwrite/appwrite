@@ -19,6 +19,7 @@
 //! - `telemetry` — records OpenTelemetry `messaging.send` counters in [`Mailer`] (implies `mail`).
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod canonicals;
 mod email;
@@ -68,8 +69,8 @@ pub use crate::template::{
 };
 #[cfg(feature = "mail")]
 pub use crate::transports::{
-    MailgunConfig, MailgunTransport, MockTransport, ResendConfig, ResendTransport, SendGridConfig, SendGridTransport,
-    SmtpConfig, SmtpTransport, parse_smtp_hosts,
+    BirdCategory, BirdTransport, MailgunConfig, MailgunTransport, MockTransport, ResendConfig, ResendTransport,
+    SendGridConfig, SendGridTransport, SesTransport, SmtpConfig, SmtpTransport, parse_smtp_hosts,
 };
 #[cfg(feature = "mail")]
 pub use crate::unsubscribe::{

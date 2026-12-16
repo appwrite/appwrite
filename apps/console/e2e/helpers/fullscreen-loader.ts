@@ -5,8 +5,7 @@ function pathnameUsesFullscreenLoader(pathname: string): boolean {
     pathname.startsWith('/account') ||
     pathname.startsWith('/organizations') ||
     pathname.startsWith('/projects') ||
-    pathname.startsWith('/console') ||
-    pathname.startsWith('/generator')
+    pathname.startsWith('/console')
   )
 }
 

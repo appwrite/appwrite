@@ -297,24 +297,13 @@ export function DowngradeResourceValidation({
       enabled: !!project.$id,
       staleTime: 30_000,
     })),
+    combine: (results) =>
+      results.map(({ data, isLoading }) => ({ data, isLoading })),
   })
 
   const resourcesLoading =
     planChangeLimitsLoading || resourceQueries.some((query) => query.isLoading)
 
-  const resourcesLoadedSignature = useMemo(
-    () =>
-      projects
-        .map((project, index) => {
-          const query = resourceQueries[index]
-          return `${project.$id}:${query?.dataUpdatedAt ?? 0}:${query?.isLoading ? 'loading' : 'ready'}`
-        })
-        .join('|'),
-    [projects, resourceQueries],
-  )
-
-  // resourceQueries is a fresh array every render; the signature above is its
-  // stable content proxy, so depending on it directly would defeat the memo.
   const resourcesByProjectId = useMemo(() => {
     const map = new Map<string, ProjectDowngradeResources>()
     projects.forEach((project, index) => {
@@ -324,8 +313,7 @@ export function DowngradeResourceValidation({
       }
     })
     return map
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, resourcesLoadedSignature])
+  }, [projects, resourceQueries])
 
   useEffect(() => {
     const keptIds = new Set(projects.map((project) => project.$id))

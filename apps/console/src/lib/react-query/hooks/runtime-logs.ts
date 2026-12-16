@@ -16,7 +16,10 @@ import {
   type RuntimeLogUsageBucket,
 } from '@/lib/runtime-log-usage'
 import { resolveUsageListOrder } from '@/lib/usage/breakdown-limits'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import {
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
 import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 import { isServerlessDatabaseSpecId } from '@/lib/database-specs'
 import {
@@ -474,7 +477,7 @@ async function listRuntimeLogVolume(
 
   const response = await sdk.forProject(projectId).usage.listEvents({
     metrics: [metrics.lines, metrics.stderr],
-    interval,
+    interval: toUsageInterval(interval),
     queries,
     startAt: from?.toISOString(),
     endAt: to?.toISOString(),

@@ -112,11 +112,7 @@ function MysqlShellLayout({
 }: MysqlShellLayoutProps) {
   const selectedTableId = databaseTab ? undefined : tableId
   const sqlHome = mysqlNav({ projectId, databaseId }).sql()
-  useRedirectIfDedicatedDatabaseProvisioning(
-    database.status,
-    sqlHome.to,
-    sqlHome.params,
-  )
+  useRedirectIfDedicatedDatabaseProvisioning(database.status, sqlHome)
   const [databaseHeaderSlot, setDatabaseHeaderSlotState] =
     useState<MysqlDatabaseHeaderSlotProps>({})
   const setDatabaseHeaderSlot = useCallback(

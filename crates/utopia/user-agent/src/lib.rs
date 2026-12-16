@@ -46,6 +46,7 @@
 //! `appwrite_core::detector`.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod agent;
 pub mod detection;

@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowRight,
   BadgeCheck,
   ChevronRight,
   DatabaseBackup,
@@ -8,11 +7,10 @@ import {
   HeartPulse,
   LockKeyhole,
   Pentagon,
-  Megaphone,
   Scale,
   ShieldCheck,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { AiSection } from '@/components/pages/home/AiSection'
 import { InitSection } from '@/components/pages/home/InitSection'
 import { NetworkSection } from '@/components/pages/home/NetworkSection'
@@ -28,7 +26,16 @@ import { ProductBoardSection } from '@/components/pages/home/ProductBoardSection
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
+import {
+  HOME_HERO_TEST,
+  claimAbTestExposure,
+  getAbTestControl,
+  getAbTestReportedId,
+  useAbTestOverride,
+} from '@/lib/ab-tests'
+import { setAnalyticsPageProps } from '@/lib/analytics'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 import { getEnglishCatalog, useI18n } from '@/lib/i18n'
 import {
   HOME_HERO_DARK_SRC,
@@ -51,7 +58,7 @@ const frameworkTools = [
   { name: HOME_COPY.frameworkTools.flutter, icon: '/icons/flutter.svg', href: '/docs/quick-starts/flutter' },
   { name: HOME_COPY.frameworkTools.claude, icon: '/icons/claude.svg', href: '/docs/tooling/ai/agents/claude-code' },
   { name: HOME_COPY.frameworkTools.chatgpt, icon: '/icons/chatgpt.svg', href: '/docs/tooling/ai/agents/chatgpt' },
-  { name: HOME_COPY.frameworkTools.cursor, icon: '/icons/cursor-ai.svg', href: '/docs/tooling/ai/agents/cursor' },
+  { name: HOME_COPY.frameworkTools.grokBuild, icon: '/icons/grok-build.svg', href: '/docs/tooling/ai/agents/grok-build' },
   { name: HOME_COPY.frameworkTools.lovable, icon: '/icons/lovable.svg', href: '/docs/tooling/ai/vibe-coding/lovable' },
   { name: HOME_COPY.frameworkTools.opencode, icon: '/icons/opencode.svg', href: '/docs/tooling/ai/agents/opencode' },
   { name: HOME_COPY.frameworkTools.bun, icon: '/icons/bun.svg', href: '/docs/products/functions/runtimes' },
@@ -117,10 +124,60 @@ function getSecurityItems(homeCopy: HomeCopy) {
 /** `factory` swaps the dashboard hero for the 3D software factory. */
 export type HomeVariant = 'default' | 'factory'
 
-export function View({ variant = 'default' }: { variant?: HomeVariant }) {
+type HeroTitleVariant = keyof HomeCopy['heroTitleVariants']
+
+function getHeroTitle(homeCopy: HomeCopy, hero: string) {
+  const title = homeCopy.heroTitleVariants[hero as HeroTitleVariant]
+  return title
+    ? [title.lineOne, title.lineTwo]
+    : [homeCopy.heroTitleLineOne, homeCopy.heroTitleLineTwo]
+}
+
+/**
+ * The hero title of the homepage test (`HOME_HERO_TEST`): a variant picked in
+ * Debug → A/B tests, else the guest's (from the `/` loader), else control. A
+ * guest in the test reports the exposure once per session, and every event the
+ * page sends carries the test and variant.
+ */
+function useHomeHero(assigned: string | undefined) {
+  const override = useAbTestOverride(HOME_HERO_TEST.id)
+  const hero = override ?? assigned ?? getAbTestControl(HOME_HERO_TEST)
+  const { track } = useAnalytics()
+
+  useEffect(() => {
+    if (!assigned) return
+    const experiment = getAbTestReportedId(HOME_HERO_TEST)
+    if (experiment === 'none') return
+    setAnalyticsPageProps({ experiment, variant: hero })
+    return () => setAnalyticsPageProps(null)
+  }, [assigned, hero])
+
+  useEffect(() => {
+    if (!assigned || !claimAbTestExposure(HOME_HERO_TEST)) return
+    // Plausible groups custom events by `action`, not by name.
+    track('Experiment Exposed', {
+      action: 'experiment-exposed',
+      experiment: HOME_HERO_TEST.id,
+      variant: assigned,
+    })
+  }, [assigned, track])
+
+  return hero
+}
+
+export function View({
+  variant = 'default',
+  hero: assignedHero,
+}: {
+  variant?: HomeVariant
+  /** The guest's `HOME_HERO_TEST` variant; only `/` runs the test. */
+  hero?: string
+}) {
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
   const factory = variant === 'factory'
+  const hero = useHomeHero(assignedHero)
+  const [heroTitleLineOne, heroTitleLineTwo] = getHeroTitle(homeCopy, hero)
   const securityItems = useMemo(
     () => getSecurityItems(homeCopy),
     [homeCopy],
@@ -135,27 +192,10 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
           <section className="relative isolate overflow-hidden border-b border-border bg-background">
             <HomeSoftLights variant="home" />
             <div className="relative z-[1] mx-auto flex w-full max-w-7xl flex-col items-center px-4 pb-0 pt-14 text-center sm:px-6 sm:pt-20">
-              <Button
-                variant="outline"
-                size="sm"
-                className="group h-7 rounded-full bg-background/70 px-3 text-[12px] backdrop-blur-sm"
-                asChild
-              >
-                <MarketingSiteLink href="/init">
-                  <SpriteIcon icon={Megaphone} className="size-3.5" />
-                  <span className="text-[var(--brand-cta)]">{homeCopy.announcementNew}</span>
-                  {homeCopy.announcementText}
-                  <SpriteIcon
-                    icon={ArrowRight}
-                    className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5"
-                  />
-                </MarketingSiteLink>
-              </Button>
-
-              <h1 className="font-aeonik-pro text-gradient-brand mt-6 max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
-                {homeCopy.heroTitleLineOne}
+              <h1 className="font-aeonik-pro text-gradient-brand max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
+                {heroTitleLineOne}
                 <br />
-                {homeCopy.heroTitleLineTwo}
+                {heroTitleLineTwo}
                 <span aria-hidden="true" className="heading-cursor" />
               </h1>
 

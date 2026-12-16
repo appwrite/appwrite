@@ -74,6 +74,7 @@
 //! that is not UTF-8 has to be converted before it is added.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod error;
 mod framework;

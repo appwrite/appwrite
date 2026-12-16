@@ -42,6 +42,7 @@ pub fn guard_engine<F: FnOnce()>(body: F) {
     unsafe extern "C" fn trampoline<F: FnOnce()>(frame: *const c_void) -> *const c_void {
         // SAFETY: the frame below, which the engine passes back once.
         let state = unsafe { &mut *frame.cast_mut().cast::<Frame<F>>() };
+        // SAFETY: the engine calls the trampoline once for its frame, so the body is taken once.
         let body = unsafe { std::mem::ManuallyDrop::take(&mut state.body) };
         if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(body)) {
             state.panic = Some(payload);

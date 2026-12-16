@@ -768,7 +768,8 @@ export function CreateProviderWizardView() {
     if (!returned) return
 
     navigate({
-      search: ((prev: unknown) => stripQuickSetupReturn(prev)) as never,
+      from: '/projects/$projectId/messaging/providers/create',
+      search: stripQuickSetupReturn,
       replace: true,
     })
 

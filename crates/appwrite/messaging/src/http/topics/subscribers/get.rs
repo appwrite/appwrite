@@ -8,8 +8,9 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use super::with_target;
 use crate::SUBSCRIBERS_READ;
-use crate::http::{is_text, uid};
 use crate::model::{self, SUBSCRIBER};
+use appwrite_core::database::documents::is_text;
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/topics/:topicId/subscribers/:subscriberId",
@@ -23,8 +24,8 @@ pub const ROUTE: Route = route!(
 /// its target and its user's name.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let topic_id = context.required_str("topicId", &uid(&db))?;
-    let subscriber_id = context.required_str("subscriberId", &uid(&db))?;
+    let topic_id = context.required_str("topicId", &uid_for(&db))?;
+    let subscriber_id = context.required_str("subscriberId", &uid_for(&db))?;
 
     let topic = db.authorization().skip(db.get_document("topics", &topic_id, Vec::new(), false)).await?;
     if topic.is_empty() {

@@ -42,14 +42,19 @@ import type { AdminMenuItem } from './RowMenu'
 import { useAdminSearch } from './use-admin-search'
 
 function organizationColumn<T extends { teamId: string }>(
-  name: (id: string) => string | undefined,
+  names: ReturnType<typeof useAdminNames>,
 ): AdminColumn<T> {
   return {
     key: 'organization',
     header: 'Organization',
     cell: (row) => (
       <EntityLink
-        entity={{ kind: 'organization', id: row.teamId, name: name(row.teamId) }}
+        entity={{
+          kind: 'organization',
+          id: row.teamId,
+          name: names.organization(row.teamId),
+          blocked: names.blocked.organization(row.teamId),
+        }}
         withIcon
       />
     ),
@@ -131,7 +136,7 @@ export function CreditsTable({
   })
 
   const columns: AdminColumn<Models.Credit>[] = [
-    ...(hideOrganization ? [] : [organizationColumn<Models.Credit>(names.organization)]),
+    ...(hideOrganization ? [] : [organizationColumn<Models.Credit>(names)]),
     {
       key: 'balance',
       header: 'Balance',
@@ -224,7 +229,7 @@ export function InvoicesTable({
       header: 'Period',
       cell: (i) => <Stacked primary={period(i.from, i.to)} secondary={i.$id} />,
     },
-    ...(hideOrganization ? [] : [organizationColumn<Models.Invoice>(names.organization)]),
+    ...(hideOrganization ? [] : [organizationColumn<Models.Invoice>(names)]),
     { key: 'amount', header: 'Amount', cell: (i) => <Money amount={i.grossAmount} currency={i.currency} /> },
     { key: 'credits', header: 'Credits used', cell: (i) => <Money amount={i.creditsUsed} currency={i.currency} /> },
     {
@@ -292,7 +297,7 @@ export function PaymentsTable({
         />
       ),
     },
-    ...(hideOrganization ? [] : [organizationColumn<Models.Payment>(names.organization)]),
+    ...(hideOrganization ? [] : [organizationColumn<Models.Payment>(names)]),
     {
       key: 'status',
       header: 'Status',

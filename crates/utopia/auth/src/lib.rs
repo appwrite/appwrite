@@ -6,6 +6,7 @@
 //! Every function here returns what PHP returns for the same input, byte for byte, including
 //! where PHP fails: [`scrypt::scrypt`] fails as `scrypt()` does, with its `Error`s, its
 //! warnings and its `false`.
+#![forbid(unsafe_code)]
 
 pub mod firebase;
 pub mod phpass;

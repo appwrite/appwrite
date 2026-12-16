@@ -1,0 +1,208 @@
+//! Rule-table models rendered as `Response::output()` renders a model, for the services that
+//! answer with `php_std` arrays (Functions, Sites, Messaging): the model's `filter()`, then each
+//! rule in order, the document's value as it holds it or the rule's default, `null` for an
+//! optional rule it does not hold, a nested model's document through that model, sensitive rules
+//! blanked for callers who may not see them, dates given their offset, and an edition's extra
+//! attributes last. Each service keeps its own `static` tables and response format filters.
+//!
+//! `K` is the service's own tag for a model (the kind its format filters match on), `()` when it
+//! has none.
+
+use bytes::Bytes;
+use php_std::json::Flags;
+use php_std::types::ArrayKey;
+use utopia_database::value::{Array, Ext, to_plain};
+use utopia_database::{Document, Value};
+use utopia_http::{Response, StatusCode};
+
+use super::ModelAttribute;
+use crate::{Error, Result};
+
+/// A rendered value.
+pub type Plain = php_std::Value;
+/// A rendered model.
+pub type Content = php_std::Array;
+
+/// A rule's `default`.
+#[derive(Debug, Clone, Copy)]
+pub enum Default {
+    Str(&'static str),
+    Bool(bool),
+    Int(i64),
+    /// `null`.
+    Null,
+    /// `[]`.
+    List,
+    /// A list of strings (`['users']`).
+    Strings(&'static [&'static str]),
+    /// `new \stdClass()`.
+    Object,
+    /// `DateTime::now()`.
+    Now,
+}
+
+impl Default {
+    pub fn value(self) -> Value {
+        match self {
+            Default::Str(s) => Value::from(s),
+            Default::Bool(b) => Value::Bool(b),
+            Default::Int(i) => Value::Int(i),
+            Default::Null => Value::Null,
+            Default::List => Value::Array(Array::new()),
+            Default::Strings(items) => utopia_database::value::list(items.iter().map(|item| Value::from(*item))),
+            Default::Object => Value::Object(Array::new()),
+            Default::Now => Value::from(utopia_database::datetime::now().as_str()),
+        }
+    }
+}
+
+/// A rule of a model (`addRule($key, [...])`).
+#[derive(Debug, Clone, Copy)]
+pub struct Rule<K: 'static = ()> {
+    pub key: &'static str,
+    /// The rule's `type` as its error names it.
+    pub kind: &'static str,
+    pub default: Default,
+    pub array: bool,
+    pub required: bool,
+    pub sensitive: bool,
+    /// A nested model's rules, for `type` = another model.
+    pub model: Option<&'static Model<K>>,
+}
+
+/// A required, single, non-sensitive rule.
+pub const fn rule<K>(key: &'static str, kind: &'static str, default: Default) -> Rule<K> {
+    Rule { key, kind, default, array: false, required: true, sensitive: false, model: None }
+}
+
+/// `'array' => true`.
+pub const fn array<K>(rule: Rule<K>) -> Rule<K> {
+    Rule { array: true, ..rule }
+}
+
+/// `'required' => false`.
+pub const fn optional<K>(rule: Rule<K>) -> Rule<K> {
+    Rule { required: false, ..rule }
+}
+
+/// `'sensitive' => true`.
+pub const fn sensitive<K>(rule: Rule<K>) -> Rule<K> {
+    Rule { sensitive: true, ..rule }
+}
+
+/// A model: its rules in order and its `filter()`.
+#[derive(Debug)]
+pub struct Model<K: 'static = ()> {
+    pub kind: K,
+    /// The key of the model's list (`BaseList`) that holds its items.
+    pub list_key: &'static str,
+    pub rules: &'static [Rule<K>],
+    pub filter: fn(&mut Document),
+}
+
+/// A model without a `filter()`.
+pub fn unfiltered(_: &mut Document) {}
+
+/// A content key as PHP normalizes it.
+pub fn key(key: &str) -> ArrayKey {
+    ArrayKey::normalize(php_std::Str::from(key))
+}
+
+/// `Model::formatDatetime()`: a date in the database format with its offset; anything else as
+/// it is.
+pub fn format_datetime(value: Plain) -> Plain {
+    let Plain::Str(text) = &value else { return value };
+    if text.as_bytes().get(10) != Some(&b' ') {
+        return value;
+    }
+    let text = String::from_utf8_lossy(text.as_bytes()).into_owned();
+    match utopia_database::datetime::format_tz(Some(&text)) {
+        Some(formatted) => Plain::from(formatted.as_str()),
+        None => value,
+    }
+}
+
+/// `Response::output($document, $model)`. `sensitive`: whether the caller sees sensitive rules
+/// (a key or a privileged user). `attributes`: the rules an edition's model adds after CE's.
+pub fn output<K>(
+    model: &Model<K>,
+    document: &Document,
+    sensitive: bool,
+    attributes: &[ModelAttribute],
+) -> Result<Content> {
+    let mut data = document.clone();
+    (model.filter)(&mut data);
+    let mut out = Content::with_capacity(model.rules.len() + attributes.len());
+    for rule in model.rules {
+        if !data.is_set(rule.key) {
+            if !rule.required {
+                out.set(key(rule.key), Plain::Null);
+                continue;
+            }
+            data.put(rule.key, rule.default.value());
+        }
+        let value = data.get(rule.key).cloned().unwrap_or(Value::Null);
+        let mut rendered = if rule.array {
+            let Value::Array(items) = &value else {
+                return Err(Error::internal(format!("{} must be an array of type {}", rule.key, rule.kind)));
+            };
+            let mut list = Content::with_capacity(items.len());
+            for (index, item) in items.iter() {
+                let item = match (rule.model, item) {
+                    (Some(nested), Value::Ext(Ext::Document(item))) => {
+                        Plain::Array(output(nested, item, sensitive, &[])?)
+                    }
+                    (Some(nested), Value::Array(item)) => {
+                        let item = Document::new(item.clone()).map_err(Error::from)?;
+                        Plain::Array(output(nested, &item, sensitive, &[])?)
+                    }
+                    _ => to_plain(item),
+                };
+                list.set(index.to_owned(), item);
+            }
+            Plain::Array(list)
+        } else {
+            match (rule.model, &value) {
+                (Some(nested), Value::Ext(Ext::Document(item))) => Plain::Array(output(nested, item, sensitive, &[])?),
+                _ => to_plain(&value),
+            }
+        };
+        if rule.sensitive && !sensitive {
+            rendered = Plain::from("");
+        }
+        if rule.kind == "datetime" {
+            rendered = match rendered {
+                Plain::Array(items) if rule.array => Plain::Array(items.map_values(|_, v| format_datetime(v.clone()))),
+                other => format_datetime(other),
+            };
+        }
+        out.set(key(rule.key), rendered);
+    }
+    for attribute in attributes {
+        let value = match data.get(attribute.key) {
+            Some(value) => to_plain(value),
+            None => Plain::from_json(&attribute.default),
+        };
+        out.set(key(attribute.key), value);
+    }
+    Ok(out)
+}
+
+/// A list model's content (`BaseList`): `total`, then the rendered items under the model's key.
+pub fn list_content<K>(model: &Model<K>, total: i64, items: Vec<Plain>) -> Content {
+    let mut content = Content::new();
+    content.set(key("total"), Plain::Int(total));
+    content.set(key(model.list_key), Plain::Array(Content::from_list(items)));
+    content
+}
+
+/// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
+pub fn json(content: &Content) -> Result<Response> {
+    let body = if content.is_empty() {
+        "{}".to_owned()
+    } else {
+        php_std::json::encode(&Plain::Array(content.clone()), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+            .map_err(|e| Error::internal(format!("Failed to parse response: {}", e.message())))?
+    };
+    Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
+}

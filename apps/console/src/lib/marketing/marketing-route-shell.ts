@@ -3,6 +3,7 @@ import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
   isRootRedirectPath,
+  ROOT_HOME_ROUTE_ID,
 } from '@/lib/root-guest-redirect'
 import { matchesMarketingPagePath } from '@/lib/marketing/is-marketing-page-path'
 import {
@@ -75,9 +76,6 @@ export function isExcludedMarketingSiteLayoutPath(
   }
   const normalized = normalizeShellPath(pathname)
   if (isConsoleAuthPath(normalized)) return true
-  if (normalized === '/generator' || normalized.startsWith('/generator/')) {
-    return true
-  }
   if (normalized === '/upgrade' || normalized.startsWith('/upgrade/')) {
     return true
   }
@@ -112,10 +110,20 @@ function isMarketingRouteShellStaticData(
 }
 
 export function resolveMarketingRouteShellOptions(
-  matches: Array<{ staticData?: unknown }>,
+  matches: Array<{
+    routeId?: string
+    status?: string
+    loaderData?: unknown
+    staticData?: unknown
+  }>,
 ): MarketingRouteShellOptions | null {
   for (let index = matches.length - 1; index >= 0; index -= 1) {
-    const staticData = matches[index]?.staticData
+    const match = matches[index]
+    if (!match) continue
+    if (match.routeId === ROOT_HOME_ROUTE_ID && !isRootHomeMatch([match])) {
+      continue
+    }
+    const staticData = match.staticData
     if (!isMarketingRouteShellStaticData(staticData)) continue
 
     return {

@@ -6,6 +6,7 @@
 //! built.
 
 mod models;
+pub mod rules;
 
 pub use models::*;
 

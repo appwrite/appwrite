@@ -11,7 +11,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import type { Models } from '@appwrite.io/console'
+import { UsageGaugeDimension, type Models } from '@appwrite.io/console'
 import { fetchProjectById } from '@/lib/project-settings'
 import {
   fetchOrganizationPlan,
@@ -23,7 +23,10 @@ import {
   type RequestsBreakdownQueryEntry,
 } from '@/lib/react-query/hooks/usage-events'
 import { fetchProjectRequestsChartOverview } from '@/lib/usage/requests-events'
-import { fetchLatestUsageGaugeValue } from '@/lib/usage/usage-gauges-common'
+import {
+  fetchLatestUsageGaugeValue,
+  fetchUsageGaugeBreakdown,
+} from '@/lib/usage/usage-gauges-common'
 import { PREMIUM_GEO_REQUEST_DIMENSIONS } from '@/lib/usage/usage-filter-configs'
 import { isUsageAddonNotFoundError } from '@/lib/usage/usage-history-errors'
 import { premiumGeoState, type PremiumGeoState } from '@/lib/usage/premium-geo'
@@ -84,10 +87,55 @@ function usageReads() {
   return sent.filter(({ url }) => url.pathname.includes('/usage/'))
 }
 
+function requestedDimensions(): string[] {
+  return usageReads().flatMap(({ url }) =>
+    [...url.searchParams.entries()]
+      .filter(([key]) => key.startsWith('dimensions'))
+      .map(([, value]) => value),
+  )
+}
+
 const lastDay = {
   from: new Date(Date.now() - 24 * 60 * 60 * 1000),
   to: new Date(),
 }
+
+describe('usage requests through the Console SDK', () => {
+  test('requests a resource breakdown by descending value without a time interval', async () => {
+    await fetchUsageGaugeBreakdown(
+      'storage-app',
+      'storage.files.bytes',
+      lastDay.from,
+      lastDay.to,
+      [UsageGaugeDimension.ResourceId, UsageGaugeDimension.ResourceType],
+      8,
+    )
+
+    const [{ url }] = usageReads()
+    expect(url.pathname.endsWith('/usage/gauges')).toBe(true)
+    expect(requestedDimensions()).toEqual(['resourceId', 'resourceType'])
+    expect(url.searchParams.get('orderBy')).toBe('value')
+    expect(url.searchParams.get('orderDir')).toBe('desc')
+    expect(url.searchParams.get('limit')).toBe('8')
+    expect(url.searchParams.has('interval')).toBe(false)
+  })
+
+  test('requests runtime log buckets in chronological order', async () => {
+    await new QueryClient().fetchQuery(
+      runtimeLogsUsageQueryOptions('log-chart', null, null, {
+        range: '1h',
+        stream: 'all',
+      }),
+    )
+
+    const [{ url }] = usageReads()
+    expect(url.pathname.endsWith('/usage/events')).toBe(true)
+    expect(url.searchParams.get('interval')).toBe('1m')
+    expect(url.searchParams.get('orderBy')).toBe('time')
+    expect(url.searchParams.get('orderDir')).toBe('asc')
+    expect(requestedDimensions()).toEqual([])
+  })
+})
 
 describe('usage reads for a paused project', () => {
   test('are not sent once the project was read as paused', async () => {
@@ -135,7 +183,7 @@ describe('usage reads for a paused project', () => {
         runtimeLogsUsageQueryOptions(projectId, null, null, {
           range: '1h',
           stream: 'all',
-        } as Parameters<typeof runtimeLogsUsageQueryOptions>[3]),
+        }),
       )
 
     await expect(readChart('paused-logs')).rejects.toThrow('paused')
@@ -166,14 +214,6 @@ describe('premium geo breakdowns', () => {
     cleanup()
     await GlobalRegistrator.unregister()
   })
-
-  function requestedDimensions(): string[] {
-    return usageReads().flatMap(({ url }) =>
-      [...url.searchParams.entries()]
-        .filter(([key]) => key.startsWith('dimensions'))
-        .map(([, value]) => value),
-    )
-  }
 
   async function renderBreakdowns(premiumGeo: PremiumGeoState) {
     let entries: RequestsBreakdownQueryEntry[] = []

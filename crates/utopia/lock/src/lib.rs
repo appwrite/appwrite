@@ -25,6 +25,7 @@
 //! coroutine; in Rust they are always the coroutine (async) version.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod distributed;
 mod error;

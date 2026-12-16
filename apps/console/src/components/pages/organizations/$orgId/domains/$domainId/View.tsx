@@ -31,6 +31,8 @@ import {
   DNS_RECORDS_DEFAULT_SORT_BY,
   DNS_RECORDS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
+import { useNow } from '@/hooks/use-now'
+import { getRegistrantVerification } from '@/lib/domains/registrant-verification'
 import {
   DOMAIN_TRANSFER_IN_PROGRESS_DESCRIPTION,
   getDomainTransferStatusBadgeConfig,
@@ -38,6 +40,7 @@ import {
   isPendingDomainTransferStatus,
   shouldShowDomainTransferStatus,
 } from '@/lib/domains/transfer-status'
+import { RegistrantVerificationBanner } from './RegistrantVerificationBanner'
 import { ServiceHeader } from '@/components/pages/projects/$projectId/shared/ServiceHeader'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { InitialsAvatar } from '@/components/global/shared/Avatar'
@@ -205,7 +208,7 @@ export function View({ initialData }: ViewProps = {}) {
     return queryParamToMap(
       getQueryParam(url) ?? (search.query as string | undefined) ?? null,
     )
-  }, [isRecordsIndex, location.pathname, location.search, search?.query])
+  }, [isRecordsIndex, location, search])
   const recordsSortParams = useMemo(() => {
     if (!isRecordsIndex || typeof search !== 'object' || !search) return null
     const url = urlFromRouterLocation(location, window.location.origin)
@@ -216,7 +219,7 @@ export function View({ initialData }: ViewProps = {}) {
         sortOrder: DNS_RECORDS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
       }
     )
-  }, [isRecordsIndex, search?.sort, location.pathname, location.search])
+  }, [isRecordsIndex, search, location])
   const recordsSortBy = recordsSortParams?.sortBy ?? DNS_RECORDS_DEFAULT_SORT_BY
   const recordsSortOrder =
     recordsSortParams?.sortOrder ?? DNS_RECORDS_DEFAULT_SORT_ORDER
@@ -275,11 +278,11 @@ export function View({ initialData }: ViewProps = {}) {
     !hasRecordFilters &&
     !recordsLoaded &&
     !recordsFromHook?.length
-  const rawRecords =
-    canUseInitialRecords && initialData?.records
-      ? initialData.records.dnsRecords
-      : (recordsFromHook ?? [])
   const dnsRecords = useMemo(() => {
+    const rawRecords =
+      canUseInitialRecords && initialData?.records
+        ? initialData.records.dnsRecords
+        : (recordsFromHook ?? [])
     if (rawRecords.length === 0) return rawRecords
 
     const lockedRecords: Models.DnsRecord[] = []
@@ -300,7 +303,7 @@ export function View({ initialData }: ViewProps = {}) {
     }
 
     return [...lockedRecords, ...unlockedRecords]
-  }, [rawRecords])
+  }, [canUseInitialRecords, initialData?.records, recordsFromHook])
   const recordsTotal =
     canUseInitialRecords && initialData?.records
       ? initialData.records.total
@@ -328,6 +331,10 @@ export function View({ initialData }: ViewProps = {}) {
         : 'text-yellow-600 dark:text-yellow-500',
     }
   }, [domain])
+  const now = useNow(60_000)
+  const registrantVerification = domain
+    ? getRegistrantVerification(domain, now)
+    : null
   const canManageAutoRenewal =
     domain?.registrar?.toLowerCase() === 'appwrite' && !!domainId
   const metadataActionClassName = 'h-auto p-0 text-[11px] font-medium'
@@ -336,7 +343,7 @@ export function View({ initialData }: ViewProps = {}) {
     : 'text-yellow-600 dark:text-yellow-500'
 
   useEffect(() => {
-    if (!domain) return
+    if (!domain?.$id) return
     setAutoRenewalEnabled(!!domain.autoRenewal)
   }, [domain?.$id, domain?.autoRenewal])
 
@@ -921,6 +928,11 @@ export function View({ initialData }: ViewProps = {}) {
                   </Alert>
                 </div>
               </div>
+            ) : registrantVerification ? (
+              <RegistrantVerificationBanner
+                domainId={domain?.$id ?? ''}
+                verification={registrantVerification}
+              />
             ) : activeTab === 'records' &&
               verificationStatus &&
               !verificationStatus.isVerified ? (
@@ -931,7 +943,7 @@ export function View({ initialData }: ViewProps = {}) {
                     className="border-amber-500/30 bg-transparent"
                   >
                     <AlertCircle className="h-4 w-4 text-amber-500" />
-                    <div className="flex flex-1 items-start justify-between gap-4">
+                    <div className="flex flex-1 flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
                       <div className="flex-1 min-w-0">
                         <AlertTitle className="text-[13px] font-medium text-amber-600 dark:text-amber-400">
                           {t('Nameservers not pointed to Appwrite')}

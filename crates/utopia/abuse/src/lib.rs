@@ -55,6 +55,7 @@
 //! | `\InvalidArgumentException`, `\RuntimeException`, ... | [`Error`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 pub mod challenge;
 mod error;

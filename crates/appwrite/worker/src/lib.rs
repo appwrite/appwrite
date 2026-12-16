@@ -3,6 +3,7 @@
 //!
 //! The workers of `apps/` and Appwrite Cloud's own are built on it, so a setting, a metric or a
 //! span reads the same from every queue.
+#![forbid(unsafe_code)]
 
 mod config;
 mod metrics;

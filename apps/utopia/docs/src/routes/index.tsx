@@ -38,7 +38,7 @@ function Home() {
   return (
     <div className="mx-auto grid max-w-[1100px] gap-10">
       <Hero index={index} factory={factory} />
-      <Catalog index={index} filters={filters} set={set} />
+      <Catalog index={index} filters={filters} set={set} progress={false} />
     </div>
   )
 }

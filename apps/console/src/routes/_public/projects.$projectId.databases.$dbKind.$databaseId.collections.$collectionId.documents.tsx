@@ -25,31 +25,12 @@ const DEFAULT_PAGE = 1
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/documents',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          (
-            loaderData as
-              | {
-                  database?: { name?: string }
-                  collection?: { name?: string }
-                }
-              | undefined
-          )?.collection?.name ??
-            (loaderData as { database?: { name?: string } } | undefined)
-              ?.database?.name ??
-            'Database',
-          'Databases',
-        ),
-      },
-    ],
-  }),
   // No pendingComponent: keep the previous page visible until the loader's
   // prefetch is done, then transition with data already in cache. See
   // AGENTS.md → "Loading & Navigation" / "List & tab pages: never use pendingComponent".
   validateSearch: listSearchSchema,
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return
 
     const { projectId, dbKind, databaseId, collectionId } = params
@@ -247,6 +228,18 @@ export const Route = createFileRoute(
       await tablesPromise
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.collection?.name ??
+            loaderData?.database?.name ??
+            'Database',
+          'Databases',
+        ),
+      },
+    ],
+  }),
   component: RowsPage,
 })
 

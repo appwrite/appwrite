@@ -621,7 +621,10 @@ impl Relationships {
     /// with its junction document for a many-to-many relationship
     /// (`relateDocuments()`); returns its id. `linked` documents are linked
     /// already and not checked for update permission.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(super) async fn relate_documents(
         &self,
         db: &Database,
@@ -690,7 +693,10 @@ impl Relationships {
     /// Prepares a related document as new, with its junction document
     /// (`prepareRelated()`): `relatePrepared()` found none of the related
     /// documents stored.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn prepare_related(
         &self,
         db: &Database,
@@ -719,7 +725,10 @@ impl Relationships {
 
     /// Relates the related document `relation_id`, given by id, to the
     /// document `document_id` (`relateDocumentsById()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn relate_documents_by_id(
         &self,
         db: &Database,

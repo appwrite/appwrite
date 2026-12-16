@@ -34,6 +34,7 @@
 //! `stdClass`); a [`bson::Document`] is both.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod auth;
 pub mod client;

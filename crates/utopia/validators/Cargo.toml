@@ -20,3 +20,6 @@ thiserror = { workspace = true, optional = true }
 
 [package.metadata.utopia]
 category = "utilities"
+
+[lints]
+workspace = true
