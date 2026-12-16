@@ -3,7 +3,7 @@ mod discord;
 
 use crate::{Error, Response};
 /// Original name for the Discord-specific payload.
-pub use DiscordMessage as Message;
+pub use discord::DiscordMessage as Message;
 pub use discord::{Discord, DiscordMessage};
 
 #[derive(Default)]
