@@ -174,7 +174,7 @@ pub use change::Change;
 #[cfg(feature = "engine")]
 pub use collection::Collection;
 #[cfg(feature = "engine")]
-pub use database::{Database, WeakDatabase};
+pub use database::{Database, WeakDatabase, set_model_cache_enabled};
 #[cfg(feature = "engine")]
 pub use document::Document;
 pub use error::{Error, Kind, Result};

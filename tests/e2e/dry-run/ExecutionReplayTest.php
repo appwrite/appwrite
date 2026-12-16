@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\DryRun;
 
+use Appwrite\Auth\SigningKey;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
@@ -32,7 +33,7 @@ final class ExecutionReplayTest extends Scope
                 'X-Appwrite-Key: ' . $project['apiKey'],
                 'X-Appwrite-Shadow: 1',
                 'X-Appwrite-Shadow-Effects: 1',
-                'X-Appwrite-Shadow-Key: ' . \hash_hmac('sha256', 'rust-shadow', \getenv('_APP_OPENSSL_KEY_V1') ?: ''),
+                'X-Appwrite-Shadow-Key: ' . \hash_hmac('sha256', 'rust-shadow', SigningKey::current()),
             ],
         ]);
         $state = [

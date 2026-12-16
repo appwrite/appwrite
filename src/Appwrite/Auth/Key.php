@@ -222,7 +222,7 @@ class Key
             case API_KEY_EPHEMERAL:
             case 'dynamic':
                 try {
-                    $payload = EncryptionKey::decode($secret, maxAge: 86400);
+                    $payload = SigningKey::decode($secret, maxAge: 86400);
                 } catch (JWTException) {
                     throw new Exception(Exception::USER_UNAUTHORIZED);
                 }

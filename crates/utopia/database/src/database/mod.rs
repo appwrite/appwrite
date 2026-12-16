@@ -105,6 +105,21 @@ pub use filters::Filter;
 pub use hooks::Hook;
 pub use transactions::{CommitOutcome, Context};
 
+/// Enables or disables the process-wide in-memory caches of parsed collection
+/// definitions, collections, and built documents.
+///
+/// Enabled by default for high-QPS servers. Low-frequency background tasks and
+/// schedulers can pass `false` at startup to avoid retaining built model copies
+/// in RAM between ticks while still using the external cache backend. Passing
+/// `false` also drops any models already kept.
+pub fn set_model_cache_enabled(enabled: bool) {
+    memo::set_enabled(enabled);
+    if !enabled {
+        collections::clear_memos();
+        documents::cached::clear_memos();
+    }
+}
+
 use crate::adapter::{Adapter, Profile};
 use crate::cache::{Invalidator, Query as QueryCache};
 use crate::capability::Capability;
