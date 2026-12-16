@@ -12,6 +12,10 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
+# Keep all JUnit cases in --functional mode until PHPUnit 13 lets us use ParaTest >= 7.22.3.
+RUN --mount=type=bind,source=docker/paratest.patch,target=/tmp/paratest.patch \
+    if [ "$TESTING" = "true" ]; then git apply --directory=vendor/brianium/paratest /tmp/paratest.patch; fi
+
 FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
 
 # The FFmpeg line packages/video is written against (docs/design.md).
