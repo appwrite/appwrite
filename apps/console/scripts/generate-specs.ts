@@ -6,6 +6,7 @@
  *
  * Run: bun run generate:specs [--copy]
  */
+import { spawn } from 'node:child_process'
 import { cp, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -66,16 +67,32 @@ export const NUMBERED_REFERENCE_VERSIONS = ${JSON.stringify(versions, null, 2)} 
   console.log(`Wrote ${versions.length} reference versions to ${VERSIONS_OUTPUT_FILE}`)
 }
 
+async function copyDirFast(src: string, dest: string): Promise<void> {
+  await mkdir(dest, { recursive: true })
+  if (process.platform === 'linux') {
+    const ok = await new Promise<boolean>((resolve) => {
+      const child = spawn('cp', ['-a', '--reflink=auto', `${src}/.`, dest], {
+        stdio: 'ignore',
+      })
+      child.on('error', () => resolve(false))
+      child.on('close', (code) => resolve(code === 0))
+    })
+    if (ok) return
+  }
+  await cp(src, dest, { recursive: true })
+}
+
 async function copySpecsToDist(): Promise<void> {
   const specsPackageRoot = getSpecsPackageRoot()
 
   await mkdir(DIST_SPECS_ROOT, { recursive: true })
-  await cp(join(specsPackageRoot, 'specs'), join(DIST_SPECS_ROOT, 'specs'), {
-    recursive: true,
-  })
-  await cp(join(specsPackageRoot, 'examples'), join(DIST_SPECS_ROOT, 'examples'), {
-    recursive: true,
-  })
+  await Promise.all([
+    copyDirFast(join(specsPackageRoot, 'specs'), join(DIST_SPECS_ROOT, 'specs')),
+    copyDirFast(
+      join(specsPackageRoot, 'examples'),
+      join(DIST_SPECS_ROOT, 'examples'),
+    ),
+  ])
   console.log(`Copied @appwrite.io/specs to ${DIST_SPECS_ROOT}`)
 }
 

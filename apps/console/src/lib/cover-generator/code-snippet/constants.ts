@@ -1,7 +1,6 @@
 import { COVER_SCREENSHOT_FRAME_WIDTH } from '@/lib/cover-generator/cover-frame-width'
 import { clampCoverFrameWidthPercent } from '@/lib/cover-generator/cover-frame-width'
 import { getCoverCodeLineIndentPx } from '@/lib/cover-generator/code-share/svg-tokens'
-import type { CodeEditorLanguage } from '@/components/global/shared/CodeEditor'
 import type { CoverRenderData } from '@/lib/cover-generator/types'
 
 export const COVER_CODE_SNIPPET_DEFAULT_FRAME_WIDTH_PERCENT = 72
@@ -120,39 +119,6 @@ export function parseCoverCodeSnippetLanguage(
   return DEFAULT_CODE_SNIPPET_LANGUAGE
 }
 
-/** Maps cover snippet languages to Monaco editor language ids. */
-export function mapCoverCodeSnippetLanguageToCodeEditorLanguage(
-  language: CoverCodeSnippetLanguage | string | null | undefined,
-): CodeEditorLanguage {
-  const parsed = parseCoverCodeSnippetLanguage(
-    typeof language === 'string' ? language : language ?? undefined,
-  )
-
-  const languageMap: Record<CoverCodeSnippetLanguage, CodeEditorLanguage> = {
-    javascript: 'javascript',
-    typescript: 'typescript',
-    python: 'python',
-    php: 'php',
-    ruby: 'ruby',
-    go: 'go',
-    java: 'java',
-    kotlin: 'kotlin',
-    swift: 'swift',
-    dart: 'dart',
-    csharp: 'csharp',
-    rust: 'rust',
-    bash: 'shell',
-    json: 'json',
-    yaml: 'yaml',
-    graphql: 'graphql',
-    css: 'css',
-    markup: 'html',
-    plaintext: 'plaintext',
-  }
-
-  return languageMap[parsed]
-}
-
 export function clampCoverCodeSnippetFontSize(value: number): number {
   const snapped = Math.round(value)
   return Math.min(
@@ -186,7 +152,7 @@ export function getCoverCodeSnippetMaxCharsForLine(
 export function getCoverCodeSnippetMaxLines(
   canvasHeight: number,
   hasTitle = true,
-  codeFontSize = COVER_CODE_SNIPPET_FONT_SIZE.default,
+  codeFontSize: number = COVER_CODE_SNIPPET_FONT_SIZE.default,
 ): number {
   const titleHeight = hasTitle ? COVER_CODE_SNIPPET.titleLineHeight : 0
   const titleCardGap = hasTitle ? COVER_CODE_SNIPPET.titleCardGap : 0
@@ -208,7 +174,7 @@ export function getCoverCodeSnippetMaxLines(
 
 export function parseCoverCodeSnippetLines(
   code: string | undefined,
-  maxLines = COVER_CODE_SNIPPET.maxLines,
+  maxLines: number = COVER_CODE_SNIPPET.maxLines,
   maxCharsPerLine: number | ((line: string) => number) = 120,
 ): string[] {
   const rawLines = (code ?? '')

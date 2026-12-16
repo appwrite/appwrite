@@ -2,6 +2,7 @@
 
 namespace Tests\E2E\Services\Proxy;
 
+use Appwrite\Platform\Modules\Proxy\Action;
 use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
@@ -10,6 +11,12 @@ use Utopia\System\System;
 trait ProxyBase
 {
     use ProxyHelpers;
+
+    private const string CONTESTED_ZONE = 'contested.webapp.com';
+    private const string HOLDER_PROOF_ZONE = 'holder-proof-%s.webapp.com';
+    private const string CLAIMANT_PROOF_ZONE = 'claimant-proof-%s.webapp.com';
+    private const string HOLDER_PROJECT = 'proxy-holder-%s';
+    private const string CLAIMANT_PROJECT = 'proxy-claimant-%s';
 
     protected function tearDown(): void
     {
@@ -522,6 +529,60 @@ trait ProxyBase
             $this->assertEquals(0, $rules['body']['total']);
             $this->assertCount(0, $rules['body']['rules']);
         });
+    }
+
+    public function testContestedCustomDomainRuleIsNotRouted(): void
+    {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
+        $siteId = $this->setupSite()['siteId'];
+
+        $domain = \uniqid() . '-site-contested.custom.localhost';
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://appwrite.test');
+        $proxyClient->addHeader('x-appwrite-hostname', $domain);
+
+        $unknown = $proxyClient->call(Client::METHOD_GET, '/contact');
+
+        $ruleId = $this->setupSiteRule($domain, $siteId);
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
+        $body = \is_string($response['body']) ? $response['body'] : \json_encode($response['body']);
+        $this->assertStringNotContainsString('Contact page', $body);
+
+        $sitesDomain = \uniqid() . '.' . \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
+        $sitesRuleId = $this->setupSiteRule($sitesDomain, $siteId);
+        $rule = $this->getRule($sitesRuleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('verified', $rule['body']['status']);
+
+        $sitesClient = new Client();
+        $sitesClient->setEndpoint('http://appwrite.test');
+        $sitesClient->addHeader('x-appwrite-hostname', $sitesDomain);
+        $response = $sitesClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $this->cleanupRule($ruleId);
+        $this->cleanupRule($sitesRuleId);
+        $this->cleanupSite($siteId);
     }
 
     public function testCreateSiteBranchRule(): void
@@ -1109,6 +1170,158 @@ trait ProxyBase
         $this->assertEmpty($rule['body']['logs']);
 
         $this->cleanupRule($rule['body']['$id']);
+    }
+
+    public function testRuleVerificationOfDomainAssignedToAnotherProject(): void
+    {
+        $fixture = \uniqid($this->getSide() . '-');
+
+        // The domain resolves to the instance, which every project on it shares, so
+        // that alone cannot say whose domain it is. Its owner published an ownership
+        // proof naming a different project, which settles it against this one.
+        $rule = $this->createAPIRule("{$fixture}.claimed.webapp.com");
+        $this->assertEquals(201, $rule['headers']['status-code']);
+        $this->assertEquals('unverified', $rule['body']['status']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['logs']);
+
+        $ruleId = $rule['body']['$id'];
+        $rule = $this->updateRuleStatus($ruleId);
+        $this->assertEquals(400, $rule['headers']['status-code']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['message']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertEquals(200, $rule['headers']['status-code']);
+        $this->assertEquals('unverified', $rule['body']['status']);
+
+        $this->cleanupRule($ruleId);
+    }
+
+    public function testContestedRuleRequiresOwnershipProof(): void
+    {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
+        $domain = \uniqid($this->getSide() . '-') . '.' . self::CONTESTED_ZONE;
+
+        $rule = $this->createAPIRule($domain);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $this->assertSame('verifying', $rule['body']['status']);
+        $ruleId = $rule['body']['$id'];
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+        $this->assertStringContainsString(Action::OWNERSHIP_PREFIX . $domain, $claim['body']['message']);
+        $this->assertStringContainsString($claimant['$id'], $claim['body']['message']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        // The A record still reaches the instance, but no longer says whose domain it is
+        $rule = $this->updateRuleStatus($ruleId);
+        $this->assertSame(400, $rule['headers']['status-code']);
+        $this->assertSame('rule_verification_failed', $rule['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $this->cleanupRule($ruleId);
+    }
+
+    public function testContestedRuleOfProvenHolderIsKept(): void
+    {
+        $claimant = $this->getProject(true);
+        $holderId = \sprintf(self::HOLDER_PROJECT, $this->getSide());
+        $this->setupFixedProject($holderId);
+        $domain = \uniqid($this->getSide() . '-') . '.' . \sprintf(self::HOLDER_PROOF_ZONE, $this->getSide());
+
+        try {
+            $rule = $this->createAPIRuleFor($holderId, $domain);
+            $this->assertSame(201, $rule['headers']['status-code']);
+            $this->assertSame('verifying', $rule['body']['status']);
+            $ruleId = $rule['body']['$id'];
+
+            $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+            $this->assertSame(409, $claim['headers']['status-code']);
+            $this->assertSame('rule_claim_required', $claim['body']['type']);
+            $this->assertStringContainsString(Action::OWNERSHIP_PREFIX . $domain, $claim['body']['message']);
+
+            $rule = $this->getRuleFor($holderId, $ruleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertNotContains(true, \array_column($this->getOwnershipRecords($rule['body']), 'required'));
+
+            $rule = $this->updateRuleStatusFor($holderId, $ruleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertSame('verifying', $rule['body']['status']);
+
+            $this->cleanupRuleFor($holderId, $ruleId);
+        } finally {
+            $this->cleanupFixedProject($holderId);
+        }
+    }
+
+    public function testContestedRuleIsTakenByProvenClaimant(): void
+    {
+        $claimantId = \sprintf(self::CLAIMANT_PROJECT, $this->getSide());
+        $domain = \uniqid($this->getSide() . '-') . '.' . \sprintf(self::CLAIMANT_PROOF_ZONE, $this->getSide());
+
+        $rule = $this->createAPIRule($domain);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['logs']);
+        $ruleId = $rule['body']['$id'];
+
+        $this->setupFixedProject($claimantId);
+
+        try {
+            $claim = $this->createAPIRuleFor($claimantId, $domain);
+            $this->assertSame(201, $claim['headers']['status-code']);
+            $this->assertSame('verifying', $claim['body']['status']);
+            $claimId = $claim['body']['$id'];
+
+            $rule = $this->getRule($ruleId);
+            $this->assertSame(404, $rule['headers']['status-code']);
+
+            $rule = $this->createAPIRule($domain);
+            $this->assertSame(409, $rule['headers']['status-code']);
+            $this->assertSame('rule_claim_required', $rule['body']['type']);
+
+            $claim = $this->getRuleFor($claimantId, $claimId);
+            $this->assertSame(200, $claim['headers']['status-code']);
+            $this->assertNotContains(true, \array_column($this->getOwnershipRecords($claim['body']), 'required'));
+
+            $this->cleanupRuleFor($claimantId, $claimId);
+        } finally {
+            $this->cleanupFixedProject($claimantId);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     */
+    private function assertOwnershipRequired(array $rule, string $domain, string $projectId): void
+    {
+        $records = $this->getOwnershipRecords($rule);
+        $this->assertCount(1, $records, 'Expected one TXT ownership record: ' . \json_encode($rule['records'] ?? []));
+        $this->assertSame($domain, $records[0]['name']);
+        $this->assertSame($projectId, $records[0]['expected']);
+        $this->assertTrue($records[0]['required']);
+        $this->assertNotSame('verified', $records[0]['status']);
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     * @return array<array<string, mixed>>
+     */
+    private function getOwnershipRecords(array $rule): array
+    {
+        return \array_values(\array_filter(
+            $rule['records'] ?? [],
+            fn (array $record): bool => $record['type'] === Action::OWNERSHIP_TYPE,
+        ));
     }
 
     public function testUpdateRuleVerificationWithSameDataUpdatesTimestamp(): void

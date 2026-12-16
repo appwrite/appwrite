@@ -7,6 +7,7 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { Table as TableIcon, Braces, Layers } from 'lucide-react'
 import {
+  MongoDbLeafIcon,
   MySQLDolphinIcon,
   PostgresElephantIcon,
 } from '../_components/database-mascot-icons'
@@ -81,6 +82,7 @@ import {
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   SERVERLESS_DATABASE_SPEC_ID,
+  STANDARD_PLUS_SPEC_ID,
   TABLE_DB_SPEC_OPTIONS as SPEC_OPTIONS,
   getDefaultEnabledSpecId,
   hasEnabledDedicatedComputeOptions,
@@ -97,6 +99,7 @@ import {
 import { useAnalytics } from '@/hooks/use-analytics'
 import {
   calculateDedicatedDatabaseMonthlyCost,
+  DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT,
   formatDedicatedMonthlyPrice,
   getDedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
@@ -106,6 +109,8 @@ import {
 } from '@/lib/dedicated-database-id'
 import { postgresDatabaseHome } from '@/lib/postgres-database-routes'
 import { mysqlDatabaseHome } from '@/lib/mysql-database-routes'
+import { mongoDatabaseHome } from '@/lib/mongo-database-routes'
+import type { NativeDatabaseEngine } from '@/lib/databases/native-database-engines'
 import {
   formatDedicatedDatabaseRegionUnavailableDescription,
   projectSupportsDedicatedDatabaseCompute,
@@ -122,12 +127,15 @@ export type DatabaseTypeOption =
   | 'VectorsDB'
   | 'Postgres'
   | 'MySQL'
+  | 'MongoDB'
+
+type NativeDatabaseTypeOption = 'Postgres' | 'MySQL' | 'MongoDB'
 
 type DbTypeChoice = {
   id: DatabaseTypeOption
   label: string
   description: string
-  icon: 'table' | 'braces' | 'layers' | 'elephant' | 'dolphin'
+  icon: 'table' | 'braces' | 'layers' | 'elephant' | 'dolphin' | 'leaf'
   comingSoon?: boolean
 }
 
@@ -189,6 +197,13 @@ const DB_TYPE_GROUPS: {
           'A dedicated MySQL database for common relational workloads and existing MySQL applications.',
         icon: 'dolphin',
       },
+      {
+        id: 'MongoDB',
+        label: 'MongoDB',
+        description:
+          'A dedicated MongoDB database for document workloads and existing MongoDB applications.',
+        icon: 'leaf',
+      },
     ],
   },
 ]
@@ -208,12 +223,16 @@ function wizardBackend(t: DatabaseTypeOption): DatabaseType {
   return DatabaseType.Tablesdb
 }
 
-function isNativeDatabaseType(t: DatabaseTypeOption | null): t is 'Postgres' | 'MySQL' {
-  return t === 'Postgres' || t === 'MySQL'
+function isNativeDatabaseType(
+  t: DatabaseTypeOption | null,
+): t is NativeDatabaseTypeOption {
+  return t === 'Postgres' || t === 'MySQL' || t === 'MongoDB'
 }
 
-function nativeDatabaseEngine(t: 'Postgres' | 'MySQL'): 'postgres' | 'mysql' {
-  return t === 'Postgres' ? 'postgres' : 'mysql'
+function nativeDatabaseEngine(t: NativeDatabaseTypeOption): NativeDatabaseEngine {
+  if (t === 'Postgres') return 'postgres'
+  if (t === 'MongoDB') return 'mongo'
+  return 'mysql'
 }
 
 function specificationsSourceForWizardType(
@@ -225,6 +244,9 @@ function specificationsSourceForWizardType(
   }
   if (dbType === 'MySQL') {
     return dedicatedDatabaseSourceFromEngine('mysql')
+  }
+  if (dbType === 'MongoDB') {
+    return dedicatedDatabaseSourceFromEngine('mongodb')
   }
   return dedicatedDatabaseSourceFromDatabaseType(wizardBackend(dbType))
 }
@@ -270,15 +292,19 @@ export function CreateDatabaseWizardView({
     () => mapDedicatedDatabaseSpecifications(specificationsData?.specifications),
     [specificationsData?.specifications],
   )
-  const dedicatedPricing = useMemo(
-    () =>
-      getDedicatedDatabaseCreatePricing(
-        organizationPlan,
-        specificationsData?.pricing ?? null,
-      ),
-    [organizationPlan, specificationsData?.pricing],
-  )
   const dedicatedCloudEnabled = isCloudDedicatedDatabasesEnabled()
+  // MongoDB is still behind its flag, like the database list and its routes.
+  const mongoEnabled = features.nativeDbsMongo
+  const dbTypeGroups = useMemo(
+    () =>
+      DB_TYPE_GROUPS.map((group) => ({
+        ...group,
+        options: group.options.filter(
+          (opt) => opt.id !== 'MongoDB' || mongoEnabled,
+        ),
+      })),
+    [mongoEnabled],
+  )
   const dedicatedTypeSpecSources = useMemo(() => {
     const items: { id: DatabaseTypeOption; source: DedicatedDatabaseSource }[] =
       []
@@ -302,8 +328,14 @@ export function CreateDatabaseWizardView({
         source: dedicatedDatabaseSourceFromEngine('mysql'),
       })
     }
+    if (mongoEnabled) {
+      items.push({
+        id: 'MongoDB',
+        source: dedicatedDatabaseSourceFromEngine('mongodb'),
+      })
+    }
     return items
-  }, [dedicatedCloudEnabled])
+  }, [dedicatedCloudEnabled, mongoEnabled])
   const dedicatedTypeSpecQueries = useQueries({
     queries: dedicatedTypeSpecSources.map(({ source }) => ({
       ...databaseSpecificationsQueryOptions(pid, source),
@@ -328,7 +360,9 @@ export function CreateDatabaseWizardView({
     return unavailable
   }, [dedicatedTypeSpecQueries, dedicatedTypeSpecSources])
   const [specId, setSpecId] = useState<string | null>(null)
-  const [haReplicaCount, setHaReplicaCount] = useState(0)
+  const [haReplicaCount, setHaReplicaCount] = useState(
+    DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT,
+  )
   const [pitrEnabled, setPitrEnabled] = useState(false)
   const [selectedBackupPresets, setSelectedBackupPresets] = useState<
     BackupPolicyPresetId[]
@@ -389,6 +423,9 @@ export function CreateDatabaseWizardView({
       if (opt.id === 'MySQL') {
         return resolveDedicatedType(opt, dedicatedCloudEnabled)
       }
+      if (opt.id === 'MongoDB') {
+        return resolveDedicatedType(opt, mongoEnabled)
+      }
       if (opt.id === 'DocumentsDB') {
         return resolveDedicatedType(opt, dedicatedCloudEnabled)
       }
@@ -399,6 +436,7 @@ export function CreateDatabaseWizardView({
     })
   }, [
     dedicatedCloudEnabled,
+    mongoEnabled,
     regionSupportsDedicatedCompute,
     planSupportsDedicatedCompute,
     dedicatedTypesWithoutCompute,
@@ -448,6 +486,16 @@ export function CreateDatabaseWizardView({
     () => (specId ? selectableSpecs.find((s) => s.id === specId) : null),
     [specId, selectableSpecs],
   )
+  const dedicatedPricing = useMemo(
+    () =>
+      getDedicatedDatabaseCreatePricing(
+        organizationPlan,
+        specificationsData?.specifications.find(
+          (spec) => spec.slug === selectedSpec?.id,
+        ),
+      ),
+    [organizationPlan, selectedSpec?.id, specificationsData?.specifications],
+  )
   const selectedDbType = useMemo(
     () => (dbType ? dbTypeOptions.find((opt) => opt.id === dbType) : null),
     [dbType, dbTypeOptions],
@@ -469,6 +517,9 @@ export function CreateDatabaseWizardView({
       !selectedSpec.comingSoon &&
       typeof selectedSpec.priceUsd === 'number',
   )
+  // Replicas and PITR start on, so they apply only where their options show.
+  const replicas = showDedicatedOptions ? haReplicaCount : 0
+  const pitr = showDedicatedOptions && pitrEnabled
 
   const basePriceUsd = selectedSpec?.priceUsd ?? 0
 
@@ -504,7 +555,10 @@ export function CreateDatabaseWizardView({
     ) {
       return
     }
-    const nextSpecId = getDefaultEnabledSpecId(selectableSpecs)
+    const nextSpecId = getDefaultEnabledSpecId(
+      selectableSpecs,
+      STANDARD_PLUS_SPEC_ID,
+    )
     if (nextSpecId && nextSpecId !== specId) {
       setSpecId(nextSpecId)
     }
@@ -517,8 +571,9 @@ export function CreateDatabaseWizardView({
   ])
 
   useEffect(() => {
-    setHaReplicaCount(0)
-    setPitrEnabled(false)
+    setHaReplicaCount(DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT)
+    // Only the native engines enable PITR at creation.
+    setPitrEnabled(isNativeDatabaseType(dbType))
   }, [dbType])
 
   useEffect(() => {
@@ -723,9 +778,9 @@ export function CreateDatabaseWizardView({
     if (option.id === 'TablesDB') {
       setSpecId(SERVERLESS_DATABASE_SPEC_ID)
     } else if (option.id === 'DocumentsDB' || option.id === 'VectorsDB') {
-      setSpecId(getDefaultEnabledSpecId(apiSpecOptions))
+      setSpecId(getDefaultEnabledSpecId(apiSpecOptions, STANDARD_PLUS_SPEC_ID))
     } else {
-      setSpecId(getDefaultEnabledSpecId(apiSpecOptions))
+      setSpecId(getDefaultEnabledSpecId(apiSpecOptions, STANDARD_PLUS_SPEC_ID))
     }
     track('Wizard Option Selected', {
       surface: 'create_database_wizard',
@@ -748,7 +803,7 @@ export function CreateDatabaseWizardView({
     if (option.id === 'TablesDB') {
       setSpecId(SERVERLESS_DATABASE_SPEC_ID)
     } else {
-      setSpecId(getDefaultEnabledSpecId(apiSpecOptions))
+      setSpecId(getDefaultEnabledSpecId(apiSpecOptions, STANDARD_PLUS_SPEC_ID))
     }
     track('Wizard Option Selected', {
       surface: 'create_database_wizard',
@@ -795,14 +850,14 @@ export function CreateDatabaseWizardView({
           engine: nativeDatabaseEngine(dbType),
           specification: specId,
           region: project?.region,
-          haReplicaCount,
-          pitrEnabled,
+          haReplicaCount: replicas,
+          pitrEnabled: pitr,
         })
       }
       return createProjectDatabase(pid, data, wizardBackend(dbType), {
         specification: specId ?? undefined,
         region: project?.region,
-        haReplicaCount,
+        haReplicaCount: replicas,
       })
     },
   })
@@ -850,6 +905,15 @@ export function CreateDatabaseWizardView({
             projectId: pid,
             databaseId: database.$id,
             tableId: '-',
+          }),
+        })
+        return
+      }
+      if (dbType === 'MongoDB') {
+        navigate({
+          ...mongoDatabaseHome({
+            projectId: pid,
+            databaseId: database.$id,
           }),
         })
         return
@@ -902,9 +966,9 @@ export function CreateDatabaseWizardView({
 
     const trimmedName = name.trim()
     const showProvisioningStep = usesDedicatedCompute
-    const showHaStep = haReplicaCount > 0
+    const showHaStep = replicas > 0
     // Product APIs have no PITR mutation; never enable/wait via engine for product IDs.
-    const showPitrStep = pitrEnabled && isNativeDatabaseType(dbType)
+    const showPitrStep = pitr && isNativeDatabaseType(dbType)
     const shouldCreateBackupPolicies =
       features.databaseBackups &&
       planBackupsEnabled === true &&
@@ -963,7 +1027,7 @@ export function CreateDatabaseWizardView({
           pid,
           database.$id,
           workspaceKind,
-          haReplicaCount,
+          replicas,
         )
         if (!haReady) {
           throw new Error(
@@ -1096,8 +1160,8 @@ export function CreateDatabaseWizardView({
           showSpecs={Boolean(dbType && showSpecsForType)}
           selectedSpec={selectedSpec ?? null}
           showDedicatedOptions={showDedicatedOptions}
-          replicaCount={haReplicaCount}
-          pitrEnabled={pitrEnabled}
+          replicaCount={replicas}
+          pitrEnabled={pitr}
           monthlyCost={monthlyCost}
           showBackupPolicies={showBackupPoliciesSection && showNameForm}
           backupPoliciesLabel={backupPoliciesSummaryLabel}
@@ -1115,12 +1179,15 @@ export function CreateDatabaseWizardView({
             <h2 className="text-[15px] font-semibold text-foreground">
               {t('Choose database type')}
               <span className="ms-2 text-[13px] font-normal text-muted-foreground">
-                {t('Pick an Appwrite database or a native SQL engine.')} {/* pragma: allowlist secret */}
+                {mongoEnabled
+                  ? t('Pick an Appwrite database or a native engine.')
+                  : t('Pick an Appwrite database or a native SQL engine.')}{' '}
+                {/* pragma: allowlist secret */}
               </span>
             </h2>
           </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {DB_TYPE_GROUPS.map((group, groupIndex) => (
+            {dbTypeGroups.map((group, groupIndex) => (
               <div
                 key={group.title}
                 className={cn(
@@ -1137,7 +1204,11 @@ export function CreateDatabaseWizardView({
                     {group.title === 'Native databases' &&
                     !regionSupportsDedicatedCompute
                       ? regionUnavailableMessage
-                      : t(group.description)}
+                      : group.title === 'Native databases' && mongoEnabled
+                        ? t(
+                            'Dedicated PostgreSQL, MySQL, and MongoDB engines with their own drivers and tools.',
+                          )
+                        : t(group.description)}
                   </p>
                 </div>
                 <div className="space-y-4">
@@ -1174,6 +1245,9 @@ export function CreateDatabaseWizardView({
                         {opt.icon === 'dolphin' && (
                           <MySQLDolphinIcon className="h-5 w-5" />
                         )}
+                        {opt.icon === 'leaf' && (
+                          <MongoDbLeafIcon className="h-5 w-5" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1 space-y-2">
                         <span className="flex flex-wrap items-center gap-2">
@@ -1203,7 +1277,7 @@ export function CreateDatabaseWizardView({
                         {requiresUpgrade ? (
                           <p className="text-[12px] leading-5 text-muted-foreground">
                             {t('Not available on your current plan.')}{' '}
-                            <UpgradePlanLink orgId={project?.teamId} />{' '}
+                            <UpgradePlanLink orgId={project?.teamId} analytics="database-wizard-type-upgrade" />{' '}
                             {t('to unlock this database type.')}
                           </p>
                         ) : (
@@ -1362,7 +1436,7 @@ export function CreateDatabaseWizardView({
                           className="px-4 py-8 text-center text-[13px] text-muted-foreground"
                         >
                           {t('Not available on your current plan.')}{' '}
-                          <UpgradePlanLink orgId={project?.teamId} />{' '}
+                          <UpgradePlanLink orgId={project?.teamId} analytics="database-wizard-spec-upgrade" />{' '}
                           {t('to unlock this database type.')}
                         </TableCell>
                       </TableRow>
@@ -1432,7 +1506,10 @@ export function CreateDatabaseWizardView({
             </div>
             {hasLockedDatabaseSpecifications(selectableSpecs) && (
               <div className="mt-3">
-                <SpecificationsUpgradeNote orgId={project?.teamId} />
+                <SpecificationsUpgradeNote
+                  orgId={project?.teamId}
+                  analytics="database-wizard-spec-note-upgrade"
+                />
               </div>
             )}
           </section>

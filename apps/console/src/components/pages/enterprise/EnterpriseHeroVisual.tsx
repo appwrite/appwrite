@@ -15,7 +15,7 @@ export function EnterpriseHeroVisual() {
   const t = useT()
   return (
     <div className="relative mx-auto w-full max-w-xl pb-10 pt-10 text-start">
-      <ProductVisualAura>
+      <ProductVisualAura dots={false}>
         <div className="product-hero-rise flex flex-wrap items-center justify-between gap-3" style={riseStyle(80)}>
           <p dir="ltr" className="font-mono text-[12px] text-muted-foreground">
             acme-corp · Enterprise

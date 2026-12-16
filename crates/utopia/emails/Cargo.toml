@@ -1,0 +1,66 @@
+[package]
+name = "utopia-emails"
+description = "Email addresses parsed, validated and canonicalized, optional free/disposable domain lists, and async mail sending with mandatory unsubscribe policy enforcement (SMTP, Resend, Mailgun, SendGrid, SES, Bird, Mock)."
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Free and disposable domain lists enabled by default for backwards compatibility
+# (`utopia-extension`). Senders that do not need the domain lists can opt out via
+# `default-features = false, features = ["mail"]`.
+default = ["lists"]
+# Embedded free and disposable domain lists (`Lists`, `DomainList`).
+lists = []
+# Address parsing with domain classification and request validators.
+service = ["lists", "dep:utopia-domains", "dep:utopia-validators"]
+# Async mail delivery (`Mail`, `Mailer`, `Transport`, `Unsubscribe`, SMTP/Resend/Mailgun/SendGrid/SES/Bird/Mock).
+mail = [
+    "dep:async-trait",
+    "dep:base64",
+    "dep:bytes",
+    "dep:hmac",
+    "dep:serde",
+    "dep:sha2",
+    "dep:tokio",
+    "dep:utopia-client",
+    "dep:utopia-cdn",
+    "dep:utopia-smtp",
+]
+# Record OpenTelemetry `messaging.send` counters in `Mailer` (implies `mail`).
+telemetry = ["mail", "dep:opentelemetry"]
+
+[dependencies]
+php-std = { workspace = true, features = ["filter"] }
+serde_json.workspace = true
+serde = { workspace = true, features = ["derive"], optional = true }
+thiserror.workspace = true
+
+utopia-domains = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true, features = ["object"] }
+
+async-trait = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
+opentelemetry = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["sync", "time"], optional = true }
+utopia-client = { workspace = true, optional = true }
+utopia-cdn = { path = "../cdn", version = "0.1.0", optional = true }
+utopia-smtp = { workspace = true, optional = true }
+
+[dev-dependencies]
+rcgen = { version = "0.13.2", default-features = false, features = ["ring", "pem"] }
+tokio-rustls.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+[package.metadata.utopia]
+category = "messaging"
+php-sync = "7b0d70bc62"
+
+[lints]
+workspace = true

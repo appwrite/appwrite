@@ -86,7 +86,7 @@ export function ComingSoonCurtain({
       } else {
         toast.success('You will be notified when this feature launches!')
       }
-    } catch (error) {
+    } catch {
       toast.error('Failed to update notification preferences')
     } finally {
       // Keep animation state for a bit to show visual feedback

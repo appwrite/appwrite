@@ -79,6 +79,7 @@ export function AvatarsSection({
         description={AVATARS_SCREENSHOTS_DESCRIPTION}
         unitLabel="screenshots"
         chartGradientId="usage-avatars-screenshots-gradient"
+        monitorMetric="avatars.screenshotsGenerated"
         total={sumUsageChartPoints(chartPoints)}
         changePercent={screenshotsQuery.data?.changePercent ?? 0}
         chartPoints={chartPoints}

@@ -10,6 +10,7 @@ import {
   getSingleRecognizedPlanUsageLimitLabel,
 } from '@/lib/billing/billing-limits'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type OrganizationPlanLimitHeaderBannerProps = {
   organizationId: string | null | undefined
@@ -50,6 +51,7 @@ export function OrganizationPlanLimitHeaderBanner({
             to="/upgrade"
             search={{ orgId: organizationId }}
             className={headerAlertOutlineButtonClass('danger')}
+            {...analyticsAttrs('plan-limit-banner-upgrade')}
           >
             {t('Upgrade plan')}
           </Link>

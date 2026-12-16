@@ -672,6 +672,164 @@ final class AccountDevicesCustomClientTest extends Scope
         $this->assertEquals($refreshed['body']['expire'], $response['body']['expire']);
     }
 
+    public function testDeviceRefusesInvalidatedSessions(): void
+    {
+        // Invalidating every session is project-wide, so this runs in a project of its own
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $email = \uniqid() . 'invalidated@localhost.test';
+        $user = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $device = $this->client->call(Client::METHOD_POST, '/account/devices', $headers);
+        $this->assertEquals(201, $device['headers']['status-code']);
+        $deviceCookie = $device['cookies'][$deviceKey];
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', \array_merge($headers, [
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+        ]), [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $deviceCookie = $session['cookies'][$deviceKey];
+
+        $invalidated = $this->client->call(Client::METHOD_DELETE, '/project/sessions', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertEquals(204, $invalidated['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - the device still holds the session, but it can no longer be switched to
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', \array_merge($headers, [
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+        ]), [
+            'sessionId' => $session['body']['$id'],
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_session_not_found', $response['body']['type']);
+    }
+
+    public function testDeviceRefusesBlockedUsers(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $email = \uniqid() . 'blocked@localhost.test';
+        $userId = $this->createUserWithPassword($email, 'password');
+        $deviceCookie = $this->createDevice()['cookie'];
+
+        $session = $this->signIn($deviceCookie, $email, 'password');
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $deviceCookie = $session['cookies'][$deviceKey];
+
+        $blocked = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/status', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'status' => false,
+        ]);
+        $this->assertEquals(200, $blocked['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - the device still holds the session, but its user is blocked
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', \array_merge($headers, [
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+        ]), [
+            'sessionId' => $session['body']['$id'],
+        ]);
+        $this->assertEquals(403, $response['headers']['status-code']);
+        $this->assertEquals('user_blocked', $response['body']['type']);
+    }
+
+    public function testAnonymousSessionOnDeviceStartsEmpty(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $email = \uniqid() . 'anonymous@localhost.test';
+        $userId = $this->createUserWithPassword($email, 'password');
+
+        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $userId . '/labels', $serverHeaders, [
+            'labels' => ['admin'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/impersonator', $serverHeaders, [
+            'impersonator' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $device = $this->createDevice();
+        $session = $this->signIn($device['cookie'], $email, 'password');
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the device lets a signed-in caller add an anonymous account,
+         * which must not inherit the caller's labels, phone or impersonator flag
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/anonymous', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $session['cookies'][$deviceKey] . '; ' . $sessionKey . '=' . $session['cookies'][$sessionKey],
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $anonymousId = $response['body']['userId'];
+        $this->assertNotEquals($userId, $anonymousId);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $anonymousId, $serverHeaders);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals([], $response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+        $this->assertFalse($response['body']['impersonator']);
+        $this->assertEmpty($response['body']['email']);
+
+        /**
+         * Test for SUCCESS - the caller keeps their own attributes
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $serverHeaders);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(['admin'], $response['body']['labels']);
+        $this->assertNotEmpty($response['body']['phone']);
+        $this->assertTrue($response['body']['impersonator']);
+    }
+
     public function testFallbackCookiesCarryTheDeviceAndTheSession(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -862,11 +1020,17 @@ final class AccountDevicesCustomClientTest extends Scope
     public function testAccountDevicesPolicy(): void
     {
         $projectId = $this->getProject()['$id'];
+        $existing = $this->createDevice();
 
         /**
          * Test for FAILURE - devices cannot be created while the policy is off
          */
         $this->setAccountDevicesPolicy(false);
+
+        // A device created before the policy went off stops resolving with it
+        $response = $this->getDevice($existing['cookie']);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_not_found', $response['body']['type']);
 
         $response = $this->client->call(Client::METHOD_GET, '/project/policies/account-devices', [
             'content-type' => 'application/json',

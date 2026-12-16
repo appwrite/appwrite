@@ -1,0 +1,29 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="nyiragongoGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="nyiragongoBack">
+<path d="M96 296C108 268 122 248 138 246C154 244 166 256 182 280L190 296Z"/>
+<path d="M262 296C290 266 322 250 350 248C366 248 378 256 386 266V296Z"/>
+</g>
+<g id="nyiragongo">
+<path d="M114 296C158 250 194 190 212 128H270C288 190 324 250 368 296Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#nyiragongoBack" fill="#19191C"/>
+<use href="#nyiragongoBack" fill="url(#nyiragongoGrad)"/>
+<use href="#nyiragongoBack" stroke="#FD366E" stroke-width="1.36239"/>
+<use href="#nyiragongo" fill="#19191C"/>
+<use href="#nyiragongo" fill="url(#nyiragongoGrad)"/>
+<use href="#nyiragongo" stroke="#FD366E" stroke-width="1.36239"/>
+<g fill="#19191C" stroke="#FD366E" stroke-width="1.36239"><path d="M215 130Q241 140 267 130Q241 125 215 130Z"/></g>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M232 124C226 112 230 100 238 94C246 88 246 76 254 70"/><path d="M244 124C242 112 250 104 260 100C270 96 274 88 284 84"/><path d="M254 124C256 116 264 112 274 112C284 112 292 106 298 100"/><path d="M222 136C216 162 206 188 192 214"/><path d="M260 136C266 162 276 188 290 214"/><path d="M204 176C194 206 178 234 156 262"/><path d="M278 176C288 206 304 234 326 262"/><path d="M184 296V274"/><path d="M184 282L191 273"/><path d="M184 276C168 276 166 262 174 256C179 249 189 249 194 256C202 262 200 276 184 276Z"/><path d="M210 296V284"/><path d="M210 292L215 283"/><path d="M210 286C200 286 199 277 204 273C207 269 213 269 216 273C221 277 220 286 210 286Z"/><path d="M292 296V272"/><path d="M292 280L300 271"/><path d="M292 274C275 274 273 259 282 252C287 245 297 245 302 252C311 259 309 274 292 274Z"/><path d="M320 296V284"/><path d="M320 292L325 283"/><path d="M320 286C310 286 309 277 314 273C317 269 323 269 326 273C331 277 330 286 320 286Z"/></g>
+</svg>

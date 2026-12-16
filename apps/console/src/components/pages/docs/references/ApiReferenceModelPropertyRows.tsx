@@ -45,7 +45,7 @@ export function ApiReferenceModelPropertyRow({
             textClassName="text-[12px] text-foreground"
           />
         </div>
-        <div className="flex items-start justify-start border-s border-border/50 px-3 py-2">
+        <div className="flex min-w-0 items-start justify-start border-s border-border/50 px-3 py-2">
           <ApiReferencePropertyTypeCell property={property} />
         </div>
         <div className="border-s border-border/50 px-3 py-2 text-[12px] text-muted-foreground">

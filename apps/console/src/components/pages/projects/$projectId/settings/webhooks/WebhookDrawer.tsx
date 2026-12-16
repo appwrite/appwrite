@@ -38,12 +38,6 @@ import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useT } from '@/lib/i18n/translate'
 
-function getWebhookSecret(webhook: Models.Webhook | null | undefined) {
-  if (!webhook) return ''
-  const record = webhook as unknown as Record<string, unknown>
-  return String(record.secret || '')
-}
-
 function CopyableSecret({ value }: { value: string }) {
   const t = useT()
   const [copied, setCopied] = useState(false)
@@ -186,7 +180,7 @@ export function WebhookDrawer({
         webhookId: webhook.$id,
         secret: customSecret,
       })
-      const secret = getWebhookSecret(updatedWebhook)
+      const secret = updatedWebhook.secret
       setRevealedSecret(secret)
       toast.success(
         customSecret.trim()
@@ -265,7 +259,7 @@ export function WebhookDrawer({
         },
         {
           onSuccess: (createdWebhook) => {
-            const secret = getWebhookSecret(createdWebhook)
+            const secret = createdWebhook.secret
             toast.success(
               secret
                 ? t('Webhook created. Secret ready to copy.')

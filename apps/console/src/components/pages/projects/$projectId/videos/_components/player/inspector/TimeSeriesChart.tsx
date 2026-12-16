@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -98,8 +99,14 @@ export function TimeSeriesChart({
   )
   const plotW = Math.max(0, width - padLeft - PAD_RIGHT)
 
-  const x = (t: number) => padLeft + ((t - t0) / (t1 - t0)) * plotW
-  const y = (v: number) => PAD_TOP + plotH - (Math.min(v, yMax) / yMax) * plotH
+  const x = useCallback(
+    (t: number) => padLeft + ((t - t0) / (t1 - t0)) * plotW,
+    [padLeft, plotW, t0, t1],
+  )
+  const y = useCallback(
+    (v: number) => PAD_TOP + plotH - (Math.min(v, yMax) / yMax) * plotH,
+    [plotH, yMax],
+  )
 
   const paths = useMemo(
     () =>
@@ -139,8 +146,7 @@ export function TimeSeriesChart({
         closeArea()
         return { line: line.trim(), area: area.trim() }
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [series, times, padLeft, plotW, plotH, yMax, t0, t1],
+    [series, times, plotH, x, y],
   )
 
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => t0 + (t1 - t0) * f)

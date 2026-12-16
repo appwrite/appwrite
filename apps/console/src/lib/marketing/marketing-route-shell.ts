@@ -1,7 +1,9 @@
+import { isApiReferenceExplorerPath } from '@/lib/docs/references/is-api-reference-explorer-path'
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
   isRootRedirectPath,
+  ROOT_HOME_ROUTE_ID,
 } from '@/lib/root-guest-redirect'
 import { matchesMarketingPagePath } from '@/lib/marketing/is-marketing-page-path'
 import {
@@ -10,9 +12,11 @@ import {
 } from '@/lib/marketing/route-static-data'
 
 const CONSOLE_AREA_PREFIXES = new Set([
+  'console',
   'projects',
   'organizations',
   'account',
+  'admin',
   'blocks',
   'impersonate',
   'init',
@@ -21,6 +25,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'agent',
   'upgrade',
   'transfer',
+  'onboarding',
 ])
 
 const CONSOLE_AUTH_EXACT_PATHS = new Set([
@@ -31,6 +36,7 @@ const CONSOLE_AUTH_EXACT_PATHS = new Set([
   '/reset',
   '/join',
   '/mfa',
+  '/sso',
   '/verify-email',
   '/education/join',
 ])
@@ -70,14 +76,14 @@ export function isExcludedMarketingSiteLayoutPath(
   }
   const normalized = normalizeShellPath(pathname)
   if (isConsoleAuthPath(normalized)) return true
-  if (normalized === '/generator' || normalized.startsWith('/generator/')) {
-    return true
-  }
   if (normalized === '/upgrade' || normalized.startsWith('/upgrade/')) {
     return true
   }
   if (normalized === '/debug' || normalized.startsWith('/debug/')) return true
   if (normalized === '/reset') return true
+  if (normalized === '/player' || normalized.startsWith('/player/')) {
+    return true
+  }
   return false
 }
 
@@ -104,10 +110,20 @@ function isMarketingRouteShellStaticData(
 }
 
 export function resolveMarketingRouteShellOptions(
-  matches: Array<{ staticData?: unknown }>,
+  matches: Array<{
+    routeId?: string
+    status?: string
+    loaderData?: unknown
+    staticData?: unknown
+  }>,
 ): MarketingRouteShellOptions | null {
   for (let index = matches.length - 1; index >= 0; index -= 1) {
-    const staticData = matches[index]?.staticData
+    const match = matches[index]
+    if (!match) continue
+    if (match.routeId === ROOT_HOME_ROUTE_ID && !isRootHomeMatch([match])) {
+      continue
+    }
+    const staticData = match.staticData
     if (!isMarketingRouteShellStaticData(staticData)) continue
 
     return {
@@ -150,4 +166,35 @@ export function shouldUseMarketingSiteLayout({
   if (!marketingEnabled) return false
 
   return matchesMarketingPagePath(pathname) || !isConsoleAreaPath(pathname)
+}
+
+/**
+ * Marketing and regular docs pages scroll the document (`html.marketing-document-scroll`)
+ * so Plausible measures real scroll depth and pre-hydration native scrolling stays intact.
+ * Console routes, embed player, signed-in `/` hops, and the API Reference Explorer keep
+ * the nested `#main-content` scroller.
+ */
+export function shouldUseMarketingDocumentScroll({
+  marketingEnabled,
+  pathname,
+  matches,
+}: {
+  marketingEnabled: boolean
+  pathname: string
+  matches: Array<{
+    staticData?: unknown
+    routeId?: string
+    status?: string
+    loaderData?: unknown
+  }>
+}): boolean {
+  if (isApiReferenceExplorerPath(pathname)) {
+    return false
+  }
+
+  return shouldUseMarketingSiteLayout({
+    marketingEnabled,
+    pathname,
+    matches,
+  })
 }

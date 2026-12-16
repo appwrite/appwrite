@@ -1,6 +1,6 @@
 /**
- * Create deployment via manual .tar.gz upload.
- * Validates file type (.tar.gz only) and max size. Supports onProgress for upload UI.
+ * Create deployment via manual .tar or .tar.gz upload.
+ * Validates file type (.tar or .tar.gz) and max size. Supports onProgress for upload UI.
  */
 
 import { useState, useRef } from 'react'
@@ -93,7 +93,7 @@ export function CreateManualDeploymentModal({
 
   const validateFile = (f: File): string | null => {
     if (!isDeploymentArchive(f)) {
-      return t('Only .tar.gz files are allowed.')
+      return t('Only .tar and .tar.gz files are allowed.')
     }
     if (maxFileSizeBytes && f.size > maxFileSizeBytes) {
       return `${t('File is too large. Maximum size:')} ${maxMb}MB`
@@ -203,7 +203,7 @@ export function CreateManualDeploymentModal({
 
   const handleSubmit = () => {
     if (!file) {
-      setValidationError(t('Please select a .tar.gz file.'))
+      setValidationError(t('Please select a .tar or .tar.gz file.'))
       return
     }
     const err = validateFile(file)
@@ -223,12 +223,12 @@ export function CreateManualDeploymentModal({
             {maxFileSizeBytes ? (
               <>
                 {t(
-                  'Upload a .tar.gz archive of your code. Maximum file size is',
+                  'Upload a .tar or .tar.gz archive of your code. Maximum file size is',
                 )}{' '}
                 {maxMb}MB.
               </>
             ) : (
-              t('Upload a .tar.gz archive of your code.')
+              t('Upload a .tar or .tar.gz archive of your code.')
             )}
           </DialogDescription>
         </DialogHeader>
@@ -272,7 +272,7 @@ export function CreateManualDeploymentModal({
               <span className="pointer-events-none flex flex-col items-center">
                 <Upload className="h-10 w-10 text-muted-foreground mb-2" />
                 <span className="text-[13px] text-muted-foreground text-center">
-                  {t('Drop a .tar.gz file here or click to browse')}
+                  {t('Drop a .tar or .tar.gz file here or click to browse')}
                 </span>
               </span>
             )}

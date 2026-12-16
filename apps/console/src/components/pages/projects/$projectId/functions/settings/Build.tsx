@@ -107,7 +107,10 @@ export function View() {
   if (!func) return null
 
   const specFooterNote = hasUnavailableSpecifications(specifications) ? (
-    <SpecificationsUpgradeNote orgId={project?.teamId} />
+    <SpecificationsUpgradeNote
+      orgId={project?.teamId}
+      analytics="function-build-spec-upgrade"
+    />
   ) : undefined
 
   const cards: SettingsCardItem[] = [

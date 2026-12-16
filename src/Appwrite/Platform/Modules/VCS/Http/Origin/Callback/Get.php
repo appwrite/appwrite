@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Origin\Callback;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
@@ -25,6 +26,7 @@ class Get extends Action
 {
     use HTTP;
     use AppwritePermission;
+    use Ownership;
 
     public static function getName()
     {
@@ -64,6 +66,15 @@ class Get extends Action
         VcsFactory $vcsFactory,
     ) {
         if (empty($installationReceipt)) {
+            // A cancelled or denied install comes back with only the state it
+            // was given; when it is ours, send the user back to the Console
+            $cancelled = State::verify($state, ...EncryptionKey::accepted());
+            if ($cancelled !== null) {
+                $settings = ($platform['consoleUrl'] ?? '') . "/projects/{$cancelled->projectId}/settings";
+                $this->failure($response, $cancelled->failure ?: $settings, 'The Origin installation was cancelled. Please restart the installation from the Appwrite Console.');
+                return;
+            }
+
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Missing installation receipt. Please restart the installation from the Appwrite Console.');
         }
 
@@ -162,31 +173,55 @@ class Get extends Action
             return;
         }
 
-        $projectInternalId = $project->getSequence();
+        // Receipts are single-use too: one replayed within its life must not
+        // attach the installation again. Cursor's receipts need not carry a
+        // jti, so one without names itself by its signed header and claims;
+        // not by the whole token, as its signature segment can be re-encoded.
+        $receiptId = \strval($receiptClaims['jti'] ?? '');
+        $receiptId = $receiptId !== '' ? 'jti:' . $receiptId : 'token:' . \implode('.', \array_slice(\explode('.', $installationReceipt), 0, 2));
+        try {
+            $authorization->skip(fn () => $dbForPlatform->createDocument('vcsCommentLocks', new Document([
+                // Document ids are capped at 36 characters; a digest prefix keeps the claim within it
+                '$id' => 'origin-receipt-' . \substr(\hash('sha256', $receiptId), 0, 21),
+            ])));
+        } catch (Duplicate) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'The installation receipt was already used. Please restart the installation from the Appwrite Console.');
+        }
 
-        $installation = $dbForPlatform->findOne('installations', [
-            Query::equal('providerInstallationId', [$providerInstallationId]),
-            Query::equal('projectInternalId', [$projectInternalId]),
-            Query::equal('provider', ['origin']),
-        ]);
+        $installation = $this->writeInstallationAsMember($dbForPlatform, $authorization, $user, $projectId, function (Document $project) use ($dbForPlatform, $providerInstallationId, $projectId, $organization): Document {
+            $projectInternalId = $project->getSequence();
 
-        if ($installation->isEmpty()) {
-            $teamId = $project->getAttribute('teamId', '');
+            $installation = $dbForPlatform->findOne('installations', [
+                Query::equal('providerInstallationId', [$providerInstallationId]),
+                Query::equal('projectInternalId', [$projectInternalId]),
+                Query::equal('provider', ['origin']),
+            ]);
 
-            $installation = $dbForPlatform->createDocument('installations', new Document([
-                '$id' => Id::unique(),
-                '$permissions' => $this->getPermissions($teamId, $projectId),
-                'providerInstallationId' => $providerInstallationId,
-                'projectId' => $projectId,
-                'projectInternalId' => $projectInternalId,
-                'provider' => 'origin',
-                'organization' => $organization,
-                'personal' => false,
-            ]));
-        } else {
-            $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
-                'organization' => $organization,
-            ]));
+            if ($installation->isEmpty()) {
+                $teamId = $project->getAttribute('teamId', '');
+
+                $installation = $dbForPlatform->createDocument('installations', new Document([
+                    '$id' => Id::unique(),
+                    '$permissions' => $this->getPermissions($teamId, $projectId),
+                    'providerInstallationId' => $providerInstallationId,
+                    'projectId' => $projectId,
+                    'projectInternalId' => $projectInternalId,
+                    'provider' => 'origin',
+                    'organization' => $organization,
+                    'personal' => false,
+                ]));
+            } else {
+                $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+                    'organization' => $organization,
+                ]));
+            }
+
+            return $installation;
+        });
+
+        if ($installation === null) {
+            $this->failure($response, $redirectFailure, 'You are no longer a member of the organization that owns this project. Please restart the installation from the Appwrite Console.', Exception::USER_UNAUTHORIZED);
+            return;
         }
 
         $response

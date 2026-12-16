@@ -493,6 +493,29 @@ readonly class Deployments
     }
 
     /**
+     * The start command a deployment of $resource runs by default: its site
+     * framework adapter's, its function framework's, or else the runtime's.
+     * Deployments::startCommand() then lets a custom deployment command replace it.
+     *
+     * @param array<string, mixed> $runtime
+     */
+    public static function defaultStartCommand(Document $resource, Document $deployment, array $runtime): string
+    {
+        $default = $runtime['startCommand'] ?? '';
+
+        if ($resource->getCollection() === 'sites') {
+            $framework = Config::getParam('frameworks', [])[$resource->getAttribute('framework', '')] ?? [];
+            $adapter = ($framework['adapters'] ?? [])[$deployment->getAttribute('adapter', '')] ?? [];
+
+            return $adapter['startCommand'] ?? $default;
+        }
+
+        $framework = Config::getParam('functionFrameworks', [])[$resource->getAttribute('framework', '')] ?? [];
+
+        return $framework['startCommand'] ?? $default;
+    }
+
+    /**
      * Resolve the command passed to helpers/start.sh.
      *
      * Framework and runtime defaults use relative paths such as
@@ -585,7 +608,7 @@ readonly class Deployments
             $base = "{$endpoint}/v1/{$resource->getCollection()}/{$resource->getId()}/deployments/{$deploymentId}";
             $sourceUrl = "{$base}/download?" . \http_build_query([
                 'type' => Token::TYPE_SOURCE,
-                'project' => $projectId,
+                ...static::query($project),
                 'token' => Token::sign($deploymentId, Token::TYPE_SOURCE, $ttl),
             ]);
             $sourceArtifacts = [
@@ -660,17 +683,36 @@ readonly class Deployments
                 'deploymentId' => $deploymentId,
                 'resourceId' => $resource->getId(),
                 'resourceType' => $resource->getCollection(),
+                // Lets the log worker notice a secret that changed before it read them
+                'secrets' => Redaction::fingerprint($resource),
             ],
             // The orchestrator expects environment as a string->string map.
             'environment' => \array_map('strval', $env),
             'artifacts' => [...$sourceArtifacts, ...$manifestArtifacts, ...$output['artifacts']],
             'volumes' => $output['volumes'],
             'callback' => new Callback(
-                url: "{$endpoint}/v1/jobs/event?" . \http_build_query(['project' => $projectId]),
+                // No project in the URL: the route acts on the project named in the signed
+                // job meta. A query parameter would name the project the request acts in,
+                // and a platform whose projects are not all reached by their own ID refuses
+                // some of them.
+                url: "{$endpoint}/v1/jobs/event",
                 events: $events,
                 key: System::getEnv('_APP_JOBS_SECRET', ''),
             ),
         ];
+    }
+
+    /**
+     * The query parameters that name the project in a link the build requests, such as the
+     * one it downloads its uploaded source from. A platform whose projects are not all
+     * reached by their own ID overrides this: storage paths and job ids keep the project's
+     * own ID, but a link has to name the project the way a request reaches it.
+     *
+     * @return array<string, string>
+     */
+    protected static function query(Document $project): array
+    {
+        return ['project' => $project->getId()];
     }
 
     /**

@@ -13,9 +13,12 @@ use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\AnyOf;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
+use Utopia\Validator\Boolean;
 use Utopia\Validator\Range;
+use Utopia\Validator\Text;
 
 /**
  * Model calls behind the answer to a pull request comment. A chat has no review, so its usage
@@ -45,8 +48,9 @@ class Create extends Base
             ->param('repositoryId', '', new UID(), 'Repository ID.')
             ->param('projectId', '', new UID(), 'Project ID.')
             ->param('pullNumber', 0, new Range(1, PHP_INT_MAX), 'Pull request number.')
-            ->param('commentId', 0, new Range(1, PHP_INT_MAX), 'GitHub ID of the comment that was answered.')
+            ->param('commentId', 0, new AnyOf([new Range(1, PHP_INT_MAX), new Text(64)]), 'Provider ID of the comment that was answered: a number, or a string on providers whose IDs are strings.')
             ->param('usage', [], new ArrayList(new Assoc(), APP_LIMIT_ARRAY_PARAMS_SIZE), 'Model calls, each with role, provider, model, inputTokens, outputTokens, durationMs and optional cachedInputTokens and reasoningTokens.')
+            ->param('settled', false, new Boolean(true), 'Whether the answer resolved or dismissed a finding. Such a chat is not counted, so it costs no review credit.', true)
             ->inject('request')
             ->inject('response')
             ->inject('dbForPlatform')
@@ -60,8 +64,9 @@ class Create extends Base
         string $repositoryId,
         string $projectId,
         int $pullNumber,
-        int $commentId,
+        int|string $commentId,
         array $usage,
+        bool $settled,
         Request $request,
         Response $response,
         Database $dbForPlatform,
@@ -74,7 +79,7 @@ class Create extends Base
         $project = $this->getProject($projectId, $dbForPlatform, $authorization);
         $dbForProject = $getProjectDB($project);
 
-        $chat = $authorization->skip(fn () => $dbForProject->getDocument('reviewChats', 'chat-' . $commentId));
+        $chat = $authorization->skip(fn () => $dbForProject->getDocument('reviewChats', $this->getChatId(\strval($commentId))));
 
         if (
             $chat->isEmpty()
@@ -89,6 +94,9 @@ class Create extends Base
         if (!empty($documents)) {
             // A chat is counted once, with its first usage: the service reports it only once a
             // model ran, so a comment it chose not to answer without asking one costs nothing.
+            // An answer that resolved or dismissed a finding is not counted either: settling a
+            // finding is part of the review it came from, and each settles only once. The first
+            // report decides, so a retry that settles nothing does not count it later.
             // The chat row is locked so concurrent reports for it cannot both count it.
             $answered = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents) {
                 $dbForProject->getDocument('reviewChats', $chat->getId(), forUpdate: true);
@@ -105,11 +113,25 @@ class Create extends Base
 
             $this->publishTokens($project, $chat, $documents, $publisherForUsage);
 
-            if (!$answered) {
+            if (!$answered && !$settled) {
                 $this->publishUsage($project, $this->getRepositoryUsage($chat)->addMetric(METRIC_REVIEWS_CHATS, 1), $publisherForUsage);
             }
         }
 
         $response->noContent();
+    }
+
+    /**
+     * The id of the chat row the webhook handler claimed the comment with (getClaimId() in
+     * VCS/Http/GitHub/Reviews): chat-<comment id>, hashed when that is too long, as Origin's are.
+     */
+    private function getChatId(string $commentId): string
+    {
+        $id = 'chat-' . $commentId;
+        if (\strlen($id) <= 36) {
+            return $id;
+        }
+
+        return 'chat-' . \substr(\hash('sha256', $commentId), 0, 36 - \strlen('chat-'));
     }
 }

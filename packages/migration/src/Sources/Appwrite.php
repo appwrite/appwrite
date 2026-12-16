@@ -6,11 +6,12 @@ use Appwrite\AppwriteException;
 use Appwrite\Enums\ProjectAuthMethodId;
 use Appwrite\Enums\ProjectPolicyId;
 use Appwrite\Enums\ProjectProtocolId;
+use Appwrite\Models\EnvironmentList;
+use Appwrite\Models\PolicyAccountDevices;
 use Appwrite\Models\PolicyDenyRealtimeGuests;
 use Appwrite\Models\PolicyPasskey;
 use Appwrite\Models\PolicyPasswordPwned;
 use Appwrite\Models\PolicyPasswordRotation;
-use Appwrite\Models\ProjectList;
 use Appwrite\Query;
 use Appwrite\Services\Functions;
 use Appwrite\Services\Messaging;
@@ -833,6 +834,7 @@ class Appwrite extends Source
         $passwordRotation = $this->getPolicyIfSupported(ProjectPolicyId::PASSWORDROTATION());
         $passkey = $this->getPolicyIfSupported(ProjectPolicyId::PASSKEY());
         $denyRealtimeGuests = $this->getPolicyIfSupported(ProjectPolicyId::DENYREALTIMEGUESTS());
+        $accountDevices = $this->getPolicyIfSupported(ProjectPolicyId::ACCOUNTDEVICES());
 
         $policies = new Policies(
             $this->projectId,
@@ -878,6 +880,7 @@ class Appwrite extends Source
             ],
             passkeyRpId: $passkey instanceof PolicyPasskey ? $passkey->rpId : null,
             denyRealtimeGuests: $denyRealtimeGuests instanceof PolicyDenyRealtimeGuests ? $denyRealtimeGuests->enabled : null,
+            accountDevices: $accountDevices instanceof PolicyAccountDevices ? $accountDevices->enabled : null,
         );
 
         $this->callback([$policies]);
@@ -1743,7 +1746,8 @@ class Appwrite extends Source
             $chunkData = $this->call(
                 'GET',
                 "/storage/buckets/{$file->getBucket()->getId()}/files/{$file->getId()}/download",
-                ['range' => "bytes=$start-$end"]
+                ['range' => "bytes=$start-$end"],
+                raw: true
             );
 
             // Send the chunk to the callback function
@@ -2022,13 +2026,13 @@ class Appwrite extends Source
             }
 
             $response = $this->listEnvironmentsIfSupported($queries);
-            if ($response === null || $response->projects === []) {
+            if ($response === null || $response->environments === []) {
                 break;
             }
 
             $environments = [];
 
-            foreach ($response->projects as $environment) {
+            foreach ($response->environments as $environment) {
                 $environments[] = new Environment(
                     $environment->id,
                     $environment->name,
@@ -2041,7 +2045,7 @@ class Appwrite extends Source
 
             $this->callback($environments);
 
-            if (\count($response->projects) < $batchSize) {
+            if (\count($response->environments) < $batchSize) {
                 break;
             }
         }
@@ -2053,7 +2057,7 @@ class Appwrite extends Source
      * @param array<string> $queries
      * @throws AppwriteException
      */
-    private function listEnvironmentsIfSupported(array $queries): ?ProjectList
+    private function listEnvironmentsIfSupported(array $queries): ?EnvironmentList
     {
         try {
             return $this->project->listEnvironments($queries);
@@ -2547,7 +2551,8 @@ class Appwrite extends Source
                 "/functions/{$func->getId()}/deployments/{$deployment->id}/download",
                 [],
                 [],
-                $responseHeaders
+                $responseHeaders,
+                raw: true
             );
 
             $size = strlen($file);
@@ -2595,7 +2600,8 @@ class Appwrite extends Source
             $chunkData = $this->call(
                 'GET',
                 "/functions/{$func->getId()}/deployments/{$deployment->getSequence()}/download",
-                ['range' => "bytes=$start-$end"]
+                ['range' => "bytes=$start-$end"],
+                raw: true
             );
 
             // Send the chunk to the callback function
@@ -3152,7 +3158,8 @@ class Appwrite extends Source
                 "/sites/{$site->getId()}/deployments/{$deployment->id}/download",
                 [],
                 [],
-                $responseHeaders
+                $responseHeaders,
+                raw: true
             );
 
             $size = strlen($file);
@@ -3197,7 +3204,8 @@ class Appwrite extends Source
             $chunkData = $this->call(
                 'GET',
                 "/sites/{$site->getId()}/deployments/{$siteDeployment->getSequence()}/download",
-                ['range' => "bytes=$start-$end"]
+                ['range' => "bytes=$start-$end"],
+                raw: true
             );
 
             $siteDeployment

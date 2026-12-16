@@ -72,7 +72,7 @@ $container->set('authorization', function () {
     return $authorization;
 }, []);
 
-$container->set('dbForPlatform', function (DatabaseFactory $databaseFactory) {
+$container->set('dbForPlatform', function (DatabaseFactory $databaseFactory) use ($taskName) {
     $sleep = 3;
     $maxAttempts = 5;
     $attempts = 0;
@@ -84,6 +84,7 @@ $container->set('dbForPlatform', function (DatabaseFactory $databaseFactory) {
             $dbForPlatform = $databaseFactory->platform(metadata: [
                 'host' => \gethostname(),
                 'project' => 'console',
+                'scope' => "cli.$taskName",
             ]);
 
             // Ensure tables exist
@@ -114,8 +115,8 @@ $container->set(
     []
 );
 
-$container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
-    return function (Document $project) use ($databaseFactory, $dbForPlatform): Database {
+$container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) use ($taskName) {
+    return function (Document $project) use ($databaseFactory, $dbForPlatform, $taskName): Database {
         if ($project->isEmpty() || $project->getId() === 'console') {
             return $dbForPlatform;
         }
@@ -124,7 +125,7 @@ $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Data
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_TASK,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId()]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => "cli.$taskName"]
         );
     };
 }, ['databaseFactory', 'dbForPlatform']);
@@ -142,7 +143,7 @@ $cli
     ->error()
     ->inject('error')
     ->action(function (Throwable $error) use ($taskName, &$exitCode) {
-        $span = Span::current() ?? Span::init("task.$taskName");
+        $span = Span::current() ?? Span::init("cli.$taskName");
         $span->finish(error: $error);
 
         $exitCode = 1;
@@ -150,7 +151,7 @@ $cli
     });
 
 $cli->init()->action(function () use ($taskName) {
-    Span::init("task.$taskName");
+    Span::init("cli.$taskName");
 });
 
 $cli->shutdown()->action(function () {

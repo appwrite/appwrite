@@ -1,17 +1,24 @@
 import { lazy, Suspense } from 'react'
 import { createFileRoute, redirect } from '@tanstack/react-router'
+import { z } from 'zod'
 import { FullscreenLoader } from '@/components/ui/loader'
 import { getInitPageRouteHead } from '@/lib/init/init-seo'
 import { prefetchOptionalAuthHeaderData } from '@/lib/marketing/route-loader'
 import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
-import { importNamedDefault } from '@/lib/stale-chunk-error'
 
 const InitView = lazy(() =>
-  importNamedDefault(() => import('@/components/pages/init/View'), 'View'),
+  import('@/components/pages/init/View').then((m) => ({ default: m.View })),
 )
+
+const initSearchSchema = z.object({
+  event: z.string().optional(),
+  /** Init 5 hero concept preview (`particles` | `trails` | `glass`). */
+  hero: z.string().optional(),
+})
 
 export const Route = createFileRoute('/_public/init')({
   ssr: false,
+  validateSearch: initSearchSchema,
   component: InitPage,
   head: () => getInitPageRouteHead(),
   loader: async ({ context }) => {
@@ -27,7 +34,7 @@ export const Route = createFileRoute('/_public/init')({
 
 function InitPage() {
   return (
-    <Suspense fallback={<FullscreenLoader />}>
+    <Suspense fallback={<FullscreenLoader isVisible />}>
       <InitView />
     </Suspense>
   )

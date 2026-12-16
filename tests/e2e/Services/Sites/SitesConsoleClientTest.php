@@ -152,6 +152,42 @@ final class SitesConsoleClientTest extends Scope
         $file = $this->client->call(Client::METHOD_GET, "/storage/buckets/screenshots/files/$screenshotId/preview?project=console");
         $this->assertEquals(404, $file['headers']['status-code']);
 
+        // A build that is not activated is captured too, but the site keeps showing its active deployment
+        $previewId = $this->setupDeployment($siteId, [
+            'code' => $this->packageSite('static-themed'),
+            'activate' => '0',
+        ]);
+
+        $preview = null;
+        $this->assertEventually(function () use ($siteId, $previewId, &$preview) {
+            $preview = $this->getDeployment($siteId, $previewId);
+            $this->assertEquals(200, $preview['headers']['status-code']);
+            $this->assertNotEmpty($preview['body']['screenshotLight']);
+            $this->assertNotEmpty($preview['body']['screenshotDark']);
+        });
+        $this->assertNotNull($preview);
+        $this->assertNotEquals($deployment['body']['screenshotLight'], $preview['body']['screenshotLight']);
+
+        $response = $this->deleteDeployment($siteId, $previewId);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $headers = array_merge($this->getHeaders(), [
+            'x-appwrite-mode' => 'default' // NOT ADMIN!
+        ]);
+        $this->assertEventually(function () use ($preview, $headers) {
+            $file = $this->client->call(Client::METHOD_GET, "/storage/buckets/screenshots/files/{$preview['body']['screenshotLight']}/view?project=console", $headers);
+            $this->assertEquals(404, $file['headers']['status-code']);
+        });
+
+        $site = $this->getSite($siteId);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertEquals($deploymentId, $site['body']['deploymentId']);
+        $this->assertEquals($deployment['body']['screenshotLight'], $site['body']['deploymentScreenshotLight']);
+        $this->assertEquals($deployment['body']['screenshotDark'], $site['body']['deploymentScreenshotDark']);
+
+        $file = $this->client->call(Client::METHOD_GET, "/storage/buckets/screenshots/files/{$site['body']['deploymentScreenshotLight']}/view?project=console", $headers);
+        $this->assertEquals(200, $file['headers']['status-code']);
+
         $this->cleanupSite($siteId);
     }
 
@@ -204,10 +240,45 @@ final class SitesConsoleClientTest extends Scope
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame($teamId, $response['body']['teamId']);
 
+        $projectId = $this->getProject()['$id'];
         foreach ($files as $fileId) {
             $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/screenshots/files/' . $fileId, $console);
             $this->assertSame(200, $file['headers']['status-code']);
-            $this->assertSame([Permission::read(Role::team($teamId))], $file['body']['$permissions']);
+            $this->assertReadableAsProject($teamId, $projectId, $file['body']['$permissions']);
+        }
+
+        /**
+         * Test for SUCCESS - claiming a transfer link moves the screenshots too
+         */
+        $claimer = $this->createTeamFixture($console, [
+            'teamId' => Id::unique(),
+            'name' => 'Screenshots Claiming Team',
+        ]);
+        $this->assertSame(200, $claimer['headers']['status-code']);
+        $claimerId = $claimer['body']['$id'];
+
+        $transfer = $this->client->call(Client::METHOD_POST, '/organization/transfers', array_merge($console, [
+            'x-appwrite-organization' => $teamId,
+        ]), [
+            'projectId' => $this->getProject()['$id'],
+        ]);
+        $this->assertSame(201, $transfer['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/organization/transfers/' . $transfer['body']['$id'] . '/status', array_merge($console, [
+            'x-appwrite-organization' => $claimerId,
+        ]), [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($claimerId, $response['body']['teamId']);
+
+        // The claim revokes the previous owner's keys, so the fixture needs a key from the new owner
+        self::$project['apiKey'] = $this->getNewKey($this->getProjectKeyScopes());
+
+        foreach ($files as $fileId) {
+            $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/screenshots/files/' . $fileId, $console);
+            $this->assertSame(200, $file['headers']['status-code']);
+            $this->assertReadableAsProject($claimerId, $projectId, $file['body']['$permissions']);
         }
 
         $this->cleanupSite($siteId);
@@ -307,6 +378,26 @@ final class SitesConsoleClientTest extends Scope
         } while (\microtime(true) < $deadline);
 
         $this->cleanupSite($siteId);
+    }
+
+    /**
+     * Readable as the project is: by the team's and the project's owners and developers, and by no other team or
+     * project. The roles are the project's own, so a platform with more project roles adds those too.
+     *
+     * @param array<string> $permissions
+     */
+    private function assertReadableAsProject(string $teamId, string $projectId, array $permissions): void
+    {
+        foreach (['owner', 'developer', "project-{$projectId}-owner", "project-{$projectId}-developer"] as $role) {
+            $this->assertContains(Permission::read(Role::team($teamId, $role)), $permissions);
+        }
+
+        foreach ($permissions as $permission) {
+            $this->assertStringStartsWith('read("team:' . $teamId . '/', $permission);
+            if (\str_contains($permission, '/project-')) {
+                $this->assertStringContainsString("/project-{$projectId}-", $permission);
+            }
+        }
     }
 
     private function getScreenshot(string $screenshotId): array

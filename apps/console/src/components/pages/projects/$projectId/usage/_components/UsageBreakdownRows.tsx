@@ -63,6 +63,9 @@ import {
   type UsageBreakdownFilterEntry,
 } from '@/lib/usage/usage-resource-filters'
 import { isUsageBreakdownDimensionFilterable } from '@/lib/usage/usage-filter-configs'
+import { UsageValueMenu } from './UsageValueMenu'
+import type { AlertMetric, AlertResourceType } from '@/lib/appwrite/monitors'
+import { RESOURCE_TYPES, resourceMetric } from '@/lib/alerts/metrics'
 
 export const PATH_DISPLAY_MAX = 42
 
@@ -278,6 +281,10 @@ type UsageBreakdownRowProps = {
   maxCount: number
   formatValue?: (value: number) => string
   onAddFilter?: (filters: UsageBreakdownFilterEntry[]) => void
+  /** After the row changes a filter, so a drawer can close onto the page. */
+  onFiltered?: () => void
+  /** The card's monitor metric; a resource row offers a monitor on itself for it. */
+  monitorMetric?: AlertMetric
   resourceNamesResolved?: boolean
 }
 
@@ -293,6 +300,8 @@ export function UsageBreakdownRow({
   maxCount,
   formatValue = formatRequestsValue,
   onAddFilter,
+  onFiltered,
+  monitorMetric,
   resourceNamesResolved = true,
 }: UsageBreakdownRowProps) {
   const usageFilters = useOptionalUsageFilters()
@@ -358,23 +367,21 @@ export function UsageBreakdownRow({
     : true
   const canAddFilter =
     !!onAddFilter && !!item.label.trim() && dimensionFilterable
-  const handleAddFilter = () => {
-    if (!canAddFilter || !onAddFilter) return
+  // The filters this row stands for, shared by a click and its menu.
+  const filterEntries = ((): UsageBreakdownFilterEntry[] | null => {
+    if (!canAddFilter) return null
 
     if (dimension === 'resourceId' || dimension === 'resource') {
-      onAddFilter(
-        getUsageResourceFilterEntries(
-          item.resourceId ?? item.label,
-          {
-            computeResource,
-            storageResource,
-            tableResource,
-            databaseResource,
-          },
-          item.resourceType,
-        ),
+      return getUsageResourceFilterEntries(
+        item.resourceId ?? item.label,
+        {
+          computeResource,
+          storageResource,
+          tableResource,
+          databaseResource,
+        },
+        item.resourceType,
       )
-      return
     }
 
     if (dimension === 'sdk') {
@@ -387,16 +394,35 @@ export function UsageBreakdownRow({
       if (sdkVersion) {
         filters.push({ dimension: 'sdkVersion', value: sdkVersion })
       }
-      if (filters.length > 0) {
-        onAddFilter(filters)
-        return
-      }
+      if (filters.length > 0) return filters
     }
 
-    onAddFilter([{ dimension, value: item.label }])
+    return [{ dimension, value: item.label }]
+  })()
+  // A resource row can start a monitor on that resource, for the card's metric.
+  const monitor = (() => {
+    if (!monitorMetric) return null
+    if (dimension !== 'resource' && dimension !== 'resourceId') return null
+    const entries = getUsageResourceFilterEntries(
+      item.resourceId ?? item.label,
+      { computeResource, storageResource, tableResource, databaseResource },
+      item.resourceType,
+    )
+    const type = entries.find((entry) => entry.dimension === 'resourceType')
+      ?.value as AlertResourceType | undefined
+    const id = entries.find((entry) => entry.dimension === 'resourceId')?.value
+    if (!type || !id || type === 'project') return null
+    if (!RESOURCE_TYPES.some((resource) => resource.value === type)) return null
+    const metric = resourceMetric(monitorMetric, type)
+    return metric ? { metric, resourceType: type, resourceId: id } : null
+  })()
+  const handleAddFilter = () => {
+    if (!filterEntries || !onAddFilter) return
+    onAddFilter(filterEntries)
+    onFiltered?.()
   }
 
-  return (
+  const row = (
     <div
       className={cn(
         overviewTopBreakdownRowClass,
@@ -533,6 +559,25 @@ export function UsageBreakdownRow({
       </div>
     </div>
   )
+
+  return (
+    <UsageValueMenu
+      dimension={dimension}
+      value={
+        dimension === 'resourceId' || dimension === 'resource'
+          ? (item.resourceId ?? item.label)
+          : item.label
+      }
+      label={displayLabel}
+      filters={filterEntries}
+      firewallValue={countryCode ?? item.label}
+      onAddFilter={onAddFilter}
+      onFiltered={onFiltered}
+      monitor={monitor}
+    >
+      {row}
+    </UsageValueMenu>
+  )
 }
 
 export function UsageBreakdownRowSkeleton({
@@ -588,6 +633,10 @@ type UsageBreakdownRowsListProps = {
   className?: string
   formatValue?: (value: number) => string
   onAddFilter?: (filters: UsageBreakdownFilterEntry[]) => void
+  /** After a row changes a filter, so a drawer can close onto the page. */
+  onFiltered?: () => void
+  /** The card's monitor metric; a resource row offers a monitor on itself for it. */
+  monitorMetric?: AlertMetric
   resourceNamesResolved?: boolean
 }
 
@@ -604,6 +653,8 @@ export function UsageBreakdownRowsList({
   className,
   formatValue,
   onAddFilter,
+  onFiltered,
+  monitorMetric,
   resourceNamesResolved = true,
 }: UsageBreakdownRowsListProps) {
   const usageFilters = useOptionalUsageFilters()
@@ -649,6 +700,8 @@ export function UsageBreakdownRowsList({
             maxCount={maxCount}
             formatValue={formatValue}
             onAddFilter={handleAddFilter}
+            onFiltered={onFiltered}
+            monitorMetric={monitorMetric}
             resourceNamesResolved={resourceNamesResolved}
           />
         )

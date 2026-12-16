@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ProjectAuthMethodId } from '@appwrite.io/console'
+import { ProjectAuthMethodId, type Models } from '@appwrite.io/console'
 import {
   projectQueryOptions,
   useConsoleVariables,
@@ -20,6 +20,8 @@ import {
   Smartphone,
   UserPlus,
   Lock,
+  Network,
+  QrCode,
   Settings,
   type LucideIcon,
 } from 'lucide-react'
@@ -30,11 +32,12 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { RESOURCE_CARD_GRID_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import { MockPhoneNumbersCard, useAuthSecuritySnapshot } from './Security'
 import { EnablePasskeys } from './EnablePasskeys'
-import { ForceSignOutCard } from './_components/ForceSignOutCard'
+import { SecurityActionsCard } from './_components/SecurityActionsCard'
 
 interface AuthSettingsProps {
   projectId: string
@@ -46,10 +49,11 @@ type AuthMethodPolicy = {
     | '/projects/$projectId/auth/policies/emails'
     | '/projects/$projectId/auth/policies/memberships'
     | '/projects/$projectId/auth/policies/passkeys'
+    | '/projects/$projectId/settings/identity-servers/ldap'
   label: string
 }
 
-const AUTH_METHODS: ReadonlyArray<{
+export const AUTH_METHODS: ReadonlyArray<{
   key: ProjectAuthMethodId
   label: string
   icon: LucideIcon
@@ -115,19 +119,53 @@ const AUTH_METHODS: ReadonlyArray<{
       label: 'Passkey policies',
     },
   },
+  {
+    key: ProjectAuthMethodId.Qr,
+    label: 'QR code',
+    icon: QrCode,
+  },
+  {
+    key: ProjectAuthMethodId.Ldap,
+    label: 'LDAP',
+    icon: Network,
+    policy: {
+      to: '/projects/$projectId/settings/identity-servers/ldap',
+      label: 'Identity servers',
+    },
+  },
 ]
+
+/** The auth methods to show: a server without QR code sign-in does not list it. */
+export function availableAuthMethods(
+  project: Models.Project | null | undefined,
+) {
+  return AUTH_METHODS.filter(
+    (method) =>
+      method.key !== ProjectAuthMethodId.Qr ||
+      project?.authMethods?.some(({ $id }) => $id === method.key),
+  )
+}
 
 export function AuthSettings({ projectId }: AuthSettingsProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const { data: projectData } = useQuery(projectQueryOptions(projectId))
   const security = useAuthSecuritySnapshot(projectId)
+  const { isCloud } = useConsoleProfile()
   const mockNumbers = security.authMockNumbers ?? []
   const { platforms } = usePlatforms(projectId)
   const { sitesDomain, functionsDomain } = useConsoleVariables(
     projectData?.region,
   )
+  const availableMethods = availableAuthMethods(projectData).filter(
+    // LDAP is an Appwrite Cloud feature.
+    (method) => isCloud || method.key !== ProjectAuthMethodId.Ldap,
+  )
   const passkeyReady = security.authPasskey.origins.length > 0
+  // Enabling LDAP needs a directory to sign in against.
+  const ldapConfigured = Boolean(
+    projectData?.ldapHosts?.length && projectData?.ldapBaseDn,
+  )
   const [passkeySetupOpen, setPasskeySetupOpen] = useState(false)
 
   const [optimisticAuthMethods, setOptimisticAuthMethods] = useState<
@@ -223,7 +261,7 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
             {t('Enable the authentication methods you wish to use.')}
           </p>
           <div className={RESOURCE_CARD_GRID_CLASSNAME}>
-            {AUTH_METHODS.map((method) => {
+            {availableMethods.map((method) => {
               const Icon = method.icon
               const isUpdating = updatingAuthMethods.has(method.key)
               const enabled = authMethods[method.key] ?? false
@@ -231,6 +269,10 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
               // asks for the domain first.
               const needsPasskeySetup =
                 method.key === ProjectAuthMethodId.Passkey && !passkeyReady
+              const needsLdapSetup =
+                method.key === ProjectAuthMethodId.Ldap &&
+                !enabled &&
+                !ldapConfigured
 
               return (
                 <div
@@ -276,16 +318,39 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
                       {isUpdating && (
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
                       )}
-                      <Switch
-                        id={method.key}
-                        checked={enabled}
-                        onCheckedChange={(checked) =>
-                          checked && needsPasskeySetup
-                            ? setPasskeySetupOpen(true)
-                            : handleAuthMethodToggle(method.key, checked)
-                        }
-                        disabled={isUpdating}
-                      />
+                      {needsLdapSetup ? (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex">
+                                <Switch
+                                  id={method.key}
+                                  checked={false}
+                                  disabled
+                                />
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-xs">
+                              <p className="text-xs">
+                                {t(
+                                  'Add at least one host and a base DN under Settings > Identity servers to enable LDAP sign-in.',
+                                )}
+                              </p>
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      ) : (
+                        <Switch
+                          id={method.key}
+                          checked={enabled}
+                          onCheckedChange={(checked) =>
+                            checked && needsPasskeySetup
+                              ? setPasskeySetupOpen(true)
+                              : handleAuthMethodToggle(method.key, checked)
+                          }
+                          disabled={isUpdating}
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -300,7 +365,7 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
         currentNumbers={mockNumbers}
       />
 
-      <ForceSignOutCard projectId={projectId} />
+      <SecurityActionsCard projectId={projectId} />
 
       <EnablePasskeys
         projectId={projectId}

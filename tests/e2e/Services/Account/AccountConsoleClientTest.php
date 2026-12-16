@@ -50,6 +50,20 @@ final class AccountConsoleClientTest extends Scope
         $this->assertStringContainsStringIgnoringCase('Appwrite logo', $lastEmail['html']);
     }
 
+    public function testQRTokensAreDisabled(): void
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], [
+            'url' => 'http://localhost/approve',
+        ]);
+
+        $this->assertEquals(501, $response['headers']['status-code']);
+        $this->assertEquals('user_auth_method_unsupported', $response['body']['type']);
+    }
+
     /**
      * Test that account deletion succeeds even with active team memberships.
      * When the user is the sole owner and only member of a team, the team
@@ -211,13 +225,15 @@ final class AccountConsoleClientTest extends Scope
         $this->assertStringContainsStringIgnoringCase('Appwrite logo', $lastEmail['html']);
 
         // Verify no alert sent in OTP login
+        $userId = Id::unique();
+        $otpEmail = 'otpuser2-' . $userId . '@appwrite.io';
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
-            'email' => 'otpuser2@appwrite.io'
+            'userId' => $userId,
+            'email' => $otpEmail
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -229,11 +245,9 @@ final class AccountConsoleClientTest extends Scope
         $this->assertEmpty($response['body']['phrase']);
         $this->assertStringContainsStringIgnoringCase('New login detected on '. $this->getProject()['name'], $lastEmail['text']);
 
-        $userId = $response['body']['userId'];
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
 
-        $lastEmail = $this->getLastEmailByAddress('otpuser2@appwrite.io');
-
-        $this->assertNotEmpty($lastEmail, 'Email not found for address: otpuser2@appwrite.io');
+        $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $otpEmail);
         $this->assertEquals('OTP for ' . $this->getProject()['name'] . ' Login', $lastEmail['subject']);
 
         // Find 6 concurrent digits in email text - OTP
@@ -247,7 +261,7 @@ final class AccountConsoleClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $code
         ]);
 
@@ -258,7 +272,7 @@ final class AccountConsoleClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
 
         $lastEmailId = $lastEmail['id'];
-        $lastEmail = $this->getLastEmailByAddress('otpuser2@appwrite.io');
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
         $this->assertEquals($lastEmailId, $lastEmail['id']);
     }
 }

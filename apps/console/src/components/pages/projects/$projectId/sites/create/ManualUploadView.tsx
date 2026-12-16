@@ -1,7 +1,7 @@
 /**
  * Manual Upload View Component
  *
- * Upload a tar.gz file containing site source code.
+ * Upload a .tar or .tar.gz file containing site source code.
  */
 
 import { useState, useRef, useEffect } from 'react'
@@ -36,7 +36,10 @@ import { DomainInput } from './DomainInput'
 import { BuildSettings } from './BuildSettings'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { AnalyticsToggle } from './AnalyticsToggle'
 import { validateVariables } from '@/lib/variables'
 import {
   DEPLOYMENT_ARCHIVE_ACCEPT,
@@ -45,6 +48,8 @@ import {
 
 export function ManualUploadView() {
   const t = useT()
+  const { features } = useConsoleProfile()
+  const [analytics, setAnalytics] = useState(true)
   const { projectId } = useParams({ strict: false })
   const { data: project } = useQuery(projectQueryOptions(projectId as string))
   const { computeSizeLimit } = useConsoleVariables(project?.region)
@@ -105,12 +110,11 @@ export function ManualUploadView() {
   useEffect(() => {
     if (framework) {
       const defaults = getFrameworkDefaults(framework)
-      if (!installCommand) setInstallCommand(defaults.installCommand)
-      if (!buildCommand) setBuildCommand(defaults.buildCommand)
-      if (!outputDirectory) setOutputDirectory(defaults.outputDirectory)
-      if (!fallbackFile) setFallbackFile(defaults.fallbackFile)
+      setInstallCommand((current) => current || defaults.installCommand)
+      setBuildCommand((current) => current || defaults.buildCommand)
+      setOutputDirectory((current) => current || defaults.outputDirectory)
+      setFallbackFile((current) => current || defaults.fallbackFile)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [framework, getFrameworkDefaults])
 
   // Generate domain when site name changes
@@ -118,7 +122,6 @@ export function ManualUploadView() {
     if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteName, generateDomain])
 
   const handleFileSelect = (files: FileList | null) => {
@@ -126,7 +129,7 @@ export function ManualUploadView() {
 
     const file = files[0]
     if (!isDeploymentArchive(file)) {
-      toast.error(t('Only .tar.gz files are supported'))
+      toast.error(t('Only .tar and .tar.gz files are supported'))
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
@@ -208,7 +211,8 @@ export function ManualUploadView() {
         outputDirectory: outputDirectory || undefined,
         adapter: defaults.adapter || undefined,
         fallbackFile:
-          defaults.adapter === 'static' ? fallbackFile || undefined : undefined,
+          defaults.adapter !== 'ssr' ? fallbackFile || undefined : undefined,
+        analytics: features.analytics && analytics,
       })
       createdSiteId = site.$id
 
@@ -236,17 +240,15 @@ export function ManualUploadView() {
         )
       }
 
-      // 4. Upload deployment using uploader
-      // Note: This is a placeholder - the actual uploader would need to be implemented
+      // 4. Upload the deployment
       const projectSdk = sdk.forProject(projectId)
-      const deployment = await (projectSdk.sites as unknown).createDeployment({
+      const deployment = await projectSdk.sites.createDeployment({
         siteId: site.$id,
         code: uploadFile,
         activate: true,
         installCommand,
         buildCommand,
         outputDirectory,
-        startCommand,
       })
 
       // Update form data
@@ -267,7 +269,7 @@ export function ManualUploadView() {
         search: { siteId: site.$id, deploymentId: deployment.$id },
       })
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to create site'))
+      toast.error(getErrorMessage(error, t('Failed to create site')))
       // The site exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the site instead.
       if (createdSiteId) {
@@ -372,7 +374,9 @@ export function ManualUploadView() {
             {t('Upload file')}
           </h3>
           <p className="text-[12px] text-muted-foreground mt-1">
-            {t('Upload a .tar.gz file containing your site source code')}
+            {t(
+              'Upload a .tar or .tar.gz file containing your site source code',
+            )}
           </p>
         </div>
         <div className="border-t border-border" />
@@ -407,10 +411,10 @@ export function ManualUploadView() {
                 <span className="text-[12px] text-muted-foreground mt-1">
                   {maxFileSizeBytes ? (
                     <>
-                      {t('Only .tar.gz files up to')} {maxMb}MB
+                      {t('Only .tar and .tar.gz files up to')} {maxMb}MB
                     </>
                   ) : (
-                    t('Only .tar.gz files are supported')
+                    t('Only .tar and .tar.gz files are supported')
                   )}
                 </span>
               </span>
@@ -478,6 +482,13 @@ export function ManualUploadView() {
               placeholder={t('Auto-generated')}
             />
           </div>
+
+          {features.analytics && (
+            <AnalyticsToggle
+              checked={analytics}
+              onCheckedChange={setAnalytics}
+            />
+          )}
 
           {/* Framework selector */}
           <div className="space-y-2">

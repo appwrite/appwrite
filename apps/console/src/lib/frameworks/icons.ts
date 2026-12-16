@@ -94,7 +94,7 @@ export const FRAMEWORK_ICON_MAP: Record<string, string> = {
   swift: 'swift.svg',
   kotlin: 'kotlin.svg',
   node: 'node.svg',
-  express: 'node.svg',
+  express: 'express.svg',
   koa: 'koa.svg',
   koajs: 'koa.svg',
   'koa-js': 'koa.svg',

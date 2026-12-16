@@ -6,6 +6,7 @@ use Appwrite\Locale\GeoRecord;
 use Swoole\Table;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Geo\Database;
 use Utopia\Locale\Locale;
 
 class Geo
@@ -13,6 +14,10 @@ class Geo
     public const CACHE_SIZE = 10_000;
     public const CACHE_VALUE_SIZE = 1024;
 
+    /**
+     * Without a client, IPs are looked up in the country database embedded in the utopia
+     * extension, which needs no cache. With one, they are asked of its geo service.
+     */
     public function __construct(
         private ?Client $client,
         private Locale $locale,
@@ -27,10 +32,15 @@ class Geo
             $ip = '0.0.0.0';
         }
 
+        if ($this->client === null) {
+            return (new GeoRecord($this->build($ip, Database::lookup($ip) ?? [])))
+                ->setLocale($this->locale);
+        }
+
         $attributes = $this->cached($ip);
 
         if ($attributes === null) {
-            $record = $this->client?->lookup($ip);
+            $record = $this->client->lookup($ip);
             if ($record !== null) {
                 $attributes = $this->build($ip, $record);
                 $this->store($ip, $attributes);

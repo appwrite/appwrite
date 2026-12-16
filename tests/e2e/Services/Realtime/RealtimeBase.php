@@ -220,9 +220,31 @@ trait RealtimeBase
             "Missing or unknown project ID",
             $payload["data"]["message"]
         );
-        \usleep(250000); // 250ms
-        $this->expectException(ConnectionException::class); // Check if server disconnected client
-        $client->close();
+        // The server closes the socket after the error frame, with a close frame since 1008 can carry one.
+        $this->receiveUntilClosed($client);
+    }
+
+    public function testConnectionFailureInvalidChannels(): void
+    {
+        $projectId = $this->getProject()['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $cases = [
+            'channels is not a valid array.' => ['project' => $projectId, 'channels' => 'documents'],
+            'channels must contain only strings.' => ['project' => $projectId, 'channels' => [['documents']]],
+        ];
+
+        foreach ($cases as $message => $query) {
+            $client = $this->getWebsocketWithCustomQuery($query);
+            $payload = \json_decode($client->receive(), true);
+
+            $this->assertSame('error', $payload['type']);
+            $this->assertSame(1008, $payload['data']['code']);
+            $this->assertSame($message, $payload['data']['message']);
+            $this->receiveUntilClosed($client);
+        }
     }
 
     public function testConnectionFailureWrongRegion(): void

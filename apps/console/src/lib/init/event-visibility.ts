@@ -9,6 +9,7 @@ import {
   isInitScheduleLiveNow,
   isInitScheduleStartingSoon,
 } from './schedule-time'
+import { getLaunchWeekLastDay } from './types'
 import type {
   InitDisplayEvent,
   LaunchEvent,
@@ -78,11 +79,24 @@ function toLockedDay(day: LaunchEventDay): LaunchEventDayLocked {
     day: day.day,
     dateLabel: day.dateLabel,
     weekdayLabel: day.weekdayLabel,
+    label: day.label,
+    surprise: day.surprise,
     isLocked: true,
   }
 }
 
-function getInitMaxDay(event: LaunchEvent): number {
+/**
+ * A surprise day is left out entirely until the day before it; then it shows
+ * locked, and on its own day it unlocks. Recap mode shows every day.
+ */
+export function isInitDayHidden(
+  day: { day: number; surprise?: boolean },
+  currentDay: number,
+): boolean {
+  return day.surprise === true && currentDay < day.day - 1
+}
+
+function getInitMaxDay(event: Pick<InitDisplayEvent, 'days'>): number {
   return event.days.reduce((max, day) => Math.max(max, day.day), 0)
 }
 
@@ -92,7 +106,7 @@ function getInitMaxDay(event: LaunchEvent): number {
  * Unlock state is always controlled (debug default / code default), never calendar.
  */
 export function resolveInitCurrentDay(
-  event: LaunchEvent,
+  event: Pick<InitDisplayEvent, 'days'>,
   currentDay: number = getInitMockCurrentDayDefault(),
 ): number {
   const maxDay = event.days.reduce((max, day) => Math.max(max, day.day), 0) || 1
@@ -101,7 +115,7 @@ export function resolveInitCurrentDay(
 
 /** True when the launch week has ended and the page should show recap mode. */
 export function resolveInitRecapMode(
-  event: LaunchEvent,
+  event: Pick<InitDisplayEvent, 'days'>,
   currentDay: number = getInitMockCurrentDayDefault(),
 ): boolean {
   const maxDay = getInitMaxDay(event)
@@ -167,24 +181,32 @@ export function applyInitEventVisibility(
     return buildRecapDisplayEvent(event, currentDay)
   }
 
-  const days: LaunchEventDayView[] = event.days.map((day) => {
-    if (currentDay <= 0 || day.day > currentDay) {
-      return toLockedDay(day)
-    }
+  const days: LaunchEventDayView[] = event.days
+    .filter((day) => !isInitDayHidden(day, currentDay))
+    .map((day) => {
+      if (currentDay <= 0 || day.day > currentDay) {
+        return toLockedDay(day)
+      }
 
-    return {
-      ...day,
-      isLive: day.day === currentDay,
-    }
-  })
+      return {
+        ...day,
+        isLive: day.day === currentDay,
+      }
+    })
 
+  // Sessions after the launch week (the AMA, the community recap) reveal no
+  // launch, so they keep their real titles all week. A livestream on a
+  // surprise day is its launch event, so it stays masked until that day.
+  const lastLaunchDay = getLaunchWeekLastDay(event.days)
   const schedule = event.schedule.map((item) => {
     const isLive = isInitScheduleItemLiveNow(item, currentDay, nowMs)
     return {
       ...item,
-      title: isInitDailyPrizeRevealed(currentDay, item.day)
-        ? item.title
-        : getInitMaskedSessionTitle(item.platform, item.day),
+      title:
+        (item.day > lastLaunchDay && !item.isLive) ||
+        isInitDailyPrizeRevealed(currentDay, item.day)
+          ? item.title
+          : getInitMaskedSessionTitle(item.platform, item.day),
       isLive,
       isStartingSoon:
         !isLive && isInitScheduleItemStartingSoon(item, currentDay, nowMs),

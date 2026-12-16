@@ -58,7 +58,7 @@ export async function fetchCommunityGitHubIssues(): Promise<CommunityGitHubIssue
     )
     const issues = await response.json()
 
-    if (!Array.isArray(issues) || issues?.message?.includes('API rate limit exceeded')) {
+    if (!Array.isArray(issues)) {
       return MOCK_ISSUES
     }
 

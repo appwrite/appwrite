@@ -85,6 +85,12 @@ trait NotificationsBase
         $this->assertNotNull($found, 'Seeded alert not present in /notifications response.');
         $this->assertSame('console', $found['channel']);
         $this->assertStringContainsStringIgnoringCase('webhook', $found['title']);
+        // Only a monitor alert's notification names its subject and organization.
+        $this->assertSame('info', $found['type']);
+        $this->assertSame('', $found['teamId']);
+        $this->assertSame('', $found['subjectType']);
+        $this->assertSame('', $found['subjectId']);
+        $this->assertSame('', $found['status']);
 
         // Cache the seeded alert id for downstream tests in the same process.
         self::$seededAlertId = $alertId;
@@ -140,6 +146,7 @@ trait NotificationsBase
     {
         $alertId = self::$seededAlertId ?? $this->seedWebhookFailureAlert();
         $this->assertNotEmpty($alertId);
+        $before = $this->findConsoleAlert($alertId);
 
         $patch = $this->client->call(
             Client::METHOD_PATCH,
@@ -151,6 +158,8 @@ trait NotificationsBase
         $this->assertSame(200, $patch['headers']['status-code']);
         $this->assertSame($alertId, $patch['body']['$id']);
         $this->assertTrue($patch['body']['read']);
+        // Reading keeps the notification's place in an inbox ordered by $updatedAt.
+        $this->assertSame($before['$updatedAt'], $patch['body']['$updatedAt']);
 
         $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
