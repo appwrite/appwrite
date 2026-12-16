@@ -618,6 +618,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $this->fail('Undetected corruption');
     }
 
+    /** @phpstan-impure */
     private function raw(string $table): array
     {
         $db = $this->writer();
