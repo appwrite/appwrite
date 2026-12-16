@@ -216,3 +216,109 @@ async fn malformed_batches_are_permanent_for_every_recipient() {
     }
     assert_eq!(requests.await.unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn incomplete_resend_success_only_confirms_listed_recipients() {
+    use DeliveryStatus::{Failed, Success, Unconfirmed};
+    let cases = [
+        (r#"{}"#, [Unconfirmed, Unconfirmed, Unconfirmed]),
+        (r#"{"data":[{"id":"one"}]}"#, [Success, Unconfirmed, Unconfirmed]),
+        (r#"{"data":[{"id":"one"}, {}, {"id":"three"}]}"#, [Success, Unconfirmed, Success]),
+        (r#"{"data":[{"id":"two"}],"errors":[{"index":0}]}"#, [Failed, Success, Unconfirmed]),
+        (r#"{"errors":[{"index":1}]}"#, [Unconfirmed, Failed, Unconfirmed]),
+        (r#"{"data":[{"id":"one"},{"id":"three"}],"errors":[{"index":1}]}"#, [Success, Failed, Success]),
+    ];
+    let (url, requests) = server(cases.iter().map(|(body, _)| (200, *body)).collect()).await;
+    let transport = ResendTransport::new(ResendConfig::new("test").with_base_url(url));
+    let mut message = pair();
+    message.to.push(Recipient::new("c@example.org"));
+    for (_, expected) in &cases {
+        let reply = transport.send(&message).await.unwrap();
+        assert_eq!(reply.results.len(), 3);
+        assert_eq!(reply.delivered, expected.iter().filter(|s| **s == Success).count());
+        for (i, result) in reply.results.iter().enumerate() {
+            assert_eq!(result.recipient, message.to[i].email);
+            assert_eq!(result.status, expected[i]);
+            assert_eq!(result.code, None);
+        }
+    }
+    assert_eq!(requests.await.unwrap().len(), cases.len());
+}
+
+#[tokio::test]
+async fn refused_batch_is_retryable_but_a_lost_reply_is_not() {
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", socket.local_addr().unwrap());
+    drop(socket);
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(&url));
+    for result in [resend.send(&pair()).await, grid.send(&pair()).await] {
+        assert!(matches!(result, Err(TransportError::Delivery(e)) if !e.permanent && e.code == 0));
+    }
+
+    let (url, requests) = server(vec![(0, ""), (0, "")]).await;
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(url));
+    for result in [resend.send(&pair()).await, grid.send(&pair()).await] {
+        assert!(matches!(result, Err(TransportError::Unconfirmed(_))));
+    }
+    assert_eq!(requests.await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn tls_handshake_refused_before_batch_is_retryable() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    let transport = ResendTransport::new(ResendConfig::new("test").with_base_url(url));
+    let reject = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut header = [0; 5];
+        stream.read_exact(&mut header).await.unwrap();
+        assert_eq!(header[0], 0x16);
+        let mut hello = vec![0; u16::from_be_bytes([header[3], header[4]]) as usize];
+        stream.read_exact(&mut hello).await.unwrap();
+        // Fatal handshake_failure in response to ClientHello.
+        stream.write_all(&[0x15, 3, 3, 0, 2, 2, 40]).await.unwrap();
+    };
+    let message = pair();
+    let (_, result) = tokio::join!(reject, transport.send(&message));
+    assert!(matches!(result, Err(TransportError::Delivery(e)) if !e.permanent && e.code == 0));
+}
+
+#[tokio::test]
+async fn only_503_among_batch_server_errors_is_a_retryable_refusal() {
+    for code in [429, 500, 502, 503, 504, 599] {
+        let (url, requests) = server(vec![(code, "{}"); 4]).await;
+        let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+        let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(url));
+        for result in [resend.send(&pair()).await, grid.send(&pair()).await] {
+            let result = result.unwrap();
+            assert_eq!(result.delivered, 0);
+            assert_eq!(result.results.len(), 2);
+            let expected = if matches!(code, 429 | 503) { DeliveryStatus::Failed } else { DeliveryStatus::Unconfirmed };
+            for entry in result.results {
+                assert_eq!(entry.status, expected);
+                assert_eq!(entry.code, Some(code));
+                assert!(!entry.permanent);
+            }
+        }
+        for result in [resend.send(&mail()).await, grid.send(&mail()).await] {
+            assert!(matches!(result, Err(TransportError::Delivery(e)) if !e.permanent && e.code == code));
+        }
+        assert_eq!(requests.await.unwrap().len(), 4);
+    }
+}
+
+#[tokio::test]
+async fn gateway_timeout_only_affects_the_current_attachment_copy() {
+    let (url, requests) = server(vec![(200, "{}"), (504, "{}"), (200, "{}")]).await;
+    let mut message = pair().with_attachments(vec![Attachment::new("note.txt", "text/plain", "hi")]);
+    message.to.push(Recipient::new("c@example.org"));
+    let result = ResendTransport::new(ResendConfig::new("test").with_base_url(url)).send(&message).await.unwrap();
+    assert_eq!(result.delivered, 2);
+    assert_eq!(result.results[0].status, DeliveryStatus::Success);
+    assert_eq!(result.results[1].status, DeliveryStatus::Unconfirmed);
+    assert_eq!(result.results[1].code, Some(504));
+    assert_eq!(result.results[2].status, DeliveryStatus::Success);
+    assert_eq!(requests.await.unwrap().len(), 3);
+}

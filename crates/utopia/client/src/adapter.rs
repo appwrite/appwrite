@@ -11,10 +11,10 @@ use bytes::Bytes;
 use http::response::Parts as ResponseParts;
 use http::{Request, Response};
 
-use crate::Error;
 use crate::destinations::{Anywhere, Destinations};
 use crate::redirect;
 use crate::tls::{ClientCertificate, Tls, TlsSettings};
+use crate::{Error, SendError};
 
 /// Default TCP + DNS connect timeout (5 seconds).
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -115,6 +115,17 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     /// timeout for this request only.
     fn send(&self, request: Request<Bytes>, timeout: Option<Duration>)
     -> BoxFuture<'_, Result<Response<Bytes>, Error>>;
+
+    /// Like [Adapter::send], but mark a failure as [SendError::NotSent] only
+    /// when the adapter knows no request bytes were sent on any attempt.
+    /// Adapters without that guarantee conservatively report an unknown outcome.
+    fn send_tracked(
+        &self,
+        request: Request<Bytes>,
+        timeout: Option<Duration>,
+    ) -> BoxFuture<'_, Result<Response<Bytes>, SendError>> {
+        Box::pin(async move { self.send(request, timeout).await.map_err(SendError::Unconfirmed) })
+    }
 
     /// Sends `request`, optionally invoking `on_response` once the final
     /// response headers arrive, and forwarding each body chunk to `sink`.

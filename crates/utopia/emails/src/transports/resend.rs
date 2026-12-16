@@ -202,7 +202,7 @@ impl ResendTransport {
         } else {
             &self.config.user_agent
         };
-        request.header("user-agent", agent).body(body).send().await.map_err(|e| super::request_error(e, multi))
+        super::send_request(request.header("user-agent", agent).body(body), multi).await
     }
 
     async fn multiple(&self, mail: &Mail, mut payload: Map<String, Value>) -> Result<SendOutcome, TransportError> {
@@ -215,20 +215,14 @@ impl ResendTransport {
                 let result = match self.post("emails", &payload, true).await {
                     Ok(reply) => {
                         let error = (!reply.status().is_success()).then_some("Resend rejected message");
-                        super::http_outcome(to, error, Some(reply.status().as_u16()))
+                        super::batch_http_outcome(to, error, Some(reply.status().as_u16()))
                     }
-                    Err(TransportError::Unconfirmed(_)) => crate::RecipientOutcome {
-                        recipient: to.email.clone(),
-                        status: crate::DeliveryStatus::Unconfirmed,
-                        error: Some("Resend delivery unconfirmed".into()),
-                        code: None,
-                        permanent: false,
-                    },
+                    Err(TransportError::Unconfirmed(_)) => unconfirmed(to),
                     Err(TransportError::Delivery(_)) => {
-                        super::http_outcome(to, Some("Resend request was not sent"), None)
+                        super::batch_http_outcome(to, Some("Resend request was not sent"), None)
                     }
                     Err(TransportError::Rejected(_)) => {
-                        let mut result = super::http_outcome(to, Some("Invalid Resend message"), None);
+                        let mut result = super::batch_http_outcome(to, Some("Invalid Resend message"), None);
                         result.permanent = true;
                         result
                     }
@@ -254,29 +248,57 @@ impl ResendTransport {
         if reply.status().as_u16() == 422 {
             return Err(TransportError::Rejected("Resend rejected batch".into()));
         }
-        let mut errors = vec![None; mail.to.len()];
-        if reply.status().is_success() {
-            let unknown = || TransportError::Unconfirmed("Invalid Resend batch reply".into());
-            let body: Value = serde_json::from_slice(reply.body()).map_err(|_| unknown())?;
-            if !body.is_object() {
-                return Err(unknown());
-            }
-            if let Some(items) = body.get("errors") {
-                for item in items.as_array().ok_or_else(unknown)? {
-                    let index = item["index"].as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(unknown)?;
-                    *errors.get_mut(index).ok_or_else(unknown)? = Some("Resend rejected message");
-                }
-            }
-        } else {
-            errors.fill(Some("Resend rejected batch"));
+        let code = reply.status().as_u16();
+        if !reply.status().is_success() {
+            return Ok(super::report(
+                mail.to
+                    .iter()
+                    .map(|to| super::batch_http_outcome(to, Some("Resend rejected batch"), Some(code)))
+                    .collect(),
+            ));
         }
-        Ok(super::report(
-            mail.to
-                .iter()
-                .zip(errors)
-                .map(|(to, error)| super::http_outcome(to, error, Some(reply.status().as_u16())))
-                .collect(),
-        ))
+
+        // Errors use original indices. The data array contains only successes,
+        // in input order. A missing ID cannot establish delivery.
+        let unknown = || TransportError::Unconfirmed("Invalid Resend batch reply".into());
+        let body: Value = serde_json::from_slice(reply.body()).map_err(|_| unknown())?;
+        let body = body.as_object().ok_or_else(unknown)?;
+        let mut rejected = vec![false; mail.to.len()];
+        if let Some(items) = body.get("errors") {
+            for item in items.as_array().ok_or_else(unknown)? {
+                let index = item["index"].as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(unknown)?;
+                let failed = rejected.get_mut(index).ok_or_else(unknown)?;
+                if *failed {
+                    return Err(unknown());
+                }
+                *failed = true;
+            }
+        }
+        let mut data = body.get("data").and_then(Value::as_array).into_iter().flatten();
+        let mut results = Vec::with_capacity(mail.to.len());
+        for (to, failed) in mail.to.iter().zip(rejected) {
+            if failed {
+                results.push(super::batch_http_outcome(to, Some("Resend rejected message"), None));
+            } else if data.next().and_then(|item| item["id"].as_str()).is_some_and(|id| !id.trim().is_empty()) {
+                results.push(super::batch_http_outcome(to, None, None));
+            } else {
+                results.push(unconfirmed(to));
+            }
+        }
+        if data.next().is_some() {
+            return Err(unknown());
+        }
+        Ok(super::report(results))
+    }
+}
+
+fn unconfirmed(to: &crate::Recipient) -> crate::RecipientOutcome {
+    crate::RecipientOutcome {
+        recipient: to.email.clone(),
+        status: crate::DeliveryStatus::Unconfirmed,
+        error: Some("Resend delivery unconfirmed".into()),
+        code: None,
+        permanent: false,
     }
 }
 

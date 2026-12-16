@@ -18,7 +18,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use utopia_async::hyper::Io;
-use utopia_client::{Backoff, Client, Error, HyperAdapter, IpRange, PublicInternet, Retry, Tls};
+use utopia_client::{Backoff, Client, Error, HyperAdapter, IpRange, PublicInternet, Retry, SendError, Tls};
 
 const CA_CERT: &[u8] = b"\
 -----BEGIN CERTIFICATE-----
@@ -412,6 +412,8 @@ async fn destinations_block_direct_and_redirected_private_ips() {
     let public_client = Client::new().with_destinations(Arc::new(PublicInternet::new()));
     let err = public_client.get(format!("http://{blocked_addr}/")).send().await.unwrap_err();
     assert!(matches!(err, Error::Destination(_)), "got {err:?}");
+    let err = public_client.get(format!("http://{blocked_addr}/")).send_tracked().await.unwrap_err();
+    assert!(matches!(err, SendError::NotSent(Error::Destination(_))));
     assert_eq!(blocked_accepts.load(Ordering::Relaxed), 0);
 
     // Redirect hop to a disallowed IP must also be blocked before dialing.
@@ -427,6 +429,8 @@ async fn destinations_block_direct_and_redirected_private_ips() {
 
     let allow_only_first = PublicInternet::with_allowed([IpRange::parse("127.0.0.1").unwrap()]);
     let client = Client::new().with_destinations(Arc::new(allow_only_first)).with_follow_redirects(true);
+    let tracked = client.post(format!("http://{origin_addr}/")).send_tracked().await.unwrap_err();
+    assert!(matches!(tracked, SendError::Unconfirmed(Error::Destination(_))));
     let err = client.get(format!("http://{origin_addr}/")).send().await.unwrap_err();
     assert!(matches!(err, Error::Destination(ref msg) if msg.contains("127.0.0.2")), "got {err:?}");
 }
@@ -507,6 +511,9 @@ async fn tls_custom_ca_rejection_insecure_override_mtls_and_min_version() {
     // Untrusted self-signed CA fails with Error::Tls.
     let err = Client::new().get(format!("https://{tls_addr}/hello")).send().await.unwrap_err();
     assert!(matches!(err, Error::Tls(_)), "expected TLS error, got {err:?}");
+
+    let err = Client::new().post(format!("https://{tls_addr}/hello")).send_tracked().await.unwrap_err();
+    assert!(matches!(err, SendError::NotSent(Error::Tls(_))), "got {err:?}");
 
     // Trusting the custom CA succeeds (with IP SAN verification).
     let trusted = Client::new().with_custom_ca_pem(CA_CERT);
