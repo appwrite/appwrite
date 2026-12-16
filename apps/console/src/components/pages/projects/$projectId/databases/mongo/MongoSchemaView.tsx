@@ -194,7 +194,7 @@ function FieldRow({
               <ChevronRight
                 className={cn(
                   'h-3.5 w-3.5 transition-transform',
-                  open && 'rotate-90',
+                  open && 'rotate-90 rtl:-rotate-90',
                 )}
               />
             </button>
@@ -209,7 +209,10 @@ function FieldRow({
               <bdi dir="ltr">{field.name}</bdi>
             </p>
             <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-              {percent(field.probability)} {t('of documents')}
+              {t('{percent} of documents').replace(
+                '{percent}',
+                percent(field.probability),
+              )}
             </p>
           </div>
         </div>
@@ -379,7 +382,8 @@ export function MongoSchemaView({
             <Download className="h-3.5 w-3.5" />
             {t('Export')}
           </Button>
-          {info?.type !== 'view' ? (
+          {/* MongoDB rejects validators on views and time series collections. */}
+          {info && info.type === 'collection' ? (
             <Button
               variant="outline"
               size="sm"

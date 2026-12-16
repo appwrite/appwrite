@@ -92,6 +92,7 @@ function DetailText({
 }) {
   return (
     <p
+      dir={mono ? 'ltr' : undefined}
       className={cn(
         'break-words',
         mono ? 'font-mono text-[12px]' : 'text-[13px]',
@@ -302,7 +303,7 @@ export function MongoConnectionDrawer({
                         )}
                       />
                     </DetailField>
-                    <DetailField label={t('Plan')}>
+                    <DetailField label={t('Query plan')}>
                       <DetailText value={operation.planSummary} mono />
                     </DetailField>
                     <DetailField label={t('Yields')}>

@@ -11,13 +11,13 @@ use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use http::response::Parts as ResponseParts;
 use http::{HeaderMap, Method, Request, Response, Uri};
 
-use crate::Error;
 use crate::adapter::{Adapter, BoxError, BoxFuture, ResponseHook, TransportConfig};
 use crate::destinations::Destinations;
 use crate::hyper::HyperAdapter;
 use crate::redirect;
 use crate::request::RequestBuilder;
 use crate::tls::Tls;
+use crate::{Error, SendError};
 
 /// An immutable, cheaply cloneable async HTTP client.
 ///
@@ -298,6 +298,21 @@ impl Client {
     /// PHP: `Client::sendRequest()`.
     pub async fn send(&self, request: Request<Bytes>) -> Result<Response<Bytes>, Error> {
         self.send_with_timeout(request, None).await
+    }
+
+    /// Send a built request once, retaining proof of failure before dispatch.
+    /// Use this for signed requests when only [SendError::NotSent] permits a retry.
+    pub async fn send_tracked(&self, request: Request<Bytes>) -> Result<Response<Bytes>, SendError> {
+        self.send_tracked_with_timeout(request, None).await
+    }
+
+    pub(crate) async fn send_tracked_with_timeout(
+        &self,
+        request: Request<Bytes>,
+        timeout: Option<Duration>,
+    ) -> Result<Response<Bytes>, SendError> {
+        let prepared = self.prepare(request).map_err(SendError::NotSent)?;
+        self.adapter.send_tracked(prepared, timeout).await
     }
 
     pub(crate) async fn send_with_timeout(

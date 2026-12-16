@@ -464,3 +464,30 @@ async fn a_handler_that_panics_is_a_500() {
     let _ = stop.send(());
     server.await.unwrap().unwrap();
 }
+
+/// The same Swoole requests as SwooleRequestTest::testSizeCountsRequestHeaders.
+#[test]
+fn request_size_matches_php() {
+    let common = [("Host", "localhost"), ("Content-Type", "application/json"), ("Content-Length", "2")];
+    let cases = [
+        ("guest", &[][..], 66),
+        ("session", &[("Cookie", "a_session_p=abc%2Fdef; theme=dark")], 108),
+        ("key", &[("X-Appwrite-Key", "fixture")], 90),
+        ("repeated cookies", &[("Cookie", "a=b"), ("cookie", "c=d")], 83),
+        ("empty cookie", &[("Cookie", "")], 75),
+        (
+            "other headers",
+            &[("X-Test", "first"), ("X-Test", "second"), ("User-Agent", "agent"), ("User-Agent", "test")],
+            105,
+        ),
+    ];
+    for (name, extra, php) in cases {
+        let request = Request::new(
+            "POST",
+            "/",
+            common.into_iter().chain(extra.iter().copied()),
+            bytes::Bytes::from_static(b"{}"),
+        );
+        assert_eq!(request.size(), php, "{name}");
+    }
+}

@@ -65,7 +65,7 @@ fn user_jwt(context: &Context, user: &User, lifetime: i64) -> String {
             ("userId".into(), json!(user.id)),
             ("sessionId".into(), json!(session.id)),
         ]);
-        auth::jwt::encode(&context.state.config.openssl_key, claims, lifetime)
+        auth::jwt::encode(&context.state.config.signing_key, claims, lifetime)
     } else {
         context.request.header_or_empty("x-appwrite-jwt").to_owned()
     }
@@ -104,7 +104,7 @@ pub(super) async fn build(context: &Context, function: &Document, active: &Docum
         ("projectSequence".into(), json!(context.project.sequence)),
         ("scopes".into(), json!(appwrite_runtimes::function_scopes(&function.strings("scopes")))),
     ]);
-    let key = auth::jwt::encode(&context.state.config.openssl_key, claims, lifetime);
+    let key = auth::jwt::encode(&context.state.config.signing_key, claims, lifetime);
     let id = unique_id();
     let (country, continent) = geo(context).await;
     for (name, value) in [

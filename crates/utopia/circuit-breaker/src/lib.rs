@@ -59,7 +59,9 @@
 //! echo $breaker->getState()->value, "\n"; // open
 //! ```
 //!
-//! PHP: ports `utopia-php/circuit-breaker`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/circuit-breaker`.
 //!
 //! | PHP | Rust |
 //! |---|---|

@@ -2,9 +2,11 @@
 
 The site of the Utopia libraries in Rust, and of Appwrite's move onto them: a TanStack Start app designed as a printed engineering catalogue (warm paper and ink, the wordmark's red dot as the one accent, Archivo titles, Geist text, Geist Mono code and labels, square corners and hairline rules; tokens in `src/styles.css`).
 
-It has two jobs. The home page tells how far Appwrite has moved to Rust: how many Utopia libraries have a crate, how many PHP classes Appwrite runs from Rust, and Appwrite drawn as a circuit board of the crates its parts are built from (`src/components/Factory.tsx`). Each library carries a status: **Rust** (the extension serves it and no PHP is left), **Partly Rust**, **Rust, switchable** (served when switched on, PHP kept to fall back to) or **PHP**. The rest of the site is the home of the crates: each has a page with its getting started guide, overview, modules and items, and the PHP classes Appwrite runs from it.
+The site is about the crates, for Rust developers: the home page (the latest release, the crates, their API, examples and source in figures, and Appwrite drawn as a circuit board of the crates its parts are built from, `src/components/Factory.tsx`), the catalog by category, and a page per crate with its getting started guide, overview, modules and items. Libraries still only in PHP are not listed there.
 
-The **Map** (`/map`) draws every library and Appwrite as a chord, grouped by category, with a ribbon for each dependency through Rust, PHP or both. The **Changelog** (`/changelog`) is one Markdown file per entry in `content/changelog/` (frontmatter: `title`, `date`, optional `tag`, comma-separated `packages`). **Contributing** (`/contributing`) is `content/contributing.md`, one section per `## ` heading.
+Everything about PHP is on one page, **Rust vs PHP** (`/vs-php`): how far each Utopia library has moved from PHP to Rust, the benchmarks against PHP, one API in both languages, and how a library moves (`content/vs-php.md`). Each library's status is **Rust** (the extension serves it and no PHP is left), **Partly Rust**, **Rust, switchable** (served when switched on, PHP kept to fall back to) or **PHP**. `/vs-php/<lib>` holds a library's classes on each side, its benchmarks and its examples beside their PHP twins. `/benchmarks` and `/<lib>/benchmarks` redirect there.
+
+The **Map** (`/map`) draws every crate and Appwrite as a chord, grouped by category, with a ribbon for each Cargo dependency and for each crate Appwrite imports. The **Changelog** (`/changelog`) is one Markdown file per entry in `content/changelog/` (frontmatter: `title`, `date`, optional `tag`, comma-separated `packages`). **Contributing** (`/contributing`) is `content/contributing.md`, one section per `## ` heading.
 
 ## Share cards
 
@@ -30,15 +32,20 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 | Content | Source |
 |---|---|
 | Libraries | the crates in `crates/utopia/*` (their `Cargo.toml`), `packages/*`, and the `utopia-php/*` packages in `composer.lock`; the ones in `unlisted` in `content/categories.json` are left off |
-| Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, else `content/categories.json`, which also holds the category titles |
+| Debug only | `debug` in `content/categories.json`: libraries listed only while the hidden debug menu is open (type `pink` anywhere but a text field; again to close). Their pages exist, their names and cards show in purple, and the site-wide figures never count them |
+| Category | a crate's `[package.metadata.utopia]` `category` in its `Cargo.toml`, one of the categories `content/categories.json` defines (the build fails otherwise); for a library still only in PHP, the `libraries` map in that file |
 | Status | the library's `Library` in `crates/extension/src` (stable, or `switchable: true`), and whether its PHP package still declares classes |
 | PHP classes served from Rust | `crates/extension/tests/libraries.expected`, matched to packages by their PSR-4 namespaces |
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |
-| Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`) |
+| Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`); the crate docs' closing `# PHP` section goes to the library's vs PHP page instead |
 | Getting started | `guide.md` next to the crate's `Cargo.toml` |
 | Benchmarks | `tests/compat/<lib>/bench.json` from `bin/compat bench`, else the snapshot in `content/benchmarks/<lib>.json` |
 | Dependencies and the map | the crates' manifests and `Cargo.lock`, the packages' `composer.json`, and the Appwrite server's imports in `app/` and `src/Appwrite` |
 | The home page's board | each part of Appwrite (API modules, workers, schedulers, realtime, MQTT) with the libraries its files import |
+
+## Writing the crate docs
+
+The crate's `//!` docs describe it for a Rust developer: what it does and how to use it, with no PHP in the prose. Everything about the PHP library it replaces (the package, the `| PHP | Rust |` table of classes and methods, where behaviour differs) goes in one closing section headed `# PHP`, which the site moves to the library's vs PHP page. Rust examples keep their PHP twin right after them, as below; the crate's pages show the Rust alone.
 
 ## Writing examples
 
@@ -63,7 +70,7 @@ Put an example in a doc comment as a Rust code block, and its PHP twin right aft
 pub fn host(&self) -> &str
 ````
 
-The Rust block is a doctest: `cargo test` compiles and runs it. The page shows it as written and copies the complete program (rustdoc's rules: `# ` lines hidden, wrapped in `fn main`). The PHP block is shown beside it, as the call Appwrite makes; the extension answers it from the same crate.
+The Rust block is a doctest: `cargo test` compiles and runs it. The page shows it as written and copies the complete program (rustdoc's rules: `# ` lines hidden, wrapped in `fn main`). The PHP block is shown beside it on the library's vs PHP page, as the call Appwrite makes; the extension answers it from the same crate. The crate's own pages show the Rust alone.
 
 ## Writing a getting started guide
 

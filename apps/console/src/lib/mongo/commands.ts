@@ -13,6 +13,7 @@
  */
 import {
   bsonType,
+  double,
   isEJsonObject,
   numberValue,
   type EJson,
@@ -314,6 +315,10 @@ export function aggregateCommand(
     maxTimeMS?: number
     allowDiskUse?: boolean
     collation?: EJsonObject
+    hint?: EJsonObject | string
+    let?: EJsonObject
+    comment?: EJson
+    bypassDocumentValidation?: boolean
     $db?: string
   } = {},
 ): MongoCommand {
@@ -327,6 +332,15 @@ export function aggregateCommand(
   if (options.collation && Object.keys(options.collation).length) {
     command.collation = options.collation
   }
+  if (
+    options.hint &&
+    (typeof options.hint === 'string' || Object.keys(options.hint).length)
+  ) {
+    command.hint = options.hint
+  }
+  if (options.let && Object.keys(options.let).length) command.let = options.let
+  if (options.comment !== undefined) command.comment = options.comment
+  if (options.bypassDocumentValidation) command.bypassDocumentValidation = true
   if (options.$db) command.$db = options.$db
   return command
 }
@@ -368,17 +382,21 @@ export const MONGO_STAGE_OPERATORS = [
   '$fill',
   '$setWindowFields',
   '$redact',
-  '$documents',
+  // `$documents` is left out: it runs only in a database aggregation
+  // (`aggregate: 1`), and these stages build a collection's pipeline.
   '$out',
   '$merge',
 ] as const
 
-/** Starting text for a new stage, the way Compass seeds its stage editors. */
+/**
+ * Starting text for a new stage, the way Compass seeds its stage editors.
+ * Each one is valid shell syntax, so a new stage can run as it is.
+ */
 export const MONGO_STAGE_TEMPLATES: Record<string, string> = {
-  $match: '{\n  field: value\n}',
+  $match: "{\n  status: 'active'\n}",
   $project: '{\n  field: 1\n}',
-  $addFields: '{\n  newField: expression\n}',
-  $set: '{\n  field: expression\n}',
+  $addFields: "{\n  total: { $sum: '$items.price' }\n}",
+  $set: "{\n  total: { $sum: '$items.price' }\n}",
   $unset: "'field'",
   $group: "{\n  _id: '$field',\n  count: { $sum: 1 }\n}",
   $sort: '{\n  field: -1\n}',
@@ -407,7 +425,6 @@ export const MONGO_STAGE_TEMPLATES: Record<string, string> = {
   $setWindowFields:
     "{\n  sortBy: { field: 1 },\n  output: {\n    total: { $sum: '$value', window: { documents: ['unbounded', 'current'] } }\n  }\n}",
   $redact: "{\n  $cond: { if: true, then: '$$DESCEND', else: '$$PRUNE' }\n}",
-  $documents: '[\n  { field: 1 }\n]',
   $out: "'collection'",
   $merge:
     "{\n  into: 'collection',\n  whenMatched: 'merge',\n  whenNotMatched: 'insert'\n}",
@@ -731,11 +748,31 @@ export function parseDatabaseStats(
   }
 }
 
+/**
+ * `validate`. A quick check runs in the background by default (MongoDB
+ * 5.0+), so it does not lock the collection exclusively; a full check cannot.
+ * A background check reads the last checkpoint, so a collection created since
+ * then is not found: see `isValidateBeforeCheckpoint`.
+ */
 export function validateCollectionCommand(
   collection: string,
   full = false,
+  background = !full,
 ): MongoCommand {
-  return { validate: collection, full }
+  const command: MongoCommand = { validate: collection, full }
+  if (background && !full) command.background = true
+  return command
+}
+
+/** The error of a background `validate` on a collection the last checkpoint does not hold yet. */
+export function isValidateBeforeCheckpoint(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String(error.message)
+        : ''
+  return message.includes('does not exist to validate')
 }
 
 // ----------------------------------------------------------------- explain --
@@ -749,10 +786,12 @@ export function explainCommand(
   command: MongoCommand,
   verbosity: MongoExplainVerbosity = 'executionStats',
 ): MongoCommand {
-  // `maxTimeMS` is fine inside explain; `$db` is not.
-  const inner = { ...command }
-  delete inner.$db
-  return { explain: inner, verbosity }
+  // `maxTimeMS` is fine inside explain; `$db` belongs to the outer command,
+  // so an explained admin aggregation still runs on admin.
+  const { $db, ...inner } = command
+  const explain: MongoCommand = { explain: inner, verbosity }
+  if ($db !== undefined) explain.$db = $db
+  return explain
 }
 
 // ------------------------------------------------------------- operations --
@@ -769,30 +808,49 @@ const CURRENT_OP_BATCH_SIZE = 10_000
  * signs in as that user, so these are all of the customer's operations.
  */
 export function currentOpCommand(
-  options: { idle?: boolean } = {},
+  options: {
+    idle?: boolean
+    idleSessions?: boolean
+    filter?: EJsonObject
+  } = {},
 ): MongoCommand {
-  return aggregateCommand(
-    1,
-    [
-      {
-        $currentOp: {
-          allUsers: false,
-          idleConnections: options.idle ?? true,
-          idleSessions: false,
-          localOps: false,
-        },
-      },
-    ],
+  const pipeline: EJson[] = [
     {
-      $db: MONGO_ADMIN_DATABASE,
-      maxTimeMS: 5_000,
-      batchSize: CURRENT_OP_BATCH_SIZE,
+      $currentOp: {
+        allUsers: false,
+        idleConnections: options.idle ?? true,
+        idleSessions: options.idleSessions ?? false,
+        localOps: false,
+      },
     },
-  )
+  ]
+  if (options.filter && Object.keys(options.filter).length) {
+    pipeline.push({ $match: options.filter })
+  }
+  return aggregateCommand(1, pipeline, {
+    $db: MONGO_ADMIN_DATABASE,
+    maxTimeMS: 5_000,
+    batchSize: CURRENT_OP_BATCH_SIZE,
+  })
 }
 
 export function killOpCommand(opid: EJson): MongoCommand {
   return { killOp: 1, op: opid, $db: MONGO_ADMIN_DATABASE }
+}
+
+/**
+ * Whether a `killOp` failed as unauthorized: a 403, or MongoDB's "not
+ * authorized" passed through as a failed command. Without the `killop`
+ * privilege, MongoDB answers so for an opid it does not know, which is an
+ * operation that has already finished.
+ */
+export function isKillOpUnauthorized(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const { code, message } = error as { code?: unknown; message?: unknown }
+  return (
+    code === 403 ||
+    (typeof message === 'string' && message.includes('not authorized'))
+  )
 }
 
 export type MongoCurrentOp = {
@@ -917,8 +975,9 @@ export function updateProfilerCommand(status: {
   return {
     profile: status.level,
     slowms: status.slowms,
-    // Whole numbers would be typed as Int32, and the server wants a double.
-    sampleRate: { $numberDouble: String(status.sampleRate.toFixed(2)) },
+    // MongoDB 8 takes an int or a double here; send a double, the type it
+    // reports back, without rounding the rate.
+    sampleRate: double(status.sampleRate),
   }
 }
 

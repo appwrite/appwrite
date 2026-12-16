@@ -114,7 +114,7 @@ export function MongoDatabaseDangerZoneCard({
         }}
       >
         <DialogContent className="sm:max-w-md p-0">
-          <DialogHeader className="px-6 pt-6 pb-4 text-left">
+          <DialogHeader className="px-6 pt-6 pb-4 text-start">
             <DialogTitle>{t('Delete database')}</DialogTitle>
             <DialogDescription className="mt-2 text-[13px]">
               {t('Are you sure you want to delete')}{' '}

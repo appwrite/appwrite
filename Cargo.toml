@@ -95,7 +95,6 @@ utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
 utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
 utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
-utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.2.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-dns = { path = "crates/utopia/dns", version = "0.1.0" }
@@ -108,6 +107,7 @@ utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-featur
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
 utopia-mongo = { path = "crates/utopia/mongo", version = "0.1.0" }
+utopia-mqtt = { path = "crates/utopia/mqtt", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }

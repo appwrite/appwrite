@@ -28,6 +28,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { cn } from '@/lib/utils'
+import { localizeResourceStatusLabel } from '@/lib/i18n/resource-status-labels'
 import { useT } from '@/lib/i18n/translate'
 import { DisabledReason } from './DisabledReason'
 import {
@@ -160,7 +161,7 @@ function getMemberLabel(
   t: ReturnType<typeof useT>,
 ) {
   if (isPrimaryRole(member.role)) return t('Primary')
-  return `${t('Secondary')} ${secondaryIndex}`
+  return t('Secondary {number}').replace('{number}', String(secondaryIndex))
 }
 
 export function MongoDatabasePrimaryCard({
@@ -214,7 +215,7 @@ export function MongoDatabasePrimaryCard({
   const busyTooltip = databaseBusy
     ? t(
         'Failover is unavailable while the database status is {status}.',
-      ).replace('{status}', database.status)
+      ).replace('{status}', localizeResourceStatusLabel(database.status, t))
     : undefined
 
   const selectedMember = failoverTargets.find(
@@ -412,7 +413,7 @@ export function MongoDatabasePrimaryCard({
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent className="sm:max-w-md p-0">
-          <AlertDialogHeader className="px-6 pt-6 pb-4 text-left">
+          <AlertDialogHeader className="px-6 pt-6 pb-4 text-start">
             <AlertDialogTitle>{t('Promote to primary')}</AlertDialogTitle>
             <AlertDialogDescription className="text-[13px] mt-2">
               {selectedMember
