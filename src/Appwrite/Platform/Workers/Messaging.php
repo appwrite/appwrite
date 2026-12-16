@@ -1407,7 +1407,6 @@ class Messaging extends Action
         }
 
         $from = System::getEnv('_APP_SMS_FROM', '');
-        Span::add('message.from', $from);
 
         Span::add('message.country_code', CallingCode::fromPhoneNumber($recipients[0] ?? '') ?? 'unknown');
 
