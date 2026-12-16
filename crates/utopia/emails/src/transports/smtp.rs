@@ -553,7 +553,7 @@ mod tests {
                 if line.starts_with("EHLO ") {
                     write.write_all(b"250-mock.local\r\n250 AUTH PLAIN\r\n").await.unwrap();
                 } else if line.starts_with("AUTH PLAIN ") {
-                    write.write_all(b"535 5.7.8 Authentication credentials invalid\r\n").await.unwrap();
+                    write.write_all(b"535 5.7.8 private-smtp-reply\r\n").await.unwrap();
                     break;
                 }
             }
@@ -574,6 +574,8 @@ mod tests {
         );
         let err = transport.send(&mail).await.unwrap_err();
         assert!(matches!(err, TransportError::Delivery(DeliveryFailure { permanent: true, code: 535, .. })));
+        assert!(!err.to_string().contains("private-smtp-reply"));
+        assert!(!format!("{err:?}").contains("private-smtp-reply"));
 
         let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port2 = listener2.local_addr().unwrap().port();
