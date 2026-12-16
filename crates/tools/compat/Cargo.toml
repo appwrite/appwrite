@@ -56,6 +56,7 @@ utopia-validators = { workspace = true, features = ["object"] }
 http.workspace = true
 utopia-query.workspace = true
 utopia-mongo.workspace = true
+utopia-mqtt.workspace = true
 
 [lints]
 workspace = true

@@ -1146,6 +1146,7 @@ dependencies = [
  "utopia-database",
  "utopia-domains",
  "utopia-mongo",
+ "utopia-mqtt",
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
