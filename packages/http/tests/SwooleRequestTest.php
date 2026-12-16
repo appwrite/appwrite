@@ -199,7 +199,12 @@ final class SwooleRequestTest extends TestCase
             'other headers' => [['x-test' => ['first', 'second'], 'user-agent' => 'test'], 105],
         ] as $name => [$headers, $size]) {
             $request = $this->swooleRequest('{}');
-            $request->header = ($request->header ?? []) + $headers;
+            $request->header = [
+                'host' => 'localhost',
+                'content-type' => 'application/json',
+                'content-length' => '2',
+                ...$headers,
+            ];
             $this->assertSame($size, (new Request($request))->getSize(), $name);
         }
     }
