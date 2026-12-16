@@ -1536,10 +1536,40 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit \
+            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback \
               /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+
+      - name: Compare arithmetic writes and receipts with SQL
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name arithmetic-rust -l traefik.enable=false -e _APP_EDITION=cloud appwrite-rust
+          trap 'docker rm -f arithmetic-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec arithmetic-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+          docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
+          docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
+            gsub(/"/, "")
+            for (i = 1; i <= NF; i++) {
+              split($i, part, "=")
+              fields[part[1]] = part[2]
+            }
+            if (fields["outcome"] != "committed" || fields["sequence_missing"] != "false") exit 1
+            print fields["operation"], fields["project_sequence"], fields["database_sequence"], fields["table_sequence"], fields["row_sequence"]
+            delete fields
+          }' | sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
