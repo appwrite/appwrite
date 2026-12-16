@@ -248,6 +248,261 @@ if (class_exists(\Utopia\Emails\Email::class)) {
     {
     }
 }
+if (interface_exists(\Utopia\Query\AST\Expression::class)) {
+    interface ExtendsUtopiaQueryASTExpression extends \Utopia\Query\AST\Expression
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\AST\Visitor::class)) {
+    interface ExtendsUtopiaQueryASTVisitor extends \Utopia\Query\AST\Visitor
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook::class)) {
+    interface ExtendsUtopiaQueryHook extends \Utopia\Query\Hook
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Attribute::class)) {
+    interface ExtendsUtopiaQueryHookAttribute extends \Utopia\Query\Hook\Attribute
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Filter::class)) {
+    interface ExtendsUtopiaQueryHookFilter extends \Utopia\Query\Hook\Filter
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Join\Filter::class)) {
+    interface ExtendsUtopiaQueryHookJoinFilter extends \Utopia\Query\Hook\Join\Filter
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Write::class)) {
+    interface ExtendsUtopiaQueryHookWrite extends \Utopia\Query\Hook\Write
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Call\Func::class)) {
+    readonly class ExtendsUtopiaQueryASTCallFunc extends \Utopia\Query\AST\Call\Func
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Cast::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionCast extends \Utopia\Query\AST\Expression\Cast
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Definition\Cte::class)) {
+    readonly class ExtendsUtopiaQueryASTDefinitionCte extends \Utopia\Query\AST\Definition\Cte
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Definition\Window::class)) {
+    readonly class ExtendsUtopiaQueryASTDefinitionWindow extends \Utopia\Query\AST\Definition\Window
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Aliased::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionAliased extends \Utopia\Query\AST\Expression\Aliased
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Between::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionBetween extends \Utopia\Query\AST\Expression\Between
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Binary::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionBinary extends \Utopia\Query\AST\Expression\Binary
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\CaseWhen::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionCaseWhen extends \Utopia\Query\AST\Expression\CaseWhen
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Conditional::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionConditional extends \Utopia\Query\AST\Expression\Conditional
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Exists::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionExists extends \Utopia\Query\AST\Expression\Exists
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Subquery::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionSubquery extends \Utopia\Query\AST\Expression\Subquery
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Unary::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionUnary extends \Utopia\Query\AST\Expression\Unary
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Expression\Window::class)) {
+    readonly class ExtendsUtopiaQueryASTExpressionWindow extends \Utopia\Query\AST\Expression\Window
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Literal::class)) {
+    readonly class ExtendsUtopiaQueryASTLiteral extends \Utopia\Query\AST\Literal
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Placeholder::class)) {
+    readonly class ExtendsUtopiaQueryASTPlaceholder extends \Utopia\Query\AST\Placeholder
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Raw::class)) {
+    readonly class ExtendsUtopiaQueryASTRaw extends \Utopia\Query\AST\Raw
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Reference\Column::class)) {
+    readonly class ExtendsUtopiaQueryASTReferenceColumn extends \Utopia\Query\AST\Reference\Column
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Reference\Table::class)) {
+    readonly class ExtendsUtopiaQueryASTReferenceTable extends \Utopia\Query\AST\Reference\Table
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Specification\Window::class)) {
+    readonly class ExtendsUtopiaQueryASTSpecificationWindow extends \Utopia\Query\AST\Specification\Window
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\Star::class)) {
+    readonly class ExtendsUtopiaQueryASTStar extends \Utopia\Query\AST\Star
+    {
+    }
+}
+if (class_exists(\Utopia\Query\AST\SubquerySource::class)) {
+    readonly class ExtendsUtopiaQueryASTSubquerySource extends \Utopia\Query\AST\SubquerySource
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\Binding::class)) {
+    readonly class ExtendsUtopiaQueryBuilderBinding extends \Utopia\Query\Builder\Binding
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\Case\WhenClause::class)) {
+    readonly class ExtendsUtopiaQueryBuilderCaseWhenClause extends \Utopia\Query\Builder\Case\WhenClause
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\ColumnPredicate::class)) {
+    readonly class ExtendsUtopiaQueryBuilderColumnPredicate extends \Utopia\Query\Builder\ColumnPredicate
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\Condition::class)) {
+    readonly class ExtendsUtopiaQueryBuilderCondition extends \Utopia\Query\Builder\Condition
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\CteClause::class)) {
+    readonly class ExtendsUtopiaQueryBuilderCteClause extends \Utopia\Query\Builder\CteClause
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\ExistsSubquery::class)) {
+    readonly class ExtendsUtopiaQueryBuilderExistsSubquery extends \Utopia\Query\Builder\ExistsSubquery
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\JoinOn::class)) {
+    readonly class ExtendsUtopiaQueryBuilderJoinOn extends \Utopia\Query\Builder\JoinOn
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\LateralJoin::class)) {
+    readonly class ExtendsUtopiaQueryBuilderLateralJoin extends \Utopia\Query\Builder\LateralJoin
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\MergeClause::class)) {
+    readonly class ExtendsUtopiaQueryBuilderMergeClause extends \Utopia\Query\Builder\MergeClause
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\ParsedQuery::class)) {
+    readonly class ExtendsUtopiaQueryBuilderParsedQuery extends \Utopia\Query\Builder\ParsedQuery
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\PostgreSQL\DeleteUsing::class)) {
+    readonly class ExtendsUtopiaQueryBuilderPostgreSQLDeleteUsing extends \Utopia\Query\Builder\PostgreSQL\DeleteUsing
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\PostgreSQL\MergeTarget::class)) {
+    readonly class ExtendsUtopiaQueryBuilderPostgreSQLMergeTarget extends \Utopia\Query\Builder\PostgreSQL\MergeTarget
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\PostgreSQL\UpdateFrom::class)) {
+    readonly class ExtendsUtopiaQueryBuilderPostgreSQLUpdateFrom extends \Utopia\Query\Builder\PostgreSQL\UpdateFrom
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\SubSelect::class)) {
+    readonly class ExtendsUtopiaQueryBuilderSubSelect extends \Utopia\Query\Builder\SubSelect
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\UnionClause::class)) {
+    readonly class ExtendsUtopiaQueryBuilderUnionClause extends \Utopia\Query\Builder\UnionClause
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\WhereInSubquery::class)) {
+    readonly class ExtendsUtopiaQueryBuilderWhereInSubquery extends \Utopia\Query\Builder\WhereInSubquery
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\WindowDefinition::class)) {
+    readonly class ExtendsUtopiaQueryBuilderWindowDefinition extends \Utopia\Query\Builder\WindowDefinition
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Builder\WindowSelect::class)) {
+    readonly class ExtendsUtopiaQueryBuilderWindowSelect extends \Utopia\Query\Builder\WindowSelect
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Schema\RenameColumn::class)) {
+    readonly class ExtendsUtopiaQuerySchemaRenameColumn extends \Utopia\Query\Schema\RenameColumn
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Tokenizer\Token::class)) {
+    readonly class ExtendsUtopiaQueryTokenizerToken extends \Utopia\Query\Tokenizer\Token
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Exception::class)) {
+    class ExtendsUtopiaQueryException extends \Utopia\Query\Exception
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Exception\ValidationException::class)) {
+    class ExtendsUtopiaQueryExceptionValidationException extends \Utopia\Query\Exception\ValidationException
+    {
+    }
+}
+if (class_exists(\Utopia\Query\Exception\UnsupportedException::class)) {
+    class ExtendsUtopiaQueryExceptionUnsupportedException extends \Utopia\Query\Exception\UnsupportedException
+    {
+    }
+}
 if (interface_exists(\Utopia\Query\Classifier::class)) {
     interface ExtendsUtopiaQueryClassifier extends \Utopia\Query\Classifier
     {

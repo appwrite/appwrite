@@ -1,0 +1,61 @@
+{
+    "source": "packages/query/tests/Exception/ExceptionTest.php",
+    "cases": [
+        {
+            "name": "integer code",
+            "op": "exception.code",
+            "args": {
+                "code": -42
+            },
+            "expect": -42
+        },
+        {
+            "name": "numeric string",
+            "op": "exception.code",
+            "args": {
+                "code": "42"
+            },
+            "expect": 42
+        },
+        {
+            "name": "signed fraction",
+            "op": "exception.code",
+            "args": {
+                "code": " -2.7 "
+            },
+            "expect": -2
+        },
+        {
+            "name": "scientific notation",
+            "op": "exception.code",
+            "args": {
+                "code": "+2e3"
+            },
+            "expect": 2000
+        },
+        {
+            "name": "numeric prefix",
+            "op": "exception.code",
+            "args": {
+                "code": "123x"
+            },
+            "expect": 0
+        },
+        {
+            "name": "embedded NUL",
+            "op": "exception.code",
+            "args": {
+                "code": "1\u0000"
+            },
+            "expect": 0
+        },
+        {
+            "name": "nonnumeric code",
+            "op": "exception.code",
+            "args": {
+                "code": "abc"
+            },
+            "expect": 0
+        }
+    ]
+}
