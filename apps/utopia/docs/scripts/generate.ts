@@ -651,6 +651,25 @@ for (const file of files('crates/extension/src', '.rs')) {
 }
 if (!gates.size) throw new Error('crates/extension/src: no Library found')
 
+// Crates that Appwrite's Rust services and workers (`crates/appwrite/*`, `apps/*`) depend on directly.
+const appwriteRustCrates = new Set<string>()
+for (const parent of ['crates/appwrite', 'apps']) {
+  if (!exists(parent)) continue
+  for (const entry of readdirSync(join(root, parent))) {
+    const path = `${parent}/${entry}/Cargo.toml`
+    if (!exists(path)) continue
+    const toml = Bun.TOML.parse(read(path)) as Json
+    for (const table of [toml.dependencies, toml['build-dependencies']]) {
+      for (const [key, spec] of Object.entries<Json>(table ?? {})) {
+        const inherited = spec.workspace ? workspace.workspace.dependencies[key] : {}
+        const base = typeof inherited === 'string' ? { version: inherited } : inherited
+        const name: string = spec.package ?? base?.package ?? key
+        if (name.startsWith('utopia-')) appwriteRustCrates.add(name.slice('utopia-'.length))
+      }
+    }
+  }
+}
+
 // The PHP packages: this repository's, and the Utopia ones Composer installs.
 interface Composer {
   name: string
@@ -794,9 +813,17 @@ for (const c of crates) {
     ...(debugOnly.has(c.slug) ? { debug: true } : {}),
     category,
     description: c.description ?? '',
-    // A switchable library stays switchable; otherwise any crate whose PHP package still has classes
-    // left (in `packages/` or Composer's `vendor/`) is partial until its PHP source is removed.
-    status: gates.get(c.slug) === 'switchable' ? 'switchable' : remaining.length || (php && !php.dir) ? 'partial' : 'rust',
+    // A switchable library stays switchable; a crate with no remaining PHP classes (in `packages/` or
+    // Composer's `vendor/`) is `rust`; one with remaining PHP classes is `partial` only when Appwrite
+    // actually runs its Rust crate (via the PHP extension or a Rust service/worker), else `planned`.
+    status:
+      gates.get(c.slug) === 'switchable'
+        ? 'switchable'
+        : !(remaining.length || (php && !php.dir))
+          ? 'rust'
+          : (served.get(c.slug)?.length ?? 0) > 0 || appwriteRustCrates.has(c.slug)
+            ? 'partial'
+            : 'planned',
     php: php ? { package: php.composer.name, dir: php.dir, version: php.version } : gates.has(c.slug) ? { package: `utopia-php/${c.slug}`, dir: null, version: null } : null,
     rust: {
       name: c.name,
