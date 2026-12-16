@@ -497,3 +497,61 @@ async fn ses_permanent_template_refusals_do_not_retry() {
         assert_eq!(mock.requests().len(), 2);
     }
 }
+
+#[tokio::test]
+async fn ses_template_throttling_is_retryable_only_before_acceptance() {
+    let throttled = || MockClient::json(400, r#"{"__type":"ses#ThrottlingException"}"#);
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"TEMPLATE_NOT_FOUND"}]}"#),
+        throttled(),
+    ]);
+    let Err(TransportError::Delivery(failure)) = ses(&mock).send(&mail()).await else {
+        panic!("expected retryable template failure");
+    };
+    assert_eq!(failure.code, 400);
+    assert!(!failure.permanent);
+    assert_eq!(mock.requests().len(), 2);
+
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"},{"Status":"TEMPLATE_NOT_FOUND"}]}"#),
+        throttled(),
+    ]);
+    let outcome = ses(&mock).send(&pair()).await.unwrap();
+    assert_eq!(outcome.results[0].status, DeliveryStatus::Success);
+    assert_eq!(outcome.results[1].status, DeliveryStatus::Failed);
+    assert!(!outcome.results[1].permanent);
+    assert_eq!(mock.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn ses_bulk_throttling_is_retryable_by_error_type() {
+    for message in [mail(), pair()] {
+        for (kind, permanent) in [("ThrottlingException", false), ("BadRequestException", true)] {
+            let mut reply = MockClient::json(400, r#"{"message":"ThrottlingException"}"#).unwrap();
+            reply.headers_mut().insert("x-amzn-errortype", kind.parse().unwrap());
+            let mock = MockClient::new(vec![Ok(reply)]);
+            let outcome = ses(&mock).send(&message).await.unwrap();
+            assert_eq!(outcome.results.len(), message.to.len());
+            for result in outcome.results {
+                assert_eq!(result.status, DeliveryStatus::Failed);
+                assert_eq!(result.code, Some(400));
+                assert_eq!(result.permanent, permanent);
+            }
+            assert_eq!(mock.requests().len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn ses_raw_throttling_is_retryable_without_replaying_accepted_mail() {
+    let mock =
+        MockClient::new(vec![MockClient::json(200, "{}"), MockClient::json(400, r#"{"code":"ThrottlingException"}"#)]);
+    let message = pair().with_attachments(vec![Attachment::new("file.txt", "text/plain", "hi")]);
+    let outcome = ses(&mock).send(&message).await.unwrap();
+    assert_eq!(outcome.results[0].status, DeliveryStatus::Success);
+    let failed = &outcome.results[1];
+    assert_eq!(failed.status, DeliveryStatus::Failed);
+    assert_eq!(failed.code, Some(400));
+    assert!(!failed.permanent);
+    assert_eq!(mock.requests().len(), 2);
+}

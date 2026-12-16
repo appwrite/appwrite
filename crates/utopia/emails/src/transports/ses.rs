@@ -11,7 +11,7 @@ use utopia_client::Client;
 use utopia_smtp::{Address, Attachment, Message};
 
 use super::{batch_http_outcome, content, http_outcome, public_client, report, unconfirmed, validate_batch};
-use crate::{DeliveryFailure, Mail, Recipient, SendOutcome, Transport, TransportError};
+use crate::{DeliveryFailure, Mail, Recipient, RecipientOutcome, SendOutcome, Transport, TransportError};
 
 const MAX_BYTES: usize = 10 * 1024 * 1024;
 
@@ -60,6 +60,22 @@ impl Reply {
     fn success(&self) -> bool {
         (200..300).contains(&self.status)
     }
+
+    // SES also reports rate limits as HTTP 400. Preserve the actual status
+    // while distinguishing this refusal from a malformed request.
+    fn throttled(&self) -> bool {
+        self.status == 400 && self.kind == "ThrottlingException"
+    }
+
+    fn send_outcome(&self, recipient: &Recipient, multi: bool) -> RecipientOutcome {
+        let outcome = if multi { batch_http_outcome } else { http_outcome };
+        let mut result = outcome(recipient, (!self.success()).then_some("SES rejected message"), Some(self.status));
+        if self.throttled() {
+            result.permanent = false;
+        }
+        result
+    }
+
     fn missing_template(&self) -> bool {
         if !matches!(self.kind.as_str(), "NotFoundException" | "BadRequestException") {
             return false;
@@ -150,7 +166,7 @@ impl SesTransport {
             other => other?,
         };
         if !reply.success() && reply.kind != "AlreadyExistsException" {
-            if matches!(reply.status, 400 | 401 | 403) {
+            if matches!(reply.status, 400 | 401 | 403) && !reply.throttled() {
                 return Err(TransportError::Rejected("SES rejected template creation".into()));
             }
             return Err(failed(reply.status));
@@ -208,7 +224,9 @@ impl SesTransport {
                 other => other?,
             };
             // Ignore embedded entries on a failed batch HTTP request.
-            let entries = reply.body["BulkEmailEntryResults"].as_array().filter(|_| !multi || reply.success());
+            let entries = reply.body["BulkEmailEntryResults"]
+                .as_array()
+                .filter(|_| reply.success() || (!multi && !reply.throttled()));
             if let Some(items) = entries {
                 let mut missing = Vec::new();
                 for (position, &i) in pending.iter().enumerate() {
@@ -235,7 +253,7 @@ impl SesTransport {
                 return Err(unknown());
             } else if attempt == 1 || (multi && !matches!(reply.status, 400 | 404)) || !reply.missing_template() {
                 for &i in &pending {
-                    results[i] = Some(outcome(&mail.to[i], Some("SES rejected message"), Some(reply.status)));
+                    results[i] = Some(reply.send_outcome(&mail.to[i], multi));
                 }
                 break;
             }
@@ -270,7 +288,6 @@ impl SesTransport {
             return Err(rejected());
         }
         let multi = mail.to.len() > 1;
-        let outcome = if multi { batch_http_outcome } else { http_outcome };
         let mut results = Vec::new();
         // Raw MIME contains the visible CC header. Blind copies belong only
         // in the SES envelope, using the same address rules as bulk sends.
@@ -303,7 +320,7 @@ impl SesTransport {
                 }
                 other => other?,
             };
-            results.push(outcome(recipient, (!reply.success()).then_some("SES rejected message"), Some(reply.status)));
+            results.push(reply.send_outcome(recipient, multi));
         }
         Ok(report(results))
     }
