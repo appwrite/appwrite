@@ -58,6 +58,8 @@ mod telnyx;
 pub use telnyx::{Telnyx, TelnyxConfig};
 mod vonage;
 pub use vonage::{Vonage, VonageConfig};
+mod textmagic;
+pub use textmagic::{TextMagic, TextMagicConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -144,6 +146,9 @@ impl Sender {
             Provider::Vonage { key, secret, from } => {
                 Ok(Self(Box::new(Vonage::new(VonageConfig { key, secret, from })?)))
             }
+            Provider::TextMagic { username, key, from } => {
+                Ok(Self(Box::new(TextMagic::new(TextMagicConfig { username, key, from })?)))
+            }
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -202,20 +207,6 @@ impl Vendor for Provider {
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::TextMagic { username, key, from } => {
-                let numbers = to.iter().map(|n| n.trim_start_matches('+')).collect::<Vec<_>>().join(",");
-                Ok(form(
-                    client
-                        .post("https://rest.textmagic.com/api/v2/messages")
-                        .header("x-tm-username", username.as_str())
-                        .header("x-tm-key", key.as_str()),
-                    &[
-                        ("text", Some(text)),
-                        ("from", Some(from.as_deref().or(fallback).unwrap_or_default().trim_start_matches('+'))),
-                        ("phones", Some(&numbers)),
-                    ],
-                ))
-            }
             Provider::Telesign { customer_id, key } => {
                 let recipients = to
                     .iter()
@@ -347,7 +338,6 @@ impl Vendor for Provider {
             return Status::Success;
         }
         let detail = match self {
-            Provider::TextMagic { .. } => &body["message"],
             Provider::Fast2Sms { .. } if body["message"].is_null() => &body["status_code"],
             Provider::Fast2Sms { .. } => &body["message"],
             Provider::Telesign { .. } => &body["errors"][0]["description"],
@@ -393,7 +383,6 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::TextMagic { .. } => "Textmagic",
             Provider::Telesign { .. } => "Telesign",
             Provider::Inforu { .. } => "Inforu",
             Provider::Fast2Sms { .. } => "Fast2SMS",
@@ -405,7 +394,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::TextMagic { .. } => 1000,
             Provider::Telesign { .. } => 1000,
             Provider::Inforu { .. } => 100,
             Provider::Fast2Sms { .. } => 1000,
