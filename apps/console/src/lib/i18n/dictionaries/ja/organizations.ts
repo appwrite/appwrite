@@ -856,6 +856,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初の DNS レコードを追加してください',
   'Add your first app to share it with other organizations.':
     '他の組織と共有するには、最初のアプリを追加してください。',
+  'All resources except team management.':
+    'チーム管理を除くすべてのリソース。',
+  'Full control over all aspects including team management.':
+    'チーム管理を含むすべての項目を完全に管理できます。',
   'All resources except team management and billing writes.':
     'チーム管理と請求の書き込みを除くすべてのリソース。',
   'Allow OAuth2 Device Authorization Grant (RFC 8628).':
