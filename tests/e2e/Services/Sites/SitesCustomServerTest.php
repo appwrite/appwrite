@@ -2901,10 +2901,8 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertNotEmpty($matchingDeployment, "Deployment with ID {$deploymentId} not found");
 
-        if (!empty($matchingDeployment)) {
-            $deployment = reset($matchingDeployment);
-            $this->assertEquals($deploymentSize, $deployment['sourceSize']);
-        }
+        $deployment = reset($matchingDeployment);
+        $this->assertEquals($deploymentSize, $deployment['sourceSize']);
 
         $this->cleanupDeployment($siteId, $deploymentIdActive);
         $this->cleanupDeployment($siteId, $deploymentIdInactive);
