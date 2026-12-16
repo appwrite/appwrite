@@ -12,7 +12,7 @@ publish.workspace = true
 thiserror.workspace = true
 
 [package.metadata.utopia]
-category = "messaging"
+category = "servers"
 php-sync = "078d6eebe0bfe3bfdc83d10bb89a995204b838a2"
 
 [lints]

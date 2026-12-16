@@ -18,7 +18,7 @@ thiserror.workspace = true
 
 
 [package.metadata.utopia]
-category = "web"
+category = "messaging"
 php-sync = "8262340175d02fc1f4a905dd5b81498c4eb5006c"
 
 [lints]

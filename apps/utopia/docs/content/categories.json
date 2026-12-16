@@ -1,9 +1,9 @@
 {
   "categories": [
     {
-      "id": "web",
-      "title": "Web",
-      "description": "Serving and calling the web: the HTTP framework and client, DNS, CDN purges, and what a request carries: its user agent, IP location, domain and language."
+      "id": "servers",
+      "title": "Servers",
+      "description": "Serving and reaching services: the HTTP framework and client, DNS and MQTT servers, and CDN purges and TLS certificates for custom domains."
     },
     {
       "id": "data",
@@ -13,7 +13,7 @@
     {
       "id": "messaging",
       "title": "Messaging",
-      "description": "Messages between services and to people: queues, event feeds, MQTT, email over SMTP, SMS and push delivery, and email addresses."
+      "description": "Messages between services and to people: queues, event feeds, email over SMTP, SMS and push delivery, email addresses and translations."
     },
     {
       "id": "runtime",
@@ -23,7 +23,7 @@
     {
       "id": "security",
       "title": "Security",
-      "description": "Password hashing, rate limits and input validation."
+      "description": "Who is calling and what they send: password hashing, rate limits, input validation, domain names, user agents and IP locations."
     },
     {
       "id": "observability",
@@ -32,25 +32,25 @@
     }
   ],
   "libraries": {
-    "agents": "web",
+    "agents": "servers",
     "analytics": "observability",
     "audit": "observability",
     "bus": "messaging",
     "cli": "runtime",
     "console": "runtime",
     "di": "runtime",
-    "fetch": "web",
+    "fetch": "servers",
     "migration": "data",
     "nats": "messaging",
-    "openapi": "web",
+    "openapi": "servers",
     "orchestration": "runtime",
     "platform": "runtime",
     "registry": "runtime",
     "servers": "runtime",
     "usage": "observability",
-    "vcs": "web",
+    "vcs": "servers",
     "video": "data",
-    "websocket": "web"
+    "websocket": "servers"
   },
   "unlisted": [
     "php-std",
