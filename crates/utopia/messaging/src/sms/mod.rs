@@ -68,6 +68,8 @@ mod fast2sms;
 pub use fast2sms::{Fast2Sms, Fast2SmsConfig};
 mod msg91;
 pub use msg91::{Msg91, Msg91Config};
+mod bird;
+pub use bird::{Bird, BirdConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -174,10 +176,10 @@ impl Sender {
             Provider::Msg91 { sender_id, auth_key, template_id } => {
                 Ok(Self(Box::new(Msg91::new(Msg91Config { sender_id, auth_key, template_id })?)))
             }
+            Provider::Bird { key, from, category } => {
+                Ok(Self(Box::new(Bird::new(BirdConfig { key, from, category })?)))
+            }
             provider => {
-                if let Provider::Bird { key, .. } = &provider {
-                    bird_region(key)?;
-                }
                 let client = if matches!(provider, Provider::Mock { .. }) {
                     Client::new().with_follow_redirects(false)
                 } else {
@@ -207,58 +209,11 @@ impl Adapter<Sms> for Sender {
         self.0.process(message, to).await
     }
 }
-fn bird_region(key: &str) -> Result<&str, Error> {
-    key.strip_prefix("bk_")
-        .and_then(|s| s.split_once('_'))
-        .map(|(region, _)| region)
-        .filter(|r| {
-            r.len() > 2
-                && r.as_bytes()[..2].iter().all(u8::is_ascii_lowercase)
-                && r.as_bytes()[2..].iter().all(u8::is_ascii_digit)
-        })
-        .ok_or(Error::Configuration)
-}
-
 impl Vendor for Provider {
     fn request<'a>(&self, client: &'a Client, message: &Sms, to: &[String]) -> Result<RequestBuilder<'a>, Error> {
         let text = message.content.as_str();
         let fallback = message.from.as_deref();
-        let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Bird { key, from, category } => {
-                let region = bird_region(key)?;
-                #[derive(Serialize)]
-                struct Payload<'a> {
-                    to: String,
-                    from: Option<&'a str>,
-                    text: &'a str,
-                    category: &'static str,
-                    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
-                    metadata: &'a serde_json::Map<String, Value>,
-                }
-                #[derive(Serialize)]
-                struct Batch<'a> {
-                    messages: Vec<Payload<'a>>,
-                }
-                let payload = |number: &str| Payload {
-                    to: format!("+{}", number.trim_start_matches('+')),
-                    from: from.as_deref().or(fallback),
-                    text,
-                    category: category.value(),
-                    metadata: &message.metadata,
-                };
-                let request = |path: &str| {
-                    client
-                        .post(format!("https://{region}.platform.bird.com/v1/sms/{path}"))
-                        .header("authorization", format!("Bearer {key}"))
-                };
-                if to.len() == 1 {
-                    api::json(request("messages"), &payload(first))
-                } else {
-                    let messages = to.iter().map(|n| payload(n)).collect();
-                    api::json(request("batches"), &Batch { messages })
-                }
-            }
             Provider::Mock { endpoint, user, secret } => api::json(
                 client.post(endpoint.as_str()).header("x-username", user.as_str()).header("x-key", secret.as_str()),
                 &json!({"message":text,"from":fallback,"to":to.join(",")}),
@@ -266,33 +221,8 @@ impl Vendor for Provider {
             _ => unreachable!("already converted to typed adapter"),
         }
     }
-    fn classify(&self, status: u16, body: &Value) -> Status {
+    fn classify(&self, status: u16, _body: &Value) -> Status {
         match self {
-            Provider::Bird { .. } => {
-                let ok = (200..300).contains(&status);
-                if ok {
-                    return Status::Success;
-                }
-                let reason = "Unknown error.";
-                let detail = &body["error"];
-                let mut failure = Failure::rejected(reason, "");
-                let mut check = |field: &Value| {
-                    if field.is_string() || field.is_number() {
-                        failure.retryable |= Failure::rejected(reason, &field.to_string()).retryable;
-                    }
-                };
-                check(&detail["code"]);
-                check(&detail["message"]);
-                if let Some(details) = detail["details"].as_array() {
-                    for item in details {
-                        if !item["param"].is_null() && !item["message"].is_null() {
-                            check(&item["param"]);
-                            check(&item["message"]);
-                        }
-                    }
-                }
-                Status::Failure(failure)
-            }
             Provider::Mock { .. } => {
                 let ok = (200..300).contains(&status);
                 if status == 200 {
@@ -309,14 +239,12 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Bird { .. } => "Bird",
             Provider::Mock { .. } => "Mock",
             _ => unreachable!("already converted to typed adapter"),
         }
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Bird { .. } => 100,
             Provider::Mock { .. } => 1000,
             _ => unreachable!("already converted to typed adapter"),
         }
