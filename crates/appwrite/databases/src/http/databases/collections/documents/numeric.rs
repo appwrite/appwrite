@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use appwrite_core::platform::Context;
-use appwrite_core::unported::refuse;
 use appwrite_core::{Error, ErrorType, Result};
 use php_std::value::Number;
 use serde_json::Value as Json;
@@ -15,8 +14,7 @@ use utopia_http::Response;
 use utopia_validators::object::{Nullable, Numeric};
 
 use crate::metadata::{Graph, Metadata};
-use crate::unported::Unported;
-use crate::{Api, api, model, write};
+use crate::{Api, api, model, staging, write};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Change {
@@ -98,8 +96,30 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
 
     let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
-    if !transaction_id.is_null() {
-        return Err(refuse(context, Unported::Transaction));
+    if let Json::String(id) = &transaction_id {
+        let transaction = staging::transaction(context, &db, id).await?;
+        // Numeric actions use the same error for a missing and a settled transaction.
+        let invalid = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
+        if transaction.is_empty() {
+            return Err(invalid());
+        }
+        let max = staging::check(context, &transaction, id, 1, invalid)?;
+        let action = match change {
+            Change::Increment => "increment",
+            Change::Decrement => "decrement",
+        };
+        let mut data = Document::default();
+        data.put(param, Value::from(key.as_str()));
+        data.put("value", value.clone());
+        data.put(change.bound(), bound.unwrap_or(Value::Null));
+        let log = staging::log(&parents, &transaction, Some(&document_id), action, data.into_array());
+        staging::stage(context, &db, id, vec![log], max).await?;
+
+        // PHP returns the requested delta. The row changes and publishes its event at commit.
+        context.events.event = Some(String::new());
+        let mut answer = staging::answer(api, &document_id, &collection_id, &database_id, &[]);
+        answer.put(key.as_str(), value);
+        return model::document(context, api, answer);
     }
     let store = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;

@@ -1643,10 +1643,6 @@ jobs:
           EXPECTED: |-
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
-            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement transaction
-            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment transaction
-            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement transaction
-            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
