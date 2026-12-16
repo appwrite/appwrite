@@ -152,6 +152,8 @@ class Update extends Action
 
                 $user = $dbForProject->updateDocument('users', $user->getId(), new Document([
                     'email' => $user->getAttribute('email'),
+                    // The address set here wins over one the user is still confirming
+                    'emailPending' => '',
                     'emailVerification' => $user->getAttribute('emailVerification'),
                     'emailCanonical' => $user->getAttribute('emailCanonical'),
                     'emailIsCanonical' => $user->getAttribute('emailIsCanonical'),
@@ -196,6 +198,7 @@ class Update extends Action
                             TOKEN_TYPE_VERIFICATION_OTP,
                             TOKEN_TYPE_MAGIC_URL,
                             TOKEN_TYPE_EMAIL,
+                            TOKEN_TYPE_EMAIL_CHANGE,
                         ]),
                     ]);
                     $dbForProject->deleteDocuments('challenges', [

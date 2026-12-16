@@ -486,8 +486,8 @@ class V25 extends Migration
                         Console::warning("Failed to create index \"_key_passwordPwned\" from {$id}: {$th->getMessage()}");
                     }
 
-                    // Added in 2.4.0 for custom user photos, and in 2.7.0 for alert email opt-outs
-                    foreach (['photoId', 'photoSize', 'alertsUnsubscribed'] as $attribute) {
+                    // Added in 2.4.0 for custom user photos, in 2.7.0 for alert email opt-outs, and after 2.8.0 for email change verification
+                    foreach (['photoId', 'photoSize', 'alertsUnsubscribed', 'emailPending'] as $attribute) {
                         try {
                             $this->createAttributeFromCollection($this->dbForProject, $id, $attribute);
                         } catch (Throwable $th) {

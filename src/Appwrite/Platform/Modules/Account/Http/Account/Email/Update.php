@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Account\Http\Account\Email;
 
+use Appwrite\Abuse\Limit;
 use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\PasswordDictionary;
@@ -9,6 +10,8 @@ use Appwrite\Auth\Validator\PasswordPwned;
 use Appwrite\Auth\Validator\PasswordStrength;
 use Appwrite\Auth\Validator\PersonalData;
 use Appwrite\Event\Event;
+use Appwrite\Event\Message\Mail as MailMessage;
+use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Platform\Action;
@@ -16,18 +19,27 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Template\Template;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
+use Utopia\Auth\Proofs\Token as ProofsToken;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Id;
+use Utopia\Database\Permission;
 use Utopia\Database\Query;
+use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Emails\Email;
 use Utopia\Emails\Validator\Email as EmailValidator;
+use Utopia\Locale\Locale;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Storage\Validator\FileName;
+use Utopia\System\System;
 
 class Update extends Action
 {
@@ -63,9 +75,12 @@ class Update extends Action
                 ],
                 contentType: ContentType::JSON
             ))
+            ->label('abuse', [Limit::attempts(['projectId', 'userId'], 10)])
             ->param('email', '', new EmailValidator(), 'User email.')
             ->param('password', '', new Password(), 'User password. Must be at least 8 chars.')
+            ->param('url', '', fn ($redirectValidator) => $redirectValidator, 'URL to redirect the user back to your app from the confirmation email sent to the new address. Required when the project\'s email change verification policy is enabled, and ignored otherwise. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.', true, ['redirectValidator'])
             ->inject('requestTimestamp')
+            ->inject('request')
             ->inject('response')
             ->inject('user')
             ->inject('dbForProject')
@@ -77,13 +92,19 @@ class Update extends Action
             ->inject('authorization')
             ->inject('passwordsDictionary')
             ->inject('pwnedPasswords')
+            ->inject('proofForToken')
+            ->inject('publisherForMails')
+            ->inject('locale')
+            ->inject('platform')
             ->callback($this->action(...));
     }
 
     public function action(
         string $email,
         string $password,
+        string $url,
         ?\DateTime $requestTimestamp,
+        Request $request,
         Response $response,
         User $user,
         Database $dbForProject,
@@ -95,6 +116,10 @@ class Update extends Action
         Authorization $authorization,
         array $passwordsDictionary,
         PasswordPwned $pwnedPasswords,
+        ProofsToken $proofForToken,
+        MailPublisher $publisherForMails,
+        Locale $locale,
+        array $platform,
     ): void {
         // passwordUpdate will be empty if the user has never set a password
         $passwordUpdate = $user->getAttribute('passwordUpdate');
@@ -141,16 +166,6 @@ class Update extends Action
 
         $email = \strtolower($email);
 
-        // Makes sure this email is not already used in another identity
-        $identityWithMatchingEmail = $dbForProject->findOne('identities', [
-            Query::equal('providerEmail', [$email]),
-            Query::notEqual('userInternalId', $user->getSequence()),
-        ]);
-        if (!$identityWithMatchingEmail->isEmpty()) {
-            throw new Exception(Exception::GENERAL_BAD_REQUEST);
-            /** Return a generic bad request to prevent exposing existing accounts */
-        }
-
         $emailMetadata = [
             'emailCanonical' => null,
             'emailIsCanonical' => null,
@@ -189,16 +204,6 @@ class Update extends Action
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
         }
 
-        $user
-            ->setAttribute('email', $email)
-            ->setAttribute('emailVerification', false) // After this user needs to confirm mail again
-            ->setAttribute('emailCanonical', $emailMetadata['emailCanonical'])
-            ->setAttribute('emailIsCanonical', $emailMetadata['emailIsCanonical'])
-            ->setAttribute('emailIsCorporate', $emailMetadata['emailIsCorporate'])
-            ->setAttribute('emailIsDisposable', $emailMetadata['emailIsDisposable'])
-            ->setAttribute('emailIsFree', $emailMetadata['emailIsFree'])
-        ;
-
         if (empty($passwordUpdate)) {
             $newPassword = $proofForPassword->hash($password);
             $historyLimit = $project->getAttribute('auths', [])['passwordHistory'] ?? 0;
@@ -210,6 +215,37 @@ class Update extends Action
                 ->setAttribute('hashOptions', $proofForPassword->getHash()->getOptions())
                 ->setAttribute('passwordUpdate', DateTime::now());
         }
+
+        if ($project->getAttribute('auths', [])['emailChangeVerification'] ?? false) {
+            $this->requestChange($email, $url, $passwordUpdate, $request, $user, $dbForProject, $authorization, $project, $platform, $locale, $proofForToken, $publisherForMails);
+
+            // Nothing changed yet; the confirmation publishes the email update
+            $queueForEvents->reset();
+
+            $response->dynamic($user, Response::MODEL_ACCOUNT);
+            return;
+        }
+
+        // Makes sure this email is not already used in another identity
+        $identityWithMatchingEmail = $dbForProject->findOne('identities', [
+            Query::equal('providerEmail', [$email]),
+            Query::notEqual('userInternalId', $user->getSequence()),
+        ]);
+        if (!$identityWithMatchingEmail->isEmpty()) {
+            throw new Exception(Exception::GENERAL_BAD_REQUEST);
+            /** Return a generic bad request to prevent exposing existing accounts */
+        }
+
+        $user
+            ->setAttribute('email', $email)
+            ->setAttribute('emailPending', '')
+            ->setAttribute('emailVerification', false) // After this user needs to confirm mail again
+            ->setAttribute('emailCanonical', $emailMetadata['emailCanonical'])
+            ->setAttribute('emailIsCanonical', $emailMetadata['emailIsCanonical'])
+            ->setAttribute('emailIsCorporate', $emailMetadata['emailIsCorporate'])
+            ->setAttribute('emailIsDisposable', $emailMetadata['emailIsDisposable'])
+            ->setAttribute('emailIsFree', $emailMetadata['emailIsFree'])
+        ;
 
         $target = $authorization->skip(fn () => $dbForProject->findOne('targets', [
             Query::equal('identifier', [$email]),
@@ -246,6 +282,7 @@ class Update extends Action
                             TOKEN_TYPE_VERIFICATION_OTP,
                             TOKEN_TYPE_MAGIC_URL,
                             TOKEN_TYPE_EMAIL,
+                            TOKEN_TYPE_EMAIL_CHANGE,
                         ]),
                     ]));
                     $authorization->skip(fn () => $dbForProject->deleteDocuments('challenges', [
@@ -274,5 +311,179 @@ class Update extends Action
         $queueForEvents->setParam('userId', $user->getId());
 
         $response->dynamic($user, Response::MODEL_ACCOUNT);
+    }
+
+    /**
+     * Keep the current address and send a confirmation link to the new one. The link applies
+     * the change through the email verification confirmation. Asking for the current address
+     * cancels a pending change instead.
+     */
+    private function requestChange(
+        string $email,
+        string $url,
+        mixed $passwordUpdate,
+        Request $request,
+        User $user,
+        Database $dbForProject,
+        Authorization $authorization,
+        Document $project,
+        array $platform,
+        Locale $locale,
+        ProofsToken $proofForToken,
+        MailPublisher $publisherForMails,
+    ): void {
+        // Asking for the current address cancels a pending change
+        $cancel = $email === \strtolower((string) $user->getAttribute('email'));
+
+        if (!$cancel && empty($url)) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "url" is required when email change verification is enabled.');
+        }
+
+        if (!$cancel && empty(System::getEnv('_APP_SMTP_HOST'))) {
+            throw new Exception(Exception::GENERAL_SMTP_DISABLED, 'SMTP Disabled');
+        }
+
+        $secret = $proofForToken->generate();
+        $expire = DateTime::formatTz(DateTime::addSeconds(new \DateTime(), TOKEN_EXPIRATION_CONFIRM));
+
+        $token = new Document([
+            '$id' => Id::unique(),
+            '$permissions' => [
+                Permission::read(Role::user($user->getId())),
+                Permission::update(Role::user($user->getId())),
+                Permission::delete(Role::user($user->getId())),
+            ],
+            'userId' => $user->getId(),
+            'userInternalId' => $user->getSequence(),
+            'type' => TOKEN_TYPE_EMAIL_CHANGE,
+            'secret' => $proofForToken->hash($secret), // One way hash encryption to protect DB leak
+            'expire' => $expire,
+            'userAgent' => $request->getUserAgent('UNKNOWN'),
+            'ip' => $request->getClientIP(),
+        ]);
+
+        // Only what this request sets, so a confirmation that lands first keeps the address it applied
+        $updates = new Document(['emailPending' => $cancel ? '' : $email]);
+        if (empty($passwordUpdate)) {
+            foreach (['password', 'passwordHistory', 'passwordPwned', 'hash', 'hashOptions', 'passwordUpdate'] as $attribute) {
+                $updates->setAttribute($attribute, $user->getAttribute($attribute));
+            }
+        }
+
+        $updated = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $token, $updates, $cancel, $passwordUpdate) {
+            $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
+
+            // Only the newest link can apply the change
+            $authorization->skip(fn () => $dbForProject->deleteDocuments('tokens', [
+                Query::equal('userInternalId', [$user->getSequence()]),
+                Query::equal('type', [TOKEN_TYPE_EMAIL_CHANGE]),
+            ]));
+
+            if (!$cancel) {
+                $authorization->skip(fn () => $dbForProject->createDocument('tokens', $token));
+            }
+
+            if (empty($passwordUpdate)) {
+                $authorization->skip(fn () => User::deleteRecoveryTokens($dbForProject, $user));
+            }
+
+            return $dbForProject->updateDocument('users', $user->getId(), $updates);
+        });
+        $user->setAttributes($updated->getArrayCopy());
+        $dbForProject->purgeCachedDocument('users', $user->getId());
+
+        if ($cancel) {
+            return;
+        }
+
+        // An address another account holds gets no link, and the answer is the same, so the caller can't tell
+        $taken = !$authorization->skip(fn () => $dbForProject->findOne('users', [
+            Query::equal('email', [$email]),
+            Query::notEqual('$id', $user->getId()),
+        ]))->isEmpty()
+            || !$authorization->skip(fn () => $dbForProject->findOne('identities', [
+                Query::equal('providerEmail', [$email]),
+                Query::notEqual('userInternalId', $user->getSequence()),
+            ]))->isEmpty()
+            || !$authorization->skip(fn () => $dbForProject->findOne('targets', [
+                Query::equal('identifier', [$email]),
+                Query::notEqual('userInternalId', $user->getSequence()),
+            ]))->isEmpty();
+
+        if ($taken) {
+            return;
+        }
+
+        $url = Template::mergeURL($url, ['userId' => $user->getId(), 'secret' => $secret, 'expire' => $expire]);
+
+        $projectName = $project->getId() === 'console'
+            ? $platform['platformName']
+            : $project->getAttribute('name', '[APP-NAME]');
+
+        $smtpBaseTemplate = $project->getAttribute('smtpBaseTemplate', 'email-base');
+        if (!(new FileName())->isValid($smtpBaseTemplate)) {
+            throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Invalid template path');
+        }
+
+        $body = Template::fromFile(APP_CE_CONFIG_DIR . '/locale/templates/email-inner-base.tpl')
+            ->setParam('{{body}}', $locale->getText('emails.emailChange.body'), escapeHtml: false)
+            ->setParam('{{hello}}', $locale->getText('emails.emailChange.hello'))
+            ->setParam('{{footer}}', $locale->getText('emails.emailChange.footer'))
+            ->setParam('{{thanks}}', $locale->getText('emails.emailChange.thanks'))
+            ->setParam('{{buttonText}}', $locale->getText('emails.emailChange.buttonText'))
+            ->setParam('{{signature}}', $locale->getText('emails.emailChange.signature'))
+            ->render();
+
+        $smtp = $project->getAttribute('smtp', []);
+        $smtpConfig = [];
+        if ($smtp['enabled'] ?? false) {
+            $smtpConfig = [
+                'host' => $smtp['host'] ?? '',
+                'port' => $smtp['port'] ?? '',
+                'username' => $smtp['username'] ?? '',
+                'password' => $smtp['password'] ?? '',
+                'secure' => $smtp['secure'] ?? '',
+                'replyToEmail' => ($smtp['replyToEmail'] ?? '') ?: ($smtp['replyTo'] ?? ''), // Includes backwards compatibility
+                'replyToName' => $smtp['replyToName'] ?? '',
+                'senderEmail' => ($smtp['senderEmail'] ?? '') ?: System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM),
+                'senderName' => ($smtp['senderName'] ?? '') ?: System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'),
+            ];
+        }
+
+        $variables = [
+            'heading' => $locale->getText('emails.emailChange.heading'),
+            'direction' => $locale->getText('settings.direction'),
+            'user' => $user->getAttribute('name'),
+            'redirect' => $url,
+            'project' => $projectName,
+        ];
+
+        if ($smtpBaseTemplate === APP_BRANDED_EMAIL_BASE_TEMPLATE) {
+            $variables += [
+                'accentColor' => $platform['accentColor'],
+                'logoUrl' => $platform['logoUrl'],
+                'twitter' => $platform['twitterUrl'],
+                'discord' => $platform['discordUrl'],
+                'github' => $platform['githubUrl'],
+                'terms' => $platform['termsUrl'],
+                'privacy' => $platform['privacyUrl'],
+                'platform' => $platform['platformName'],
+            ];
+        }
+
+        $publisherForMails->enqueue(new MailMessage(
+            project: $project,
+            recipient: $email,
+            name: $user->getAttribute('name') ?? '',
+            subject: $locale->getText('emails.emailChange.subject'),
+            template: MAIL_TEMPLATE_EMAIL_CHANGE,
+            bodyTemplate: APP_CE_CONFIG_DIR . '/locale/templates/' . $smtpBaseTemplate . '.tpl',
+            body: $body,
+            preview: $locale->getText('emails.emailChange.preview'),
+            smtp: $smtpConfig,
+            variables: $variables,
+            customMailOptions: $project->getId() === 'console' ? ['senderName' => $platform['emailSenderName']] : [],
+            platform: $platform,
+        ));
     }
 }

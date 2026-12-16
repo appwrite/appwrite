@@ -78,6 +78,13 @@ class Account extends Model
                 'default' => false,
                 'example' => true,
             ])
+            ->addRule('emailPending', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Email address waiting to be confirmed before it replaces the current one. Empty when no email change is pending.',
+                'required' => false,
+                'default' => '',
+                'example' => 'john@appwrite.io',
+            ])
             ->addRule('emailCanonical', [
                 'type' => self::TYPE_STRING,
                 'description' => 'Canonical form of the user email address.',

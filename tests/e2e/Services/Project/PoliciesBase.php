@@ -28,6 +28,7 @@ trait PoliciesBase
             'mfa-factors' => ['totp', 'email', 'phone', 'custom'],
             'passkey' => ['rpId', 'origins'],
             'deny-realtime-guests' => ['enabled'],
+            'email-change-verification' => ['enabled'],
         ];
     }
 
@@ -1084,6 +1085,41 @@ trait PoliciesBase
     }
 
     // =========================================================================
+    // Email Change Verification Policy
+    // =========================================================================
+
+    public function testUpdateEmailChangeVerificationPolicy(): void
+    {
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->updateEmailChangeVerificationPolicy(true);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertNotEmpty($response['body']['$id']);
+
+        $policy = $this->client->call(Client::METHOD_GET, '/project/policies/email-change-verification', $this->buildHeaders());
+        $this->assertSame(200, $policy['headers']['status-code']);
+        $this->assertSame('email-change-verification', $policy['body']['$id']);
+        $this->assertTrue($policy['body']['enabled']);
+
+        $response = $this->updateEmailChangeVerificationPolicy(false);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $policy = $this->client->call(Client::METHOD_GET, '/project/policies/email-change-verification', $this->buildHeaders());
+        $this->assertFalse($policy['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        $invalid = $this->client->call(Client::METHOD_PATCH, '/project/policies/email-change-verification', $this->buildHeaders(), [
+            'enabled' => 'not-a-boolean',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+
+        $this->assertSame(401, $this->updateEmailChangeVerificationPolicy(true, false)['headers']['status-code']);
+    }
+
+    // =========================================================================
     // Session Duration Policy
     // =========================================================================
 
@@ -1747,6 +1783,13 @@ trait PoliciesBase
     protected function updateDenyRealtimeGuestsPolicy(bool $enabled, bool $authenticated = true): mixed
     {
         return $this->client->call(Client::METHOD_PATCH, '/project/policies/deny-realtime-guests', $this->buildHeaders($authenticated), [
+            'enabled' => $enabled,
+        ]);
+    }
+
+    protected function updateEmailChangeVerificationPolicy(bool $enabled, bool $authenticated = true): mixed
+    {
+        return $this->client->call(Client::METHOD_PATCH, '/project/policies/email-change-verification', $this->buildHeaders($authenticated), [
             'enabled' => $enabled,
         ]);
     }

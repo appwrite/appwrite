@@ -78,6 +78,8 @@ return [
             Attribute::integer(key: 'photoSize', width: IntegerWidth::Bits64, default: 0),
             // Monitors whose alert emails a console user stopped, and `type:<type>` for every monitor of a type.
             Attribute::string(key: 'alertsUnsubscribed', size: Database::LENGTH_KEY, default: [], array: true),
+            // Address an email change is waiting to have confirmed; `email` keeps working until then
+            Attribute::string(key: 'emailPending', size: 320),
         ],
         'indexes' => [
             Index::key(key: '_key_name', attributes: ['name'], lengths: [256], orders: [OrderDirection::Asc]),

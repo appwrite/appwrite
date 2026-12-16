@@ -53,6 +53,8 @@ $console = [
         'freeEmails' => false,
         'corporateEmails' => false,
         'invalidateSessions' => true,
+        // A new address must be confirmed before it replaces the current one, which needs SMTP to send the link
+        'emailChangeVerification' => !empty(System::getEnv('_APP_SMTP_HOST', '')),
         // The Console has no screen to show or approve a QR code, so nobody can sign in to an admin account with one
         'qr' => false,
         // Passkey sign-in bound to the console's host; _APP_CONSOLE_PASSKEY_ORIGINS adds origins under it

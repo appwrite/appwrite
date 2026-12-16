@@ -350,6 +350,29 @@ class User extends Document
     }
 
     /**
+     * Drop the user's pending email change: delete its confirmation links and clear the
+     * pending address, on the row and on `$user`, so a caller that persists `$user` whole
+     * keeps it cleared. The caller purges the cached user document.
+     */
+    public static function cancelEmailChange(Database $dbForProject, Document $user): void
+    {
+        $sequence = $user->getSequence();
+        if ($sequence === '' || $sequence === null) {
+            return;
+        }
+
+        $dbForProject->deleteDocuments('tokens', [
+            Query::equal('userInternalId', [$sequence]),
+            Query::equal('type', [TOKEN_TYPE_EMAIL_CHANGE]),
+        ]);
+
+        if (!empty($user->getAttribute('emailPending'))) {
+            $dbForProject->updateDocument('users', $user->getId(), new Document(['emailPending' => '']));
+            $user->setAttribute('emailPending', '');
+        }
+    }
+
+    /**
      * Claim an account registered with an address whose owner has now proven it: under the
      * user row lock, re-read the account and, while the address is still unproven, revoke every
      * other way in and mark it proven in the same transaction.
@@ -548,6 +571,8 @@ class User extends Document
 
         $hash = new Argon2();
         $attributes = [
+            // A pending email change is the registrant's; its links go with the tokens below
+            'emailPending' => null,
             'password' => null,
             'hash' => $hash->getName(),
             'hashOptions' => $hash->getOptions(),

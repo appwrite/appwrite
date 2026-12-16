@@ -154,6 +154,7 @@ class Update extends Action
         $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user) {
             $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
             $authorization->skip(fn () => User::deleteRecoveryTokens($dbForProject, $user));
+            $authorization->skip(fn () => User::cancelEmailChange($dbForProject, $user));
 
             return $dbForProject->updateDocument('users', $user->getId(), $user);
         });
