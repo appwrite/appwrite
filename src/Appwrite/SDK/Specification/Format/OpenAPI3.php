@@ -373,7 +373,7 @@ class OpenAPI3 extends Format
                 $temp['x-appwrite']['methods'] = [];
                 foreach ($additionalMethods as $methodObj) {
                     /** @var Method $methodObj */
-                    $desc = $methodObj->getDescriptionFilePath();
+                    $desc = $methodObj->getDescriptionFilePath() ?? $methodObj->getAdditionalDescription();
 
                     $methodSdkPlatforms = $methodObj->getPlatforms();
 

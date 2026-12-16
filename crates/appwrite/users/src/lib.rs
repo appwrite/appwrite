@@ -13,6 +13,9 @@ use utopia_http::Method;
 /// The Users module.
 pub struct Users;
 
+/// SDK declarations in service order.
+pub const SPEC: &str = include_str!("http/spec.json");
+
 const GROUPS: &[Group] = &[Group::Api, Group::Users];
 const READ: &[&str] = &["users.read"];
 const WRITE: &[&str] = &["users.write"];

@@ -55,7 +55,8 @@ class Method
         protected string $summary = '',
         protected bool $public = true,
         protected array $locationAuth = [],
-        protected array $requestExamples = []
+        protected array $requestExamples = [],
+        protected ?string $additionalDescription = null
     ) {
         $this->validateMethod($name, $namespace);
         $this->validateAuthTypes($auth);
@@ -151,6 +152,12 @@ class Method
     public function getSummary(): string
     {
         return $this->summary;
+    }
+
+    /** Inline description for the x-appwrite.methods entry, when present. */
+    public function getAdditionalDescription(): ?string
+    {
+        return $this->additionalDescription;
     }
 
     public function getDescription(): string

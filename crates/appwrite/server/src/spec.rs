@@ -8,16 +8,21 @@ use crate::{MODULES, Routing};
 pub(crate) fn routes() -> Value {
     let mut output = json!({});
     for (module, routing) in MODULES {
+        if *routing != Routing::Live {
+            continue;
+        }
         let source = match module.name() {
             "teams" => appwrite_teams::SPEC,
+            "users" => appwrite_users::SPEC,
             _ => continue,
         };
-        assert_eq!(*routing, Routing::Live);
         let mut routes = module.routes();
         let mut declarations: Vec<Value> = serde_json::from_str(source).expect("invalid SDK declarations");
+        let mut names = std::collections::HashSet::new();
         for declaration in &mut declarations {
             let fields = declaration.as_object_mut().expect("expected an SDK declaration");
             let name = fields["name"].as_str().expect("missing action name");
+            assert!(names.insert(name.to_owned()), "duplicate SDK declaration for {name}");
             let metadata = match routes.iter().position(|route| route.name == name) {
                 Some(index) => {
                     assert!(!fields.contains_key("php"), "remove PHP metadata for ported action {name}");

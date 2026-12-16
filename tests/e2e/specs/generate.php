@@ -17,8 +17,10 @@ if (in_array('--legacy', $_SERVER['argv'], true)) {
 
 // A fallback to the ordinary platform would otherwise compare PHP with itself.
 spl_autoload_register(function (string $class): void {
-    if (str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\')) {
-        throw new LogicException('Teams actions must not load during Rust spec generation');
+    foreach (['Teams', 'Users'] as $module) {
+        if (str_starts_with($class, "Appwrite\\Platform\\Modules\\{$module}\\Http\\")) {
+            throw new LogicException("$module actions must not load during Rust spec generation");
+        }
     }
 }, prepend: true);
 

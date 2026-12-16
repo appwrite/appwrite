@@ -22,7 +22,9 @@ compare() {
         test -s "$out/$file"
     done
     if [ "$mode" = normal ]; then
-        grep -q 'teamsCreate' "$out/open-api3-latest.json"
+        for operation in teamsCreate usersList accountGet storageListBuckets messagingListMessages; do
+            grep -q '"operationId": "'"$operation"'"' "$out/open-api3-latest.json"
+        done
     fi
     # Compare both sets so a missing or additional format also fails.
     for file in /tmp/reference/* "$out"/*; do
