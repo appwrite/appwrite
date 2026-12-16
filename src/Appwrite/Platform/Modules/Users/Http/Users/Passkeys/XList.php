@@ -35,6 +35,7 @@ class XList extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/passkeys')
+            ->label('graphql.rust', true)
             ->desc('List user passkeys')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

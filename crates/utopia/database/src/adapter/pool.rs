@@ -1132,6 +1132,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         })
     }
 
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(self.read_pool().timeout().clamp(0.0, 1e9)))
+    }
+
     fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
         if self.pin().is_some() {
             return None;

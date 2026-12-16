@@ -4,9 +4,11 @@
 //! answered with the [`HEADER`]. A request of any method is sent on, as a route declines before
 //! anything of it is written ([`crate::unported::refuse`]); the abuse hits its `api` hooks
 //! counted are given back first, so PHP counts the request once. A path with no route is sent on
-//! for a `GET` or `HEAD` only. With an endpoint set (the PHP API, `http://appwrite` in the stack),
-//! [`Fallback::forward`] sends PHP the request as it arrived and answers with PHP's response, so
-//! a router sends Rust the routes it serves and needs no retry of its own.
+//! for a `GET` or `HEAD` only, and a request whose action has committed
+//! ([`crate::platform::Context::commit`]) never is. With an endpoint set (the PHP API,
+//! `http://appwrite` in the stack), [`Fallback::forward`] sends PHP the request as it arrived and
+//! answers with PHP's response, so a router sends Rust the routes it serves and needs no retry of
+//! its own.
 //!
 //! What PHP gets: the method, target, headers (the `Cookie` lines included) and body as received,
 //! without hop-by-hop headers, and with the [`MARKER`] header. `Host` stays the client's, and the
@@ -22,7 +24,8 @@
 //!
 //! A route `_APP_RUST_FALLBACK_RETIRED` names (a module, or `METHOD path`) is past its fallback's
 //! expiry: what it declines is never sent on, and the refusal is the answer, as without an
-//! endpoint. The rest of the process still falls back.
+//! endpoint. The rest of the process still falls back, as does a request declined for its host
+//! ([`HostDeclined`]): a customer's site may have a page at that path, which is not the route.
 //!
 //! `fallback.requests` {`outcome` (`forwarded`, `failed`, `looped` or `retired`), `reason`,
 //! `http.route`} counts the declined requests sent on, or that could not be or were not, with
@@ -38,6 +41,7 @@ use utopia_client::Client;
 use utopia_http::{Request, Response};
 use utopia_telemetry::{Counter, Value};
 
+use crate::platform::HostDeclined;
 use crate::telemetry::Matched;
 use crate::unported::{NotFound, Reason};
 
@@ -49,6 +53,10 @@ pub const MARKER: &str = "x-appwrite-fallback";
 /// How long PHP may take: far longer than any request of a route Rust serves, so a PHP that
 /// stopped answering holds requests, of the in-flight ones the server allows, a minute at most.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The system resolver can retransmit a lost query after five seconds. Leave time
+/// for its reply and the TCP handshake without retrying the HTTP request.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
 
 /// Headers of one connection, which a proxy does not pass on (RFC 9110, 7.6.1), and those the
 /// hop recomputes: the body's length, and the time this process took.
@@ -72,6 +80,10 @@ const HOP: [&str; 12] = [
 pub fn serves(state: &crate::platform::State, request: &Request) -> bool {
     !state.is_shadow() && state.config.fallback.is_some() && !request.has_header(MARKER)
 }
+
+/// Carries the action's decision past the lifetime of its context, out of band from HTTP headers.
+#[derive(Clone, Copy)]
+pub(crate) struct Committed;
 
 /// Left in the extensions of PHP's answer to a declined request: the reason it was declined, so
 /// the slow-request log tells the time PHP took from this process's own.
@@ -115,7 +127,8 @@ pub struct Fallback {
 impl Fallback {
     /// Falls back to the PHP API at `endpoint` (`http://appwrite`), counting in `requests`.
     pub fn new(endpoint: &str, requests: Counter) -> Self {
-        let client = Client::new().with_timeout(TIMEOUT).with_trace_propagation(false);
+        let client =
+            Client::new().with_connect_timeout(CONNECT_TIMEOUT).with_timeout(TIMEOUT).with_trace_propagation(false);
         Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests, retired: HashSet::new() }
     }
 
@@ -134,6 +147,11 @@ impl Fallback {
     /// itself for a write to a path with no route, a request from a fallback, or when PHP cannot
     /// be reached.
     pub async fn forward(&self, request: &Request, mut declined: Response, start: Instant) -> Response {
+        // A layer can add a refusal header after the action committed. Never replay that write.
+        if declined.extensions().get::<Committed>().is_some() {
+            declined.remove_header(HEADER);
+            return declined;
+        }
         let reason = declined.header_line(HEADER).unwrap_or_default();
         if reason == NotFound.name() && !matches!(request.method(), "GET" | "HEAD") {
             return declined;
@@ -141,6 +159,7 @@ impl Fallback {
         let matched = declined.extensions().get::<Matched>().and_then(|matched| matched.route);
         let route = matched.unwrap_or("/*");
         if let Some(path) = matched
+            && !HostDeclined::names(&reason)
             && self.retires(request.method(), path)
         {
             self.count(Outcome::Retired, &reason, route);
