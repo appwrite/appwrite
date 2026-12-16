@@ -34,7 +34,7 @@ pub(in crate::platform) async fn resource_token(context: &mut Context) -> Result
         return Ok(None);
     }
     let Ok(claims) = crate::auth::jwt::decode_accepted(
-        &context.state.config.openssl_keys,
+        &context.state.config.signing_keys,
         &jwt,
         RESOURCE_TOKEN_MAX_AGE,
         RESOURCE_TOKEN_LEEWAY,

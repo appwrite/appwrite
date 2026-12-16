@@ -30,7 +30,7 @@ static NO_PLAN: CustomType =
 static SERVED: CustomType =
     CustomType { name: "environment_served", code: 409, description: "The environment was served.", publish: true };
 
-/// What signs ephemeral keys (`_APP_OPENSSL_KEY_V1`) in these tests.
+/// What signs ephemeral keys (`_APP_SIGNING_KEY_V1`) in these tests.
 const OPENSSL_KEY: &str = "hooks-test-openssl-key";
 static REACHED: CustomType =
     CustomType { name: "reached", code: 409, description: "The request reached init.", publish: true };
@@ -244,7 +244,7 @@ async fn platform_with(
     configure(&mut config);
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
