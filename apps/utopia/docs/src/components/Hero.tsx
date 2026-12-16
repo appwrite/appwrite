@@ -114,14 +114,14 @@ function Metrics({ index }: { index: Index }) {
           drawing={<Spread values={b.crates.map((c) => c.speedup)} mean={b.typical} label="Median crate" of="crates" />}
           note={
             <>
-              The median of {b.libraries} crates against their PHP packages, which run from {times(b.crates[0].speedup)} to {times(b.crates[b.crates.length - 1].speedup)}. Rust wins {b.faster} of {b.benchmarks} benchmarks.
+              The median of {b.libraries} crates, each benchmarked against the same library in PHP. They range from {times(b.crates[0].speedup)} to {times(b.crates[b.crates.length - 1].speedup)}, and Rust is faster in {b.faster} of {b.benchmarks} benchmarks.
             </>
           }
         />
       ) : null}
       <Metric
         n={b ? 2 : 1}
-        label="Migration"
+        label="Libraries"
         to="/libraries"
         figure={
           <>
@@ -133,11 +133,11 @@ function Metrics({ index }: { index: Index }) {
           <>
             libraries
             <br />
-            on Rust
+            in Rust
           </>
         }
         drawing={
-          <span className="grid max-w-[260px] grid-cols-[repeat(18,minmax(0,1fr))] gap-[3px]" role="img" aria-label={`${count('rust')} on Rust, ${count('partial')} partly, ${count('switchable')} switchable, ${count('planned')} still PHP`}>
+          <span className="grid max-w-[260px] grid-cols-[repeat(18,minmax(0,1fr))] gap-[3px]" role="img" aria-label={`${count('rust')} complete, ${count('partial')} in progress, ${count('switchable')} ready to switch on, ${count('planned')} planned`}>
             {cells.map((c) => (
               <span key={c.slug} className={`aspect-square ${CELL[c.status]}`} title={c.title} />
             ))}
@@ -145,7 +145,7 @@ function Metrics({ index }: { index: Index }) {
         }
         note={
           <>
-            {count('rust')} entirely, {count('partial')} in part{count('switchable') ? `, ${count('switchable')} switchable` : ''}. One square per library.
+            {count('rust')} complete, {count('partial')} in progress{count('switchable') ? `, ${count('switchable')} ready to switch on` : ''} and {count('planned')} planned. One square per library.
           </>
         }
       />
@@ -157,9 +157,9 @@ function Metrics({ index }: { index: Index }) {
         figure={formatCount(index.classes.rust)}
         words={
           <>
-            PHP classes
+            classes Appwrite
             <br />
-            run from Rust
+            runs on Rust
           </>
         }
         drawing={
@@ -168,16 +168,16 @@ function Metrics({ index }: { index: Index }) {
               <span className="block h-full bg-rust" style={{ width: `${share * 100}%` }} />
             </span>
             <span className="flex justify-between font-mono text-[9.5px] text-muted-foreground tabular-nums">
-              <span>{Math.round(share * 100)}% Rust</span>
-              <span>{formatCount(index.classes.php)} PHP</span>
+              <span>{Math.round(share * 100)}% on Rust</span>
+              <span>{formatCount(index.classes.php)} to go</span>
             </span>
           </span>
         }
-        note={<>Appwrite calls them by their PHP names; its extension answers from the crates.</>}
+        note={<>Appwrite loads the crates through its PHP extension, so its existing code runs on Rust unchanged.</>}
       />
       <Metric
         n={b ? 4 : 3}
-        label="Source"
+        label="Open source"
         to="/libraries"
         search={{ sort: 'lines' }}
         figure={shortLines(lines.total)}
@@ -203,7 +203,7 @@ function Metrics({ index }: { index: Index }) {
         }
         note={
           <>
-            In {crates} crates on crates.io; {Math.floor((documented / items) * 100)}% of their {formatCount(items)} public items documented.
+            Across {crates} crates published on crates.io, with {Math.floor((documented / items) * 100)}% of their {formatCount(items)} public APIs documented.
           </>
         }
       />
@@ -240,8 +240,8 @@ export function Hero({ index, factory }: { index: Index; factory: Plan | null })
             </span>
           </h1>
           <p className="m-0 max-w-[54ch] text-[17px] leading-relaxed text-ink-soft">
-            Small, focused crates for HTTP, validation, authentication, databases, queues and storage. Use one on its own, or combine them into a complete API server. Built
-            and maintained by{' '}
+            Small, focused crates for HTTP, validation, authentication, databases, queues and storage. Use one on its own, or combine them to build products, microservices
+            and distributed systems. Built and maintained by{' '}
             <a
               href="https://appwrite.io"
               target="_blank"

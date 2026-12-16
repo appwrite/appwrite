@@ -17,7 +17,7 @@ export const Route = createRootRoute({
       // Safari tints its toolbar to the page.
       { name: 'theme-color', content: '#11100D' },
       ...share({
-        description: 'Small, focused crates for HTTP, validation, authentication, databases, queues and storage, built and maintained by Appwrite.',
+        description: 'Small, focused crates for HTTP, validation, authentication, databases, queues and storage, to build products, microservices and distributed systems. By Appwrite.',
       }),
     ],
     links: [
