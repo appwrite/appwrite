@@ -18,6 +18,9 @@ use Throwable;
 use Utopia\Query;
 use Utopia\Query\Builder\ClickHouse\Format;
 use Utopia\Query\StringLiteral;
+use Utopia\Query\Tokenizer\Token;
+use Utopia\Query\Tokenizer\Tokenizer;
+use Utopia\Query\Tokenizer\TokenType;
 
 final class EnumIntegrationTest extends IntegrationTestCase
 {
@@ -97,7 +100,7 @@ final class EnumIntegrationTest extends IntegrationTestCase
             Query\Schema\PartitionType::class,
             Query\Schema\TriggerEvent::class,
             Query\Schema\TriggerTiming::class,
-            Query\Tokenizer\TokenType::class,
+            TokenType::class,
         ];
         foreach ($enums as $enum) {
             self::assertSame($internal, (new ReflectionEnum($enum))->isInternal(), $enum);
@@ -114,6 +117,17 @@ final class EnumIntegrationTest extends IntegrationTestCase
                 $results[$enum][$case->name] = [$value, serialize($case), $answers];
             }
         }
+
+        // A token crosses the boundary twice. The tokenizer constructs it and
+        // filter() reads its enum case back after PHP serialization.
+        $tokens = (new Tokenizer())->tokenize("SELECT 'é', 42 /* comment */ FROM t");
+        $restored = unserialize(serialize($tokens), ['allowed_classes' => [Token::class, TokenType::class]]);
+        foreach ($tokens as $index => $token) {
+            self::assertSame($token->type, $restored[$index]->type);
+            self::assertSame($token->value, $restored[$index]->value);
+            self::assertSame($token->position, $restored[$index]->position);
+        }
+        $results[Token::class] = [serialize($tokens), serialize(Tokenizer::filter($restored))];
 
         return $results;
     }
