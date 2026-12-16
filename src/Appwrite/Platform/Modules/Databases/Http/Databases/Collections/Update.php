@@ -12,6 +12,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Collection\Update as CollectionUpdate;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Permissions;
@@ -92,33 +93,29 @@ class Update extends Action
             throw new Exception($this->getNotFoundException(), params: [$collectionId]);
         }
 
-        if ($name) {
-            $collection = $collection->setAttribute('name', $name);
-        }
-
-        if (!\is_null($description)) {
-            $collection = $collection->setAttribute('description', $description);
-        }
-
         $searchName = $name ?? $collection->getAttribute('name');
-
-        $permissions ??= $collection->getPermissions();
-
-        // Omitted flags keep their stored values, so an update that only renames cannot turn document security off or re-enable a disabled collection.
-        $documentSecurity ??= $collection->getAttribute('documentSecurity', false);
-        $enabled ??= $collection->getAttribute('enabled', true);
+        $searchDescription = $description ?? $collection->getAttribute('description', '');
 
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
+        // Omitted settings stay out of the update, which keeps the ones the row it locks holds. The ones read above could
+        // undo another update: bring back removed permissions, turn document security off or re-enable the collection.
+        $updates = \array_filter([
+            'name' => $name ?: null,
+            'description' => $description,
+            '$permissions' => $permissions,
+            'documentSecurity' => $documentSecurity,
+            'enabled' => $enabled,
+        ], static fn (mixed $value): bool => $value !== null);
+
         $collection = $dbForProject->updateDocument(
             'database_' . $database->getSequence(),
             $collectionId,
-            $collection
-                ->setAttribute('$permissions', $permissions)
-                ->setAttribute('documentSecurity', $documentSecurity)
-                ->setAttribute('enabled', $enabled)
-                ->setAttribute('search', \implode(' ', [$collectionId, $searchName, $collection->getAttribute('description', '')]))
+            new Document([
+                ...$updates,
+                'search' => \implode(' ', [$collectionId, $searchName, $searchDescription]),
+            ])
         );
 
         $dbForDatabases = $getDatabasesDB($database, $collection);

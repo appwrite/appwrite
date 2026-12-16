@@ -7,6 +7,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Projects\Http\Projects\Action;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\ArrayList;
@@ -58,7 +59,7 @@ class Update extends Action
 
         $auths['mockNumbers'] = $numbers;
 
-        $project = $dbForPlatform->updateDocument('projects', $project->getId(), $project->setAttribute('auths', $auths));
+        $project = $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['auths' => $auths]));
 
         $response->dynamic($project, Response::MODEL_PROJECT);
     }

@@ -12,6 +12,7 @@ use Appwrite\Utopia\Response;
 use Utopia\Compression\Compression;
 use Utopia\Database\Collection\Update as CollectionUpdate;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
@@ -104,35 +105,30 @@ class Update extends Action
             throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
         }
 
-        $permissions ??= $bucket->getPermissions();
-        $fileSecurity ??= $bucket->getAttribute('fileSecurity', false);
-        $enabled ??= $bucket->getAttribute('enabled', true);
-        $maximumFileSize ??= $bucket->getAttribute('maximumFileSize', (int) System::getEnv('_APP_STORAGE_LIMIT', 0));
-        $allowedFileExtensions ??= $bucket->getAttribute('allowedFileExtensions', []);
-        $encryption ??= $bucket->getAttribute('encryption', true);
-        $compression ??= $bucket->getAttribute('compression', Compression::NONE);
-        $antivirus ??= $bucket->getAttribute('antivirus', true);
-        $transformations ??= $bucket->getAttribute('transformations', true);
-        $description ??= $bucket->getAttribute('description', '');
-        $stripMetadata ??= $bucket->getAttribute('stripMetadata', false);
-
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
-        $bucket = $dbForProject->updateDocument('buckets', $bucket->getId(), $bucket
-            ->setAttribute('name', $name)
-            ->setAttribute('description', $description)
-            ->setAttribute('$permissions', $permissions)
-            ->setAttribute('maximumFileSize', $maximumFileSize)
-            ->setAttribute('allowedFileExtensions', $allowedFileExtensions)
-            ->setAttribute('fileSecurity', $fileSecurity)
-            ->setAttribute('enabled', $enabled)
-            ->setAttribute('encryption', $encryption)
-            ->setAttribute('compression', $compression)
-            ->setAttribute('antivirus', $antivirus)
-            ->setAttribute('transformations', $transformations)
-            ->setAttribute('stripMetadata', $stripMetadata)
-            ->setAttribute('search', implode(' ', [$bucket->getId(), $name, $description])));
+        // Omitted settings stay out of the update, which keeps the ones the row it locks holds. The ones read above could
+        // undo another update: bring back removed permissions, turn file security off or re-enable the bucket.
+        $updates = \array_filter([
+            '$permissions' => $permissions,
+            'fileSecurity' => $fileSecurity,
+            'enabled' => $enabled,
+            'maximumFileSize' => $maximumFileSize,
+            'allowedFileExtensions' => $allowedFileExtensions,
+            'compression' => $compression,
+            'encryption' => $encryption,
+            'antivirus' => $antivirus,
+            'transformations' => $transformations,
+            'description' => $description,
+            'stripMetadata' => $stripMetadata,
+        ], static fn (mixed $value): bool => $value !== null);
+
+        $bucket = $dbForProject->updateDocument('buckets', $bucket->getId(), new Document([
+            ...$updates,
+            'name' => $name,
+            'search' => implode(' ', [$bucket->getId(), $name, $description ?? $bucket->getAttribute('description', '')]),
+        ]));
 
         $dbForProject->updateCollection('bucket_' . $bucket->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $fileSecurity));
 

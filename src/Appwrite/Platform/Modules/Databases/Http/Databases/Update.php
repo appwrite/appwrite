@@ -11,6 +11,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
 use Utopia\Validator\Boolean;
@@ -75,22 +76,24 @@ class Update extends Action
             throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
         }
 
+        $updates = new Document();
+
         if ($name) {
-            $database = $database->setAttribute('name', $name);
+            $updates->setAttribute('name', $name);
         }
 
         if (!\is_null($description)) {
-            $database = $database->setAttribute('description', $description);
+            $updates->setAttribute('description', $description);
         }
 
         if (!\is_null($enabled)) {
-            $database = $database->setAttribute('enabled', $enabled);
+            $updates->setAttribute('enabled', $enabled);
         }
 
         $searchName = $name ?? $database->getAttribute('name');
 
-        $database = $dbForProject->updateDocument('databases', $databaseId, $database
-            ->setAttribute('search', implode(' ', [$databaseId, $searchName, $database->getAttribute('description', '')])));
+        $database = $dbForProject->updateDocument('databases', $databaseId, $updates
+            ->setAttribute('search', implode(' ', [$databaseId, $searchName, $description ?? $database->getAttribute('description', '')])));
 
         $queueForEvents
             ->setParam('databaseId', $database->getId())
