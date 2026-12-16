@@ -313,10 +313,8 @@ impl Relationships {
                         {
                             return Err(Error::duplicate("Document already has a related document"));
                         }
-                        let mut related = related;
-                        related.put(two_way_key, value::string(document.id()));
-                        let related_id = related.id().to_owned();
-                        db.skip_relationships(db.update_document(rc, &related_id, related)).await?;
+                        self.link_related_document(db, related_collection, related.id(), two_way_key, document.id())
+                            .await?;
                     }
                 }
                 Some(Value::Ext(Ext::Document(value))) => {
@@ -769,7 +767,7 @@ impl Relationships {
     /// gone or linked already is skipped (`linkRelatedDocument()`).
     ///
     /// Fails ([`crate::Kind::Authorization`]) without update permission on it.
-    async fn link_related_document(
+    pub(super) async fn link_related_document(
         &self,
         db: &Database,
         collection: &Collection,
@@ -777,10 +775,7 @@ impl Relationships {
         two_way_key: &str,
         document_id: &str,
     ) -> Result<()> {
-        let related = db
-            .authorization()
-            .skip(db.skip_relationships(db.skip_query_hooks(db.get_document(collection.id(), id, Vec::new(), true))))
-            .await?;
+        let related = self.lock_related_document(db, collection, id).await?;
 
         if related.is_empty() || related.get(two_way_key).is_some_and(|v| v.strict_eq(&value::string(document_id))) {
             return Ok(());
@@ -795,5 +790,20 @@ impl Relationships {
 
         db.skip_relationships(db.update_document(collection.id(), id, link)).await?;
         Ok(())
+    }
+
+    /// A related document as last committed, locked until the transaction
+    /// ends (`lockRelatedDocument()`). Only for one a plain read found:
+    /// locking a missing row locks the gap around it, which blocks other
+    /// creates.
+    pub(super) async fn lock_related_document(
+        &self,
+        db: &Database,
+        collection: &Collection,
+        id: &str,
+    ) -> Result<Document> {
+        db.authorization()
+            .skip(db.skip_relationships(db.skip_query_hooks(db.get_document(collection.id(), id, Vec::new(), true))))
+            .await
     }
 }
