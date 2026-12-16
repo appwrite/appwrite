@@ -209,6 +209,7 @@ pub struct Dns {
     target: String,
     ty: u16,
     server: String,
+    udp_retry: bool,
     port: u16,
 }
 
@@ -255,7 +256,14 @@ impl Dns {
     ///
     /// PHP: `new DNS($target, $type, $dnsServer)`.
     pub fn new(target: &str, ty: u16, server: &str) -> Dns {
-        Dns { target: target.to_owned(), ty, server: server.to_owned(), port: 53 }
+        Dns { target: target.to_owned(), ty, server: server.to_owned(), port: 53, udp_retry: false }
+    }
+
+    /// Send an unanswered UDP query once more, with a fresh receive timeout.
+    /// Off by default. A reply, including a negative answer, ends the wait.
+    pub fn with_udp_retry(mut self, enabled: bool) -> Self {
+        self.udp_retry = enabled;
+        self
     }
 
     /// The validator asking the server on another port.
@@ -289,7 +297,7 @@ impl Dns {
     ///
     /// PHP: `query()` (private).
     async fn query(&self, value: &str) -> Result<Vec<Record>, Error> {
-        let client = Client::new(&self.server, self.port, TIMEOUT, false)?;
+        let client = Client::new(&self.server, self.port, TIMEOUT, false)?.with_udp_retry(self.udp_retry);
         let query = Message::query(Question::new(value, self.ty), None, true);
         let mut response = client.query(&query).await?;
         // A truncated answer may be missing the record being validated.
