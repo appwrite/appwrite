@@ -1417,12 +1417,14 @@ jobs:
             /v1/databases/unknown/collections/unknown/attributes/unknown
             /v1/databases/unknown/collections/unknown/indexes
             /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/databases/unknown/collections/unknown/documents/unknown
             /v1/tablesdb /v1/tablesdb/unknown
             /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
             /v1/tablesdb/unknown/tables/unknown/columns
             /v1/tablesdb/unknown/tables/unknown/columns/unknown
             /v1/tablesdb/unknown/tables/unknown/indexes
             /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+            /v1/tablesdb/unknown/tables/unknown/rows/unknown
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
@@ -1487,10 +1489,11 @@ jobs:
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema+='|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
           filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
