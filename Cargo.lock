@@ -1140,6 +1140,7 @@ dependencies = [
  "time",
  "tokio-postgres",
  "utopia-async",
+ "utopia-auth",
  "utopia-cache",
  "utopia-circuit-breaker",
  "utopia-client",

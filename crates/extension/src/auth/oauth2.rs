@@ -1,6 +1,7 @@
 //! The first switchable Auth package binding: the OpenID Connect prompt enum and parser.
 
 use ext_php_rs::exception::PhpException;
+use ext_php_rs::flags::PropertyFlags;
 use ext_php_rs::prelude::*;
 use ext_php_rs::zend::{ClassEntry, ce};
 
@@ -42,30 +43,55 @@ impl From<Prompt> for utopia_auth::oauth2::Prompt {
     }
 }
 
+impl From<utopia_auth::oauth2::Prompt> for Prompt {
+    fn from(value: utopia_auth::oauth2::Prompt) -> Self {
+        match value {
+            utopia_auth::oauth2::Prompt::None => Self::None,
+            utopia_auth::oauth2::Prompt::Login => Self::Login,
+            utopia_auth::oauth2::Prompt::Consent => Self::Consent,
+            utopia_auth::oauth2::Prompt::SelectAccount => Self::SelectAccount,
+        }
+    }
+}
+
 /// `Utopia\Auth\OAuth2\Prompts`.
 #[php_class]
 #[php(name = "Utopia\\Auth\\OAuth2\\Prompts")]
-pub struct Prompts(utopia_auth::oauth2::Prompts);
+pub struct Prompts {
+    inner: utopia_auth::oauth2::Prompts,
+    #[php(prop, flags = PropertyFlags::Private)]
+    prompts: Vec<Prompt>,
+}
 
 #[php_impl]
 impl Prompts {
     #[php(name = "fromString")]
     pub fn from_string(prompt: PhpString<'_>) -> PhpResult<Self> {
-        utopia_auth::oauth2::Prompts::from_string(prompt.bytes()).map(Self).map_err(exception)
+        let inner = utopia_auth::oauth2::Prompts::from_string(prompt.bytes()).map_err(exception)?;
+        let prompts = inner
+            .to_vec()
+            .into_iter()
+            .map(|name| {
+                utopia_auth::oauth2::Prompt::from_name(name.as_bytes())
+                    .map(Prompt::from)
+                    .expect("the Rust prompt parser returns only declared prompt values")
+            })
+            .collect();
+        Ok(Self { inner, prompts })
     }
 
     pub fn contains(&self, prompt: Prompt) -> bool {
-        self.0.contains(prompt.into())
+        self.inner.contains(prompt.into())
     }
 
     #[php(name = "toArray")]
     pub fn to_array(&self) -> Vec<String> {
-        self.0.to_vec().into_iter().map(str::to_owned).collect()
+        self.inner.to_vec().into_iter().map(str::to_owned).collect()
     }
 
     #[php(name = "toString")]
     pub fn to_string_value(&self) -> String {
-        self.0.to_string_value()
+        self.inner.to_string_value()
     }
 }
 
