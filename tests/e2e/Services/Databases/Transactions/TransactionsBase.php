@@ -344,6 +344,13 @@ trait TransactionsBase
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertEquals(2, $response['body']['operations']);
 
+        $stored = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), [
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($stored['body']['$updatedAt'], $response['body']['$updatedAt']);
+
         // Test adding more operations
         $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
             'content-type' => 'application/json',
