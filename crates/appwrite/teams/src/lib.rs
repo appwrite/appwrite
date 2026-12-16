@@ -7,12 +7,16 @@
 //! policy as PHP does.
 //!
 //! The writes stay on PHP.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
 
 /// The Teams module.
 pub struct Teams;
+
+/// SDK declarations in service order, including operations still served by PHP.
+pub const SPEC: &str = include_str!("http/spec.json");
 
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
 const READ: &[&str] = &["teams.read"];
@@ -30,19 +34,15 @@ macro_rules! route {
         scopes: $scopes:expr,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "teams",
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::LABELS,
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }

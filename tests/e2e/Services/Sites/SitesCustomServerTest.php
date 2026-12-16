@@ -6,6 +6,7 @@ namespace Tests\E2E\Services\Sites;
 
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Specification;
@@ -1334,7 +1335,7 @@ final class SitesCustomServerTest extends Scope
         $prefix = API_KEY_EPHEMERAL . '_';
         $this->assertStringStartsWith($prefix, $key);
 
-        $jwt = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 900, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', 900, 0);
         $payload = $jwt->decode(\substr($key, \strlen($prefix)));
 
         // Editions force extra grants onto every site key through computeScopes

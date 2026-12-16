@@ -1608,6 +1608,7 @@ export const heAuthStorageDictionary: Record<string, string> = {
   'Failed to update passkey settings': 'עדכון הגדרות מפתחות הגישה נכשל',
   'Set a relying party ID and origins in passkey policies to enable.':
     'כדי להפעיל, הגדירו מזהה צד מסתמך ומקורות במדיניות מפתחות הגישה.',
+  'QR code': 'קוד QR',
   'Passkey policies': 'מדיניות מפתחות גישה',
   'Membership policies': 'מדיניות חברות בצוותים',
   '1 to 30 minutes. Default: 10 minutes when empty.':

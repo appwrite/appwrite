@@ -94,7 +94,7 @@ async function fetchConsoleAccountDirect(): Promise<Models.User> {
   const endpoint = getApiEndpoint().replace(/\/$/, '')
   const headers: Record<string, string> = {
     'X-Appwrite-Project': 'console',
-    'X-Appwrite-Response-Format': '2.4.0',
+    'X-Appwrite-Response-Format': '2.9.0',
   }
 
   const locale = getActiveLanguage()

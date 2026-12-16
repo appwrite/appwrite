@@ -5144,6 +5144,10 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(401, $response['headers']['status-code']);
 
+        $this->assertJwtRefused([
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $session,
+        ], 'general_unauthorized_scope');
+
         // Test JWT with custom duration
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', array_merge([
             'origin' => 'http://localhost',
@@ -5194,6 +5198,20 @@ final class AccountCustomClientTest extends Scope
         ]));
 
         $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertJwtRefused(['x-appwrite-jwt' => $jwt], 'user_jwt_invalid');
+    }
+
+    /** @param array<string, string> $headers */
+    private function assertJwtRefused(array $headers, string $reason): void
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/jwts', $headers + [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame($reason, $response['body']['type']);
+        $this->assertNotContains('jwt', \array_keys($response['body']));
     }
 
     public function testCreateAnonymousAccount(): void
@@ -9531,6 +9549,8 @@ final class AccountCustomClientTest extends Scope
         $cookieAttempt = $this->client->call(Client::METHOD_GET, '/account', $sessionB['headers']);
         $this->assertEquals(401, $cookieAttempt['headers']['status-code']);
         $this->assertEquals('user_more_factors_required', $cookieAttempt['body']['type']);
+
+        $this->assertJwtRefused($sessionB['headers'], 'user_more_factors_required');
 
         $jwtAttempt = $this->client->call(Client::METHOD_GET, '/account', $jwtHeaders);
         $this->assertEquals(401, $jwtAttempt['headers']['status-code']);

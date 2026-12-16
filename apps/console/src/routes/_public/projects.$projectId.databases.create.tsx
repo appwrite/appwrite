@@ -69,7 +69,7 @@ export const Route = createFileRoute(
 
 function CreateDatabaseWizardPage() {
   const { projectId } = useParams({ strict: false })
-  const { type } = Route.useSearch({ strict: false })
+  const { type } = Route.useSearch()
   const navigate = useNavigate()
   const showWizard = isCloudDedicatedDatabasesEnabled()
   const initialDbType = parseCreateDatabaseWizardInitialDbType(type)

@@ -2,8 +2,9 @@ import { useIsFetching } from '@tanstack/react-query'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import { PaymentsTable } from '../_components/BillingTables'
 import { SectionPane } from '../_components/EntityShell'
-import { FilterSelect, IdFilter } from '../_components/Filters'
+import { FilterSelect } from '../_components/Filters'
 import { PaneToolbar } from '../_components/Pane'
+import { EntitySelector, InvoiceSelector } from '../_components/Selectors'
 import { useAdminSearch } from '../_components/use-admin-search'
 
 /** Payment statuses, as Cloud's Payment model lists them. */
@@ -29,15 +30,16 @@ export function View() {
       title="Payments"
       toolbar={
         <PaneToolbar onReload={() => void refresh()} isReloading={fetching}>
-          <IdFilter
+          <EntitySelector
+            kind="organization"
+            variant="filter"
             value={search.organizationId}
-            onChange={(organizationId) => setSearch({ organizationId })}
-            placeholder="Organization ID"
+            onChange={(organization) => setSearch({ organizationId: organization?.id })}
           />
-          <IdFilter
+          <InvoiceSelector
+            organizationId={search.organizationId}
             value={search.invoice}
             onChange={(invoice) => setSearch({ invoice })}
-            placeholder="Invoice ID"
           />
           <FilterSelect
             label="Status"

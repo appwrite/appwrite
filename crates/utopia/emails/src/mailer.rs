@@ -20,6 +20,8 @@ pub enum DeliveryStatus {
     Success,
     /// Recipient rejected by the transport.
     Failed,
+    /// The provider may have accepted this recipient. Do not retry automatically.
+    Unconfirmed,
 }
 
 /// Per-recipient delivery result returned by a [`Transport`].
@@ -29,7 +31,7 @@ pub struct RecipientOutcome {
     pub recipient: String,
     /// Delivery status for this recipient.
     pub status: DeliveryStatus,
-    /// Transport diagnostic when [`DeliveryStatus::Failed`].
+    /// Transport diagnostic for a failed or unconfirmed recipient.
     pub error: Option<String>,
     /// Protocol status code (e.g. SMTP `550` or `451`) when [`DeliveryStatus::Failed`], if known.
     pub code: Option<u16>,

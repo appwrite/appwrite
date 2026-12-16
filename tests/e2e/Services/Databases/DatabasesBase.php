@@ -49,6 +49,7 @@ trait DatabasesBase
     use Totals;
     use DottedPaths;
     use ErrorMessages;
+    use RelationshipIndexes;
 
     /**
      * Static caches for test data - keyed by project ID to support parallel test runs
@@ -1200,10 +1201,12 @@ trait DatabasesBase
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
             'description' => 'Invoices and refunds',
+            'enabled' => false,
         ]);
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1211,6 +1214,7 @@ trait DatabasesBase
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',

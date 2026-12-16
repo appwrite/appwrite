@@ -1,128 +1,149 @@
-import { ExternalLink, RefreshCw } from 'lucide-react'
+import { Copy, ExternalLink, Globe, Loader2, Lock } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { CopyableId } from '@/components/global/shared/CopyableId'
-import { useSandboxPorts } from '@/lib/react-query/hooks'
+import { useSandboxPorts, useUpdateSandboxPort } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-
-const HEAD_CLASS =
-  'px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider'
 
 interface PortsProps {
   projectId: string
   sandboxId: string
+  /** Whether the user may make ports public or private (sandboxes.write). */
+  canWrite: boolean
 }
 
-/** Ports processes in the sandbox listen on, read from the sandbox as it runs. */
-export function Ports({ projectId, sandboxId }: PortsProps) {
+/**
+ * Ports processes in the sandbox listen on, read from the sandbox as it runs,
+ * and ports made public. A port is private until it is made public, which
+ * gives it its own URL.
+ */
+export function Ports({ projectId, sandboxId, canWrite }: PortsProps) {
   const t = useT()
-  const { ports, isLoading, isFetching, error, refetch } = useSandboxPorts(
-    projectId,
-    sandboxId,
-  )
+  const { ports, isLoading, error } = useSandboxPorts(projectId, sandboxId)
+  const update = useUpdateSandboxPort(projectId, sandboxId)
+
+  const toggle = (port: number, exposed: boolean) => {
+    update.mutate(
+      { port, exposed },
+      {
+        onSuccess: () => {
+          toast.success(exposed ? t('Port is public') : t('Port is private'))
+        },
+        onError: (err) => {
+          toast.error(getErrorMessage(err))
+        },
+      },
+    )
+  }
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-muted-foreground">
-          {t(
-            'Servers you start in the sandbox show up here with a public preview URL.',
-          )}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 w-8 p-0"
-          aria-label={t('Refresh')}
-          disabled={isFetching}
-          onClick={() => void refetch()}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      <p className="text-[13px] text-muted-foreground">
+        {t(
+          'Servers you start in the sandbox show up here. Ports are private until you make them public, which gives them a URL anyone can open.',
+        )}
+      </p>
 
-      <div className="rounded-lg border border-border bg-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent border-b border-border">
-              <TableHead className={`${HEAD_CLASS} w-[120px]`}>
-                {t('Port')}
-              </TableHead>
-              <TableHead className={HEAD_CLASS}>{t('Preview URL')}</TableHead>
-              <TableHead className={`${HEAD_CLASS} text-end w-[100px]`} />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {ports.map(({ port, url }) => (
-              <TableRow
-                key={port}
-                className="border-b border-border/50 hover:bg-muted/30"
+      {ports.map(({ port, listening, exposed, url }) => {
+        const pending = update.isPending && update.variables?.port === port
+
+        return (
+          <div
+            key={port}
+            className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-2 w-2 rounded-full',
+                  listening ? 'bg-green-500' : 'bg-muted-foreground/40',
+                )}
+              />
+              <span className="font-mono text-[13px] font-medium text-foreground">
+                {port}
+              </span>
+              <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
+                {exposed ? (
+                  <Globe className="h-3 w-3" />
+                ) : (
+                  <Lock className="h-3 w-3" />
+                )}
+                {exposed ? t('Public') : t('Private')}
+              </span>
+              {!listening && (
+                <span className="text-[12px] text-muted-foreground">
+                  {t('Nothing listens on this port right now.')}
+                </span>
+              )}
+            </div>
+            {exposed && url && (
+              <span
+                dir="ltr"
+                className="truncate font-mono text-[12px] text-muted-foreground"
               >
-                <TableCell className="px-4 py-2.5 font-mono text-[13px] text-foreground">
-                  {port}
-                </TableCell>
-                <TableCell className="px-4 py-2.5">
-                  {url ? (
-                    <CopyableId
-                      id={url}
-                      variant="inline"
-                      size="md"
-                      dir="ltr"
-                      constrainToContainer
-                      copyToastLabel={t('Preview URL')}
-                    />
-                  ) : (
-                    <span className="text-[13px] text-muted-foreground">
-                      {t('Previews are not available in this region.')}
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell className="px-4 py-2.5 text-end">
-                  {url && (
-                    <Button
-                      asChild
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0"
-                    >
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={t('Open preview')}
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-            {!isLoading && ports.length === 0 && (
-              <TableRow className="hover:bg-transparent">
-                <TableCell
-                  colSpan={3}
-                  className="px-4 py-8 text-center text-[13px] text-muted-foreground"
-                >
-                  {error
-                    ? getErrorMessage(error)
-                    : t(
-                        'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.',
-                      )}
-                </TableCell>
-              </TableRow>
+                {url}
+              </span>
             )}
-          </TableBody>
-        </Table>
-      </div>
+            <div className="flex flex-wrap gap-2">
+              {exposed && url && (
+                <>
+                  <Button asChild size="sm" className="h-8 text-[13px]">
+                    <a href={url} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5 me-1.5" />
+                      {t('Open preview')}
+                    </a>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-[13px]"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(url)
+                      toast.success(t('Copied to clipboard'))
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5 me-1.5" />
+                    {t('Copy URL')}
+                  </Button>
+                </>
+              )}
+              <Button
+                variant={exposed ? 'outline' : 'default'}
+                size="sm"
+                className="h-8 text-[13px]"
+                disabled={!canWrite || pending}
+                onClick={() => toggle(port, !exposed)}
+              >
+                {pending ? (
+                  <Loader2 className="h-3.5 w-3.5 me-1.5 animate-spin" />
+                ) : exposed ? (
+                  <Lock className="h-3.5 w-3.5 me-1.5" />
+                ) : (
+                  <Globe className="h-3.5 w-3.5 me-1.5" />
+                )}
+                {exposed ? t('Make private') : t('Make public')}
+              </Button>
+            </div>
+          </div>
+        )
+      })}
+
+      {isLoading && ports.length === 0 && (
+        <div className="flex justify-center py-6 text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+        </div>
+      )}
+      {!isLoading && ports.length === 0 && (
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-[13px] text-muted-foreground">
+          {error
+            ? getErrorMessage(error)
+            : t(
+                'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.',
+              )}
+        </p>
+      )}
     </div>
   )
 }

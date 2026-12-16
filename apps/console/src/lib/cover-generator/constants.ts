@@ -39,13 +39,6 @@ export function getDefaultCoverSize(): { width: number; height: number } {
     : { width: COVER_WIDTH, height: COVER_HEIGHT }
 }
 
-export function getCoverSizePresetKey(width: number, height: number): string {
-  const match = COVER_SIZE_PRESETS.find(
-    (preset) => preset.width === width && preset.height === height,
-  )
-  return match?.id ?? `${width}x${height}`
-}
-
 export function resolveCoverSizePresetKey(key: string): { width: number; height: number } {
   const preset = COVER_SIZE_PRESETS.find((item) => item.id === key)
   if (preset) return { width: preset.width, height: preset.height }

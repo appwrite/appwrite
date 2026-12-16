@@ -10,8 +10,8 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::MESSAGES_READ;
-use crate::http::uid;
 use crate::model::{self, TARGET};
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/messages/:messageId/targets",
@@ -25,7 +25,7 @@ pub const ROUTE: Route = route!(
 /// names none.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let message_id = context.required_str("messageId", &uid(&db))?;
+    let message_id = context.required_str("messageId", &uid_for(&db))?;
     let mut queries = context.queries(&collections::TARGETS)?;
     let include_total = context.optional_bool("total", true)?;
 

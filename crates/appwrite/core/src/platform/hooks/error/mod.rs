@@ -43,11 +43,13 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
             &url,
             view.unwrap_or_default(),
         );
-        Response::with_body(
+        let mut response = Response::with_body(
             StatusCode::from_u16(error.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             "text/html; charset=UTF-8",
             html,
-        )
+        );
+        response.extensions_mut().insert(crate::telemetry::ErrorKind(error.kind.name()));
+        response
     } else {
         failed(state, Some(context), &error);
         json(state, &error)
@@ -102,10 +104,12 @@ fn json(state: &State, error: &Error) -> Response {
         version: VERSION,
         dev: if state.config.development { Some((error.location.file(), error.location.line())) } else { None },
     };
-    Response::json_bytes(
+    let mut response = Response::json_bytes(
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         php_std::json::to_vec(&model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
-    )
+    );
+    response.extensions_mut().insert(crate::telemetry::ErrorKind(error.kind.name()));
+    response
 }
 
 #[cfg(test)]

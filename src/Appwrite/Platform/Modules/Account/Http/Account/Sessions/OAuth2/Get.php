@@ -3,7 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2;
 
 use Appwrite\Abuse\Limit;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Action;
@@ -144,7 +144,7 @@ class Get extends Base
             'failure' => $failure,
             'token' => false,
             'nonce' => $nonce,
-            'binding' => \hash_hmac('sha256', $nonce . ':' . $user->getId(), EncryptionKey::current()),
+            'binding' => \hash_hmac('sha256', $nonce . ':' . $user->getId(), SigningKey::current()),
             'state' => $state,
         ], $scopes);
 

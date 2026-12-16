@@ -402,9 +402,9 @@ export const heReviewsDictionary: Record<string, string> = {
     'ה-Skills משתמשים ב-git וב-GitHub CLI, או בלקוח GitHub אחר, ולכן במאגר צריכה להיות סקירה מופעלת ב-',
   'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
     'או הריצו ‎/plugins ב-Codex, פתחו את המרקטפלייס OpenAI Curated והתקינו את Appwrite.',
-  'Install the Appwrite plugin from the Cursor Marketplace.':
-    'התקינו את התוסף של Appwrite מה-Cursor Marketplace.',
-  'Open Cursor Marketplace': 'פתיחת Cursor Marketplace',
+  'Open the Appwrite plugin in the Marketplace and choose Add to Grok Build.':
+    'פתחו את התוסף של Appwrite ב-Marketplace ובחרו Add to Grok Build.',
+  'Open Marketplace': 'פתיחת Marketplace',
   'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
     'מתקין Skill אחד בלי תוסף. החליפו את appwrite-review-loop בכל Skill מהרשימה למטה.',
   'Skills in the docs': 'Skills בתיעוד',

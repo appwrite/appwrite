@@ -36,13 +36,15 @@ export function getInitPageOgImageUrl(siteOrigin?: string): string {
 export function getInitPageMetaTags(siteOrigin?: string) {
   const origin = siteOrigin ?? getRequestSiteOrigin()
 
-  return [...getPageMetaTags({
-    title: pageTitle(INIT_PAGE_SEO_TITLE),
-    description: INIT_PAGE_SEO_DESCRIPTION,
-    canonical: resolveSiteAssetUrl('/init', origin),
-    ogImage: getInitPageOgImageUrl(origin),
-    siteOrigin: origin,
-  })] as unknown as Array<Record<string, string>>
+  return [
+    ...getPageMetaTags({
+      title: pageTitle(INIT_PAGE_SEO_TITLE),
+      description: INIT_PAGE_SEO_DESCRIPTION,
+      canonical: resolveSiteAssetUrl('/init', origin),
+      ogImage: getInitPageOgImageUrl(origin),
+      siteOrigin: origin,
+    }),
+  ]
 }
 
 export function getInitPageRouteHead(siteOrigin?: string) {

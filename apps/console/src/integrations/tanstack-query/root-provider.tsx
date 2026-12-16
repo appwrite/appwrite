@@ -60,7 +60,7 @@ export function getContext() {
 
   // Expose queryClient to window for debugging in development
   if (typeof window !== 'undefined' && import.meta.env.DEV) {
-    ;(window as unknown).__REACT_QUERY_CLIENT__ = queryClient
+    window.__REACT_QUERY_CLIENT__ = queryClient
   }
 
   return {

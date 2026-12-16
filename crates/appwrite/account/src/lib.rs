@@ -14,6 +14,7 @@
 //! OAuth2 sign-ins and session extensions are served for the providers
 //! [`oauth2`] has ported (the others are refused, so PHP serves them). ID token
 //! sign-ins, MFA challenges and passkey sign-ins stay on PHP.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -62,19 +63,18 @@ macro_rules! route {
         $(dry_run: $dry_run:literal,)?
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
+            namespace: "account",
             aliases: route!(@aliases $($aliases)?),
             name: $name,
-            namespace: "account",
-            sdk_method: $sdk,
+            sdk: $sdk,
             scopes: $scopes,
             event: route!(@event $($event)?),
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
             labels: route!(@labels [$($labels)?] [$($dry_run)?]),
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
     (@aliases) => { &[] };

@@ -4,10 +4,12 @@
 mod support;
 
 use appwrite_core::auth::jwt;
+use appwrite_core::database::documents::Attributes;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
 };
+use utopia_database::{Document, Query, Value};
 
 #[utopia_async::test]
 async fn the_name_is_updated() {
@@ -337,8 +339,71 @@ async fn a_jwt_stands_for_the_session_the_request_carries() {
     assert_eq!(refused(&none), (500, "general_unknown"));
     let guest = send(&stack.platform, "POST", "/v1/account/jwts", &[]).await;
     assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
+    assert!(guest.body.get("jwt").is_none());
     assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a JWT left messages");
     remove_databases("jwt");
+}
+
+async fn assert_jwt_refused(stack: &Stack, headers: &[(&str, &str)], reason: &str) {
+    let answer = send(&stack.platform, "POST", "/v1/account/jwts", headers).await;
+    assert_eq!(refused(&answer), (401, reason));
+    assert!(answer.body.get("jwt").is_none());
+}
+
+#[utopia_async::test]
+async fn jwt_issuance_requires_an_active_session_with_all_factors() {
+    let stack = stack("jwt-sessions", r#"{"sessionsInvalidatedAt":"2020-01-01T00:00:00.000+00:00"}"#).await;
+    // Dee signed in at the cutoff. Eve's only session expired. Ada has yet to complete MFA.
+    let mut expired = Document::default();
+    expired.put("expire", Value::from("2021-01-01T00:00:00.000+00:00"));
+    stack.db.update_document("sessions", "s6", expired).await.unwrap();
+    let mut mfa = Document::default();
+    mfa.put("mfa", Value::Bool(true));
+    stack.db.update_document("users", "u1", mfa).await.unwrap();
+
+    assert_jwt_refused(&stack, &[DEE], "general_unauthorized_scope").await;
+    assert_jwt_refused(&stack, &[EVE], "general_unauthorized_scope").await;
+    assert_jwt_refused(&stack, &[ADA], "user_more_factors_required").await;
+
+    let deleted = send(&stack.platform, "DELETE", "/v1/account/sessions/current", &[CY]).await;
+    assert_eq!(deleted.status, 204);
+    assert_jwt_refused(&stack, &[CY], "general_unauthorized_scope").await;
+    remove_databases("jwt-sessions");
+}
+
+#[utopia_async::test]
+async fn jwt_issuance_reports_the_credential_that_failed() {
+    let stack = support::stack_configured("jwt-auth", "{}", |config| config.router_protection = true).await;
+    let expired = jwt::encode(OPENSSL_KEY, serde_json::Map::new(), -60);
+    assert_jwt_refused(&stack, &[("x-appwrite-jwt", &expired)], "user_jwt_invalid").await;
+    // The router renders its refusal as an HTML error page even for SDK requests.
+    let page = send(&stack.platform, "POST", "/v1/account/jwts", &[("host", "unknown.invalid")]).await;
+    assert_eq!(page.status, 401);
+    assert!(page.body.as_str().is_some_and(|html| html.contains("general_access_forbidden")));
+    let unknown = ("x-appwrite-key", "standard_unknown");
+    assert_jwt_refused(&stack, &[unknown], "user_unauthorized").await;
+    assert_jwt_refused(&stack, &[unknown, ADA], "user_unauthorized").await;
+    remove_databases("jwt-auth");
+}
+
+#[utopia_async::test]
+async fn expired_project_and_account_keys_cannot_issue_jwts() {
+    let stack = stack("jwt-keys", "{}").await;
+    for (collection, owner, secret) in [("projects", "p1", "standard_retired"), ("users", "admin", "account_retired")] {
+        let row = stack.console.find_one(collection, vec![Query::equal("$id", [owner])]).await.unwrap();
+        let fields = [
+            ("resourceType", Value::from(collection)),
+            ("resourceInternalId", Value::from(row.sequence_i64().to_string().as_str())),
+            ("secret", Value::from(secret)),
+            ("expire", Value::from("2020-01-01T00:00:00.000+00:00")),
+        ];
+        stack.console.create_document("keys", support::document(owner, &["any"], &fields)).await.unwrap();
+    }
+    assert_jwt_refused(&stack, &[("x-appwrite-key", "standard_retired")], "project_key_expired").await;
+    let account =
+        [("x-appwrite-project", "console"), ("x-appwrite-user", "admin"), ("x-appwrite-key", "account_retired")];
+    assert_jwt_refused(&stack, &account, "account_key_expired").await;
+    remove_databases("jwt-keys");
 }
 
 #[utopia_async::test]

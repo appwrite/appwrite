@@ -357,7 +357,7 @@ export function ProjectSelector({
       return stubTeamFromProject(resolvedProject)
     }
     return null
-  }, [selectedTeam, initialTeam, resolvedProject?.teamId])
+  }, [selectedTeam, initialTeam, resolvedProject])
 
   // Note: Infinite query automatically resets when team or search changes
 
@@ -935,7 +935,11 @@ export function ProjectSelector({
             className,
           )}
         >
-          <InitialsAvatar name={parentName ?? resolvedProject.name} size="sm" />
+          <TeamAvatar
+            teamId={resolvedProject.teamId}
+            name={orgDisplayName || resolvedProject.name}
+            size="sm"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <p
@@ -1024,12 +1028,9 @@ export function ProjectSelector({
             )}
           >
             {resolvedProject ? (
-              <InitialsAvatar
-                name={
-                  compact
-                    ? resolvedProject.name
-                    : (parentName ?? resolvedProject.name)
-                }
+              <TeamAvatar
+                teamId={resolvedProject.teamId}
+                name={orgDisplayName || resolvedProject.name}
                 size={compact ? 'xs' : 'sm'}
                 className={compact ? 'h-3.5 w-3.5 text-[8px]' : undefined}
               />

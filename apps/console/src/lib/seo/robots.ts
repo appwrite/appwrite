@@ -36,8 +36,6 @@ const CONSOLE_PATHS = [
   '/debug/',
   '/_protected/',
   '/comps',
-  '/blocks',
-  '/cache',
 ] as const
 
 function userAgentBlock(userAgent: string): string {

@@ -102,6 +102,7 @@ $createConsumer = static function (): Redis {
     return new Redis(
         receive: new Connection(...$connection),
         commands: new Locking(new Connection(...$connection)),
+        failedMaxAge: APP_QUEUE_FAILED_RETENTION,
     );
 };
 
