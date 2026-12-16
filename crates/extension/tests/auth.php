@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require __DIR__ . '/../../../vendor/autoload.php';
+
 use Utopia\Auth\Enums\Prompt;
 use Utopia\Auth\OAuth2\Prompts;
 
