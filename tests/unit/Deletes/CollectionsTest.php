@@ -67,6 +67,21 @@ final class CollectionsTest extends TestCase
         $this->assertNull($this->collection($this->deleted, self::OWNED), 'A collection the deleted project owns must be dropped');
     }
 
+    public function testCleaningDeletesADefinitionTheDropLeftBehind(): void
+    {
+        $factory = new RetainingFactory($this->fixture->pools, $this->fixture->cache, $this->fixture->authorization);
+        $deleted = $factory->project($this->project('1'));
+        $this->fixture->authorization->skip(static fn (): Collection => $deleted->createCollection(Collection::create(
+            id: self::OWNED,
+            attributes: [Attribute::string(key: 'title', size: 64)],
+        )));
+
+        $this->clean($deleted);
+
+        $this->assertFalse($deleted->collectionExists(self::OWNED), 'The owned collection\'s table must be dropped');
+        $this->assertNull($this->collection($deleted, self::OWNED), 'A definition the drop kept must be deleted');
+    }
+
     public function testCleaningRefusesAHandleScopedToAnotherProject(): void
     {
         $this->audit($this->kept);
