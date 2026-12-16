@@ -570,6 +570,20 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createPlayIntegrityToken": [
+            "token"
+        ],
+        "integrity.createProofOfWorkToken": [],
+        "integrity.createRecaptchaToken": [
+            "token"
+        ],
+        "integrity.createTurnstileToken": [
+            "token"
+        ],
+        "integrity.updateProofOfWorkToken": [
+            "challengeId",
+            "answer"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total"
@@ -3375,6 +3389,10 @@
             "applicationId",
             "fingerprints"
         ],
+        "project.updateAndroidPlatformIntegrity": [
+            "platformId",
+            "serviceAccountJSON"
+        ],
         "project.updateApplePlatform": [
             "platformId",
             "name",
@@ -3408,6 +3426,9 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateIntegrityPolicy": [
+            "mode"
         ],
         "project.updateKey": [
             "keyId",
@@ -3900,6 +3921,11 @@
             "platformId",
             "name",
             "hostname"
+        ],
+        "project.updateWebPlatformIntegrity": [
+            "platformId",
+            "provider",
+            "secret"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
@@ -7922,6 +7948,10 @@
             "applicationId",
             "fingerprints"
         ],
+        "project.updateAndroidPlatformIntegrity": [
+            "platformId",
+            "serviceAccountJSON"
+        ],
         "project.updateApplePlatform": [
             "platformId",
             "name",
@@ -7955,6 +7985,9 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateIntegrityPolicy": [
+            "mode"
         ],
         "project.updateKey": [
             "keyId",
@@ -8447,6 +8480,11 @@
             "platformId",
             "name",
             "hostname"
+        ],
+        "project.updateWebPlatformIntegrity": [
+            "platformId",
+            "provider",
+            "secret"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
