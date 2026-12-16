@@ -306,6 +306,8 @@ mod tests {
                         | "createTransaction"
                         | "createDatabasesTransactionOperations"
                         | "createOperations"
+                        | "createDocument"
+                        | "createRow"
                         | "createDocumentsQuery"
                         | "createRowsQuery"
                         | "upsertDocument"
