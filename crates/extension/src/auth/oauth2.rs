@@ -176,7 +176,10 @@ fn names(ex: &mut ExecuteData) -> Option<Vec<&'static str>> {
 
 fn to_array(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(names) = names(ex) {
-        *retval = engine::string_list(&names);
+        match names.into_zval(false) {
+            Ok(array) => *retval = array,
+            Err(error) => PhpException::from(error).throw(),
+        }
     }
 }
 
