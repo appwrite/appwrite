@@ -114,7 +114,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
                 }
                 $answers = [];
                 foreach ($methods[$enum] ?? [] as $method) {
-                    $answers[$method] = $case->$method();
+                    $answers[$method] = (new ReflectionMethod($case, $method))->invoke($case);
                 }
                 $results[$enum][$case->name] = [$value, serialize($case), $answers];
             }
@@ -179,15 +179,16 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
             $class = new ReflectionClass($record);
             self::assertSame($internal, $class->isInternal(), $class->name);
             self::assertTrue($class->isReadOnly());
-            $results[$class->name]['final'] = $class->isFinal();
-            $results[$class->name]['interfaces'] = $class->getInterfaceNames();
+            $shape = [];
+            $shape['final'] = $class->isFinal();
+            $shape['interfaces'] = $class->getInterfaceNames();
             foreach ($class->getProperties() as $property) {
                 self::assertTrue($property->isPromoted());
-                $results[$class->name]['properties'][] = [$property->name, (string) $property->getType(), $property->getModifiers()];
+                $shape['properties'][] = [$property->name, (string) $property->getType(), $property->getModifiers()];
             }
-            foreach ($class->getConstructor()->getParameters() as $parameter) {
+            foreach ($class->getMethod('__construct')->getParameters() as $parameter) {
                 self::assertTrue($parameter->isPromoted());
-                $results[$class->name]['arguments'][] = [
+                $shape['arguments'][] = [
                     $parameter->name,
                     (string) $parameter->getType(),
                     $parameter->isOptional(),
@@ -199,10 +200,11 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
                 self::assertSame($builder, $copy->subquery);
                 $fields = (array) $copy;
                 unset($fields['subquery']);
-                $results[$class->name]['clone'] = serialize($fields);
+                $shape['clone'] = serialize($fields);
             } else {
-                $results[$class->name]['clone'] = serialize($copy);
+                $shape['clone'] = serialize($copy);
             }
+            $results[$class->name] = $shape;
         }
         foreach (['', "a\0b", "bad\xff", '42', 'a;b'] as $bad) {
             foreach ([
@@ -232,7 +234,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
         $class = new ReflectionClass($exception);
         self::assertSame($internal, $class->isInternal(), $exception);
         $results = ['parent' => get_parent_class($exception)];
-        foreach ($class->getConstructor()->getParameters() as $parameter) {
+        foreach ($class->getMethod('__construct')->getParameters() as $parameter) {
             $results['parameters'][] = [
                 $parameter->name,
                 (string) $parameter->getType(),
@@ -251,9 +253,9 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
         }
         $default = new $exception('default');
         $results['default'] = [$default->getCode(), $default->getPrevious()];
-        foreach ([[], [123], ['msg', []], ['msg', 0, new stdClass()]] as $arguments) {
+        foreach ([[], [[]], ['msg', []], ['msg', 0, new stdClass()]] as $arguments) {
             try {
-                new $exception(...$arguments);
+                $class->newInstanceArgs($arguments);
                 self::fail('Invalid exception arguments were accepted');
             } catch (\TypeError $error) {
                 $results['invalid'][] = $error::class;
@@ -281,11 +283,18 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
         // filter() reads its enum case back after PHP serialization.
         $tokens = (new Tokenizer())->tokenize("SELECT 'é', 42 /* comment */ FROM t");
         $restored = unserialize(serialize($tokens), ['allowed_classes' => [Token::class, TokenType::class]]);
-        foreach ($tokens as $index => $token) {
-            self::assertSame($token->type, $restored[$index]->type);
-            self::assertSame($token->value, $restored[$index]->value);
-            self::assertSame($token->position, $restored[$index]->position);
+        if (!is_array($restored)) {
+            self::fail('Token stream did not round-trip as an array');
         }
+        foreach ($restored as $index => $token) {
+            if (!$token instanceof Token) {
+                self::fail('Token stream contained a non-token');
+            }
+            self::assertSame($tokens[$index]->type, $token->type);
+            self::assertSame($tokens[$index]->value, $token->value);
+            self::assertSame($tokens[$index]->position, $token->position);
+        }
+        self::assertSame(serialize($tokens), serialize($restored));
         $results['roundTrip'] = [serialize($tokens), serialize(Tokenizer::filter($restored))];
 
         return $results;
@@ -338,7 +347,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
                     $results[$format->name][] = bin2hex($format->serialize(rows: $input, columns: $columns));
                 }
             }
-            foreach ([['a' => "\xff"], ['a' => "À/\u{2028}\n\t"], ['a' => 1, 'b' => [1]], [new stdClass()], [new class () {
+            foreach ([['a' => "\xff"], ['a' => "À/\u{2028}\n\t"], ['a' => 1, 'b' => [1]], ['a' => new stdClass()], ['a' => new class () {
                 public function __toString(): string
                 {
                     return "a\tb";
