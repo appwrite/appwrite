@@ -5,6 +5,7 @@ require_once __DIR__ . '/init.php';
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Runtimes\Runtimes;
+use Appwrite\SDK\Specification\SpecPlatform;
 use Appwrite\Usage\Context as UsageContext;
 use Swoole\Runtime;
 use Swoole\Timer;
@@ -26,6 +27,15 @@ use function Swoole\Coroutine\run;
 
 // overwriting runtimes to be architecture agnostic for CLI
 Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
+
+// The SDK descriptions ship with CE so generating specs needs no running Rust API.
+if (($_SERVER['argv'][1] ?? '') === 'specs' && !isset($specPlatform)) {
+    $metadata = file_get_contents(__DIR__ . '/config/sdk-routes/live.json');
+    if ($metadata === false) {
+        throw new RuntimeException('Missing Rust SDK route metadata');
+    }
+    $specPlatform = new SpecPlatform(json_decode($metadata, true, flags: JSON_THROW_ON_ERROR));
+}
 
 // require controllers after overwriting runtimes
 require_once __DIR__ . '/controllers/general.php';

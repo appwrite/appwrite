@@ -1,11 +1,18 @@
 <?php
 
-use Appwrite\SDK\Specification\SpecPlatform;
+use Appwrite\Platform\Appwrite;
 
 require_once __DIR__ . '/../../../app/init.php';
 
 if (($_SERVER['argv'][1] ?? '') !== 'specs') {
     throw new LogicException('Rust metadata is only available to specs');
+}
+
+if (in_array('--legacy', $_SERVER['argv'], true)) {
+    array_pop($_SERVER['argv']);
+    $specPlatform = new Appwrite();
+    require __DIR__ . '/../../../app/cli.php';
+    return;
 }
 
 // A fallback to the ordinary platform would otherwise compare PHP with itself.
@@ -15,5 +22,4 @@ spl_autoload_register(function (string $class): void {
     }
 }, prepend: true);
 
-$specPlatform = new SpecPlatform(json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR));
 require __DIR__ . '/../../../app/cli.php';

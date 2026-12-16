@@ -4,17 +4,18 @@ set -eu
 out=app/config/specs
 mkdir -p "$out"
 test -z "$(ls -A "$out")"
-cat > /tmp/routes.json
+# Refresh with cargo run --locked -p appwrite-server --bin appwrite-rust -- spec-routes > app/config/sdk-routes/live.json
+cmp app/config/sdk-routes/live.json -
 
 compare() {
     mode=$1
     version=$2
     export _APP_SDK_PREVIEW=$3
     echo "Comparing $mode specs (preview $_APP_SDK_PREVIEW)"
-    php app/cli.php specs --version=latest --mode="$mode" --git=no
+    php tests/e2e/specs/generate.php specs --version=latest --mode="$mode" --git=no --legacy
     mkdir /tmp/reference
     mv "$out"/* /tmp/reference/
-    php tests/e2e/specs/rust.php specs --version=latest --mode="$mode" --git=no < /tmp/routes.json
+    php tests/e2e/specs/generate.php specs --version=latest --mode="$mode" --git=no
 
     for suffix in '' -client -server -console; do
         file="open-api3-$version$suffix.json"

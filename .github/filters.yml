@@ -284,6 +284,8 @@ shared:
   - '.env'
 
 rust:
+  - 'app/config/sdk-routes/**'
+  - 'app/cli.php'
   - 'tests/e2e/specs/**'
   - 'src/Appwrite/SDK/**'
   - 'src/Appwrite/Platform/Tasks/Specs.php'
