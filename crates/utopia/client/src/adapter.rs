@@ -119,6 +119,7 @@ pub trait Adapter: Send + Sync + fmt::Debug {
     /// Like [Adapter::send], but mark a failure as [SendError::NotSent] only
     /// when the adapter knows no request bytes were sent on any attempt.
     /// Adapters without that guarantee conservatively report an unknown outcome.
+    /// Decorators that retry must override this method to dispatch only once.
     fn send_tracked(
         &self,
         request: Request<Bytes>,

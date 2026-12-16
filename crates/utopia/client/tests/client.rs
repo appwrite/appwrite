@@ -696,3 +696,40 @@ async fn client_implements_tower_service() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.body().as_ref(), b"tower:/ping");
 }
+
+#[utopia_async::test]
+async fn tracked_posts_bypass_custom_retries_and_preserve_connector_errors() {
+    #[derive(Debug)]
+    struct RetryOnce;
+    impl utopia_client::Strategy for RetryOnce {
+        fn delay(&self, _: &Request<Bytes>, attempt: usize, _: Result<&Response<Bytes>, &Error>) -> Option<Duration> {
+            (attempt == 1).then_some(Duration::ZERO)
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/send", listener.local_addr().unwrap());
+    let client = Client::with_adapter(Retry::new(HyperAdapter::new(), RetryOnce));
+    let server = async {
+        use tokio::io::AsyncReadExt;
+        // Drop the reply only after reading the complete POST.
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\nmessage") {
+            assert_ne!(socket.read_buf(&mut request).await.unwrap(), 0);
+        }
+    };
+    let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(server, client.post(&url).body("message").send_tracked())
+    })
+    .await
+    .expect("tracked POST did not finish after losing the reply");
+    assert!(matches!(result, Err(SendError::Unconfirmed(_))));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), listener.accept()).await.is_err(),
+        "unexpected second connection"
+    );
+    drop(listener);
+    let result = client.post(url).send_tracked().await;
+    assert!(matches!(result, Err(SendError::NotSent(Error::Connection(_)))));
+}
