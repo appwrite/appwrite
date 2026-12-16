@@ -1,0 +1,206 @@
+---
+layout: post
+title: "Appwrite Analytics vs Google Analytics (2026)"
+description: "Appwrite Analytics vs Google Analytics: compare cookies, consent, AI and bot traffic, app tracking, and pricing to see which analytics tool fits."
+date: 2026-12-16
+cover: /images/blog/appwrite-analytics-vs-google-analytics/cover.avif
+timeToRead: 9
+author: aishwari
+category: comparisons
+featured: false
+unlisted: false
+faqs:
+  - question: "Is Appwrite Analytics a good alternative to Google Analytics?"
+    answer: "Yes. Appwrite Analytics measures websites, mobile apps, and AI agents without cookies or stored IP addresses, labels bot and AI crawler traffic instead of hiding it, and runs in the same project as your hosting, auth, and backend. It includes a free plan with 50,000 events a month, and its tracker is about 19 KB compressed, compared with more than 150 KB for the Google tag."
+  - question: "Does Appwrite Analytics use cookies like Google Analytics?"
+    answer: "No. Google Analytics 4 sets first-party cookies such as _ga, which last up to two years. Appwrite Analytics writes nothing to the visitor's browser: no cookies, no localStorage, and no sessionStorage. It counts visitors with a hashed ID built from a salt that changes every day, so anonymous visitors can't be followed from one day to the next."
+  - question: "Do I need a cookie banner for Appwrite Analytics?"
+    answer: "Appwrite Analytics is designed so you can measure traffic without one: it sets no cookies, stores no IP addresses, keeps no persistent IDs for anonymous visitors, and respects Do Not Track by default. Whether your site needs a banner still depends on your jurisdiction and the other tools you run, so confirm your setup with your own counsel."
+  - question: "Can Appwrite Analytics show AI crawlers and AI assistant traffic?"
+    answer: "Yes. Appwrite labels AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot, AI assistants such as ChatGPT User and Claude User, and search crawlers such as Googlebot. Visitors who click through from ChatGPT, Claude, Gemini, Perplexity, Copilot, or DeepSeek land in a dedicated ai channel. Google Analytics 4 excludes known bots automatically, and you can't see how much traffic it removed."
+  - question: "Is Appwrite Analytics free?"
+    answer: "Yes. The Appwrite Free plan includes 50,000 analytics events a month per organization and one property per project. The Pro plan, from $25 a month, includes 100,000 events a month per project, unlimited properties, and $3 per additional 100,000 events, along with hosting, auth, databases, storage, and functions."
+  - question: "Can I move from Google Analytics to Appwrite Analytics?"
+    answer: "Yes. Add the Appwrite tracker next to the Google tag, port your custom events, and run both for two to four weeks. Your UTM links and Google Ads click IDs keep working without changes. Appwrite does not import GA4 history, so export the GA4 reports you want to keep before removing the Google tag."
+---
+
+**Google Analytics** is the default analytics tool for most websites, mainly because it's free and familiar. But Google Analytics 4 was built around advertising: it sets cookies that last up to two years, depends on consent banners in many regions, and quietly removes bot traffic you can't inspect. In 2026, when AI crawlers and assistants read a growing share of the web, that last part matters more every month.
+
+**Appwrite Analytics** takes a different approach. It measures websites, mobile apps, and AI agents without cookies, shows you exactly which bots and AI tools visit your pages, and runs inside the same Appwrite project as your hosting, auth, and backend.
+
+For developers building on the modern web, Appwrite Analytics is the stronger choice: privacy-first by design, AI-aware, lighter on your pages, and free to start. Here's how Appwrite Analytics vs Google Analytics compares on privacy, accuracy, AI traffic, platforms, speed, and pricing.
+
+# Appwrite Analytics vs Google Analytics at a glance
+
+| Feature | Appwrite Analytics | Google Analytics 4 |
+| --- | --- | --- |
+| Cookies | None, and no browser storage | First-party cookies that last up to 2 years |
+| IP addresses | Used for location, then discarded | Processed by Google |
+| Consent banner | Designed to measure without one | Commonly required in the EU and UK |
+| Visitors who decline cookies | No cookie prompt, so no gap in your data | Dropped or estimated with Consent Mode modeling |
+| Bots and AI crawlers | Labeled by name and category, human count kept separate | Known bots removed, with no view of what was removed |
+| AI assistant referrals | Dedicated `ai` channel | Grouped in acquisition reports |
+| Mobile apps | Android, Apple, Flutter, and React Native SDKs | Firebase SDK |
+| AI agents | Agent property with a **Models and tools** card | Not available |
+| Signed-in users | By name in the Console, from Appwrite Auth | `user_id` that you set and clear yourself |
+| Tracker size | About 19 KB compressed | More than 150 KB compressed |
+| Setup on your own hosting | No code on Appwrite Sites | Script or Google Tag Manager |
+| Block abusive bots | Create a Firewall rule from the dashboard | Not available |
+| Data location | Your Appwrite project's region | Google's infrastructure |
+| Price | Free plan with 50,000 events a month, included in every plan | Free, with paid Analytics 360 |
+
+# How Appwrite Analytics works
+
+[Appwrite Analytics](/products/analytics) shows how people find and use your websites, mobile apps, and AI agents: who visits, where they come from, which pages or screens they view, where they are, and the devices they use, next to your own events, such as signups and purchases.
+
+Appwrite Analytics includes:
+
+- **Cookieless tracking** with no stored IP addresses ([privacy details](/docs/products/analytics/privacy))
+- **One script tag** for any website, or the [Web SDK](/docs/products/analytics/web) for apps with a build step
+- **No code at all** for sites hosted on [Appwrite Sites](/products/sites)
+- **Mobile SDKs** for [Android, Apple, Flutter, and React Native](/docs/products/analytics/mobile)
+- **Server-side events** from your backend ([server-side tracking](/docs/products/analytics/server-side))
+- **Bot and AI traffic** labeled by name and category ([bots and AI](/docs/products/analytics/bots))
+- **Filters, comparisons, notes, and saved views** for your whole team ([filters](/docs/products/analytics/filters))
+- **PDF and CSV exports** and an API for your own reports ([export](/docs/products/analytics/export))
+
+# How Google Analytics 4 works
+
+[Google Analytics 4](https://marketingplatform.google.com/about/analytics/) is Google's analytics product, part of the Google Marketing Platform. It collects events through the Google tag on websites and the Firebase SDK in mobile apps, identifies returning visitors with cookies, and connects closely to Google Ads for campaign measurement. The standard version is free, and larger companies can buy [Google Analytics 360](https://marketingplatform.google.com/about/analytics-360/) for higher limits and service levels.
+
+# Cookieless analytics vs cookie-based tracking
+
+This is where the two tools differ most.
+
+**Google Analytics 4** recognizes visitors with first-party cookies such as `_ga`, which last up to [two years](https://support.google.com/analytics/answer/11397207). Google's [EU user consent policy](https://www.google.com/about/company/user-consent-policy/) requires sites to get consent where the law requires it, which is why GA4 sites in the EU and UK usually show a consent banner. Visitors who decline either disappear from reports or become modeled estimates through [Consent Mode](https://support.google.com/analytics/answer/9976101).
+
+**Appwrite Analytics** writes nothing to the visitor's browser. It identifies visitors from the request instead:
+
+| Privacy feature | Appwrite Analytics |
+| --- | --- |
+| Cookies, localStorage, sessionStorage | None |
+| IP address | Used for location and the visitor ID, then discarded |
+| Visitor ID | One-way hash with a salt that changes every day at midnight UTC |
+| Query strings | Removed after UTM parameters are read |
+| Do Not Track | Respected by default in the Web SDK |
+| Signed-in users | Off by default; only the Appwrite user ID is stored, never an email or name |
+
+Because each day gets a new salt, Appwrite can't follow an anonymous visitor from one day to the next. That's what lets you measure traffic without a cookie banner in many cases. Whether your site still needs consent depends on your jurisdiction and the other tools you run. Read [how cookieless analytics works in Appwrite](/blog/post/how-cookieless-analytics-works-in-appwrite) for the full design.
+
+# More accurate numbers without modeled or withheld data
+
+Analytics only helps when you can trust the numbers. Google Analytics 4 has three habits that make its reports harder to trust:
+
+- **Consent gaps.** When visitors decline cookies, GA4 can't measure them directly, so reports rely on [behavioral modeling](https://support.google.com/analytics/answer/9976101) to fill the gap.
+- **Data thresholds.** GA4 can [withhold data from reports](https://support.google.com/analytics/answer/9383630) when it could reveal individual users, for example with Google signals turned on.
+- **Hidden bot filtering.** GA4 removes known bots, and Google states that you [can't disable this or see how much traffic was excluded](https://support.google.com/analytics/answer/9888366).
+
+Appwrite Analytics counts every visitor the same way, because no visitor has to accept a cookie first. Nothing is modeled or held back. Its dashboard shows real events and labels every bot it recognizes, so you always know what makes up your totals.
+
+# Bot and AI traffic you can actually see
+
+AI companies now crawl the web constantly. If your analytics hides that traffic, you can't tell which AI tools read your content or which scrapers cost you money.
+
+**Google Analytics 4** excludes known bots using Google's research and the IAB bot list, and gives you no report on them.
+
+**Appwrite Analytics** labels bot traffic instead of hiding it. Two dashboard cards, **Humans vs bots** and **AI agents and crawlers**, show who sends automated traffic:
+
+| Category | Examples Appwrite labels |
+| --- | --- |
+| AI crawlers | GPTBot, ClaudeBot, PerplexityBot, OAI SearchBot, CCBot, Google Extended |
+| AI assistants | ChatGPT User, Claude User, Perplexity User |
+| Search crawlers | Googlebot, Bingbot, DuckDuckBot, Applebot |
+| Social previews | Twitterbot, LinkedInBot, Slackbot, Discordbot |
+| Datacenter traffic | Headless crawlers on cloud provider networks |
+
+Click **Humans** to filter the whole dashboard to people only, or click a bot to see which pages it reads. People who arrive from ChatGPT, Claude, Gemini, Perplexity, Copilot, or DeepSeek land in a dedicated `ai` [traffic channel](/docs/products/analytics/sources), so you can measure how AI answers send you visitors.
+
+Appwrite also doesn't bill you for most automated traffic: events from datacenter networks don't count toward your plan, even when a named bot such as GPTBot sends them. For sites on Appwrite Sites, you can right-click any bot and [create a Firewall rule](/docs/products/analytics/firewall) to block it. Read more about [AI crawlers, assistants, and referrals in Appwrite Analytics](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics).
+
+# One analytics platform for websites, mobile apps, and AI agents
+
+| What you track | Appwrite Analytics | Google Analytics 4 |
+| --- | --- | --- |
+| Websites | Script tag or Web SDK | Google tag |
+| Sites on the same platform | One setting in Appwrite Sites | Not applicable |
+| Mobile apps | Native SDKs that track installs, updates, screen views, and push notification opens | Firebase SDK |
+| Backend events | Server SDKs with an `analytics.write` API key | Measurement Protocol |
+| AI agents | Agent property for model calls, tool calls, and runs | Not available |
+
+Appwrite gives you one set of SDKs across every platform you ship. An **Agent** property replaces pageviews and bounce rate with events, runs, users, and a **Models and tools** card, so you can see which model handles most requests and which tools fail. See [how to track your AI agent's models and tools](/blog/post/track-ai-agent-models-tools-appwrite-analytics).
+
+# Analytics built into your hosting and backend
+
+Google Analytics sits outside your stack. Appwrite Analytics lives in the same project as the rest of your app, which removes setup and connects your traffic data to real users:
+
+- **No script on Appwrite Sites.** Turn on **Web analytics** in your site's settings, and Appwrite adds the tracker to every production page, served from your own domain so ad blockers are less likely to block it.
+- **Signed-in users by name.** Turn on **Identify signed-in users**, and events from Appwrite Auth sessions carry the user's ID. The Console shows those users by name, and each user in Auth gets an **Analytics** tab.
+- **Firewall from the dashboard.** For sites on Appwrite Sites, block a country, path, or bot that causes trouble without leaving the report.
+- **Data in your region.** Your analytics live in your project's region, such as Frankfurt for European data residency, next to your databases and functions.
+
+For sites outside Appwrite, you can [serve tracking from your own domain](/docs/products/analytics/own-domain) with a custom domain or a small proxy.
+
+# A tracker about 8x lighter than the Google tag
+
+Every analytics script costs page weight. We measured both scripts over the network in December 2026:
+
+| Script | Compressed size |
+| --- | --- |
+| Appwrite tracker (`tracker.js`) | About 19 KB |
+| Google tag (`gtag.js`) | About 157 KB |
+
+Less JavaScript on every page helps your Core Web Vitals, especially on mobile.
+
+# Appwrite Analytics vs Google Analytics pricing
+
+**Google Analytics 4** is free, with [Analytics 360](https://marketingplatform.google.com/about/analytics-360/) sold through Google's sales team for enterprises.
+
+**Appwrite Analytics** is included in every Appwrite plan, from the [limits and retention](/docs/products/analytics/limits) docs:
+
+| Appwrite plan | Events per month | Additional events | Properties |
+| --- | --- | --- | --- |
+| Free | 50,000 per organization | Not available | 1 per project |
+| Pro | 100,000 per project | $3 per 100,000 | Unlimited |
+| Enterprise | Custom | Custom | Unlimited |
+
+The difference is what you get for the price. Pro starts at $25 a month and also covers your [hosting](/products/sites), auth, databases, storage, and functions, so analytics comes with the platform you already run. See [Appwrite pricing](/pricing).
+
+# When to choose Appwrite Analytics
+
+Choose Appwrite Analytics when:
+
+- You want **cookieless, privacy-first analytics** that's designed to work without a consent banner
+- You want to **see AI crawlers, AI assistants, and AI referrals** instead of losing them in a filter
+- You track **websites, mobile apps, backends, and AI agents** together
+- You host on **Appwrite Sites** and want analytics with no code
+- You want to **see signed-in users** from Appwrite Auth next to anonymous traffic
+- You care about **page speed** and want a lighter tracker
+
+Google Analytics 4 remains a fit for teams whose reporting centers on Google Ads campaigns and the wider Google Marketing Platform.
+
+# How to switch from Google Analytics to Appwrite Analytics
+
+1. **Create an analytics property** in your Appwrite project ([quick start](/docs/products/analytics/quick-start)).
+2. **Add the tracker next to the Google tag.** Both run on the same page without conflict.
+3. **Port your custom events** from `gtag()` calls to `track()` ([custom events](/docs/products/analytics/custom-events)).
+4. **Keep your campaign links.** Appwrite reads UTM parameters and Google Ads click IDs such as `gclid` without changes.
+5. **Run both tools for two to four weeks**, then export the GA4 reports you want to keep.
+6. **Remove the Google tag** and add a note on the Appwrite chart to mark the switch.
+
+For the full walkthrough with code, read [how to migrate from Google Analytics 4 to Appwrite Analytics](/blog/post/migrate-from-google-analytics-to-appwrite-analytics).
+
+# Start measuring with Appwrite Analytics
+
+Google Analytics was designed for a web of ad campaigns and cookie banners. Appwrite Analytics is designed for the web you build today: privacy-first by default, clear about AI and bot traffic, and part of the same platform as your hosting and backend. On Appwrite Sites it's one setting. Anywhere else, add the tracker in minutes and run it next to Google Analytics until the numbers prove the switch.
+
+[Create a free Appwrite account](https://cloud.appwrite.io/console/register) and add your first analytics property today.
+
+# Resources
+
+- [Appwrite Analytics docs](/docs/products/analytics)
+- [Appwrite Analytics quick start](/docs/products/analytics/quick-start)
+- [Bots and AI traffic](/docs/products/analytics/bots)
+- [Introducing Appwrite Analytics](/blog/post/introducing-appwrite-analytics)
+- [Add Appwrite Analytics to your website](/blog/post/add-appwrite-analytics-to-your-website)
+- [Add Appwrite Analytics to your mobile app](/blog/post/add-appwrite-analytics-to-your-mobile-app)
+- [Join the Appwrite Discord](https://appwrite.io/discord)

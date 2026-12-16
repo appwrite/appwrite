@@ -3,6 +3,21 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-analytics-vs-google-analytics",
+    "href": "/blog/post/appwrite-analytics-vs-google-analytics",
+    "title": "Appwrite Analytics vs Google Analytics (2026)",
+    "description": "Appwrite Analytics vs Google Analytics: compare cookies, consent, AI and bot traffic, app tracking, and pricing to see which analytics tool fits.",
+    "date": "2026-12-16",
+    "lastUpdated": "2026-12-16",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "cover": "/images/blog/appwrite-analytics-vs-google-analytics/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
