@@ -263,5 +263,6 @@ pub async fn external(
         let batches = plan.page(Page { topic: None, groups }, &targets, dns, effects, true).await?;
         campaign.run(batches, &mut plan.totals).await;
     }
+    effects.report(&plan.totals);
     Ok(plan.totals.finish(message))
 }

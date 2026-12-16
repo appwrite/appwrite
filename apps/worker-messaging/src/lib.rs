@@ -56,6 +56,7 @@ pub trait Effects: Sync {
     ) -> impl Future<Output = Result<email::Email, &'static str>> {
         email::Email::new(name, c, o, dns)
     }
+    fn report(&self, _totals: &accounting::Totals) {}
     fn project(&self) -> &Value;
     fn usage(&self, usage: Value) -> impl Future<Output = Result<(), &'static str>> + Send;
     fn mqtt(&self, envelope: Value) -> impl Future<Output = Result<(), &'static str>> + Send;

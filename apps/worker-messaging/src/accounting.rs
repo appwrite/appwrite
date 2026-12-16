@@ -32,6 +32,7 @@ pub struct Totals {
     pub sent: usize,
     pub expired: usize,
     pub failed: usize,
+    pub unconfirmed: usize,
     pub wakes: usize,
     pub errors: Vec<&'static str>,
     pub providers: indexmap::IndexMap<String, String>,
@@ -59,7 +60,10 @@ impl Totals {
                 Status::Success => self.sent += 1,
                 Status::Expired => self.expired += 1,
                 Status::Failure(e) => self.fail(1, e.error),
-                Status::Unconfirmed(_) => self.fail(1, "Unconfirmed delivery"),
+                Status::Unconfirmed(_) => {
+                    self.unconfirmed += 1;
+                    self.fail(1, "Unconfirmed delivery");
+                }
             }
         }
     }

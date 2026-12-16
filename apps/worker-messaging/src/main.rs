@@ -118,10 +118,20 @@ async fn connect(config: Config) -> Result<(Runner, Worker), Failure> {
 
 struct Events<'a> {
     runner: &'a Runner,
+    span: &'a Span,
     project: Value,
 }
 
 impl Effects for Events<'_> {
+    fn report(&self, totals: &worker_messaging::accounting::Totals) {
+        self.span
+            .set("message.delivered_total", totals.sent as i64)
+            .set("message.errors_total", totals.failed as i64)
+            .set("message.unconfirmed_total", totals.unconfirmed as i64)
+            .set("message.expired_total", totals.expired as i64)
+            .set("message.wake_signals", totals.wakes as i64);
+    }
+
     fn project(&self) -> &Value {
         &self.project
     }
@@ -141,7 +151,7 @@ impl Runner {
         let span = span(&self.config, ACTION);
         span.set("message.attempt", d.attempts as i64 + 1);
         let result = match serde_json::from_value(d.envelope.payload.clone()) {
-            Ok(job) => self.process(job).await,
+            Ok(job) => self.process(job, &span).await,
             Err(_) => Err(queue::Failure::Permanent),
         };
         if result.is_err() {
@@ -152,7 +162,7 @@ impl Runner {
         result
     }
 
-    async fn process(&self, job: Job) -> Result<(), queue::Failure> {
+    async fn process(&self, job: Job, span: &Span) -> Result<(), queue::Failure> {
         use queue::Failure::{Permanent, Retry};
         let reference = match &job {
             Job::External { project, .. } | Job::Internal { project, .. } => project,
@@ -167,9 +177,10 @@ impl Runner {
         if reference.sequence.as_ref().is_some_and(|s| !s.is_empty() && *s != project.sequence) {
             return Ok(());
         }
-        let events = Events { runner: self, project: project.trimmed_payload() };
+        let events = Events { runner: self, span, project: project.trimmed_payload() };
         match job {
             Job::Internal { message, recipients, .. } => {
+                span.set("message.type", "internal");
                 if self.config.denied.expose().split(',').any(|s| s == project.id) {
                     return Ok(());
                 }
@@ -177,6 +188,7 @@ impl Runner {
                 worker_messaging::internal(adapter, &project.id, self.config.from.expose(), &message, &recipients).await
             }
             Job::External { message_id, .. } => {
+                span.set("message.type", "external");
                 let db = self.state.databases.project(&project, Databases::unchecked()).map_err(|_| Retry)?;
                 self.claims
                     .run(
