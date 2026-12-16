@@ -83,7 +83,8 @@ utopia.libraries = "validators,dsn,domains"
 | `emails-validators` | `Utopia\Emails\Validator\*`, and `validators` with them                         |
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
-| `query`       | `Utopia\Query\*`                                                                 |
+| `query`       | Stable query classes listed below |
+| `query-types` | `Utopia\Query\StringLiteral` and 27 other enums, 43 readonly classes, seven interfaces and three exceptions (switchable, includes `query`) |
 | `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
@@ -99,7 +100,7 @@ utopia.libraries = "validators,dsn,domains"
   `validators`: the validators register together, as every one extends `Utopia\Validator\Validator`.
 - **Dependencies:** `emails` brings `domains`, because `Utopia\Emails\Email` builds a
   `Utopia\Domains\Domain`, and `database-validators` and `emails-validators` bring `validators`,
-  whose `Utopia\Validator\Validator` their classes extend. No other library uses another's classes.
+  whose `Utopia\Validator\Validator` their classes extend. The `query-types` switch also loads `query`.
 - **Unknown names** are skipped with a startup warning that names them
   (`PHP Startup: utopia.libraries: unknown library "…" ignored; …`); the rest of the
   list still applies.
@@ -121,7 +122,7 @@ utopia.libraries = "validators,dsn,domains"
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today there is none.
+`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the optional types described below.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -149,10 +150,11 @@ dsn => stable => yes
 ```
 
 CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
-from `php --ri utopia` and requires a parity corpus at `tests/<name>.php` for each. For every one it
-runs `packages/<name>/tests` on the extension and diffs the corpus on both implementations, first
-one library at a time, then with all of them on. A new library needs only its `Library` (with
-`switchable: true`) in `LIBRARIES`, its corpus and its package tests; there is no CI step to add.
+from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with the switch on.
+`QueryTypesIntegrationTest` starts a separate PHP process with the opposite selection and compares both
+implementations. The extension job fails on skips and excludes the other query E2E tests, which
+require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
+before enabling the library. Older switchable libraries use `tests/<name>.php` alongside their package tests.
 
 `tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register
 exactly the classes listed in `tests/libraries.expected` (a class added to a default library adds
@@ -747,7 +749,7 @@ removed once it ran in every Cloud region (2026-11-24); their signatures are in
 routes with: the `Classifier` interface,
 `Classifier\SQL` (abstract), `Classifier\MySQL`, `Classifier\PostgreSQL`, `Classifier\MongoDB` and
 the `Type` enum they return; the tokenizers; `Query`; the AST's parser and serializers; and the
-schemas and the builders, each below. Every other class of the package (`Method` and the other
+schemas and the builders, each below. With the switch off, every other class of the package (`Method` and the other
 enums, the schema's blueprints, the AST's nodes and walker, the hooks and exceptions) is still its
 PHP source and works with these unchanged.
 
@@ -778,7 +780,7 @@ the scalar arguments PHP converts. `packages/query/tests` run on the extension t
 ### The tokenizers
 
 `Tokenizer\Tokenizer` and its dialects `MySQL`, `MariaDB`, `PostgreSQL`, `SQLite` and `ClickHouse`,
-which the AST parser and the builders' statement checks call. `Token` and `TokenType` stay PHP: a
+which the AST parser and the builders' statement checks call. `Token` and `TokenType` follow `query-types`. A
 token is a value object, so `tokenize()` returns the package's own `Token`s, made by its constructor
 with the cases of its enum, and `filter()` returns the objects it was given. An unterminated string
 or identifier throws the package's `ValidationException`.
@@ -811,8 +813,8 @@ A query's values are PHP values (any value, nested queries among them), so the b
 as PHP holds them and uses the crate only for what a method is (`utopia_query::Method`): a nested
 query stays the same object, `getValues()` returns the array that was stored, and changing a nested
 query through it changes the one the parent holds. `clone` copies nested queries. `Method`,
-`NullsPosition`, `CursorDirection`, `ParsedQuery` and the exceptions stay PHP; the binding returns
-their cases and constructs them. `json_decode()` is PHP's own, called from the binding, so
+`NullsPosition` and `CursorDirection` follow `query-types`. `ParsedQuery` and the exception
+hierarchy use the same switch. `json_decode()` is PHP's own, called from the binding, so
 `parse()` accepts and refuses exactly what it did. `toString()` writes the JSON itself when the
 query holds only nulls, booleans, integers, UTF-8 strings and queries like it, which takes half of
 PHP's time. Anything else (a float, an array, an object, a string that is not UTF-8, a subclass with
@@ -886,10 +888,9 @@ One test in `packages/query/tests/API/HelperTest.php` read the `#[\Deprecated]` 
 ### The AST's parser and serializers
 
 `AST\Grammar`, `AST\Parser`, and `AST\Serializer` with its dialects `MySQL`, `MariaDB`,
-`PostgreSQL`, `SQLite` and `ClickHouse`. The builders are their only callers. The 25 node classes
-stay PHP. They are readonly data that PHP code builds, reads and matches with `instanceof`, and a
-native class would only make `new` slower. `AST\Walker` and the three visitors stay PHP as well,
-because a walk is nothing but calls into a PHP visitor.
+`PostgreSQL`, `SQLite` and `ClickHouse`. The builders are their only callers. With `query-types`,
+the expression and visitor interfaces and 21 readonly AST classes register at startup. The remaining node
+classes, `AST\Walker` and the visitors still load from PHP.
 
 The parser returns the package's own node objects and the serializers read them. Both go through
 the nodes' property slots, not their constructors and not their property tables. The constructors
@@ -934,9 +935,27 @@ written as `a = b = c`, which reads back as `(a = b) = c`. `packages/query/src/A
 is now the fixed version, with two tests in `tests/AST/SerializerTest.php` that fail on the old
 one.
 
+### Query types
+
+The optional `query-types` library registers the five hook interfaces, `AST\Visitor`, `AST\Expression` and 43 readonly classes
+with promoted properties. Function names, cast types and check constraint names are validated after assignment. These include the token, AST nodes,
+builder arguments, parsed queries and schema column renames. Each class keeps standard
+Zend property slots, so the parser and builders can use either implementation.
+It registers `Exception`, `ValidationException` and `UnsupportedException`. The query crate
+converts string codes before Zend initializes the message, code and previous throwable.
+It also registers all 28 remaining enums, including Method,
+TokenType, Placement, StringLiteral, and the builder and schema enums.
+The crate supplies the case names, backing values and methods. Zend supplies enum
+lookup and serialization. The PHP sources stay available when the switch is off.
+The PHPUnit E2E test compares declaration order, values, lookup identity, serialization
+and each public method's result. The ClickHouse formatter reads generators in order,
+including rows with repeated keys. It writes scalar JSON rows directly and uses PHP's
+encoder for nested data, floats, callbacks and invalid UTF-8. TabSeparated escapes
+the original bytes. The switch leaves the existing stable query library enabled.
+
 ### String literals
 
-`Utopia\Query\StringLiteral` is a PHP enum and stays one. The tokenizers, the parser, the
+`Utopia\Query\StringLiteral` is a PHP enum. The `query-types` switch registers the enum through Rust. The tokenizers, the parser, the
 serializers and the schemas each take a case of it (or their dialect's default), and the crate has
 the same four rules as `utopia_query::StringLiteral`: `quote()` for what the serializers and the
 DDL write, `unquote()` for what the parser reads. A backslash escapes or not, PostgreSQL's
@@ -961,7 +980,7 @@ here reaches them, and they are to be brought level when the builders move.
 `Schema` and `Schema\SQL` (both abstract), the dialects `Schema\MySQL`, `PostgreSQL`, `SQLite`,
 `ClickHouse` and `MongoDB`, and the 16 `Schema\Feature\*` interfaces they implement. The
 blueprints stay PHP: `Table`, `Column`, `ForeignKey`, `Index`, `CheckConstraint`, `RenameColumn`,
-their dialect classes and traits, the forwarders and the enums. They are what PHP code fills with
+their dialect classes and traits, and the forwarders. The enums follow `query-types`. They are what PHP code fills with
 fluent calls, and they validate as they are filled.
 
 `$schema->table($name)` returns the package's own `Table\<Dialect>`, holding the schema. When the
