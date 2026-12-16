@@ -5,6 +5,7 @@ pub use geo::{GeoSms, calling_code};
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use php_std::encoding::rawurlencode;
+use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_client::{Client, RequestBuilder};
 
@@ -196,10 +197,21 @@ impl Sender {
                 )
             }
             Provider::Msg91 { sender_id, auth_key, template_id } => {
-                let recipients: Vec<_> =
-                    to.iter().map(|n| json!({"mobiles":n.trim_start_matches('+'),"content":text,"otp":text})).collect();
-                let mut body = json!({"sender":sender_id,"template_id":template_id});
-                body["recipients"] = Value::Array(recipients);
+                #[derive(Serialize)]
+                struct Recipient<'a> {
+                    mobiles: &'a str,
+                    content: &'a str,
+                    otp: &'a str,
+                }
+                #[derive(Serialize)]
+                struct Flow<'a> {
+                    sender: &'a str,
+                    template_id: &'a str,
+                    recipients: Vec<Recipient<'a>>,
+                    #[serde(flatten)]
+                    metadata: serde_json::Map<String, Value>,
+                }
+                let mut metadata = serde_json::Map::new();
                 for (key, value) in &message.metadata {
                     match key.as_str() {
                         "clientId" => {
@@ -210,33 +222,48 @@ impl Sender {
                         }
                         _ => continue,
                     }
-                    body[key.as_str()] = value.clone();
+                    metadata.insert(key.clone(), value.clone());
                 }
+                let recipients = to
+                    .iter()
+                    .map(|number| Recipient { mobiles: number.trim_start_matches('+'), content: text, otp: text })
+                    .collect();
+                let body = Flow { sender: sender_id, template_id, recipients, metadata };
                 api::json(client.post("https://api.msg91.com/api/v5/flow/").header("authkey", auth_key.as_str()), &body)
             }
             Provider::Bird { key, from, category } => {
                 let region = bird_region(key)?;
-                let payload = |number: &str| {
-                    let mut body = json!({"to":format!("+{}",number.trim_start_matches('+')),
-                        "from":from.as_deref().or(fallback),"text":text,"category":category.value()});
-                    if !message.metadata.is_empty() {
-                        body["metadata"] = json!(message.metadata);
-                    }
-                    body
+                #[derive(Serialize)]
+                struct Payload<'a> {
+                    to: String,
+                    from: Option<&'a str>,
+                    text: &'a str,
+                    category: &'static str,
+                    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+                    metadata: &'a serde_json::Map<String, Value>,
+                }
+                #[derive(Serialize)]
+                struct Batch<'a> {
+                    messages: Vec<Payload<'a>>,
+                }
+                let payload = |number: &str| Payload {
+                    to: format!("+{}", number.trim_start_matches('+')),
+                    from: from.as_deref().or(fallback),
+                    text,
+                    category: category.value(),
+                    metadata: &message.metadata,
                 };
-                let (path, body) = if to.len() == 1 {
-                    ("messages", payload(first))
-                } else {
-                    let mut batch = json!({});
-                    batch["messages"] = Value::Array(to.iter().map(|n| payload(n)).collect());
-                    ("batches", batch)
-                };
-                api::json(
+                let request = |path: &str| {
                     client
                         .post(format!("https://{region}.platform.bird.com/v1/sms/{path}"))
-                        .header("authorization", format!("Bearer {key}")),
-                    &body,
-                )
+                        .header("authorization", format!("Bearer {key}"))
+                };
+                if to.len() == 1 {
+                    api::json(request("messages"), &payload(first))
+                } else {
+                    let messages = to.iter().map(|n| payload(n)).collect();
+                    api::json(request("batches"), &Batch { messages })
+                }
             }
             Provider::Mock { endpoint, user, secret } => api::json(
                 client.post(endpoint.as_str()).header("x-username", user.as_str()).header("x-key", secret.as_str()),
@@ -258,14 +285,22 @@ impl Sender {
             return Status::Success;
         }
         let detail = match self.provider {
-            Provider::Twilio { .. } | Provider::TextMagic { .. } | Provider::Fast2Sms { .. } => &body["message"],
+            Provider::Twilio { .. } | Provider::TextMagic { .. } => &body["message"],
+            Provider::Fast2Sms { .. } if body["message"].is_null() => &body["status_code"],
+            Provider::Fast2Sms { .. } => &body["message"],
             Provider::Vonage { .. } => &body["messages"][0]["error-text"],
             Provider::Telesign { .. } => &body["errors"][0]["description"],
             Provider::Inforu { .. } => &body["StatusDescription"],
             Provider::Bird { .. } => &body["error"],
             _ => &Value::Null,
         };
-        if ok && detail.is_null() {
+        let rejected = match self.provider {
+            Provider::Vonage { .. } => body["messages"][0]["status"].as_i64().is_some_and(|s| s != 0),
+            Provider::Inforu { .. } => body["StatusId"].as_i64().is_some_and(|s| s != 1),
+            Provider::Fast2Sms { .. } => body["return"] == false,
+            _ => false,
+        };
+        if ok && !rejected && detail.is_null() {
             return Status::Unconfirmed("Unknown error");
         }
         // Never retain an arbitrary response, including structured error details.
@@ -274,6 +309,26 @@ impl Sender {
             Provider::Mock { .. } => "Unknown Error.",
             _ => "Unknown error",
         };
+        // Bird may echo arbitrary metadata. Match only fields PHP uses in describe().
+        if matches!(self.provider, Provider::Bird { .. }) {
+            let mut failure = Failure::rejected(reason, "");
+            let mut check = |field: &Value| {
+                if field.is_string() || field.is_number() {
+                    failure.retryable |= Failure::rejected(reason, &field.to_string()).retryable;
+                }
+            };
+            check(&detail["code"]);
+            check(&detail["message"]);
+            if let Some(details) = detail["details"].as_array() {
+                for item in details {
+                    if !item["param"].is_null() && !item["message"].is_null() {
+                        check(&item["param"]);
+                        check(&item["message"]);
+                    }
+                }
+            }
+            return Status::Failure(failure);
+        }
         Status::Failure(Failure::rejected(reason, &detail.to_string()))
     }
 }

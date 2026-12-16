@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use php_std::json::{self, Flags};
-use serde_json::Value;
 use utopia_client::{Client, PublicInternet, RequestBuilder};
 
 use crate::Error;
@@ -15,7 +14,7 @@ pub(crate) fn client() -> Client {
         .with_follow_redirects(false)
 }
 
-pub(crate) fn json<'a>(request: RequestBuilder<'a>, body: &Value) -> Result<RequestBuilder<'a>, Error> {
+pub(crate) fn json<'a>(request: RequestBuilder<'a>, body: &impl serde::Serialize) -> Result<RequestBuilder<'a>, Error> {
     let bytes = json::to_vec(body, Flags::NONE).map_err(|_| Error::Request)?;
     Ok(request.header("content-type", "application/json").header("accept", "application/json").body(bytes))
 }
