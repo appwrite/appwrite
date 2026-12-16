@@ -32,6 +32,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].update"),
     audit: ("document.update", "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}",
     action: action
 );
@@ -82,8 +83,7 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         }));
     }
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
     if !transaction_id.is_null() && (operation == Operation::Upsert || parents.has_relationships()) {
         return Err(refuse(context, Unported::Transaction));
     }
@@ -92,9 +92,7 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         write::parse_operators(&mut data, &relationship_keys)?;
     }
 
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
@@ -119,22 +117,28 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     if operation == Operation::Update && document.is_empty() {
         return Err(api.not_found(&document_id));
     }
+    // An existing document whose permissions were not sent keeps the ones its locked row holds.
     let permissions = match write::permissions(context, permissions)? {
-        Some(permissions) => permissions,
-        None if document.is_empty() => context
-            .roles_user()
-            .filter(|user| !user.id.is_empty() && user.id != "0")
-            .map(|user| {
-                let role = Role::user(&user.id, "");
-                vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
-            })
-            .unwrap_or_default(),
-        None => document.permissions().unwrap_or_default(),
+        Some(permissions) => Some(permissions),
+        None if document.is_empty() => Some(
+            context
+                .roles_user()
+                .filter(|user| !user.id.is_empty() && user.id != "0")
+                .map(|user| {
+                    let role = Role::user(&user.id, "");
+                    vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
+                })
+                .unwrap_or_default(),
+        ),
+        None => None,
     };
 
     let privileged = api::trusted(context);
     data.set(key("$id"), Value::from(document_id.as_str()));
-    data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    data.remove(&key("$permissions"));
+    if let Some(permissions) = &permissions {
+        data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    }
     let mut catalog = Catalog::new(&db, &parents);
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);
@@ -169,31 +173,35 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     if let Some(lists) = &lists {
         write::purge_before(lists).await?;
     }
-    let updated = match operation {
-        Operation::Update => {
-            databases_db
-                .with_request_timestamp(
-                    timestamp,
-                    databases_db.with_preserve_dates(
-                        true,
-                        databases_db.update_document(&parents.table, document.id(), new_document),
-                    ),
-                )
-                .await
-        }
-        Operation::Upsert => {
-            let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
-            databases_db
-                .with_preserve_dates(true, async {
-                    if parents.has_relationships() {
-                        databases_db.with_transaction(write_one).await
-                    } else {
-                        write_one().await
-                    }
-                })
-                .await
+    let mutation = async {
+        match operation {
+            Operation::Update => {
+                databases_db
+                    .with_request_timestamp(
+                        timestamp,
+                        databases_db.with_preserve_dates(
+                            true,
+                            databases_db.update_document(&parents.table, document.id(), new_document),
+                        ),
+                    )
+                    .await
+            }
+            Operation::Upsert => {
+                let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
+                databases_db
+                    .with_preserve_dates(true, async {
+                        if parents.has_relationships() {
+                            databases_db.with_transaction(write_one).await
+                        } else {
+                            write_one().await
+                        }
+                    })
+                    .await
+            }
         }
     };
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let updated = crate::receipt::record(context, &parents, &databases_db, Box::pin(mutation), |doc| Some(doc)).await;
     if let Some(lists) = &lists {
         write::purge_after(lists).await;
     }

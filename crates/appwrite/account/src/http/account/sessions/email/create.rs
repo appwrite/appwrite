@@ -14,6 +14,7 @@ use appwrite_core::validators::Password;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, Issued, PROVIDER_EMAIL, owner_permissions, user_role};
+use crate::changes::lock_user;
 use crate::{GROUPS_AUTH_SESSION, SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[
@@ -120,13 +121,32 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     // Re-hashed when not on the recommended algorithm or its costs (read from the hash).
     if user.hash.as_deref() != Some(proof.name()) || proofs::needs_rehash(user.password.as_deref().unwrap_or("")) {
-        let hash = proofs::hash_password(password).await?;
+        let hash = proofs::hash_password(password.clone()).await?;
         let options = proofs::hash_options(proof.as_ref());
         let mut updates = Document::default();
         updates.put("password", Value::from(hash.as_str()));
         updates.put("hash", Value::from(proof.name()));
         updates.put("hashOptions", options.clone());
-        db.update_document("users", &user.id, updates).await?;
+        Box::pin(db.with_transaction(|| {
+            let db = db.clone();
+            let id = user.id.clone();
+            let updates = updates.clone();
+            let password = password.clone();
+            let verified = user.password.clone().unwrap_or_default();
+            Box::pin(async move {
+                let current = match lock_user(&db, &id, &password, &verified).await? {
+                    Ok(current) => current,
+                    Err(refused) => return Ok(Err(refused)),
+                };
+                // Only the hash that was verified is replaced: another sign-in may have upgraded
+                // it already.
+                if current.password.as_deref() == Some(verified.as_str()) {
+                    db.update_document("users", &id, updates).await?;
+                }
+                Ok(Ok(()))
+            })
+        }))
+        .await??;
         user.password = Some(hash);
         user.hash = Some(proof.name().to_owned());
         user.hash_options = options.try_to_json();

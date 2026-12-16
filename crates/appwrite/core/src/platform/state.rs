@@ -100,6 +100,8 @@ pub struct Backends {
 impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        // The API signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
         let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
@@ -108,7 +110,7 @@ impl State {
             }
             _ => None,
         };
-        let shadow = Shadow::from_env();
+        let shadow = Shadow::from_env()?;
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -261,6 +263,7 @@ impl State {
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
+        let edition = hooks.clone();
         Ok(Self {
             databases: Databases::new(
                 pools,
@@ -276,6 +279,7 @@ impl State {
             .with_platform_hooks(hooks.platform_hooks(&config, &publisher))
             .with_platform_cache_writer_timeout(hooks.platform_cache_writer_timeout())
             .with_project_hooks(hooks.project_hooks(&config))
+            .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
             projects: ProjectStore::new(&config.region),
             cache,
