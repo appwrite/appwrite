@@ -535,7 +535,7 @@ mod tests {
             let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await.with_project_handle(
                 Box::new(move |project, db| {
                     assert_eq!(project.id, "p1");
-                    assert_eq!(db.namespace(), "_7");
+                    assert_eq!(db.tenant(), Value::Int(7));
                     opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     Ok(())
                 }),
