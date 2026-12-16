@@ -1,0 +1,72 @@
+{
+    "data": [
+        {
+            "type": "appAssetLibraryImages",
+            "id": "2b3c4d5e-9999-4999-8999-000000000007",
+            "attributes": {
+                "fileName": "screenshot.png",
+                "fileSize": 12,
+                "category": "APP_SCREENSHOTS_AND_PREVIEWS",
+                "referenceName": "352468da1d2cf84e441acf436ad8aa59e4b51339222b7f387c31f85ca3bf1ec0",
+                "archived": false,
+                "state": "AWAITING_UPLOAD",
+                "stateDetails": [],
+                "specId": null,
+                "imageAsset": null,
+                "uploadOperations": null
+            },
+            "relationships": {
+                "assetLibrary": {
+                    "data": {
+                        "type": "appAssetLibraries",
+                        "id": "1a2b3c4d-8888-4888-8888-000000000001"
+                    }
+                }
+            },
+            "links": {
+                "self": "https://api.appstoreconnect.apple.com/v1/appAssetLibraryImages/2b3c4d5e-9999-4999-8999-000000000007"
+            }
+        },
+        {
+            "type": "appAssetLibraryImages",
+            "id": "2b3c4d5e-9999-4999-8999-000000000006",
+            "attributes": {
+                "fileName": "screenshot.png",
+                "fileSize": 12,
+                "category": "APP_SCREENSHOTS_AND_PREVIEWS",
+                "referenceName": "352468da1d2cf84e441acf436ad8aa59e4b51339222b7f387c31f85ca3bf1ec0",
+                "archived": false,
+                "state": "FAILED",
+                "stateDetails": [
+                    {
+                        "code": "IMAGE_INCORRECT_DIMENSIONS",
+                        "description": "The dimensions of the image are incorrect."
+                    }
+                ],
+                "specId": null,
+                "imageAsset": null,
+                "uploadOperations": null
+            },
+            "relationships": {
+                "assetLibrary": {
+                    "data": {
+                        "type": "appAssetLibraries",
+                        "id": "1a2b3c4d-8888-4888-8888-000000000001"
+                    }
+                }
+            },
+            "links": {
+                "self": "https://api.appstoreconnect.apple.com/v1/appAssetLibraryImages/2b3c4d5e-9999-4999-8999-000000000006"
+            }
+        }
+    ],
+    "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/appAssetLibraries/1a2b3c4d-8888-4888-8888-000000000001/images"
+    },
+    "meta": {
+        "paging": {
+            "total": 2,
+            "limit": 200
+        }
+    }
+}
