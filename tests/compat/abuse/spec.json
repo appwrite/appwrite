@@ -1,6 +1,6 @@
 {
     "lib": "abuse",
-    "description": "Fixed and sliding window and token bucket verdicts.",
+    "description": "Window and token bucket verdicts, challenge identity prefixes and hashes.",
     "complete": false,
     "php": {
         "src": [
@@ -22,6 +22,16 @@
         "result.bucket": {
             "covers": [
                 "Utopia\\Abuse\\Result::bucket"
+            ]
+        },
+        "identity.prefix": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Identity::ipPrefix"
+            ]
+        },
+        "identity.hash": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Identity::userAgentHash"
             ]
         }
     }

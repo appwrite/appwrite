@@ -123,6 +123,7 @@ CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, s
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its library. The optional switch `abuse-result` registers `Utopia\Abuse\Result`.
 Fixed and sliding windows pass their counts to it and token buckets pass their available balance.
+The independent `abuse-identity` switch registers `Utopia\Abuse\Challenge\Identity` for IP prefixes and User-Agent hashes.
 PHP retains the clocks, keys and storage adapters.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
@@ -152,7 +153,7 @@ dsn => stable => yes
 
 CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
 from `php --ri utopia`. The abuse suite compares the two implementations in PHPUnit using an isolated
-process in `packages/abuse/tests/E2E/ResultTest.php`. The full package suite additionally needs
+process in `packages/abuse/tests/E2E/AbuseParityTest.php`. The full package suite additionally needs
 MySQL, Redis, a Redis cluster and a disposable Appwrite project. The other libraries require a parity corpus at `tests/<name>.php` for each. For every one it
 runs `packages/<name>/tests` on the extension and diffs the corpus on both implementations, first
 one library at a time, then with all of them on. A new library needs only its `Library` (with

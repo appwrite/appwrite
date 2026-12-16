@@ -39,9 +39,9 @@ php -d opcache.enable_cli=1 "$tests/geo.php" > /dev/null
 
 for library in $libraries; do
     echo "== $library" >&2
-    if [ "$library" = abuse-result ]; then
+    if [ "$library" = abuse-result ] || [ "$library" = abuse-identity ]; then
         _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
-            --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!ResultTest)' packages/abuse/tests
+            --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!AbuseParityTest)' packages/abuse/tests
         continue
     fi
     [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
@@ -58,7 +58,7 @@ done
 
 [ -z "$libraries" ] || echo "== $all" >&2
 for library in $libraries; do
-    [ "$library" != abuse-result ] || continue
+    case $library in abuse-result|abuse-identity) continue ;; esac
     _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
 done
