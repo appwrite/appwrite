@@ -2,12 +2,12 @@
 use std::hint::black_box;
 
 use serde_json::Value;
-use utopia_query::{Array, Method, StringLiteral, Value as QueryValue, builder::Format, string};
+use utopia_query::{Array, Code, Method, StringLiteral, Value as QueryValue, builder::Format, string};
 
 use crate::adapter::{Args, Fault, OpResult, Outcome, bytes_value};
 use crate::bench::Bench;
 
-pub const OPS: &[&str] = &["format.serialize", "method.describe", "literal.quote", "literal.unquote"];
+pub const OPS: &[&str] = &["exception.code", "format.serialize", "method.describe", "literal.quote", "literal.unquote"];
 
 fn format_rows(args: Args<'_>) -> OpResult {
     let format = match Format::from_value(args.str("format")?) {
@@ -45,6 +45,13 @@ fn format_rows(args: Args<'_>) -> OpResult {
 
 pub fn call(op: &str, args: &Value) -> OpResult {
     let args = Args(args);
+    if op == "exception.code" {
+        let code = match args.value("code")? {
+            Value::String(text) => Code::from(text.as_str()),
+            _ => Code::from(args.i64("code")?),
+        };
+        return Ok(Outcome::ok(code.0));
+    }
     if op == "format.serialize" {
         return format_rows(args);
     }

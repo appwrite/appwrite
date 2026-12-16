@@ -1,34 +1,18 @@
 //! Register the query enums from the crate in declaration order. Methods use the crate directly. Zend supplies cases(), from() and tryFrom().
-use std::cell::Cell;
 
 use ext_php_rs::args::Arg;
 use ext_php_rs::builders::{EnumBuilder, FunctionBuilder};
 use ext_php_rs::enum_::{Discriminant, EnumCase};
 use ext_php_rs::flags::DataType;
 use ext_php_rs::types::Zval;
-use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
+use ext_php_rs::zend::ExecuteData;
 use utopia_query::{
     CursorDirection, Method, NullsPosition, OrderDirection, StringLiteral, builder, hook::Placement, schema,
     tokenizer::TokenType,
 };
 
 use crate::classes::{engine, leaf};
-use crate::libraries::Library;
 use crate::panic::guarded;
-
-pub const LIBRARY: Library = Library {
-    name: "query-types",
-    switchable: true,
-    needs: &["query"],
-    startup: register,
-    request_shutdown: || VALIDATION.set(None),
-    ..Library::NONE
-};
-
-thread_local! {
-    // This class belongs to the PHP package. Its entry lives for one request.
-    static VALIDATION: Cell<Option<&'static ClassEntry>> = const { Cell::new(None) };
-}
 
 // EnumBuilder needs case descriptors that live for the process. Build them
 // once at module startup, from the same tables the crate uses for lookups.
@@ -71,7 +55,7 @@ fn sql_function(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-fn register() -> ext_php_rs::error::Result<()> {
+pub(super) fn register() -> ext_php_rs::error::Result<()> {
     macro_rules! cases {
         ($kind:ty) => {
             enumeration(<$kind>::PHP_CLASS, <$kind>::CASES.iter().map(|case| (case.name(), Some(case.as_str()))))
@@ -161,7 +145,6 @@ fn register() -> ext_php_rs::error::Result<()> {
         [Placement::On, Placement::Where].map(|case| (case.name(), None)),
     )
     .register()?;
-    super::records::register()?;
     let builder = enumeration("Utopia\\Query\\StringLiteral", StringLiteral::CASES.map(|(_, name)| (name, None)));
     let conversion = |name: &'static str, handler: leaf::FunctionHandler, parameter: &'static str| {
         FunctionBuilder::new(name, handler).arg(Arg::new(parameter, DataType::String)).required_args(1).returns(
@@ -217,16 +200,8 @@ fn convert(
         Ok(bytes) => leaf::set_str(retval, &bytes),
         // Literal validation messages are fixed text without NUL bytes and
         // ValidationException passes its message and zero code straight to Zend.
-        Err(ref error @ utopia_query::Error::Validation(ref message)) => {
-            let class = VALIDATION
-                .get()
-                .or_else(|| {
-                    let found = ClassEntry::try_find(error.php_class());
-                    VALIDATION.set(found);
-                    found
-                })
-                .unwrap_or_else(ce::exception);
-            let _ = ext_php_rs::exception::throw(class, message);
+        Err(utopia_query::Error::Validation(message)) => {
+            let _ = ext_php_rs::exception::throw(super::exceptions::validation(), &message);
         }
         Err(error) => super::exception(&error).throw(),
     }

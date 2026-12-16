@@ -84,7 +84,7 @@ utopia.libraries = "validators,dsn,domains"
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
 | `query`       | Stable query classes listed below |
-| `query-types` | `Utopia\Query\StringLiteral` and 27 other query enums plus four readonly classes (switchable, includes `query`) |
+| `query-types` | `Utopia\Query\StringLiteral` and 27 other query enums plus four readonly classes and three exceptions (switchable, includes `query`) |
 | `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
@@ -122,7 +122,7 @@ utopia.libraries = "validators,dsn,domains"
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the 28 query enums and four readonly classes described below.
+`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the 28 query enums, four readonly classes and three exceptions described below.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -151,7 +151,7 @@ dsn => stable => yes
 
 CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
 from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with the switch on.
-`EnumIntegrationTest` starts a separate PHP process with the opposite selection and compares both
+`QueryTypesIntegrationTest` starts a separate PHP process with the opposite selection and compares both
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
 before enabling the library. Older switchable libraries use `tests/<name>.php` alongside their package tests.
@@ -814,7 +814,7 @@ as PHP holds them and uses the crate only for what a method is (`utopia_query::M
 query stays the same object, `getValues()` returns the array that was stored, and changing a nested
 query through it changes the one the parent holds. `clone` copies nested queries. `Method`,
 `NullsPosition` and `CursorDirection` follow `query-types`. The binding constructs the PHP
-`ParsedQuery` and exception classes. `json_decode()` is PHP's own, called from the binding, so
+`ParsedQuery` class. The exception hierarchy follows `query-types`. `json_decode()` is PHP's own, called from the binding, so
 `parse()` accepts and refuses exactly what it did. `toString()` writes the JSON itself when the
 query holds only nulls, booleans, integers, UTF-8 strings and queries like it, which takes half of
 PHP's time. Anything else (a float, an array, an object, a string that is not UTF-8, a subclass with
@@ -940,6 +940,8 @@ one.
 
 The optional `query-types` library registers four readonly classes with promoted properties
 (`Tokenizer\Token`, `Builder\JoinOn`, `Builder\ColumnPredicate` and `Schema\RenameColumn`).
+It registers `Exception`, `ValidationException` and `UnsupportedException`. The query crate
+converts string codes before Zend initializes the message, code and previous throwable.
 It also registers all 28 remaining enums, including Method,
 TokenType, Placement, StringLiteral, and the builder and schema enums.
 The crate supplies the case names, backing values and methods. Zend supplies enum

@@ -22,13 +22,13 @@ use Utopia\Query\Tokenizer\Token;
 use Utopia\Query\Tokenizer\Tokenizer;
 use Utopia\Query\Tokenizer\TokenType;
 
-final class EnumIntegrationTest extends IntegrationTestCase
+final class QueryTypesIntegrationTest extends IntegrationTestCase
 {
     private static string|false $original;
 
     public static function setUpBeforeClass(): void
     {
-        // PHP registers the enums at module startup. Give PHPUnit's isolated
+        // PHP registers the types at module startup. Give PHPUnit's isolated
         // process the opposite selection without changing the parent's classes.
         self::$original = getenv('_APP_EXTENSION_LIBRARIES');
         $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'query-types']);
@@ -46,28 +46,28 @@ final class EnumIntegrationTest extends IntegrationTestCase
     /** @return array{bool, array<mixed>, array<mixed>, array<mixed>} */
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testIsolatedEnums(): array
+    public function testIsolatedQueryTypes(): array
     {
         self::assertTrue((new ReflectionClass(Query\NativeQuery::class))->isInternal());
         $internal = (new ReflectionEnum(StringLiteral::class))->isInternal();
-        return [$internal, self::enumCases($internal), self::literals(), self::formats()];
+        return [$internal, self::queryTypes($internal), self::literals(), self::formats()];
     }
 
     /** @param array{bool, array<mixed>, array<mixed>, array<mixed>} $other */
-    #[Depends('testIsolatedEnums')]
+    #[Depends('testIsolatedQueryTypes')]
     public function testPhpAndExtensionAgree(array $other): void
     {
         [$isolated, $cases, $literals, $formats] = $other;
         self::assertTrue((new ReflectionClass(Query\NativeQuery::class))->isInternal());
         $internal = (new ReflectionEnum(StringLiteral::class))->isInternal();
         self::assertNotSame($isolated, $internal, 'Expected one native and one PHP implementation');
-        self::assertSame($cases, self::enumCases($internal));
+        self::assertSame($cases, self::queryTypes($internal));
         self::assertSame($literals, self::literals());
         self::assertSame($formats, self::formats());
     }
 
     /** @return array<mixed> */
-    private static function enumCases(bool $internal): array
+    private static function queryTypes(bool $internal): array
     {
         $results = [];
         $methods = [
@@ -118,6 +118,10 @@ final class EnumIntegrationTest extends IntegrationTestCase
             }
         }
 
+        foreach ([Query\Exception::class, Query\Exception\ValidationException::class, Query\Exception\UnsupportedException::class] as $exception) {
+            $results[$exception] = self::exceptions($exception, $internal);
+        }
+
         $records = [
             new Token(position: -1, value: "\0\xff", type: TokenType::Identifier),
             new Query\Schema\RenameColumn(to: 'new', from: 'old'),
@@ -140,6 +144,46 @@ final class EnumIntegrationTest extends IntegrationTestCase
             $results[$class->name]['clone'] = serialize(clone $record);
         }
         $results[Token::class]['tokens'] = self::tokens();
+
+        return $results;
+    }
+
+    /**
+     * @param class-string<Query\Exception> $exception
+     * @return array<mixed>
+     */
+    private static function exceptions(string $exception, bool $internal): array
+    {
+        $class = new ReflectionClass($exception);
+        self::assertSame($internal, $class->isInternal(), $exception);
+        $results = ['parent' => get_parent_class($exception)];
+        foreach ($class->getConstructor()->getParameters() as $parameter) {
+            $results['parameters'][] = [
+                $parameter->name,
+                (string) $parameter->getType(),
+                $parameter->isOptional(),
+                $parameter->isDefaultValueAvailable() ? $parameter->getDefaultValue() : null,
+            ];
+        }
+        $previous = new \Error('root cause');
+        foreach ([0, PHP_INT_MIN, PHP_INT_MAX, '42', ' -2.7 ', '+2e3', '.1', '123x', '', "1\0", "\xff"] as $code) {
+            try {
+                throw new $exception(previous: $previous, code: $code, message: "x\0\xff");
+            } catch (Query\Exception $error) {
+                self::assertSame($previous, $error->getPrevious());
+                $results['codes'][] = [$error::class, $error->getCode(), $error->getMessage()];
+            }
+        }
+        $default = new $exception('default');
+        $results['default'] = [$default->getCode(), $default->getPrevious()];
+        foreach ([[], [123], ['msg', []], ['msg', 0, new stdClass()]] as $arguments) {
+            try {
+                new $exception(...$arguments);
+                self::fail('Invalid exception arguments were accepted');
+            } catch (\TypeError $error) {
+                $results['invalid'][] = $error::class;
+            }
+        }
 
         return $results;
     }

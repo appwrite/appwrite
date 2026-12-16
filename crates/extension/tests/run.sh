@@ -40,10 +40,10 @@ php -d opcache.enable_cli=1 "$tests/geo.php" > /dev/null
 for library in $libraries; do
     echo "== $library" >&2
     case $library in
-        # The enum test runs both backends in PHPUnit. Other E2E tests need the database stack.
+        # The query types test runs both backends in PHPUnit. Other E2E tests need the database stack.
         query-types)
             _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
-                --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!EnumIntegrationTest)' packages/query/tests
+                --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!QueryTypesIntegrationTest)' packages/query/tests
             continue
             ;;
     esac

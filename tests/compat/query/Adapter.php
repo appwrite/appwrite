@@ -4,6 +4,7 @@ namespace Tests\Compat\Query;
 
 use Tests\Compat\Fault;
 use Utopia\Query\Builder\ClickHouse\Format;
+use Utopia\Query\Exception;
 use Utopia\Query\Exception\ValidationException;
 use Utopia\Query\Method;
 use Utopia\Query\StringLiteral;
@@ -23,6 +24,7 @@ final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
     public function operations(): array
     {
         return [
+            'exception.code' => static fn (array $args) => (new Exception('test', $args['code']))->getCode(),
             'format.serialize' => static fn (array $args) => Format::from($args['format'])->serialize($args['rows'], $args['columns'] ?? null),
             'method.describe' => static function (array $args): array {
                 $method = Method::from($args['value']);

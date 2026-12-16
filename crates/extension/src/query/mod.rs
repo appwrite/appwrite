@@ -5,7 +5,8 @@
 pub mod ast;
 pub mod builder;
 pub mod classifier;
-pub mod enums;
+mod enums;
+mod exceptions;
 pub mod features;
 mod format;
 mod records;
@@ -22,6 +23,19 @@ use utopia_query::StringLiteral;
 
 use crate::emails::{construct, string};
 use crate::libraries::Library;
+
+/// Register the optional query types together. Token's constructor takes a TokenType.
+pub const TYPES: Library = Library {
+    name: "query-types",
+    switchable: true,
+    needs: &["query"],
+    startup: || {
+        exceptions::register()?;
+        enums::register()?;
+        records::register()
+    },
+    ..Library::NONE
+};
 
 /// `query`: the classes of `Utopia\Query` the extension serves. The feature interfaces are built
 /// by hand; the rest are `#[php_class]` classes.
@@ -99,7 +113,7 @@ pub const LIBRARY: Library = Library {
 };
 
 /// `error` as the exception the PHP package throws for it, its message byte for byte.
-/// The exception classes are the package's own PHP.
+/// Lookup works with both the PHP fallback and the optional native query types.
 pub fn exception(error: &utopia_query::Error) -> PhpException {
     let class = ClassEntry::try_find(error.php_class()).unwrap_or_else(ce::exception);
     match construct(class, &mut [string(&error.message_bytes())])

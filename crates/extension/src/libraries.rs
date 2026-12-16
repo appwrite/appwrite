@@ -81,7 +81,7 @@ pub static LIBRARIES: [&Library; 19] = [
     &validators::LIBRARY,
     &auth::LIBRARY,
     &query::LIBRARY,
-    &query::enums::LIBRARY,
+    &query::TYPES,
     &detector::LIBRARY,
     &compression::LIBRARY,
     &balancer::LIBRARY,

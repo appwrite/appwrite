@@ -1,6 +1,6 @@
 {
     "lib": "query",
-    "description": "Query method classification, SQL functions, ClickHouse row formats and string literals.",
+    "description": "Query exception codes, method classification, SQL functions, ClickHouse row formats and string literals.",
     "complete": false,
     "php": {
         "src": [
@@ -40,6 +40,11 @@
         "format.serialize": {
             "covers": [
                 "Utopia\\Query\\Builder\\ClickHouse\\Format::serialize"
+            ]
+        },
+        "exception.code": {
+            "covers": [
+                "Utopia\\Query\\Exception::__construct"
             ]
         }
     }
