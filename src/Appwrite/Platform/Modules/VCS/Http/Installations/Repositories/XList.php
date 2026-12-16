@@ -119,10 +119,6 @@ class XList extends Action
         Database $dbForPlatform,
         Document $project
     ) {
-        if (empty($search)) {
-            $search = "";
-        }
-
         $installation = $dbForPlatform->getDocument('installations', $installationId);
 
         if ($installation->isEmpty()) {
@@ -158,11 +154,11 @@ class XList extends Action
         $repos = \array_map(function ($repo) use ($installation) {
             $repo['id'] = \strval($repo['id'] ?? '');
             $repo['pushedAt'] = $repo['pushed_at'] ?? null;
-            $repo['provider'] = $installation->getAttribute('provider', '') ?? '';
+            $repo['provider'] = $installation->getAttribute('provider', '');
             // Entire names each repository's owner, as a mirrors project holds several GitHub owners
             $repo['organization'] = \is_string($repo['organization'] ?? null) && $repo['organization'] !== ''
                 ? $repo['organization']
-                : $installation->getAttribute('organization', '') ?? '';
+                : $installation->getAttribute('organization', '');
             $repo['providerInstallationId'] = $installation->getAttribute('providerInstallationId', '');
             $repo['authorized'] = true;
             return $repo;
