@@ -185,6 +185,50 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testPhpFinishesStagedCounterChangesFromBothRuntimes(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]]);
+        $documents = \str_replace(['/tablesdb/', '/tables/', '/rows'], ['/databases/', '/collections/', '/documents'], $rows);
+        foreach (['credit', 'debit'] as $rowId) {
+            $created = $this->php->call(Client::METHOD_POST, $rows, $headers, ['rowId' => $rowId, 'data' => ['balance' => 10]]);
+            $this->assertSame(201, $created['headers']['status-code']);
+        }
+
+        $expected = [];
+        foreach (['rollback' => $this->php, 'commit' => $this->rust] as $finish => $writer) {
+            $id = $this->startTransaction($headers);
+            $tx = ['transactionId' => $id];
+            $changes = [
+                ["$documents/credit/balance/increment", ['value' => '3', 'max' => 13], 'credit', 13],
+                ["$rows/debit/balance/decrement", ['value' => 2, 'min' => 8], 'debit', 8],
+            ];
+            $answers = [];
+            foreach ($changes as [$path, $params, $rowId, $balance]) {
+                $reply = $writer->call(Client::METHOD_PATCH, $path, $headers + ['x-appwrite-fallback' => '1'], $tx + $params, followRedirects: false);
+                $this->assertSame(200, $reply['headers']['status-code']);
+                $answers[] = $reply['body'];
+                $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
+                $this->assertSame(10, $stored['body']['balance']);
+                $staged = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers, $tx);
+                $this->assertSame($balance, $staged['body']['balance']);
+            }
+            $transaction = $this->php->call(Client::METHOD_GET, "/tablesdb/transactions/$id", $headers);
+            $this->assertSame(2, $transaction['body']['operations']);
+            $finished = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $headers, [$finish => true]);
+            $this->assertSame(200, $finished['headers']['status-code']);
+            foreach ($changes as [, , $rowId, $balance]) {
+                $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
+                $this->assertSame($finish === 'commit' ? $balance : 10, $stored['body']['balance']);
+            }
+            if ($finish === 'rollback') {
+                $expected = $answers;
+            } else {
+                $this->assertSame($expected, $answers);
+            }
+        }
+    }
+
     public function testTransactionListBeyondQueryValueLimit(): void
     {
         $key = $this->headers + $this->getHeaders();
