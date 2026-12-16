@@ -36,6 +36,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
 
@@ -364,7 +365,7 @@ macro_rules! action {
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
             Box::pin(async move {
                 let params = $params::read(context)?;
-                $f(context, params).await
+                $f(&mut $crate::platform::ActionContext::new(context), params).await
             })
         }
         __action as $crate::platform::Action

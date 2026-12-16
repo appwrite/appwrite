@@ -260,10 +260,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
                 return Ok(Response::new());
             }
             let action = context.route.action;
-            context.in_action = true;
-            let response = action(&mut context).await;
-            context.in_action = false;
-            response
+            action(&mut context).await
         })
         .catch_unwind(),
     ))

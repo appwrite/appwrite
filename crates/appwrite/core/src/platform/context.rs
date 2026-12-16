@@ -89,7 +89,6 @@ pub struct Context {
     pub state: Arc<State>,
     pub request: Request,
     pub route: Arc<Route>,
-    pub(super) in_action: bool,
     pub path_params: Vec<(String, Value)>,
 
     pub project: Arc<Project>,
@@ -200,7 +199,6 @@ impl Context {
         let hostname = request.hostname();
         let locale = state.config.locale.clone();
         Self {
-            in_action: false,
             path_params: path_params.into_iter().map(|(k, v)| (k, Value::String(v))).collect(),
             state,
             request,
@@ -360,15 +358,6 @@ impl Context {
 
     /// Raw parameter: path params override request params.
     pub fn param(&self, key: &str) -> Option<&Value> {
-        debug_assert!(
-            !self.in_action
-                || self
-                    .route
-                    .labels
-                    .contract
-                    .is_none_or(|contract| contract.params.iter().any(|field| field.name == key)),
-            "action read an undeclared parameter"
-        );
         if let Some((_, v)) = self.path_params.iter().find(|(k, _)| *k == key) {
             return Some(v);
         }

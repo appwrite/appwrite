@@ -1,11 +1,98 @@
 //! Route parameters share their validation rules and SDK metadata.
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
 
 use super::{Context, Route};
 use crate::Result;
-use crate::database::{collections::Schema, cursor};
+use crate::database::{
+    Project,
+    collections::Schema,
+    cursor,
+    documents::{Team, User},
+};
+use crate::response::{Extension, ModelAttribute, Render};
+
+/// Services available to a typed action. Only the dispatcher validates request
+/// input. Deliberately no Deref or accessor to the underlying Context.
+///
+/// ```compile_fail,E0609
+/// use appwrite_core::platform::ActionContext;
+/// fn action(context: &mut ActionContext<'_>) {
+///     let _ = context.request.params().get("undeclared");
+/// }
+/// ```
+///
+/// ```compile_fail,E0609
+/// use appwrite_core::platform::ActionContext;
+/// fn action(context: &mut ActionContext<'_>) {
+///     let _ = context.path_params.first();
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use appwrite_core::platform::ActionContext;
+/// fn action(context: &mut ActionContext<'_>) {
+///     let _ = context.param("undeclared");
+/// }
+/// ```
+///
+/// A typed route cannot opt back into the raw context by changing its signature.
+///
+/// ```compile_fail,E0308
+/// use appwrite_core::{Result, action, params, platform::{Context, Reply, params::Bool}};
+/// params! { Params { total: param!("total", Bool(true), "Count results.") } }
+/// async fn raw(context: &mut Context, _: Params) -> Result<Reply> {
+///     let _ = context.request.params();
+///     Ok(Reply::new())
+/// }
+/// let _ = action!(raw, Params);
+/// ```
+pub struct ActionContext<'a>(&'a mut Context);
+
+impl<'a> ActionContext<'a> {
+    #[doc(hidden)]
+    pub fn new(context: &'a mut Context) -> Self {
+        Self(context)
+    }
+
+    pub fn db(&mut self) -> Result<Database> {
+        self.0.db()
+    }
+
+    pub fn project(&self) -> &Project {
+        &self.0.project
+    }
+
+    pub fn user(&self) -> Option<&User> {
+        self.0.user.as_ref()
+    }
+
+    pub fn is_key(&self) -> bool {
+        self.0.is_key()
+    }
+
+    pub fn is_privileged(&self) -> bool {
+        self.0.is_privileged()
+    }
+
+    pub fn team_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.team_attributes(self.0)
+    }
+
+    pub fn team_model(&self, team: &Team) -> Option<Extension> {
+        self.0.state.hooks.team_model(self.0, team)
+    }
+
+    pub fn render(&self) -> Render {
+        self.0.render()
+    }
+
+    pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
+        self.0.ok(model)
+    }
+}
 
 pub trait Input {
     type Output;
@@ -111,7 +198,7 @@ macro_rules! param {
 ///
 /// ```
 /// use appwrite_core::{Result, params, route, ok};
-/// use appwrite_core::platform::{Context, Labels, Reply, Route, params::{Bool, Uid, Text, QueryList}};
+/// use appwrite_core::platform::{ActionContext, Labels, Reply, Route, params::{Bool, Uid, Text, QueryList}};
 /// use appwrite_core::database::collections;
 /// use utopia_http::Method;
 ///
@@ -121,7 +208,7 @@ macro_rules! param {
 ///     search: param!("search", Text(256, ""), "Search term."),
 ///     total: param!("total", Bool(true), "Count results."),
 /// } }
-/// async fn action(_: &mut Context, params: Params) -> Result<Reply> {
+/// async fn action(_: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 ///     let _: bool = params.total;
 ///     Ok(Reply::new())
 /// }
@@ -156,20 +243,13 @@ macro_rules! params {
                 Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
-                $($crate::platform::params::Field {
-                    name: $name,
-                    metadata: || $crate::param!($name, $kind $(($($arg),*))?, $doc).metadata(),
-                },)*
+                $(|| $crate::param!($name, $kind $(($($arg),*))?, $doc).metadata(),)*
             ];
         }
     };
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Field {
-    pub name: &'static str,
-    pub metadata: fn() -> Value,
-}
+pub type Field = fn() -> Value;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contract {
@@ -224,7 +304,7 @@ impl Route {
         spec["description"] = contract.description.into();
         spec["group"] = contract.group.into();
         spec["auth"] = json!(contract.auth);
-        spec["params"] = contract.params.iter().map(|field| (field.metadata)()).collect();
+        spec["params"] = contract.params.iter().map(|field| field()).collect();
         spec["responses"] =
             contract.responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect();
         Some(spec)
