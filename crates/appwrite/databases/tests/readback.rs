@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use appwrite_core::platform::{DefaultHooks, Platform};
 use serde_json::json;
+use tower::Service;
 use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
 use utopia_async::net::{TcpListener, TcpStream};
 use utopia_database::database::readback::{Verdict, capture};
@@ -16,13 +17,13 @@ use utopia_telemetry::{Kind, MemoryTelemetry};
 #[utopia_async::test]
 async fn live_creates_check_the_writer_after_send() {
     check_http("readback-http", "cloud", 1.0, 3).await;
-    check_http("readback-off", "cloud", 0.0, 0).await;
+    check_http("readback-off", "cloud", 0.0, 3).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
 async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let pools = support::pools(test).await;
-    let _seeded = support::seed(&pools).await;
+    let seeded = support::seed(&pools).await;
     let redis = support::fake_redis(Default::default());
     let telemetry = Arc::new(MemoryTelemetry::new());
     let state = support::state_configured(
@@ -42,7 +43,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
     let server = utopia_async::spawn(utopia_http::serve_listener(
         listener,
-        platform.into_service(),
+        platform.clone().into_service(),
         Default::default(),
         async {
             let _ = stopped.await;
@@ -82,8 +83,20 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
     assert_eq!(points().len(), expected);
-    for point in points() {
-        assert_eq!(point.attributes, vec![("word".into(), "match".into())]);
+    let eligible = || telemetry.points(Kind::Counter, "databases.creates.eligible").unwrap_or_default();
+    assert_eq!(eligible().len(), expected);
+    if expected > 0 {
+        let (word, reason) = if rate == 0.0 { ("skipped", "sampling") } else { ("match", "none") };
+        for (operation, count) in [("createDocument", 1), ("createRow", 2)] {
+            let labels = vec![("operation".into(), operation.into())];
+            assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
+            assert_eq!(count_outcomes(&telemetry, operation, word, reason), count);
+        }
+        if rate == 1.0 {
+            exercise_drops_and_failure(platform, &seeded, &telemetry).await;
+            assert_eq!(eligible().len(), expected + 5);
+            assert_eq!(points().len(), eligible().len());
+        }
     }
     support::remove_databases(test);
 }
@@ -156,4 +169,90 @@ async fn readback_uses_primary_after_stickiness_ends() {
     pool.set_sticky(false);
     assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match);
     support::remove_databases(test);
+}
+
+fn count_outcomes(telemetry: &MemoryTelemetry, operation: &str, word: &str, reason: &str) -> usize {
+    let labels = vec![
+        ("operation".into(), operation.to_owned().into()),
+        ("word".into(), word.to_owned().into()),
+        ("reason".into(), reason.to_owned().into()),
+    ];
+    telemetry
+        .points(Kind::Counter, "databases.creates.readback")
+        .unwrap_or_default()
+        .iter()
+        .filter(|p| p.attributes == labels)
+        .count()
+}
+
+// Hold four committed responses before transport. The fifth has no slot.
+// Drop three responses and remove the table before sending the fourth.
+async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded, telemetry: &MemoryTelemetry) {
+    use utopia_http::{Request, Response};
+    let mut service = platform.into_service();
+    let key = support::key(&["rows.write"]);
+    let mut held = Vec::new();
+    for i in [1, 2, 3, 4, 5, 5] {
+        let request = Request::new(
+            "POST",
+            "/v1/tablesdb/tables/tables/people/rows",
+            [
+                ("host", "localhost"),
+                ("x-appwrite-project", "p1"),
+                ("x-appwrite-key", key.as_str()),
+                ("content-type", "application/json"),
+            ],
+            json!({"rowId":format!("held{i}"),"data":{"name":"Held"}}).to_string().into(),
+        );
+        std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+        let response = service.call(request).await.unwrap();
+        if held.len() == 5 {
+            assert_eq!(response.status().as_u16(), 409);
+        } else {
+            assert_eq!(response.status().as_u16(), 201);
+            held.push(response);
+        }
+    }
+    let count = |word, reason| count_outcomes(telemetry, "createRow", word, reason);
+    assert_eq!(count("skipped", "capacity"), 1);
+    let response = held.remove(0);
+    drop(held);
+    assert_eq!(count("skipped", "send"), 3);
+    seeded.db.delete_collection(&seeded.people).await.unwrap();
+
+    #[derive(Clone)]
+    struct Held(Response);
+    impl Service<Request> for Held {
+        type Response = Response;
+        type Error = std::convert::Infallible;
+        type Future = std::future::Ready<Result<Response, Self::Error>>;
+        fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, _: Request) -> Self::Future {
+            std::future::ready(Ok(self.0.clone()))
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server =
+        utopia_async::spawn(utopia_http::serve_listener(listener, Held(response), Default::default(), async {
+            let _ = stopped.await;
+        }));
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).await.unwrap();
+    assert!(answer.starts_with(b"HTTP/1.1 201"));
+    utopia_async::timeout(Duration::from_secs(5), async {
+        while count("error", "none") == 0 {
+            utopia_async::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+    assert_eq!(count("error", "none"), 1);
 }
