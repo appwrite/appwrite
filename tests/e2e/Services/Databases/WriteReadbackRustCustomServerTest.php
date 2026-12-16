@@ -10,6 +10,7 @@ use Appwrite\OpenSSL\OpenSSL;
 use PDO;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
@@ -20,6 +21,7 @@ use Utopia\System\System;
 
 final class WriteReadbackRustCustomServerTest extends Scope
 {
+    use ConcurrentRowWrites;
     use ProjectCustom;
     use SideServer;
 
@@ -80,6 +82,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
                 ['key' => 'summary', 'type' => 'text'],
                 ['key' => 'article', 'type' => 'mediumtext'],
                 ['key' => 'count32', 'type' => 'integer', 'min' => -2147483648, 'max' => 2147483647],
+                ['key' => 'bounded', 'type' => 'integer', 'min' => -10, 'max' => 10],
                 ['key' => 'wide', 'type' => 'bigint'],
                 ['key' => 'amount', 'type' => 'double'],
                 ['key' => 'rounded', 'type' => 'double'],
@@ -102,11 +105,10 @@ final class WriteReadbackRustCustomServerTest extends Scope
         // Keep the normal DOUBLE and DATETIME(3) too. Force the engine to handle
         // ties that schema validation and millisecond conversion otherwise hide.
         $sql->exec("ALTER TABLE $name MODIFY rounded DECIMAL(8,2), MODIFY fraction DATETIME(2)");
-        return ["$path/records/$items", $name];
+        return ["$path/records/$items", $name, $project, $database, $collection];
     }
 
-    #[DataProvider('apis')]
-    public function testCommittedWrites(string $api, string $containers, string $items, string $kind, bool $security): void
+    private function clients(): array
     {
         $endpoint = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
         if ($endpoint === '' || !in_array(System::getEnv('_APP_DB_ADAPTER'), ['mysql', 'mariadb'], true)) {
@@ -121,6 +123,276 @@ final class WriteReadbackRustCustomServerTest extends Scope
         ];
         $php = (new Client())->setEndpoint('http://appwrite/v1');
         $rust = (new Client())->setEndpoint($endpoint);
+        return [$php, $rust];
+    }
+
+    #[DataProvider('apis')]
+    public function testSingleWriteReadback(string $api, string $containers, string $items, string $kind, bool $security): void
+    {
+        [$php, $rust] = $this->clients();
+        [$left, $a] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+        [$right, $b] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+        $initial = ['read("any")'];
+        $changed = ['update("users")'];
+        $secrets = [];
+        $labels = [];
+        foreach ([
+            ['POST', 'first', 'created', $initial, 201],
+            ['PATCH', 'first', 'patched', $changed, 200],
+            ['PUT', 'first', 'replaced', $initial, 200],
+            ['PUT', 'second', 'inserted', $initial, 200],
+            ['DELETE', 'first', null, $initial, 204],
+        ] as [$method, $id, $label, $permissions, $status]) {
+            $suffix = "/$id";
+            $body = [];
+            if ($label === null) {
+                unset($secrets[$id], $labels[$id]);
+            } else {
+                $labels[$id] = $label;
+                $data = ['label' => $label];
+                if (!isset($secrets[$id])) {
+                    $secrets[$id] = 'seed';
+                    $data += ['secret' => $secrets[$id], 'wide' => 9007199254740993, 'amount' => 1.25];
+                }
+                $body = ['data' => $data, 'permissions' => $permissions];
+                if ($method === 'POST') {
+                    $suffix = '';
+                    $body[$kind . 'Id'] = $id;
+                }
+            }
+            foreach ([[$php, $left, $a, []], [$rust, $right, $b, ['x-appwrite-fallback' => '1']]] as [$client, $path, $table, $extra]) {
+                $url = $path . $suffix;
+                $send = fn () => $client->call($method, $url, $this->headers + $extra, $body);
+                $this->failMidWrite($table, $id, $label, $send);
+                $result = $send();
+                $this->assertSame($status, $result['headers']['status-code'], "$method $url " . ($result['body']['message'] ?? ''));
+                $stored = $this->raw($table);
+                if ($method === 'DELETE') {
+                    $this->assertSame(404, $send()['headers']['status-code']);
+                    $this->assertSame($stored, $this->raw($table));
+                }
+                $rows = $stored[0];
+                $this->assertSame($labels, array_column($rows, 'label', '_uid'));
+                foreach ($rows as $row) {
+                    $this->assertSame([9007199254740993, 1.25], [$row['wide'], $row['amount']]);
+                }
+            }
+            $this->compare($a, $b, $secrets, $permissions);
+        }
+    }
+
+    private function failMidWrite(string $table, string $id, ?string $label, callable $send): void
+    {
+        $db = $this->writer();
+        $before = $this->raw($table);
+        $event = $label === null ? 'DELETE' : 'INSERT';
+        $marker = $table . '_probe';
+        // MEMORY is deliberately outside the rollback. Record what the transaction
+        // saw after the first statement so an early rejection cannot pass this test.
+        $db->exec("CREATE TABLE $marker (seen VARCHAR(8)) ENGINE=MEMORY");
+        try {
+            $db->exec("CREATE TRIGGER $marker AFTER $event ON {$table}_perms FOR EACH ROW
+                BEGIN
+                    INSERT INTO $marker VALUES ((SELECT label FROM $table WHERE _uid = " . $db->quote($id) . "));
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'readback interruption';
+                END");
+            ob_start();
+            try {
+                $response = $send();
+            } finally {
+                ob_end_clean();
+            }
+            $this->assertSame(500, $response['headers']['status-code']);
+            $this->assertSame([$label], $db->query("SELECT seen FROM $marker")->fetchAll(PDO::FETCH_COLUMN));
+            $this->assertSame($before, $this->raw($table));
+        } finally {
+            $db->exec("DROP TRIGGER IF EXISTS $marker");
+            $db->exec("DROP TABLE $marker");
+        }
+    }
+
+    #[Group('relationshipReadback')]
+    #[DataProvider('apis')]
+    public function testRelationshipReadback(string $api, string $containers, string $items, string $kind, bool $security): void
+    {
+        [$php, $rust] = $this->clients();
+        $tables = [];
+        foreach ([$php, $rust] as $client) {
+            [$path, $table, $project, $database] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+            $tables[] = $table;
+            $base = dirname($path, 2);
+            $legacy = $api === 'databases';
+            $created = $php->call('POST', $base, $this->headers, [
+                $legacy ? 'collectionId' : 'tableId' => 'tags',
+                'name' => 'Tags',
+                $legacy ? 'attributes' : 'columns' => [['key' => 'title', 'type' => 'varchar', 'size' => 16]],
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $schema = "$base/records/" . ($legacy ? 'attributes' : 'columns');
+            $relationship = $php->call('POST', "$schema/relationship", $this->headers, [
+                $legacy ? 'relatedCollectionId' : 'relatedTableId' => 'tags',
+                'type' => 'manyToMany', 'key' => 'tags', 'twoWay' => true, 'twoWayKey' => 'links',
+            ]);
+            $this->assertSame(202, $relationship['headers']['status-code']);
+            $this->assertEventually(function () use ($php, $schema): void {
+                $read = $php->call('GET', "$schema/tags", $this->headers);
+                $this->assertSame('available', $read['body']['status'] ?? null);
+            }, 60000, 250);
+            $seed = $php->call('POST', $path, $this->headers, [
+                $kind . 'Id' => 'linked',
+                'data' => ['label' => 'before', 'tags' => [['$id' => 'blue', 'title' => 'Blue']]],
+            ]);
+            $this->assertSame(201, $seed['headers']['status-code'], $seed['body']['message'] ?? '');
+
+            $db = $this->writer();
+            $namespace = Factory::projectNamespace();
+            $prefix = "{$namespace}_database_$database";
+            $related = $prefix . '_collection_' . $this->sequence($db, $prefix, 'tags', $project);
+            $metadata = "{$namespace}__metadata";
+            $parent = $this->sequence($db, $metadata, substr($table, strlen("{$namespace}_")), $project);
+            $child = $this->sequence($db, $metadata, substr($related, strlen("{$namespace}_")), $project);
+            $junction = "{$namespace}__{$parent}_$child";
+            $before = [$this->raw($related), $this->raw($junction)];
+            $this->assertCount(1, $before[0][0]);
+            $this->assertCount(1, $before[1][0]);
+            $headers = $this->headers + ($client === $rust ? ['x-appwrite-fallback' => '1'] : []);
+            $created = $client->call('POST', $path, $headers, [$kind . 'Id' => 'plain', 'data' => ['label' => 'other']]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $this->assertSame($before, [$this->raw($related), $this->raw($junction)]);
+            $updated = $client->call('PATCH', "$path/linked", $headers, ['data' => ['label' => 'after']]);
+            $this->assertSame(200, $updated['headers']['status-code']);
+            $this->assertSame(['after', 'other'], array_column($this->raw($table)[0], 'label'));
+            $this->assertSame($before, [$this->raw($related), $this->raw($junction)]);
+
+            if ($client === $rust) {
+                $records = $this->raw($table);
+                foreach ([
+                    ['POST', $path, [$kind . 'Id' => 'new', 'data' => ['tags' => ['blue']]], 'relationshipWrite'],
+                    ['PATCH', "$path/linked", ['data' => ['tags' => []]], 'relationshipWrite'],
+                    ['DELETE', "$path/linked", ['project' => $headers['x-appwrite-project']], 'relationshipWrite'],
+                    ['PUT', "$path/linked", ['data' => ['label' => 'blocked']], 'writeShape'],
+                ] as [$method, $url, $body, $reason]) {
+                    $refused = $rust->call($method, $url, $headers, $body);
+                    $this->assertSame($reason, $refused['headers']['x-appwrite-unported-reason'] ?? null, $method);
+                    $this->assertSame($records, $this->raw($table));
+                    $this->assertSame($before, [$this->raw($related), $this->raw($junction)]);
+                }
+            }
+        }
+        $this->compare($tables[0], $tables[1], ['linked' => null, 'plain' => null], []);
+    }
+
+    private function phpCount(Client $php, string $url, int $expected): void
+    {
+        $read = $php->call('GET', $url, $this->headers);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame($expected, $read['body']['count32']);
+    }
+
+    private function arithmeticCases(string $kind, int $sign): array
+    {
+        $bound = $sign === 1 ? 'max' : 'min';
+        $limit = $kind === 'document' ? 'attribute_limit_exceeded' : 'column_limit_exceeded';
+        return [
+            'exact' => ['count32', 10, ['value' => 2, $bound => 10 + 2 * $sign], 10 + 2 * $sign],
+            'column' => ['bounded', 10 * $sign, ['value' => 1], $limit],
+            'past' => ['count32', 10, ['value' => 1, $bound => 10], $limit],
+            'big' => ['wide', 9007199254740993, ['value' => 2], 9007199254740993 + 2 * $sign],
+            'float' => ['amount', 1.25, ['value' => 0.125], 1.25 + 0.125 * $sign],
+            'null' => ['count32', null, ['value' => 3], 3 * $sign],
+            'negative' => ['count32', 10, ['value' => -1], 'general_argument_invalid'],
+            'round' => ['count32', 10, ['value' => 1.5], 10 + 2 * $sign],
+            'noop' => ['count32', 10, ['value' => 0.25], 10],
+            'race' => ['count32', 10, ['value' => 1], 10 + 2 * $sign],
+        ];
+    }
+
+    private function changeNumber(Client $client, string $url, array $headers, array $body, string $name, string $id, string $column, int|float|string $expected, bool $race): array
+    {
+        $request = ['PATCH', $url, $headers, $body, $client->getEndpoint()];
+        $results = $race
+            ? $this->race($this->writer(), $name, $id, [$request, $request])
+            : [$client->call('PATCH', $url, $headers, $body)];
+        $this->assertCount($race ? 2 : 1, $results);
+        $values = [];
+        foreach ($results as $result) {
+            $this->assertSame(is_string($expected) ? 400 : 200, $result['headers']['status-code'], "$url " . ($result['body']['message'] ?? ''));
+            if (is_string($expected)) {
+                $this->assertSame($expected, $result['body']['type'], $url);
+            } else {
+                $values[] = $result['body'][$column];
+            }
+        }
+        sort($values);
+        return $values;
+    }
+
+    #[Group('arithmeticReadback')]
+    public function testCommittedArithmetic(): void
+    {
+        [$php, $rust] = $this->clients();
+        $receipts = [];
+        foreach (self::apis() as [$api, $containers, $items, $kind, $security]) {
+            [$left, $a] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+            [$right, $b, $project, $database, $table] = $this->fixture($php, $api, $containers, $items, $kind, $security);
+            $permissions = ['read("any")', 'update("users")'];
+            $secrets = [];
+            foreach (['increment' => 1, 'decrement' => -1] as $change => $sign) {
+                $operation = $change . ($kind === 'document' ? 'DocumentAttribute' : 'RowColumn');
+                // Each case has a distinct sequence, including failures and rounded no-ops.
+                foreach ($this->arithmeticCases($kind, $sign) as $case => [$column, $start, $body, $expected]) {
+                    $id = $change . $case;
+                    $secrets[$id] = 'unchanged';
+                    $data = [$column => $start, 'secret' => $secrets[$id], 'serialNumber' => count($secrets)] + $this->values(0);
+                    foreach ([$left, $right] as $path) {
+                        $seed = $php->call('POST', $path, $this->headers, [$kind . 'Id' => $id, 'data' => $data, 'permissions' => $permissions]);
+                        $this->assertSame(201, $seed['headers']['status-code'], $seed['body']['message'] ?? '');
+                    }
+
+                    $answers = [];
+                    foreach ([[$php, $left, $a, []], [$rust, $right, $b, ['x-appwrite-fallback' => '1']]] as [$client, $path, $name, $extra]) {
+                        $url = "$path/$id/$column/$change";
+                        $headers = $this->headers + $extra;
+                        $before = $this->raw($name);
+                        $index = array_search($id, array_column($before[0], '_uid'), true);
+                        $this->assertIsInt($index);
+                        $this->assertSame($start, $before[0][$index][$column], $url);
+                        $checkCache = $client === $rust && $case === 'exact';
+                        if ($checkCache) {
+                            $this->phpCount($php, "$path/$id", $start);
+                        }
+                        $values = $this->changeNumber($client, $url, $headers, $body, $name, $id, $column, $expected, $case === 'race');
+                        if ($checkCache) {
+                            $this->phpCount($php, "$path/$id", $expected);
+                        }
+                        $answers[] = $values;
+                        $after = $this->raw($name);
+                        if (!is_string($expected) && $expected !== $start) {
+                            $before[0][$index][$column] = $expected;
+                            $this->assertGreaterThan($before[0][$index]['_updatedAt'], $after[0][$index]['_updatedAt'], $url);
+                            $before[0][$index]['_updatedAt'] = $after[0][$index]['_updatedAt'];
+                            if ($client === $rust) {
+                                $row = $after[0][$index]['_id'];
+                                foreach ($values as $_) {
+                                    $receipts[] = "$operation $project $database $table $row";
+                                }
+                            }
+                        }
+                        $this->assertSame($before, $after, "$url changed unexpected stored bytes or permission rows");
+                    }
+                    $this->assertSame($answers[0], $answers[1], $id);
+                    $this->compare($a, $b, $secrets, $permissions);
+                }
+            }
+        }
+        $this->assertNotEmpty($receipts);
+        $this->assertNotFalse(file_put_contents('/tmp/arithmetic-receipts', implode("\n", $receipts) . "\n"));
+    }
+
+    #[DataProvider('apis')]
+    public function testCommittedWrites(string $api, string $containers, string $items, string $kind, bool $security): void
+    {
+        [$php, $rust] = $this->clients();
         [$left, $a] = $this->fixture($php, $api, $containers, $items, $kind, $security);
         [$right, $b] = $this->fixture($php, $api, $containers, $items, $kind, $security);
 
@@ -272,8 +544,10 @@ final class WriteReadbackRustCustomServerTest extends Scope
     private function raw(string $table): array
     {
         $db = $this->writer();
+        $rows = $db->prepare("SELECT * FROM $table ORDER BY _id");
+        $rows->execute();
         return [
-            $db->query("SELECT * FROM $table ORDER BY _id")->fetchAll(),
+            $rows->fetchAll(),
             $db->query("SELECT * FROM {$table}_perms ORDER BY _id")->fetchAll(),
         ];
     }
@@ -324,7 +598,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
             // Native prepared results preserve binary64 precision. Exclude only the
             // generated sequence and wall clock values from cross-server equality.
             $query = $db->prepare("SELECT _uid, _permissions, serialNumber, HEX(label) AS label,
-                count32, wide, amount, rounded, fraction, instant, ST_SRID(location) AS srid,
+                count32, bounded, wide, amount, rounded, fraction, instant, ST_SRID(location) AS srid,
                 HEX(ST_AsBinary(location)) AS pointBytes, secret, article, wideLabel, summary FROM $table ORDER BY _uid");
             $query->execute();
             $rows = $query->fetchAll();
