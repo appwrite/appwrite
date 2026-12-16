@@ -50,7 +50,7 @@ final class SerializerRustCustomServerTest extends Scope
             $actual = $rust->call(Client::METHOD_GET, $route, $headers + ['x-appwrite-fallback' => '1'], $params, decode: false, followRedirects: false);
             $this->assertSame(200, $reference['headers']['status-code'], $route);
             $this->assertSame(200, $actual['headers']['status-code'], $route);
-            $this->assertTrue($reference['body'] === $actual['body'], "Response bytes differ for $route");
+            $this->assertSame(0, \strcmp($reference['body'], $actual['body']), "Response bytes differ for $route");
 
             return \json_decode($reference['body'], flags: JSON_THROW_ON_ERROR);
         };
