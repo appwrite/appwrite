@@ -17,7 +17,7 @@ quote.workspace = true
 syn.workspace = true
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 
 [lints]
 workspace = true

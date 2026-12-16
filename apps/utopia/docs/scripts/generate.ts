@@ -750,10 +750,13 @@ for (const c of crates) {
   })
   const of = (kind: RustDependency['kind']) => dependencies.filter((d) => d.kind === kind)
   const bench = benchmarks(c.slug)
+  // A crate in no category, or in one the site does not define, would drop out of every list.
+  const category = c.metadata?.utopia?.category
+  if (!category || !taxonomy.categories.some((t) => t.id === category)) throw new Error(`${c.dir}/Cargo.toml: [package.metadata.utopia] category ${category ? `"${category}" is not in` : 'is missing; pick one of'} content/categories.json`)
   const summary: LibrarySummary = {
     slug: c.slug,
     title: title(c.slug),
-    category: c.metadata?.utopia?.category ?? taxonomy.libraries[c.slug] ?? 'utilities',
+    category,
     description: c.description ?? '',
     // A crate the extension does not gate has no PHP library behind it: it is Rust and nothing else. A
     // stable one is all Rust once no PHP class of its package is left, here or in Composer's vendor/.
@@ -802,7 +805,8 @@ for (const [slug, { composer, dir, version }] of packages) {
   summaries.push({
     slug,
     title: title(slug),
-    category: taxonomy.libraries[slug] ?? 'utilities',
+    // Shown only on the vs PHP page, which does not group by category.
+    category: taxonomy.libraries[slug] ?? '',
     // Composer descriptions are plain text, but some carry Markdown emphasis (`**easy to use**`).
     description: (composer.description ?? '').replace(/\*\*(.+?)\*\*/g, '$1'),
     status: 'planned',

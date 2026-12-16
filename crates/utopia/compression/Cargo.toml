@@ -34,7 +34,7 @@ thiserror.workspace = true
 zstd-safe = { workspace = true, optional = true, features = ["legacy", "experimental"] }
 
 [package.metadata.utopia]
-category = "utilities"
+category = "data"
 php-sync = "8053de67394b55f7237191aa4569a16f666da749"
 
 [lints]

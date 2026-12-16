@@ -19,7 +19,7 @@ serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 
 [package.metadata.utopia]
-category = "utilities"
+category = "security"
 
 [lints]
 workspace = true

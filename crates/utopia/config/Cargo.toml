@@ -15,7 +15,7 @@ utopia-config-derive.workspace = true
 utopia-validators.workspace = true
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 
 [lints]
 workspace = true

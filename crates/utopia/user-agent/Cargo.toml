@@ -14,7 +14,7 @@ memchr.workspace = true
 php-std = { workspace = true, features = ["pcre"] }
 
 [package.metadata.utopia]
-category = "utilities"
+category = "web"
 php-sync = "b254acaf49e5ae867e4e5030bae482ce22c84dfe"
 
 [lints]

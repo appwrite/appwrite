@@ -32,7 +32,7 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 | Content | Source |
 |---|---|
 | Libraries | the crates in `crates/utopia/*` (their `Cargo.toml`), `packages/*`, and the `utopia-php/*` packages in `composer.lock`; the ones in `unlisted` in `content/categories.json` are left off |
-| Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, else `content/categories.json`, which also holds the category titles |
+| Category | a crate's `[package.metadata.utopia]` `category` in its `Cargo.toml`, one of the categories `content/categories.json` defines (the build fails otherwise); for a library still only in PHP, the `libraries` map in that file |
 | Status | the library's `Library` in `crates/extension/src` (stable, or `switchable: true`), and whether its PHP package still declares classes |
 | PHP classes served from Rust | `crates/extension/tests/libraries.expected`, matched to packages by their PSR-4 namespaces |
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |

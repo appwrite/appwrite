@@ -25,7 +25,7 @@ utopia-validators = { workspace = true, features = ["object"] }
 
 
 [package.metadata.utopia]
-category = "servers"
+category = "web"
 php-sync = "e0d77bc7b7d81a8a465d6f9ab0f93c1fbff8f39c"
 
 [lints]
