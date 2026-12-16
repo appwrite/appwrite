@@ -3,8 +3,8 @@
 namespace Appwrite\Deployment;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
@@ -347,6 +347,8 @@ readonly class Deployments
         $queued = $this->dbForProject->updateDocuments('deployments', new Document([
             'status' => 'waiting',
             'buildPath' => static::buildPath($this->project->getId(), $deployment->getId()),
+            // Build time is billed from here, so setup and source download count.
+            'buildStartedAt' => DateTime::now(),
             // These results belong to this build, including when duplicating a deployment.
             'buildDuration' => null,
             'buildEndedAt' => null,
@@ -1077,7 +1079,7 @@ readonly class Deployments
             }
         }
 
-        $apiKey = (new JWT(EncryptionKey::current(), 'HS256', $timeout, 0))->encode([
+        $apiKey = (new JWT(SigningKey::current(), 'HS256', $timeout, 0))->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),

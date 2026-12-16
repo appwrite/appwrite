@@ -7,6 +7,7 @@ use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ use http::{Request, Response, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client as LegacyClient;
+use hyper_util::client::legacy::connect::Connected;
 use utopia_async::hyper::{Executor, Io, Timer};
 use utopia_async::net::TcpStream;
 
@@ -40,6 +42,7 @@ type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 pub struct HyperAdapter {
     #[cfg(feature = "http2")]
     http2_only: bool,
+    replay: Option<fn(&Request<Bytes>) -> bool>,
     config: TransportConfig,
     /// Shared across clones that keep the same `TransportConfig` so cloned
     /// clients reuse the same connection pool; re-allocated on `with_config`.
@@ -69,9 +72,16 @@ impl HyperAdapter {
         Self {
             #[cfg(feature = "http2")]
             http2_only: false,
+            replay: None,
             config,
             inner: Arc::new(OnceLock::new()),
         }
+    }
+
+    /// Retry a buffered, idempotent request once if a previously used socket
+    /// resets before response headers. Both attempts share the request deadline.
+    pub fn retry_reused_reset(idempotent: fn(&Request<Bytes>) -> bool) -> Self {
+        Self { replay: Some(idempotent), ..Self::new() }
     }
 
     /// Create a dedicated HTTP/2 pool for services that require it, such as APNS.
@@ -94,6 +104,7 @@ impl HyperAdapter {
             destinations: self.config.destinations.clone(),
             connect_timeout: Some(self.config.connect_timeout),
             nodelay: true,
+            track_reuse: self.replay.is_some(),
             keepalive: if self.config.reuse_connections { Some(Duration::from_secs(60)) } else { None },
         };
         let https = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls_config).https_or_http();
@@ -124,20 +135,21 @@ impl HyperAdapter {
         &self,
         request: Request<Bytes>,
         timeout: Option<Duration>,
+        replay: bool,
     ) -> Result<Response<Bytes>, SendError> {
         let deadline = timeout.unwrap_or(self.config.timeout);
-        utopia_async::timeout(deadline, self.perform_buffered(request))
+        utopia_async::timeout(deadline, self.perform_buffered(request, replay))
             .await
             .map_err(|_| Error::Timeout(format!("Operation timed out after {} ms.", deadline.as_millis())))?
     }
 
-    async fn perform_buffered(&self, request: Request<Bytes>) -> Result<Response<Bytes>, SendError> {
+    async fn perform_buffered(&self, request: Request<Bytes>, replay: bool) -> Result<Response<Bytes>, SendError> {
         let client = self.client().map_err(SendError::NotSent)?;
         let mut current = request;
         let max_hops = if self.config.follow_redirects { self.config.max_redirects } else { 0 };
 
         for hops in 0..=max_hops {
-            let response = send_once(client, &current).await.map_err(|error| {
+            let response = dispatch(client, &current, replay && hops == 0).await.map_err(|error| {
                 // A failed connector after a redirect says nothing about the initial send.
                 if hops == 0 { error } else { SendError::Unconfirmed(error.into_error()) }
             })?;
@@ -189,7 +201,7 @@ impl HyperAdapter {
         let max_hops = if self.config.follow_redirects { self.config.max_redirects } else { 0 };
 
         for hops in 0..=max_hops {
-            let response = send_once(client, &current).await.map_err(SendError::into_error)?;
+            let response = dispatch(client, &current, false).await.map_err(SendError::into_error)?;
             let (parts, mut body) = response.into_parts();
 
             if self.config.follow_redirects && redirect::is_redirect(parts.status, &parts.headers) {
@@ -227,7 +239,8 @@ impl Adapter for HyperAdapter {
         request: Request<Bytes>,
         timeout: Option<Duration>,
     ) -> BoxFuture<'_, Result<Response<Bytes>, Error>> {
-        Box::pin(async move { self.execute_buffered(request, timeout).await.map_err(SendError::into_error) })
+        let replay = self.replay.is_some_and(|check| check(&request));
+        Box::pin(async move { self.execute_buffered(request, timeout, replay).await.map_err(SendError::into_error) })
     }
 
     fn send_tracked(
@@ -235,7 +248,7 @@ impl Adapter for HyperAdapter {
         request: Request<Bytes>,
         timeout: Option<Duration>,
     ) -> BoxFuture<'_, Result<Response<Bytes>, SendError>> {
-        Box::pin(self.execute_buffered(request, timeout))
+        Box::pin(self.execute_buffered(request, timeout, false))
     }
 
     fn stream<'a, 'b>(
@@ -259,6 +272,7 @@ impl Adapter for HyperAdapter {
         Arc::new(Self {
             #[cfg(feature = "http2")]
             http2_only: self.http2_only,
+            replay: self.replay,
             config,
             inner: Arc::new(OnceLock::new()),
         })
@@ -276,20 +290,52 @@ fn validate_uri(uri: &Uri) -> Result<(), Error> {
     Ok(())
 }
 
-async fn send_once(
+// Hyper carries the same extra on a connection's responses and send errors.
+#[derive(Clone, Default)]
+struct Used(Arc<AtomicBool>);
+
+fn reused_reset(error: &hyper_util::client::legacy::Error) -> bool {
+    let Some(connection) = error.connect_info() else { return false };
+    let mut extras = http::Extensions::new();
+    connection.get_extras(&mut extras);
+    if !extras.get::<Used>().is_some_and(|used| used.0.load(Ordering::Relaxed)) {
+        return false;
+    }
+    let mut cause = error.source();
+    while let Some(err) = cause {
+        if let Some(io) = err.downcast_ref::<io::Error>() {
+            return io.kind() == io::ErrorKind::ConnectionReset;
+        }
+        cause = err.source();
+    }
+    false
+}
+
+async fn dispatch(
     client: &InnerClient,
     request: &Request<Bytes>,
+    replay: bool,
 ) -> Result<Response<hyper::body::Incoming>, SendError> {
     validate_uri(request.uri()).map_err(SendError::NotSent)?;
-    let mut builder = Request::builder().method(request.method().clone()).uri(request.uri().clone());
-    if let Some(headers) = builder.headers_mut() {
-        *headers = request.headers().clone();
+    let build = || {
+        let mut builder = Request::builder().method(request.method().clone()).uri(request.uri().clone());
+        if let Some(headers) = builder.headers_mut() {
+            *headers = request.headers().clone();
+        }
+        builder
+            .body(Full::new(request.body().clone()))
+            .map_err(|e| SendError::NotSent(Error::InvalidRequest(e.to_string())))
+    };
+    let response = match client.request(build()?).await {
+        Err(error) if replay && reused_reset(&error) => client.request(build()?).await,
+        result => result,
+    };
+    if let Ok(response) = &response
+        && let Some(used) = response.extensions().get::<Used>()
+    {
+        used.0.store(true, Ordering::Relaxed);
     }
-    let hyper_req = builder
-        .body(Full::new(request.body().clone()))
-        .map_err(|e| SendError::NotSent(Error::InvalidRequest(e.to_string())))?;
-
-    client.request(hyper_req).await.map_err(|e| {
+    response.map_err(|e| {
         // Hyper marks connector failures (including TLS negotiation) before
         // handing a connection to the HTTP sender. Preserve that distinction.
         let error = classify_legacy_error(&e);
@@ -304,6 +350,7 @@ struct SafeConnector {
     destinations: Arc<dyn Destinations>,
     connect_timeout: Option<Duration>,
     nodelay: bool,
+    track_reuse: bool,
     keepalive: Option<Duration>,
 }
 
@@ -402,7 +449,12 @@ impl SafeConnector {
                     if self.keepalive.is_some() {
                         let _ = stream.set_keepalive(self.keepalive);
                     }
-                    return Ok(Io::new(stream));
+                    let io = Io::new(stream);
+                    return Ok(if self.track_reuse {
+                        io.with_metadata(|| Connected::new().extra(Used::default()))
+                    } else {
+                        io
+                    });
                 }
                 Err(err) => last_error = Some(err),
             }

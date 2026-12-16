@@ -215,7 +215,12 @@ async function mockAppwriteApi(
       return json(200, {
         total: 1,
         ports: [
-          { port: 5173, url: `https://5173-${item.$id}.fra.appwrite.run` },
+          {
+            port: 5173,
+            listening: true,
+            exposed: true,
+            url: `https://5173-${item.$id}.fra.appwrite.run`,
+          },
         ],
       })
     if (resource === 'files')
