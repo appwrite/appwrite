@@ -37,22 +37,33 @@ final readonly class Collections
             throw new RuntimeException('Project deletion requires the project tenant');
         }
 
-        foreach ($database->cursor(Database::METADATA, batchSize: 25) as $collection) {
-            $id = $collection->getId();
-            $owner = $collection->getTenant();
+        $database->getAuthorization()->skip(function () use ($database): void {
+            $dropped = [];
 
-            if ($id === Database::METADATA || ($owner !== null && (string) $owner !== $this->tenant)) {
-                continue;
+            foreach ($database->cursor(Database::METADATA, batchSize: 25) as $collection) {
+                $id = $collection->getId();
+                $owner = $collection->getTenant();
+
+                if ($id === Database::METADATA || ($owner !== null && (string) $owner !== $this->tenant)) {
+                    continue;
+                }
+
+                // Global metadata can precede this worker's config during a rollout.
+                if ($owner === null || \in_array($id, $this->shared, true)) {
+                    $database->deleteDocuments($id, [Query::orderAsc()]);
+                    continue;
+                }
+
+                $database->deleteCollection($id);
+                $dropped[] = $id;
             }
 
-            // Global metadata can precede this worker's config during a rollout.
-            if ($owner === null || \in_array($id, $this->shared, true)) {
-                $database->deleteDocuments($id, [Query::orderAsc()]);
-                continue;
+            // An edition's deleteCollection may drop the table and keep its definition row.
+            foreach ($dropped as $id) {
+                if (!$database->getDocument(Database::METADATA, $id)->isEmpty()) {
+                    $database->deleteDocument(Database::METADATA, $id);
+                }
             }
-
-            // deleteCollection removes the owned metadata along with the table.
-            $database->deleteCollection($id);
-        }
+        });
     }
 }
