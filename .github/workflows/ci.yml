@@ -46,6 +46,7 @@ jobs:
         || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
       database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
       services: ${{ steps.matrix.outputs.services }}
+      shared: ${{ steps.matrix.outputs.shared }}
       groups: ${{ steps.matrix.outputs.groups }}
       databases: >-
         ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
@@ -79,7 +80,9 @@ jobs:
         run: |
           jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
             [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | [$services[] | select(.shared) | {service: ., database: "MariaDB", mode: "shared"}] as $shared
             | "services=\($services | tojson)",
+              "shared=\($shared | tojson)",
               "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
           ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
@@ -1908,6 +1911,8 @@ jobs:
         database: ${{ fromJSON(needs.changes.outputs.databases) }}
         mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         service: ${{ fromJSON(needs.changes.outputs.services) }}
+        # Some services need tenant isolation coverage even on dedicated-only PR matrices.
+        include: ${{ fromJSON(contains(fromJSON(needs.changes.outputs.modes), 'shared') && '[]' || needs.changes.outputs.shared) }}
     env:
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728

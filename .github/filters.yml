@@ -163,6 +163,7 @@ Documents:
   - 'tests/e2e/Services/Migrations/**'
 
 Projects:
+  - 'src/Appwrite/Platform/Modules/Project/Http/Project/Delete.php'
   - 'src/Appwrite/Platform/Modules/Projects/**'
   - 'src/Appwrite/Platform/Workers/StatsResources.php'
   - 'src/Appwrite/Platform/Workers/StatsUsage.php'
