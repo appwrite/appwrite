@@ -79,6 +79,11 @@ pub fn mode(state: &State) -> &'static str {
 /// request whatever its method ([`crate::fallback`]). After [`Context::commit`] it is a server
 /// error instead, which PHP is not sent.
 pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
+    refuse_with_pool_state(context, reason, None)
+}
+
+/// Include the pool's admission decision in the refusal log when a project reaches its list share.
+pub fn refuse_with_pool_state(context: &mut Context, reason: impl Reason, calm: Option<bool>) -> Error {
     if context.committed() {
         decline(context, reason);
         return Error::internal("The request was declined after it was committed.");
@@ -88,6 +93,7 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
         project = context.project.id.as_str(),
         route = context.route.path,
         mode = mode(&context.state),
+        calm,
         "refused as not implemented"
     );
     decline(context, reason);
