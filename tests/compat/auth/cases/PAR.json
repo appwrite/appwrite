@@ -1,0 +1,101 @@
+{
+  "source": [
+    "packages/auth/tests/OAuth2/PARTest.php"
+  ],
+  "cases": [
+    {
+      "name": "build",
+      "op": "par.from_id",
+      "args": {
+        "prefix": "urn:test:",
+        "id": "grant123"
+      },
+      "expect": [
+        "grant123",
+        "urn:test:grant123"
+      ]
+    },
+    {
+      "name": "parse",
+      "op": "par.from_request_uri",
+      "args": {
+        "prefix": "urn:test:",
+        "requestUri": "urn:test:grant123"
+      },
+      "expect": [
+        "grant123",
+        "urn:test:grant123"
+      ]
+    },
+    {
+      "name": "empty prefix",
+      "op": "par.from_id",
+      "args": {
+        "prefix": "",
+        "id": "grant123"
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidRequestUriException",
+          "message": "request_uri prefix and id must be non-empty strings."
+        }
+      }
+    },
+    {
+      "name": "empty id",
+      "op": "par.from_id",
+      "args": {
+        "prefix": "urn:test:",
+        "id": ""
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidRequestUriException",
+          "message": "request_uri prefix and id must be non-empty strings."
+        }
+      }
+    },
+    {
+      "name": "wrong prefix",
+      "op": "par.from_request_uri",
+      "args": {
+        "prefix": "urn:test:",
+        "requestUri": "urn:other:grant123"
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidRequestUriException",
+          "message": "Invalid request_uri."
+        }
+      }
+    },
+    {
+      "name": "missing id",
+      "op": "par.from_request_uri",
+      "args": {
+        "prefix": "urn:test:",
+        "requestUri": "urn:test:"
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidRequestUriException",
+          "message": "Invalid request_uri."
+        }
+      }
+    },
+    {
+      "name": "parse with empty prefix",
+      "op": "par.from_request_uri",
+      "args": {
+        "prefix": "",
+        "requestUri": "urn:test:grant123"
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidRequestUriException",
+          "message": "Invalid request_uri."
+        }
+      }
+    }
+  ]
+}

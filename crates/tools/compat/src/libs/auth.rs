@@ -5,17 +5,26 @@ use std::hint::black_box;
 use serde_json::{Value, json};
 use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
-use utopia_auth::oauth2::{AuthorizationDetail, Prompt, Prompts};
+use utopia_auth::oauth2::{AuthorizationDetail, Par, Prompt, Prompts};
 
 use crate::{
-    adapter::{Fault, OpResult, Outcome},
+    adapter::{Fault, OpResult, Outcome, bytes, bytes_value},
     bench::Bench,
 };
 
-pub const OPS: &[&str] = &["enums.values", "oauth2.errors", "prompts.contains", "prompts.parse", "prompt.try_from"];
+pub const OPS: &[&str] = &[
+    "enums.values",
+    "oauth2.errors",
+    "par.from_id",
+    "par.from_request_uri",
+    "prompts.contains",
+    "prompts.parse",
+    "prompt.try_from",
+];
 
 pub const BENCHES: &[(&str, &str)] = &[
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
+    ("par.parse", "Parse and serialize a pushed authorization request URI"),
     ("prompts.parse", "Parse and serialize a repeated OIDC prompt list"),
 ];
 
@@ -35,6 +44,21 @@ pub fn call(op: &str, args: &Value) -> OpResult {
             Error::InvalidResource(String::new()),
         ];
         return Ok(Outcome::ok(json!(errors.map(|error| (error.php_class(), error.oauth2_code())))));
+    }
+    if matches!(op, "par.from_id" | "par.from_request_uri") {
+        let field = |key: &str| {
+            args.get(key).and_then(bytes).ok_or_else(|| Fault::new(format!("auth: expected string for {key}")))
+        };
+        let prefix = field("prefix")?;
+        let result = if op == "par.from_id" {
+            Par::from_id(&prefix, &field("id")?)
+        } else {
+            Par::from_request_uri(&prefix, &field("requestUri")?)
+        };
+        return Ok(match result {
+            Ok(par) => Outcome::ok(json!([bytes_value(par.id()), bytes_value(&par.request_uri())])),
+            Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
+        });
     }
     let prompt =
         args.get("prompt").and_then(Value::as_str).ok_or_else(|| Fault::new("auth: prompt must be a string"))?;
@@ -81,6 +105,17 @@ pub fn bench(name: &str) -> Result<Bench, Fault> {
             assert_eq!(lookup(), (Some(Claim::ClientId), Some(Header::KeyId), Some(AuthorizationDetail::Actions)));
             Ok(Bench::sync(move || {
                 black_box(lookup());
+            }))
+        }
+        "par.parse" => {
+            let prefix = b"urn:appwrite:oauth2:request:";
+            let uri = b"urn:appwrite:oauth2:request:grant123";
+            let parsed = Par::from_request_uri(prefix, uri).expect("valid PAR fixture");
+            assert_eq!(parsed.id(), b"grant123");
+            assert_eq!(parsed.request_uri(), uri);
+            Ok(Bench::sync(move || {
+                let parsed = Par::from_request_uri(black_box(prefix), black_box(uri)).expect("valid PAR fixture");
+                black_box((parsed.id(), parsed.request_uri()));
             }))
         }
         "prompts.parse" => {

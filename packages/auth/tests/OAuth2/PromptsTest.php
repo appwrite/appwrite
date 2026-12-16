@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
 use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
@@ -18,6 +19,7 @@ use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
 use Utopia\Auth\OAuth2\InvalidRequestUriException;
 use Utopia\Auth\OAuth2\InvalidResourceException;
+use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
 
 final class PromptsTest extends TestCase
@@ -88,6 +90,21 @@ final class PromptsTest extends TestCase
                 $constant === false ? null : $constant->getValue(),
                 $constant === false ? null : (string) $constant->getType(),
             ];
+        }
+
+        self::assertSame($native, new ReflectionClass(PAR::class)->isInternal(), PAR::class);
+        foreach ([[Prompts::class, 'fromString'], [PAR::class, 'fromId'], [PAR::class, 'fromRequestUri']] as [$class, $method]) {
+            $results[] = (string) new ReflectionMethod($class, $method)->getReturnType();
+        }
+
+        foreach (['grant123', "a\0b\xff"] as $id) {
+            $par = PAR::fromId(prefix: 'urn:test:', id: $id);
+            $parsed = PAR::fromRequestUri(prefix: 'urn:test:', requestUri: $par->requestUri());
+            $serialized = serialize($parsed);
+            $restored = unserialize($serialized, ['allowed_classes' => [PAR::class]]);
+            self::assertInstanceOf(PAR::class, $restored);
+            self::assertSame($id, $restored->id());
+            $results[] = [$serialized, (clone $restored)->requestUri()];
         }
 
         foreach (['', 'login consent select_account consent', 'none', 'login unknown', 'none consent'] as $input) {

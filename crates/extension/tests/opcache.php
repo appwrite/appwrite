@@ -203,6 +203,11 @@ if (class_exists(\Utopia\Auth\OAuth2\InvalidResourceException::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\PAR::class)) {
+    class ExtendsUtopiaAuthOAuth2PAR extends \Utopia\Auth\OAuth2\PAR
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\OAuth2\Prompts::class)) {
     class ExtendsUtopiaAuthOAuth2Prompts extends \Utopia\Auth\OAuth2\Prompts
     {

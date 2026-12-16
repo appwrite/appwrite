@@ -16,6 +16,14 @@
     "oauth2.errors": {
       "doc": "OAuth2 exception class names and optional ERROR_CODE constants."
     },
+    "par.from_id": {
+      "doc": "Build a pushed authorization request URI from its prefix and id.",
+      "covers": ["Utopia\\Auth\\OAuth2\\PAR::fromId", "Utopia\\Auth\\OAuth2\\PAR::id", "Utopia\\Auth\\OAuth2\\PAR::requestUri"]
+    },
+    "par.from_request_uri": {
+      "doc": "Parse a pushed authorization request URI with the configured prefix.",
+      "covers": ["Utopia\\Auth\\OAuth2\\PAR::fromRequestUri"]
+    },
     "prompt.try_from": {
       "doc": "The OIDC prompt enum's backed-value lookup."
     },
