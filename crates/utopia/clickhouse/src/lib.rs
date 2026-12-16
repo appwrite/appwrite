@@ -145,14 +145,18 @@ impl Client {
         let password = text(parsed.password());
 
         let base_url = format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" });
-        // Only buffered SELECTs are replayable. Inserts use the streaming path.
+        // ClickHouse prepends URL SQL to the body, so even a SELECT body
+        // can complete an INSERT. Allow only bound parameters in the URL.
         let adapter = HyperAdapter::retry_reused_reset(|request| {
-            request
-                .body()
-                .trim_ascii_start()
-                .split(|b| b.is_ascii_whitespace())
-                .next()
-                .is_some_and(|word| word.eq_ignore_ascii_case(b"SELECT"))
+            let bindings_only =
+                request.uri().query().is_none_or(|query| query.split('&').all(|field| field.starts_with("param_")));
+            bindings_only
+                && request
+                    .body()
+                    .trim_ascii_start()
+                    .split(|b| b.is_ascii_whitespace())
+                    .next()
+                    .is_some_and(|word| word.eq_ignore_ascii_case(b"SELECT"))
         });
         let http = HttpClient::with_adapter(adapter)
             .with_base_uri(&base_url)
@@ -270,7 +274,8 @@ impl Client {
 
     /// Runs a read query and returns ClickHouse's response body. `sql` is sent as the request
     /// body; each `(name, value)` of `params` fills the query parameter `{name:Type}`
-    /// (`param_<name>=<value>`). A SELECT retries once on a reused connection reset before headers.
+    /// (`param_<name>=<value>`). A SELECT with only bindings in the URL retries once
+    /// on a reused connection reset before headers.
     pub async fn select(&self, sql: &str, params: &[(String, String)]) -> Result<Bytes> {
         let mut query: Vec<(String, &str)> = Vec::with_capacity(params.len() + self.settings.len());
         for (name, value) in params {
@@ -531,6 +536,27 @@ mod tests {
         assert_eq!(body, "ok");
         assert!(client.insert_json_each_row("events", "{}").await.is_err());
         assert!(client.select("SELECT 3", &[]).await.is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_select_body_with_sql_in_the_url_is_sent_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let request = read_request(&mut socket).await;
+            assert!(request.starts_with("POST /?query=INSERT%20INTO%20events "));
+            assert!(request.ends_with("SELECT 2"));
+            socket.set_zero_linger().unwrap();
+            drop(socket);
+            assert!(tokio::time::timeout(Duration::from_millis(200), listener.accept()).await.is_err());
+        });
+        client.select("SELECT 1", &[]).await.unwrap();
+        let split = client.with_setting("query", "INSERT INTO events");
+        assert!(split.select("SELECT 2", &[]).await.is_err());
         server.await.unwrap();
     }
 
