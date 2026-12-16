@@ -439,8 +439,7 @@ fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
     };
     let version = text("version");
     let master = master(context, &version);
-    use base64::Engine;
-    let wrapped = base64::engine::general_purpose::STANDARD.decode(text("key")).ok();
+    let wrapped = php_std::encoding::base64_decode(text("key").as_bytes(), true);
     if let Some(wrapped) = wrapped
         && !master.is_empty()
         && let Ok(cipher) = Cipher::unwrap(&wrapped, master.as_bytes())

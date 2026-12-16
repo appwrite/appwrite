@@ -8,13 +8,30 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+validators = ["dep:utopia-validators", "dep:serde_json", "php-std/filter"]
+registrar = [
+    "dep:async-trait", "dep:indexmap", "dep:serde", "dep:time", "dep:utopia-cache",
+    "php-std/filter", "php-std/hash",
+]
+
 [dependencies]
+async-trait = { workspace = true, optional = true }
+indexmap = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+time = { workspace = true, optional = true }
+utopia-cache = { workspace = true, optional = true }
+utopia-validators = { workspace = true, features = ["object"], optional = true }
 php-std.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+
 [package.metadata.utopia]
 category = "utilities"
-php-sync = "7f6a8f9873b35830c2a866549cd27d9d04f91414"
+php-sync = "6c36c95a3796f405b16eac58caa42660b885d2c0"
 
 [lints]
 workspace = true

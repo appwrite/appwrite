@@ -63,7 +63,7 @@ pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<Ve
     if iv.len() != 12 || tag.len() != 16 {
         return None;
     }
-    let mut buffer = base64::engine::general_purpose::STANDARD.decode(envelope.data.as_bytes()).ok()?;
+    let mut buffer = decode(envelope.data.as_bytes())?;
     cipher.decrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut buffer, Tag::from_slice(&tag)).ok()?;
     Some(buffer)
 }
@@ -102,16 +102,18 @@ pub fn seal_encoded(key: &str, plain: &[u8]) -> (Vec<u8>, [u8; 12], [u8; 16]) {
 }
 
 /// `openssl_decrypt($data, 'aes-128-gcm', $key, 0, $iv, $tag)`: [`open`] of
-/// base64-encoded ciphertext ([`seal_encoded`]'s output). OpenSSL's decoder
-/// skips line breaks.
+/// base64-encoded ciphertext ([`seal_encoded`]'s output).
 pub fn open_encoded(key: &str, data: &[u8], iv: &[u8], tag: &[u8]) -> Option<Vec<u8>> {
-    let decoded = if data.iter().any(|b| matches!(b, b'\n' | b'\r')) {
-        let compact: Vec<u8> = data.iter().copied().filter(|b| !matches!(b, b'\n' | b'\r')).collect();
-        base64::engine::general_purpose::STANDARD.decode(compact)
-    } else {
-        base64::engine::general_purpose::STANDARD.decode(data)
-    };
-    open(key, &decoded.ok()?, iv, tag)
+    open(key, &decode(data)?, iv, tag)
+}
+
+/// The base64 `openssl_decrypt()` reads under options `0`: not strict, so missing padding and
+/// bytes outside the alphabet are no failure. The tag still refuses any other ciphertext.
+fn decode(data: &[u8]) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()
+        .or_else(|| php_std::encoding::base64_decode(data, false))
 }
 
 /// The cipher of `key`, kept: expanding a key costs more than decrypting
@@ -200,6 +202,23 @@ mod tests {
         let tag = hex::decode(PHP_TAG).unwrap();
         let plain = open_encoded("your-secret-key", PHP_FILE, b"0123456789ab", &tag);
         assert_eq!(plain.as_deref(), Some(&b"hello appwrite storage"[..]));
+        // What PHP 8.5 opens and refuses of the same file, damaged.
+        let opens = |data: &[u8]| open_encoded("your-secret-key", data, b"0123456789ab", &tag) == plain;
+        for data in [
+            &b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw"[..],
+            b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw=",
+            b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw=====",
+            b"yQlXnzXsDqUCvH1H emkVjNzVMip7lw==",
+            b"yQlXnzXsDqUCvH1H=emkVjNzVMip7lw==",
+            b"yQlXnzXsDqUCvH1H!emkVjNzVMip7lw==\t",
+            b"yQlXnzXs\r\nDqUCvH1H\r\nemkVjNzV\r\nMip7lw==\r\n",
+            b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw==\0\xff",
+        ] {
+            assert!(opens(data), "{}", data.escape_ascii());
+        }
+        for data in [&b""[..], b"yQlXnzXsDqUCvH1HemkVjNzVMip7", b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw==AAAA"] {
+            assert!(!opens(data), "{}", data.escape_ascii());
+        }
         // Raw ciphertext is not what PHP's options `0` reads.
         assert!(open("your-secret-key", PHP_FILE, b"0123456789ab", &tag).is_none());
     }

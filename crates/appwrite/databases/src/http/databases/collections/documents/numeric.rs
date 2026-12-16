@@ -110,10 +110,17 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
 
     let table = &parents.table;
     let nonpositive = value.to_double() <= 0.0;
-    let result = match change {
-        Change::Increment => store.increase_document_attribute(table, &document_id, &key, value, bound.clone()).await,
-        Change::Decrement => store.decrease_document_attribute(table, &document_id, &key, value, bound.clone()).await,
+    let mutation = async {
+        match change {
+            Change::Increment => {
+                store.increase_document_attribute(table, &document_id, &key, value, bound.clone()).await
+            }
+            Change::Decrement => {
+                store.decrease_document_attribute(table, &document_id, &key, value, bound.clone()).await
+            }
+        }
     };
+    let result = crate::receipt::record(context, &parents, &store, mutation, |doc| Some(doc)).await;
     let pick = |document, row| if api == Api::Collections { document } else { row };
     let mut document = match result {
         Ok(document) => document,

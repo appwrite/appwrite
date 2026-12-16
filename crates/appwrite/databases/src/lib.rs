@@ -1,5 +1,5 @@
 //! The Databases module (`src/Appwrite/Platform/Modules/Databases`): schema and document reads,
-//! single document writes and transactions (create, get, delete) for the legacy Databases API
+//! single document writes and transactions (create, get, delete and stage) for the legacy Databases API
 //! (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
 //!
 //! PHP serves both APIs with the same actions: each TablesDB action extends the legacy one and
@@ -62,6 +62,7 @@ macro_rules! route {
         event: $event:expr,
         audit: ($audit_event:literal, $audit_resource:literal),
         abuse: $abuse:expr,
+        $(check_relationships: $api:expr,)?
         usage: $usage:literal,
         action: $action:path
     ) => {
@@ -74,7 +75,14 @@ macro_rules! route {
             event: $event,
             audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
             groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, abuse: $abuse, dry_run: true, ..$crate::LABELS },
+            labels: $crate::Labels {
+                usage_resource: $usage,
+                abuse: $abuse,
+                dry_run: true,
+                before_auth: Some($crate::write::before_auth),
+                $(before_abuse: Some(|context| Box::pin($crate::write::check_relationships(context, $api))),)?
+                ..$crate::LABELS
+            },
             action: $action,
         }
     };
@@ -86,6 +94,8 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod receipt;
+mod staging;
 mod transaction;
 pub mod unported;
 mod write;
@@ -205,6 +215,13 @@ mod tests {
                 "databases",
                 "deleteTransaction",
             ),
+            (
+                "POST",
+                "/v1/databases/transactions/:transactionId/operations",
+                "createDatabasesTransactionOperations",
+                "databases",
+                "createOperations",
+            ),
             ("POST", "/v1/tablesdb/transactions", "createTransaction", "tablesDB", "createTransaction"),
             ("GET", "/v1/tablesdb/transactions/:transactionId", "getTransaction", "tablesDB", "getTransaction"),
             (
@@ -213,6 +230,13 @@ mod tests {
                 "deleteTransaction",
                 "tablesDB",
                 "deleteTransaction",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/transactions/:transactionId/operations",
+                "createOperations",
+                "tablesDB",
+                "createOperations",
             ),
             ("GET", "/v1/databases", "listDatabases", "databases", "list"),
             ("GET", "/v1/databases/:databaseId", "getDatabase", "databases", "get"),

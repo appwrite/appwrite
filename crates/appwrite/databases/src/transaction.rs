@@ -48,8 +48,7 @@ pub(crate) enum Staged {
 /// to the caller, so the read sees the stored document alone.
 pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id: &str) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
-    let read = db.get_document("transactions", transaction_id, Vec::new(), false);
-    let transaction = if trusted { db.authorization().skip(read).await? } else { read.await? };
+    let transaction = crate::staging::transaction(context, db, transaction_id).await?;
     if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[transaction_id]));
     }
