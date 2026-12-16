@@ -587,10 +587,7 @@ impl Context {
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(
-            status,
-            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
-        )
+        Response::json_bytes(status, crate::response::encode(model).unwrap_or_else(|_| b"{}".to_vec()))
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {

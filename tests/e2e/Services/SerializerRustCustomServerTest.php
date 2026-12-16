@@ -134,14 +134,7 @@ final class SerializerRustCustomServerTest extends Scope
         $subscribers = $this->compare($headers, "/messaging/topics/$id/subscribers");
         $this->assertSame([], $subscribers->subscribers);
 
-        $userId = Id::unique();
-        $user = $this->php->call(Client::METHOD_POST, '/users', $headers, [
-            'userId' => $userId,
-            'email' => $userId . '@localhost.test',
-            'name' => 'Topic subscriber',
-        ]);
-        $this->assertSame(201, $user['headers']['status-code']);
-        $targetId = $user['body']['targets'][0]['$id'];
+        [$userId, $targetId] = $this->emailTarget($headers);
         $this->assertSame($targetId, $this->compare($headers, "/users/$userId/targets/$targetId")->{'$id'});
         $targets = $this->compare($headers, "/users/$userId/targets");
         $this->assertSame([$targetId], \array_column($targets->targets, '$id'));
@@ -156,5 +149,58 @@ final class SerializerRustCustomServerTest extends Scope
         $this->assertSame($subscriberId, $this->compare($headers, "$path/$subscriberId")->{'$id'});
         $populated = $this->compare($headers, $path);
         $this->assertSame([$subscriberId], \array_column($populated->subscribers, '$id'));
+    }
+
+    public function testDraftBytes(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        [, $targetId] = $this->emailTarget($headers);
+        $id = Id::unique();
+        $draft = $this->php->call(Client::METHOD_POST, '/messaging/messages/email', $headers, [
+            'messageId' => $id,
+            'targets' => [$targetId],
+            'subject' => 'Draft "example"',
+            'content' => "Café / draft\n",
+            'draft' => true,
+        ]);
+        $this->assertSame(201, $draft['headers']['status-code']);
+        $this->assertSame('draft', $this->compare($headers, "/messaging/messages/$id")->status);
+        $list = $this->compare($headers, '/messaging/messages', ['queries' => [Query::equal('$id', [$id])->toString()]]);
+        $this->assertSame([$id], \array_column($list->messages, '$id'));
+        $targets = $this->compare($headers, "/messaging/messages/$id/targets");
+        $this->assertSame([$targetId], \array_column($targets->targets, '$id'));
+    }
+
+    public function testProviderBytes(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $id = Id::unique();
+        $provider = $this->php->call(Client::METHOD_POST, '/messaging/providers/smtp', $headers, [
+            'providerId' => $id,
+            'name' => 'Disabled fixture',
+            'host' => 'smtp.example.invalid',
+            'port' => 587,
+            'fromEmail' => 'sender@example.com',
+            'enabled' => false,
+        ]);
+        $this->assertSame(201, $provider['headers']['status-code']);
+        $this->assertFalse($this->compare($headers, "/messaging/providers/$id")->enabled);
+        $list = $this->compare($headers, '/messaging/providers', ['queries' => [Query::equal('$id', [$id])->toString()]]);
+        $this->assertSame([$id], \array_column($list->providers, '$id'));
+    }
+
+    /** @return array{string, string} */
+    private function emailTarget(array $headers): array
+    {
+        $userId = Id::unique();
+        $user = $this->php->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => $userId,
+            'email' => $userId . '@localhost.test',
+            'name' => 'Topic subscriber',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+        $targetId = $user['body']['targets'][0]['$id'];
+
+        return [$userId, $targetId];
     }
 }
