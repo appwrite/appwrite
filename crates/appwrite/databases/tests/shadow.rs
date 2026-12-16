@@ -10,8 +10,9 @@ use std::sync::Arc;
 use appwrite_core::shadow::Shadow;
 use support::{
     ADA, Commands, CountingCache, collection_of, column, document, effects, fake_redis, get, key, platform, pools,
-    remove_databases, rows, seed, settle,
+    remove_databases, rows, seed, settle, transaction_collections,
 };
+use utopia_database::Value;
 
 const READS: [&str; 9] = [
     "/v1/databases/legacy/collections/books/documents",
@@ -94,6 +95,11 @@ async fn shadow_database_reads_write_nothing() {
 async fn shadow_database_writes_run_dry() {
     let pools = pools("shadow-writes").await;
     let seeded = seed(&pools).await;
+    transaction_collections(&seeded.db).await;
+    let pending = [("status", Value::from("pending")), ("type", Value::from("legacy"))];
+    for id in ["t1", "t2", "t3"] {
+        seeded.db.create_document("transactions", document(id, &[], &pending)).await.unwrap();
+    }
     let before = rows(&seeded).await;
     let key = key(&["documents.read", "documents.write", "rows.write"]);
     let operator = |method: &str, values| serde_json::json!({"method": method, "values": values}).to_string();
@@ -105,7 +111,7 @@ async fn shadow_database_writes_run_dry() {
     }});
     let operated = serde_json::json!([414, 9.5, false, ["novel", "classic", "new"]]);
     let fields = |row: &serde_json::Value| ["pages", "price", "available", "tags"].map(|key| row[key].clone());
-    let writes: [(&str, &str, serde_json::Value, u16, &str); 8] = [
+    let writes: [(&str, &str, serde_json::Value, u16, &str); 14] = [
         (
             "POST",
             "/v1/databases/legacy/collections/books/documents",
@@ -143,6 +149,26 @@ async fn shadow_database_writes_run_dry() {
             serde_json::json!({"data": {"name": "Ada Lovelace"}}),
             200,
             "update",
+        ),
+        ("POST", "/v1/databases/transactions", serde_json::json!({}), 201, "create"),
+        ("POST", "/v1/tablesdb/transactions", serde_json::json!({"ttl": 60}), 201, "create"),
+        ("DELETE", "/v1/databases/transactions/t1", serde_json::json!({}), 204, "delete"),
+        ("DELETE", "/v1/tablesdb/transactions/t2", serde_json::json!({}), 204, "delete"),
+        (
+            "PATCH",
+            "/v1/databases/legacy/collections/books/documents/b1",
+            serde_json::json!({"data": {"title": "Dune Messiah"}, "transactionId": "t3"}),
+            200,
+            "create",
+        ),
+        (
+            "POST",
+            "/v1/tablesdb/transactions/t3/operations",
+            serde_json::json!({"operations": [
+                {"action": "delete", "databaseId": "tables", "tableId": "people", "rowId": "r1"},
+            ]}),
+            201,
+            "create",
         ),
     ];
 
@@ -269,7 +295,8 @@ async fn a_replayed_create_takes_the_id_php_generated() {
 }
 
 /// A replay's values that JSON cannot hold, such as a geometry's bytes, arrive as base64 and are
-/// read as what they stand for. A text column here, as SQLite has no geometries.
+/// read as what they stand for. Its effects give them the same way. A text column here, as
+/// SQLite has no geometries.
 #[utopia_async::test]
 async fn a_replay_reads_the_values_sent_as_base64() {
     let pools = pools("shadow-base64").await;
@@ -277,6 +304,7 @@ async fn a_replay_reads_the_values_sent_as_base64() {
     let columns = vec![
         column(utopia_database::Attribute::string("text", 128), "string"),
         column(utopia_database::Attribute::string("spot", 128), "string"),
+        column(utopia_database::Attribute::string("raw", 128), "string"),
     ];
     let places = collection_of(&seeded.db, &seeded.legacy, "legacy", "places", &[], false, true, columns).await;
     seeded.db.create_document(&places, document("p1", &[], &[("text", "live".into())])).await.unwrap();
@@ -286,7 +314,7 @@ async fn a_replay_reads_the_values_sent_as_base64() {
     let shadowed =
         platform(&pools, Arc::new(CountingCache::default()), fake_redis(Commands::default()), Some(shadow.clone()))
             .await;
-    let row = serde_json::json!({
+    let mut row = serde_json::json!({
         "$id": "p1",
         "$sequence": "1",
         "$createdAt": "2026-12-01 00:00:00.000",
@@ -294,11 +322,18 @@ async fn a_replay_reads_the_values_sent_as_base64() {
         "$permissions": [],
         "text": "old",
         "spot": "aGVyZQ==",
+        "raw": "aGVyZQ==",
     });
-    for (method, body, status) in [("PATCH", r#"{"data":{"text":"new"}}"#, 200), ("DELETE", "", 204)] {
+    // Last a row with a value the answer cannot hold either: the effects still give what is stored.
+    for (method, body, status, raw) in [
+        ("PATCH", r#"{"data":{"text":"new"}}"#, 200, "aGVyZQ=="),
+        ("DELETE", "", 204, "aGVyZQ=="),
+        ("PATCH", r#"{"data":{"text":"new"}}"#, 500, "eP8="),
+    ] {
+        row["raw"] = raw.into();
         let copy = serde_json::json!({
             "state": {places.as_str(): {"p1": row}},
-            "base64": {places.as_str(): {"p1": ["spot"]}},
+            "base64": {places.as_str(): {"p1": ["spot", "raw"]}},
             "ids": [],
             "contentType": "application/json",
             "body": body,
@@ -319,7 +354,14 @@ async fn a_replay_reads_the_values_sent_as_base64() {
         )
         .await;
         assert_eq!(answer.body["status"], status, "{method}: {}", answer.raw);
-        if method == "PATCH" {
+        let write = &answer.body["effects"]["database"][0];
+        if status == 500 {
+            assert_eq!(write["document"]["spot"], "here", "{}", answer.raw);
+            assert_eq!(write["document"]["raw"], raw, "{}", answer.raw);
+            assert_eq!(write["base64"], serde_json::json!([["raw"]]), "{}", answer.raw);
+        }
+        if status == 200 {
+            assert_eq!(write.get("base64"), None, "{}", answer.raw);
             assert_eq!(answer.body["body"]["text"], "new", "{}", answer.raw);
             assert_eq!(answer.body["body"]["spot"], "here", "{}", answer.raw);
         }

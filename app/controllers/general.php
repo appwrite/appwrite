@@ -1,6 +1,6 @@
 <?php
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 
 require_once __DIR__ . '/../init.php';
 
@@ -294,7 +294,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             if (!empty($cookie)) {
                 $payload = [];
                 try {
-                    $payload = EncryptionKey::decode($cookie);
+                    $payload = SigningKey::decode($cookie);
                 } catch (JWTException $error) {
                     // Authorized remains false
                 }
@@ -447,7 +447,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
         $headers['x-appwrite-client-ip'] = $ip;
 
         $jwtExpiry = $resource->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-        $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+        $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
         $jwtKey = $jwtObj->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),

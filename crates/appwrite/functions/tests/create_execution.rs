@@ -354,6 +354,7 @@ async fn job_snapshot_and_caller() {
 struct Failure {
     at: &'static str,
     calls: std::sync::Mutex<Vec<String>>,
+    finished: utopia_async::sync::Notify,
 }
 impl appwrite_core::queue::Broker for Failure {
     fn publish<'a>(&'a self, queue: &'a str, _: &'a Value) -> BoxFuture<'a, Result<(), String>> {
@@ -363,6 +364,10 @@ impl appwrite_core::queue::Broker for Failure {
 }
 struct Failing(Arc<Failure>);
 impl Hooks for Failing {
+    fn shutdown<'a>(&'a self, _: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async { self.0.finished.notify_one() })
+    }
+
     fn broker<'a>(
         &'a self,
         _: &'a appwrite_core::config::Config,
@@ -371,19 +376,48 @@ impl Hooks for Failing {
     }
 }
 
+async fn subscribe_webhook(seeded: &support::Seeded) {
+    let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
+    seeded
+        .platform
+        .create_document(
+            "webhooks",
+            document(
+                "hook",
+                &[],
+                &[
+                    ("projectInternalId", project.sequence().unwrap().clone()),
+                    ("enabled", true.into()),
+                    ("events", strings(&["functions.*.executions.*.create"])),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+}
+
 #[utopia_async::test]
 async fn no_retry_or_decline_once_publish_starts() {
     let pools = pools("uncertain").await;
-    seed(&pools).await;
-    for (at, status) in [("v1-functions", 500), ("v1-executions", 202), ("v1-stats-usage", 202)] {
-        let recorder = Arc::new(Failure { at, calls: Default::default() });
-        let api = platform_with(
+    let seeded = seed(&pools).await;
+    subscribe_webhook(&seeded).await;
+    for (at, status, step) in [
+        ("v1-functions", 500, "uncertain"),
+        ("v1-executions", 202, "waiting"),
+        ("v1-deletes", 202, "retention"),
+        ("v1-webhooks", 202, "event"),
+        ("v1-stats-usage", 202, "usage"),
+    ] {
+        let recorder = Arc::new(Failure { at, calls: Default::default(), finished: Default::default() });
+        let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
+        let api = support::configured_platform(
             &pools,
             None,
             fake_redis(Commands::default()),
             None,
             Arc::new(Failing(recorder.clone())),
-            Arc::new(NoTelemetry),
+            telemetry.clone(),
+            |config| config.executions_limit_on_route = true,
         )
         .await;
         let reply = send_body(
@@ -396,13 +430,27 @@ async fn no_retry_or_decline_once_publish_starts() {
         .await;
         assert_eq!(reply.status, status, "{}", reply.kind());
         assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+        // Webhooks and usage run in the background after the 202.
+        if status == 202 {
+            utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+                .await
+                .expect("execution shutdown did not finish");
+        }
         let calls = recorder.calls.lock().unwrap();
-        assert_eq!(calls.iter().filter(|q| *q == "v1-functions").count(), 1);
         if status == 500 {
             assert_eq!(calls.as_slice(), ["v1-functions"]);
         } else {
-            assert_eq!(calls[..2], ["v1-functions", "v1-executions"]);
+            assert_eq!(
+                calls.as_slice(),
+                ["v1-functions", "v1-executions", "v1-deletes", "v1-webhooks", "v1-stats-usage"],
+                "{at}"
+            );
         }
+        let failures =
+            telemetry.points(utopia_telemetry::Kind::Counter, "functions.execution.publish.failures").expect(at);
+        assert_eq!(failures.len(), 1, "{at}");
+        assert_eq!(failures[0].value, utopia_telemetry::Number::Int(1));
+        assert_eq!(failures[0].attributes, [("step".to_owned(), step.into())]);
     }
     remove_databases("uncertain");
 }
@@ -412,28 +460,8 @@ async fn subscribers_get_only_the_rendered_execution() {
     let pools = pools("subscribers").await;
     let seeded = seed(&pools).await;
     let events = strings(&["functions.*.executions.*.create"]);
-    seeded
-        .project
-        .create_document("functions", document("listener", &[], &[("events", events.clone())]))
-        .await
-        .unwrap();
-    let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
-    seeded
-        .platform
-        .create_document(
-            "webhooks",
-            document(
-                "hook",
-                &[],
-                &[
-                    ("projectInternalId", project.sequence().unwrap().clone()),
-                    ("enabled", true.into()),
-                    ("events", events),
-                ],
-            ),
-        )
-        .await
-        .unwrap();
+    seeded.project.create_document("functions", document("listener", &[], &[("events", events)])).await.unwrap();
+    subscribe_webhook(&seeded).await;
     let api = platform_with(
         &pools,
         None,

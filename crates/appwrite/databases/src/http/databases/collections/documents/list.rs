@@ -114,6 +114,13 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let in_flight = match spare.filter(|_| appwrite_core::fallback::serves(&context.state, &context.request)) {
         Some(spare) => match LISTS.admit(&context.project.id, &parents.table, spare) {
             Ok(in_flight) => Some(in_flight),
+            Err(Refusal::ProjectLists { calm }) => {
+                return Err(appwrite_core::unported::refuse_with_pool_state(
+                    context,
+                    Unported::ProjectLists,
+                    Some(calm),
+                ));
+            }
             Err(Refusal::Php(reason)) => return Err(refuse(context, reason)),
             Err(Refusal::TimingOut(reason)) => {
                 let error = timing_out(context, reason.name());
@@ -508,6 +515,8 @@ struct Held {
 enum Refusal {
     /// PHP serves it.
     Php(Unported),
+    /// PHP serves it. Keep the same snapshot used to decide whether to lend another list.
+    ProjectLists { calm: bool },
     /// It would be left to PHP for this reason, under pool pressure, but its collection's lists
     /// time out.
     TimingOut(Unported),
@@ -544,8 +553,11 @@ impl Lists {
         if marked && held.tables.get(table).copied().unwrap_or(0) >= TIMING_OUT_LISTS {
             return Err(Refusal::Capped);
         }
-        if held.lists >= share(spare.size) || (held.lists >= most(spare.size) && !calm(spare, held.pending)) {
-            return Err(Refusal::Php(Unported::ProjectLists));
+        if held.lists >= most(spare.size) {
+            let calm = calm(spare, held.pending);
+            if held.lists >= share(spare.size) || !calm {
+                return Err(Refusal::ProjectLists { calm });
+            }
         }
         held.lists += 1;
         held.pending += 1;
@@ -729,17 +741,17 @@ mod tests {
         let lists = Lists::default();
         let pool = Spare { free: 0, size: 24, waiting: 1, longest_wait: Duration::ZERO, pool: 1 };
         let mut held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
-        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::ProjectLists { calm: false })));
         let other = lists.admit("p2", "t1", pool).ok().unwrap();
         let dedicated = lists.admit("p1", "t1", Spare { pool: 2, ..pool }).ok().unwrap();
         held.pop();
         let again = lists.admit("p1", "t1", pool).ok().unwrap();
-        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::ProjectLists { calm: false })));
         drop((held, again, other, dedicated));
         assert!(lists.held.lock().unwrap().is_empty());
         let small = Spare { free: 1, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: 3 };
         let only = lists.admit("p1", "t1", small).ok().unwrap();
-        assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::ProjectLists { calm: false })));
         drop(only);
     }
 
@@ -756,20 +768,20 @@ mod tests {
         held.iter().for_each(InFlight::reading);
         let lent = Spare { free: 12, ..idle };
         let busy = Spare { waiting: 1, ..lent };
-        assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::ProjectLists { calm: false })));
         held.extend((0..5).map(|_| lists.admit("p1", "t1", lent).ok().unwrap()));
-        assert!(matches!(lists.admit("p1", "t1", lent), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", lent), Err(Refusal::ProjectLists { calm: false })));
         held.push(lists.admit("p1", "t1", Spare { free: 14, ..idle }).ok().unwrap());
         let plenty = Spare { free: 100, ..idle };
-        assert!(matches!(lists.admit("p1", "t1", plenty), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", plenty), Err(Refusal::ProjectLists { calm: true })));
         held.truncate(5);
         held.push(lists.admit("p1", "t1", busy).ok().unwrap());
-        assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::ProjectLists { calm: false })));
         let small = Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: 3 };
         let first = lists.admit("p1", "t1", small).ok().unwrap();
         first.reading();
         let second = lists.admit("p1", "t1", small).ok().unwrap();
-        assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::ProjectLists { calm: false })));
         drop((held, first, second));
         assert!(lists.held.lock().unwrap().is_empty());
     }
@@ -785,7 +797,7 @@ mod tests {
             let pool = Spare { free, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
             let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
             for _ in 0..6 {
-                assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+                assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::ProjectLists { calm: false })));
             }
             drop(held);
             assert!(lists.held.lock().unwrap().is_empty());
@@ -795,11 +807,11 @@ mod tests {
         let mut held: Vec<_> = (0..7).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
         held.iter().for_each(InFlight::reading);
         let left = Spare { free: 3, ..pool };
-        assert!(matches!(lists.admit("p1", "t1", left), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", left), Err(Refusal::ProjectLists { calm: false })));
         held.truncate(6);
         let four = Spare { free: 4, ..pool };
         held.push(lists.admit("p1", "t1", four).ok().unwrap());
-        assert!(matches!(lists.admit("p1", "t1", four), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", four), Err(Refusal::ProjectLists { calm: false })));
         drop(held);
         assert!(lists.held.lock().unwrap().is_empty());
     }
@@ -856,12 +868,12 @@ mod tests {
         let pressed = Spare { free: 0, waiting: 6, longest_wait: Duration::from_secs(1), ..pool };
         let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
         held[0].answered(&Error::new(ErrorType::GeneralQueryInvalid));
-        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::ProjectLists { calm: false })));
         held[0].answered(&Error::new(ErrorType::DatabaseTimeout));
         // Six lists of `t1` already run: past [`TIMING_OUT_LISTS`] while they time out.
         assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Capped)));
         assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::TimingOut(Unported::PoolWait))));
-        assert!(matches!(lists.admit("p1", "t2", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t2", pool), Err(Refusal::ProjectLists { calm: false })));
         assert!(matches!(lists.admit("p2", "t1", pressed), Err(Refusal::Php(Unported::PoolWait))));
         let other_pool = Spare { pool: 2, ..pressed };
         assert!(matches!(lists.admit("p1", "t1", other_pool), Err(Refusal::Php(Unported::PoolWait))));
@@ -886,7 +898,7 @@ mod tests {
         let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", idle).ok().unwrap()).collect();
         held.iter().for_each(InFlight::reading);
         let short = Spare { free: 2, ..idle };
-        assert!(matches!(lists.admit("p1", "t1", short), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", short), Err(Refusal::ProjectLists { calm: false })));
         held.iter().for_each(|list| list.answered(&Error::new(ErrorType::DatabaseTimeout)));
         for free in [24, 3, 2, 0] {
             let calm = Spare { free, ..idle };
@@ -899,7 +911,7 @@ mod tests {
         let eased = Spare { longest_wait: Duration::from_millis(499), ..pressed };
         assert!(matches!(lists.admit("p1", "t1", eased), Err(Refusal::Capped)));
         // Its other collections are not capped.
-        assert!(matches!(lists.admit("p1", "t2", short), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t2", short), Err(Refusal::ProjectLists { calm: false })));
         drop(held);
         assert!(lists.held.lock().unwrap().is_empty());
         assert!(lists.timed_out.lock().unwrap().contains_key(&("p1".to_owned(), 1, "t1".to_owned())));

@@ -36,7 +36,7 @@
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
 //! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. The
-//! request must also carry the process's key ([`key`] of `_APP_OPENSSL_KEY_V1`) in [`KEY_HEADER`], since a
+//! request must also carry the process's key ([`key`] of [`secret`]) in [`KEY_HEADER`], since a
 //! dry run's effects hold the documents it wrote, password hashes included: without it, or when
 //! the process has no key, it is a 401 and nothing runs. Then the action runs as a dry run
 //! ([`DryRun`]) and nothing is written:
@@ -202,10 +202,13 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of `_APP_OPENSSL_KEY_V1`.
-    pub fn from_env() -> Option<Arc<Shadow>> {
-        (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
-            .then(|| Arc::new(Shadow::new(key(&utopia_system::env_raw("_APP_OPENSSL_KEY_V1").unwrap_or_default()))))
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`]; an error when
+    /// it is enabled without a signing key.
+    pub fn from_env() -> Result<Option<Arc<Shadow>>, String> {
+        if utopia_system::env_or("_APP_RUST_SHADOW", "disabled") != "enabled" {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)?)))))
     }
 
     /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
@@ -436,8 +439,18 @@ pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
 /// What [`key`] signs.
 const KEY_LABEL: &[u8] = b"rust-shadow";
 
+/// What [`key`] is derived from, read through `raw` (`env_raw`): the current signing key
+/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`), an error when it is not set. The key is
+/// never stored: senders derive it from the same variables.
+pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    let version = utopia_system::env_value(raw("_APP_SIGNING_KEY_CURRENT")).unwrap_or_else(|| "1".to_owned());
+    raw(&format!("_APP_SIGNING_KEY_V{version}"))
+        .filter(|signing| !signing.is_empty())
+        .ok_or_else(|| format!("_APP_SIGNING_KEY_V{version} is not set. Set it to sign tokens."))
+}
+
 /// The key a dry run carries: the hex HMAC-SHA256 of `rust-shadow` under `secret`
-/// (`_APP_OPENSSL_KEY_V1`), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
+/// ([`secret`]), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
 /// every process holding the secret knows it. Empty for an empty secret, which runs no dry run.
 pub fn key(secret: &str) -> String {
     use hmac::{Hmac, Mac};
@@ -695,7 +708,8 @@ impl DryRun {
     }
 
     /// What the request would have done: `database` (the document writes, in order, each
-    /// document as the adapter would store it), `cache` (the keys `purged` and `saved`, in
+    /// document as the adapter would store it; `base64`, when there are any, holds the path, a
+    /// list of keys, of each string in it that JSON cannot carry and is base64 there), `cache` (the keys `purged` and `saved`, in
     /// order, without the values), `queues` (the jobs), `pubsub` (the realtime and MQTT
     /// publishes) and `skipped`.
     pub fn effects(&self) -> serde_json::Value {
@@ -704,15 +718,21 @@ impl DryRun {
             .writes()
             .into_iter()
             .map(|write| {
+                let mut binary = Vec::new();
                 let document = write.document.map(|document| {
-                    utopia_database::value::to_plain(&utopia_database::Value::from(document)).to_json()
+                    let plain = utopia_database::value::to_plain(&utopia_database::Value::from(document));
+                    carried(&plain, &mut Vec::new(), &mut binary).to_json()
                 });
-                serde_json::json!({
+                let mut entry = serde_json::json!({
                     "op": write.op.as_str(),
                     "collection": write.collection,
                     "id": write.id,
                     "document": document,
-                })
+                });
+                if !binary.is_empty() {
+                    entry["base64"] = serde_json::Value::Array(binary);
+                }
+                entry
             })
             .collect();
         let pairs = |entries: &Mutex<Vec<(String, serde_json::Value)>>, name: &str, value: &str| {
@@ -725,6 +745,36 @@ impl DryRun {
             "pubsub": pairs(&self.published, "channel", "message"),
             "skipped": *locked(&self.skipped),
         })
+    }
+}
+
+/// `value` with each string that is not UTF-8 as its base64, whose path from `path` is added to
+/// `binary`.
+fn carried(value: &CacheValue, path: &mut Vec<serde_json::Value>, binary: &mut Vec<serde_json::Value>) -> CacheValue {
+    use base64::Engine;
+
+    let mut each = |items: &php_std::Array| {
+        items
+            .iter()
+            .map(|(key, item)| {
+                path.push(match key {
+                    php_std::types::KeyRef::Int(index) => index.into(),
+                    php_std::types::KeyRef::Str(name) => String::from_utf8_lossy(name).into(),
+                });
+                let item = carried(item, path, binary);
+                path.pop();
+                (key.to_owned(), item)
+            })
+            .collect()
+    };
+    match value {
+        CacheValue::Array(items) => CacheValue::Array(each(items)),
+        CacheValue::Object(fields) => CacheValue::Object(each(fields)),
+        CacheValue::Str(text) if text.as_str().is_none() => {
+            binary.push(serde_json::Value::Array(path.clone()));
+            CacheValue::from(base64::engine::general_purpose::STANDARD.encode(text.as_bytes()).as_str())
+        }
+        other => other.clone(),
     }
 }
 
@@ -1313,6 +1363,27 @@ mod tests {
         assert!(!shadow.admits(&request(&key("another-key"))));
         assert!(!Shadow::new(key("")).admits(&request("")));
     }
+
+    /// The secret is the current signing key; without one there is no secret, whatever
+    /// `_APP_OPENSSL_KEY_V<n>` holds.
+    #[test]
+    fn the_secret_is_the_signing_key() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
+        };
+        let missing = env(&[("_APP_OPENSSL_KEY_V1", "first")]);
+        assert_eq!(secret(&missing).unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+        let signing = env(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "signing-one")]);
+        assert_eq!(secret(&signing).unwrap(), "signing-one");
+        let rotated = env(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_SIGNING_KEY_V1", "signing-one"),
+            ("_APP_SIGNING_KEY_V2", "signing-two"),
+            ("_APP_SIGNING_KEY_CURRENT", "2"),
+        ]);
+        assert_eq!(secret(&rotated).unwrap(), "signing-two");
+    }
+
     use utopia_cache::{Cache, Memory};
 
     #[test]
@@ -1512,6 +1583,20 @@ mod tests {
         let mut request = wrapped(&serde_json::json!({ "state": {} }));
         DryRun::of(&mut request).unwrap();
         assert!(request.body().is_empty());
+    }
+
+    /// Over the value itself, as a row stored through SQL keeps its lists as JSON text.
+    #[test]
+    fn a_string_json_cannot_carry_is_base64_at_its_path() {
+        let raw = || CacheValue::Str(b"x\xff".as_slice().into());
+        let list = CacheValue::Array([CacheValue::from("eP8="), raw()].into_iter().collect());
+        let map = CacheValue::Object([("a.b".into(), raw()), ("n".into(), CacheValue::from(1))].into_iter().collect());
+        let row = CacheValue::Array([("tags".into(), list), ("map".into(), map)].into_iter().collect());
+        let mut binary = Vec::new();
+
+        let document = carried(&row, &mut Vec::new(), &mut binary).to_json();
+        assert_eq!(document, serde_json::json!({"tags": ["eP8=", "eP8="], "map": {"a.b": "eP8=", "n": 1}}));
+        assert_eq!(binary, [serde_json::json!(["tags", 1]), serde_json::json!(["map", "a.b"])]);
     }
 
     #[test]

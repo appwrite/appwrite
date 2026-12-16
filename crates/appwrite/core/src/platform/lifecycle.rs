@@ -275,7 +275,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     };
     // PHP serves a declined request in this one's place and counts it against the same limits;
     // one from a fallback (or claiming to be) is not sent on, so it stays counted here.
-    let declined = context.response_headers.iter().any(|(name, _)| *name == unported::HEADER);
+    let declined = !context.committed() && context.response_headers.iter().any(|(name, _)| *name == unported::HEADER);
     let sent_on = state.config.fallback.is_some() && !context.request.has_header(crate::fallback::MARKER);
     if declined && sent_on && result.is_err() && context.route.has_group(Group::Api) {
         abuse::give_back(&context).await;
@@ -327,9 +327,9 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // declined before anything could refuse the request otherwise, and PHP serves it whole.
     let domain = hostnames::origin_domain(&context.request);
     let hostname = context.hostname.clone();
-    // The loads the user's lookup and the action make start alongside the project's lookup,
-    // from the copy of the project kept in process (`super::read_ahead`).
-    let ahead = super::read_ahead::start(context);
+    // The loads the edition's hooks, the user's lookup and the action make start alongside the
+    // project's lookup, from the copy of the project kept in process (`super::read_ahead`).
+    let ahead = super::read_ahead::start(context, &platform_db);
     let (supplied_project, rule, host, ()) = futures_util::future::join4(
         resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),
@@ -487,6 +487,10 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 /// A dry run of a write prepares it, and [`dry_run`] records what it would
 /// have published instead of scheduling it.
 fn send(context: Context, mut response: Response, api: bool, action: bool) -> Response {
+    if context.committed() {
+        response.remove_header(unported::HEADER);
+        response.extensions_mut().insert(crate::fallback::Committed);
+    }
     let is_error = response.status().as_u16() >= 400;
     let scheduled = !context.state.is_shadow() || crate::shadow::dry_run().is_some();
     if !is_error && api && !context.failed && scheduled {

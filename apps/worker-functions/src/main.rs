@@ -832,7 +832,7 @@ async fn execute(
         Err(overrides::Failure::Query(error)) => return Err((QueueFailure::Retry, error)),
     };
     let (mut execution, request) = prepare_execution(
-        &state.keys.current,
+        &state.keys.signing,
         &state.config.domain,
         state.config.protocol(),
         runtime,
@@ -970,7 +970,7 @@ fn resolve_user_jwt(
     }
     let exp = unix_now().saturating_add(function.timeout.saturating_add(60) as i64);
     sign_hs256(
-        &state.keys.current,
+        &state.keys.signing,
         json!({
             "projectId": project.id,
             "userId": user.id,
