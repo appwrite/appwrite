@@ -17,6 +17,34 @@ if ($path === '/echo') {
     return;
 }
 
+if ($path === '/v1/storage/buckets') {
+    \header('Content-Type: application/json');
+    echo \json_encode(['total' => 1, 'buckets' => [['$id' => 'bucket', 'name' => 'Bucket']]]);
+
+    return;
+}
+
+if ($path === '/v1/storage/buckets/bucket/files') {
+    \header('Content-Type: application/json');
+    echo \json_encode(['total' => 1, 'files' => [[
+        '$id' => 'file',
+        'bucketId' => 'bucket',
+        'name' => 'data.json',
+        'mimeType' => 'application/json',
+        'sizeOriginal' => \strlen('{"key":"value"}'),
+    ]]]);
+
+    return;
+}
+
+if (\str_contains($path, '/files/') && \str_ends_with($path, '/download')) {
+    // Storage serves a file with its own MIME type
+    \header('Content-Type: application/json');
+    echo '{"key":"value"}';
+
+    return;
+}
+
 if ($path === '/compressed') {
     // Decodes to one byte past Target::MAX_RESPONSE_SIZE
     \header('Content-Encoding: gzip');

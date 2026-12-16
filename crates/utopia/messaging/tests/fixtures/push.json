@@ -1,0 +1,55 @@
+[
+  {
+    "input": {
+      "data": {
+        "page": "a/b"
+      },
+      "priority": 1,
+      "contentAvailable": false
+    },
+    "apns": "{\"data\":{\"page\":\"a\\/b\"},\"aps\":{\"content-available\":1}}",
+    "fcm": "{\"message\":{\"data\":{\"page\":\"a\\/b\"},\"apns\":{\"payload\":{\"aps\":{\"content-available\":1}},\"headers\":{\"apns-priority\":\"5\",\"apns-push-type\":\"background\"}},\"android\":{\"priority\":\"high\"},\"token\":\"device\"}}"
+  },
+  {
+    "input": {
+      "title": "Hi ☀",
+      "body": "a/b",
+      "data": {
+        "key": "value"
+      },
+      "priority": 1,
+      "action": "open",
+      "image": "https://example.test/a",
+      "icon": "icon",
+      "color": "#010203",
+      "tag": "group",
+      "badge": 0,
+      "critical": false,
+      "channelId": "chat",
+      "mutableContent": false,
+      "contentAvailable": true,
+      "sound": "ping"
+    },
+    "apns": "{\"aps\":{\"alert\":{\"title\":\"Hi \\u2600\",\"body\":\"a\\/b\"},\"category\":\"open\",\"sound\":{\"critical\":1,\"name\":\"ping\",\"volume\":1},\"badge\":0,\"content-available\":1,\"mutable-content\":1},\"data\":{\"key\":\"value\"},\"image\":\"https:\\/\\/example.test\\/a\"}",
+    "fcm": "{\"message\":{\"notification\":{\"title\":\"Hi \\u2600\",\"body\":\"a\\/b\"},\"data\":{\"key\":\"value\"},\"android\":{\"notification\":{\"click_action\":\"open\",\"image\":\"https:\\/\\/example.test\\/a\",\"sound\":\"ping\",\"icon\":\"icon\",\"color\":\"#010203\",\"tag\":\"group\",\"channel_id\":\"chat\"},\"priority\":\"high\"},\"apns\":{\"payload\":{\"aps\":{\"category\":\"open\",\"mutable-content\":0,\"sound\":{\"critical\":1,\"name\":\"ping\"},\"badge\":0,\"content-available\":1}},\"fcm_options\":{\"image\":\"https:\\/\\/example.test\\/a\"},\"headers\":{\"apns-priority\":\"10\"}},\"token\":\"device\"}}"
+  },
+  {
+    "input": {
+      "body": "hello",
+      "critical": true,
+      "priority": 0
+    },
+    "apns": "{\"aps\":{\"alert\":{\"body\":\"hello\"},\"sound\":{\"critical\":1,\"name\":\"default\",\"volume\":1}}}",
+    "fcm": "{\"message\":{\"notification\":{\"body\":\"hello\"},\"apns\":{\"payload\":{\"aps\":{\"sound\":{\"critical\":1}}},\"headers\":{\"apns-priority\":\"5\"}},\"android\":{\"priority\":\"normal\"},\"token\":\"device\"}}"
+  },
+  {
+    "input": {
+      "title": "quiet",
+      "sound": "bell",
+      "badge": 1,
+      "mutableContent": true
+    },
+    "apns": "{\"aps\":{\"alert\":{\"title\":\"quiet\"},\"sound\":\"bell\",\"badge\":1,\"mutable-content\":1}}",
+    "fcm": "{\"message\":{\"notification\":{\"title\":\"quiet\"},\"android\":{\"notification\":{\"sound\":\"bell\"}},\"apns\":{\"payload\":{\"aps\":{\"sound\":\"bell\",\"badge\":1,\"mutable-content\":1}}},\"token\":\"device\"}}"
+  }
+]

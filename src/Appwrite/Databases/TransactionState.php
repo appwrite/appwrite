@@ -459,11 +459,15 @@ class TransactionState
         $ids = \array_map(\strval(...), \array_keys($staged));
         $view = $this->resolveStaged($dbForDatabases, $collectionId, $staged, $parsed->filters);
 
+        $chunk = \max(1, $dbForDatabases->getMaxQueryValues());
+
         $candidates = $previous = $current = [];
-        foreach ($dbForDatabases->find($collectionId, [...$parsed->filters, Query::equal('$id', $ids), Query::select($selected), Query::limit(\count($ids))]) as $row) {
-            $key = $this->valuesKey($row, $selected);
-            $previous[$key] = ($previous[$key] ?? 0) + 1;
-            $candidates[$key] = $row;
+        foreach (\array_chunk($ids, $chunk) as $batch) {
+            foreach ($dbForDatabases->find($collectionId, [...$parsed->filters, Query::equal('$id', $batch), Query::select($selected), Query::limit(\count($batch))]) as $row) {
+                $key = $this->valuesKey($row, $selected);
+                $previous[$key] = ($previous[$key] ?? 0) + 1;
+                $candidates[$key] = $row;
+            }
         }
         foreach ($view->documents as $id => $document) {
             if ($view->matches[$id]) {
@@ -477,31 +481,34 @@ class TransactionState
             return [[], []];
         }
 
-        $conditions = [];
-        foreach ($selected as $attribute) {
-            $values = [];
-            $null = false;
-            foreach ($candidates as $row) {
-                $value = $row->getAttribute($attribute);
-                if (\is_array($value)) {
-                    throw new Exception\Query("A distinct read of an array attribute is not supported over a transaction's uncommitted changes.");
-                }
-                if ($value === null) {
-                    $null = true;
-                } else {
-                    $values[] = $value;
-                }
-            }
-            $options = $values === [] ? [] : [Query::equal($attribute, \array_values(\array_unique($values, SORT_REGULAR)))];
-            if ($null) {
-                $options[] = Query::isNull($attribute);
-            }
-            $conditions[] = \count($options) === 1 ? $options[0] : Query::or($options);
-        }
-
+        // A group a batch's conditions reach holds every stored row with its values, so batches agree on its count.
         $held = [];
-        foreach ($dbForDatabases->aggregate($collectionId, [...$parsed->filters, ...$conditions, Query::count('*', 'held'), Query::groupBy($selected), Query::limit(PHP_INT_MAX)]) as $group) {
-            $held[$this->valuesKey(new Document($group), $selected)] = (int) $group['held'];
+        foreach (\array_chunk($candidates, $chunk) as $batch) {
+            $conditions = [];
+            foreach ($selected as $attribute) {
+                $values = [];
+                $null = false;
+                foreach ($batch as $row) {
+                    $value = $row->getAttribute($attribute);
+                    if (\is_array($value)) {
+                        throw new Exception\Query("A distinct read of an array attribute is not supported over a transaction's uncommitted changes.");
+                    }
+                    if ($value === null) {
+                        $null = true;
+                    } else {
+                        $values[] = $value;
+                    }
+                }
+                $options = $values === [] ? [] : [Query::equal($attribute, \array_values(\array_unique($values, SORT_REGULAR)))];
+                if ($null) {
+                    $options[] = Query::isNull($attribute);
+                }
+                $conditions[] = \count($options) === 1 ? $options[0] : Query::or($options);
+            }
+
+            foreach ($dbForDatabases->aggregate($collectionId, [...$parsed->filters, ...$conditions, Query::count('*', 'held'), Query::groupBy($selected), Query::limit(PHP_INT_MAX)]) as $group) {
+                $held[$this->valuesKey(new Document($group), $selected)] = (int) $group['held'];
+            }
         }
 
         $removed = $added = [];
@@ -571,15 +578,18 @@ class TransactionState
     {
         $ids = \array_map(\strval(...), \array_keys($staged));
 
+        $chunk = \max(1, $dbForDatabases->getMaxQueryValues());
+
         $stored = [];
-        foreach ($dbForDatabases->find($collectionId, [Query::equal('$id', $ids), Query::limit(\count($ids))]) as $row) {
-            $stored[$row->getId()] = $row;
+        foreach (\array_chunk($ids, $chunk) as $batch) {
+            foreach ($dbForDatabases->find($collectionId, [Query::equal('$id', $batch), Query::limit(\count($batch))]) as $row) {
+                $stored[$row->getId()] = $row;
+            }
         }
 
         $storedMatches = [];
-        if ($stored !== []) {
-            $storedIds = \array_map(\strval(...), \array_keys($stored));
-            foreach ($dbForDatabases->find($collectionId, [...$filters, Query::equal('$id', $storedIds), Query::limit(\count($storedIds))]) as $row) {
+        foreach (\array_chunk(\array_map(\strval(...), \array_keys($stored)), $chunk) as $batch) {
+            foreach ($dbForDatabases->find($collectionId, [...$filters, Query::equal('$id', $batch), Query::limit(\count($batch))]) as $row) {
                 $storedMatches[$row->getId()] = true;
             }
         }

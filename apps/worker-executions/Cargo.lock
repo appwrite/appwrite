@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "foldhash",
  "getrandom 0.3.4",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake2",
  "blowfish",

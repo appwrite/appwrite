@@ -119,6 +119,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'יש להוסיף לפחות פרויקט אחד כדי להעניק גישה.',
   'Remove project': 'הסרת פרויקט',
   'Specific projects': 'פרויקטים מסוימים',
+  'All resources except team management.':
+    'כל המשאבים מלבד ניהול הצוות.',
+  'Full control over all aspects including team management.':
+    'שליטה מלאה בכל ההיבטים כולל ניהול הצוות.',
   'All resources except team management and billing writes.':
     'כל המשאבים מלבד ניהול הצוות ופעולות כתיבה בחיוב.',
   'Allow OAuth2 Device Authorization Grant (RFC 8628).':
@@ -763,6 +767,14 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Expires in {count} days': 'פג בעוד {count} ימים',
   'Expires tomorrow': 'פג מחר',
   'Nameservers not pointed to Appwrite': 'שרתי השמות לא מצביעים על Appwrite',
+  'Registrant verification pending': 'אימות בעל הדומיין ממתין',
+  'Registrant verification overdue': 'אימות בעל הדומיין באיחור',
+  "Verify the registrant's email address":
+    'אמתו את כתובת האימייל של בעל הדומיין',
+  'A verification link was sent to {email}. Open it by {date}, or the domain can be suspended.':
+    'קישור אימות נשלח אל {email}. פתחו אותו עד {date}, אחרת הדומיין עלול להיות מושעה.',
+  'A verification link was sent to {email} and was due by {date}. The domain can be suspended until the link is opened.':
+    'קישור אימות נשלח אל {email} והיה צריך להיפתח עד {date}. הדומיין עלול להיות מושעה עד לפתיחת הקישור.',
   'Appwrite nameservers': 'שרתי השמות של Appwrite',
   'External nameservers': 'שרתי שמות חיצוניים',
   'Nameservers updated. Please wait for DNS propagation.':

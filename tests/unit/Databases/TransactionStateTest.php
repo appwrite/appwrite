@@ -239,6 +239,20 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(['name' => 'Cy'], $staged[0]->getArrayCopy());
     }
 
+    public function testReadOverMoreStagedRowsThanAQueryTakesValues(): void
+    {
+        $transaction = $this->shop();
+        $staged = $this->store->getMaxQueryValues() + 1;
+        $orders = \array_map(static fn (int $i): array => ['$id' => 'staged' . $i, 'customerId' => 'cy', 'total' => $i], \range(1, $staged));
+        $this->stage($transaction, 'bulkCreate', null, $orders, self::ORDERS_INTERNAL_ID);
+        $distinct = [Query::distinct(), Query::select(['customerId'])];
+
+        $this->assertSame(3 + $staged, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId()));
+        $this->assertCount(25, $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId()));
+        $this->assertSame(3, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $distinct));
+        $this->assertSame($staged, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::distinct(), Query::select(['total'])]), 'the stored totals 10, 15 and 20 are among the staged ones');
+    }
+
     public function testDistinctReadWithoutIdsAppliesStagedWrites(): void
     {
         $transaction = $this->shop();
