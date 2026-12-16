@@ -1,0 +1,372 @@
+{
+  "lib": "mqtt",
+  "environment": {
+    "date": "2026-12-16T02:33:31Z",
+    "commit": "229c09cd84",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.13",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "in a container of the dev image (bin/compat-php)",
+      "image": "mqtt-compat-local:bench",
+      "os": "Alpine Linux v3.24",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "build3",
+      "description": "Encode a 3.1.1 QoS 1 publish",
+      "php": {
+        "ns": 141.59230495984622,
+        "min": 138.3785670007592,
+        "max": 147.02457983046952,
+        "samples": 15,
+        "calls": 143573,
+        "cpu": 141.47878315096386,
+        "peak": 3008.0,
+        "retained": 0.00017459178722090273,
+        "rss": 75833344.0
+      },
+      "rust": {
+        "ns": 34.95682489630494,
+        "min": 34.567343855211945,
+        "max": 37.96531758153726,
+        "samples": 15,
+        "calls": 548001,
+        "cpu": 35.3787096495566,
+        "rss": 13553664.0,
+        "allocations": 1.0000013381970714,
+        "bytes": 22.00034464657303,
+        "peak": 1658.0,
+        "retained": 0.00020218941206311667
+      },
+      "speedup": 4.050491009405521,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "build5",
+      "description": "Encode a 5.0 QoS 1 publish",
+      "php": {
+        "ns": 217.01224410678324,
+        "min": 215.48728745113664,
+        "max": 291.32196508760404,
+        "samples": 15,
+        "calls": 92861,
+        "cpu": 223.21677920045371,
+        "peak": 3008.0,
+        "retained": 0.0002699375051600421,
+        "rss": 75833344.0
+      },
+      "rust": {
+        "ns": 35.427142095540376,
+        "min": 35.033074801761956,
+        "max": 37.45698274350468,
+        "samples": 15,
+        "calls": 564599,
+        "cpu": 35.70968043986381,
+        "rss": 13553664.0,
+        "allocations": 1.0000012988569469,
+        "bytes": 22.000334514702764,
+        "peak": 1658.0,
+        "retained": 0.00019624547687827998
+      },
+      "speedup": 6.125592731176051,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "batch",
+      "description": "Encode 50 subscription filters",
+      "php": {
+        "ns": 3450.5546062407134,
+        "min": 3291.5124442793463,
+        "max": 3609.2442421991086,
+        "samples": 15,
+        "calls": 5384,
+        "cpu": 3431.9588905398714,
+        "peak": 3008.0,
+        "retained": 0.004655770183259039,
+        "rss": 75833344.0
+      },
+      "rust": {
+        "ns": 356.4212260915949,
+        "min": 346.95155452259394,
+        "max": 369.06669587746705,
+        "samples": 15,
+        "calls": 52492,
+        "cpu": 356.94302369884934,
+        "rss": 13553664.0,
+        "allocations": 6.000013970382788,
+        "bytes": 2164.0035980085854,
+        "peak": 1716.0,
+        "retained": 0.0021107978358607025
+      },
+      "speedup": 9.681114236877612,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "connect",
+      "description": "Decode CONNECT with binary and repeated properties",
+      "php": {
+        "ns": 1758.2699025717545,
+        "min": 1700.419731414026,
+        "max": 1836.072588431493,
+        "samples": 15,
+        "calls": 11393,
+        "cpu": 1769.2267181602738,
+        "peak": 123288.0,
+        "retained": 0.002200181397934404,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 80.17044071989811,
+        "min": 79.23225788075213,
+        "max": 91.57820123129758,
+        "samples": 15,
+        "calls": 245757,
+        "cpu": 82.54114674251394,
+        "rss": 13553664.0,
+        "allocations": 1.0000029839773976,
+        "bytes": 192.00076850981526,
+        "peak": 1658.0,
+        "retained": 0.00045085185772938307
+      },
+      "speedup": 21.931648208282287,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "publish",
+      "description": "Decode a binary QoS 1 publish",
+      "php": {
+        "ns": 493.9206250575348,
+        "min": 463.6430774187609,
+        "max": 610.5071112952223,
+        "samples": 15,
+        "calls": 43452,
+        "cpu": 502.7417226671576,
+        "peak": 115280.0,
+        "retained": 0.0005768817699223664,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 27.90603746453694,
+        "min": 27.387264944452774,
+        "max": 28.760809640400407,
+        "samples": 15,
+        "calls": 720468,
+        "cpu": 27.91189264015427,
+        "rss": 13553664.0,
+        "allocations": 1.0178569115260266e-6,
+        "bytes": 0.000262144420941203,
+        "peak": 1658.0,
+        "retained": 0.00015378892608693237
+      },
+      "speedup": 17.699418116427683,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "ack",
+      "description": "Decode a successful PUBACK",
+      "php": {
+        "ns": 227.8928960734745,
+        "min": 225.18413850685346,
+        "max": 239.46831876058167,
+        "samples": 15,
+        "calls": 86234,
+        "cpu": 229.35578387488306,
+        "peak": 3008.0,
+        "retained": 0.000290681942930476,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 13.261420595813332,
+        "min": 13.117611041678275,
+        "max": 13.611673870876153,
+        "samples": 15,
+        "calls": 1507452,
+        "cpu": 13.306954383953851,
+        "rss": 13553664.0,
+        "allocations": 4.864720955183537e-7,
+        "bytes": 0.0001252886769639542,
+        "peak": 1658.0,
+        "retained": 0.00007350151115922763
+      },
+      "speedup": 17.18465185739007,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "mixed",
+      "description": "Decode SUBACK with a grant and a refusal",
+      "php": {
+        "ns": 228.7034814805763,
+        "min": 223.96178803172313,
+        "max": 231.7021983796268,
+        "samples": 15,
+        "calls": 81833,
+        "cpu": 228.7202799196738,
+        "peak": 3008.0,
+        "retained": 0.00030631489333968773,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 22.463513045116958,
+        "min": 22.303805008059605,
+        "max": 23.61928606602706,
+        "samples": 15,
+        "calls": 891483,
+        "cpu": 22.552196284169188,
+        "rss": 13553664.0,
+        "allocations": 8.225993466317735e-7,
+        "bytes": 0.00021185672263707403,
+        "peak": 1658.0,
+        "retained": 0.0001242872831001825
+      },
+      "speedup": 10.181109295827222,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "refused",
+      "description": "Decode a refused PUBACK",
+      "php": {
+        "ns": 262.2586556205077,
+        "min": 257.00389712619204,
+        "max": 275.49965803362886,
+        "samples": 15,
+        "calls": 77493,
+        "cpu": 263.53950249269826,
+        "peak": 3008.0,
+        "retained": 0.0003234700768671579,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 14.134583150467881,
+        "min": 13.803845232870511,
+        "max": 14.541243164835102,
+        "samples": 15,
+        "calls": 1373961,
+        "cpu": 14.189079699739173,
+        "rss": 13553664.0,
+        "allocations": 5.337366441502585e-7,
+        "bytes": 0.00013746144662524386,
+        "peak": 1658.0,
+        "retained": 0.0000806427547797936
+      },
+      "speedup": 18.554396180535853,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "frames",
+      "description": "Split 50 complete frames and an incomplete tail",
+      "php": {
+        "ns": 1224.5008545965084,
+        "min": 1201.595653766329,
+        "max": 1245.5054327920889,
+        "samples": 15,
+        "calls": 16382,
+        "cpu": 1223.9124242054288,
+        "peak": 4368.0,
+        "retained": 0.0015301347006877468,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 179.96356378383786,
+        "min": 177.15739317832558,
+        "max": 189.320160403008,
+        "samples": 15,
+        "calls": 109973,
+        "cpu": 180.65085066334464,
+        "rss": 13553664.0,
+        "allocations": 5.000006668303432,
+        "bytes": 1984.0017173912383,
+        "peak": 1658.0,
+        "retained": 0.0010075200276431489
+      },
+      "speedup": 6.804159846863836,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "fanout",
+      "description": "Match overlapping filters for 50 subscribers",
+      "php": {
+        "ns": 1362.9481033764068,
+        "min": 1346.2528831457553,
+        "max": 1370.8188828678617,
+        "samples": 15,
+        "calls": 14394,
+        "cpu": 1360.395535176694,
+        "peak": 3200.0,
+        "retained": 0.0017414663517206243,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 674.3242089236065,
+        "min": 651.6639083807759,
+        "max": 753.798755461406,
+        "samples": 15,
+        "calls": 30212,
+        "cpu": 678.2859106756697,
+        "rss": 13553664.0,
+        "allocations": 2.000024272915839,
+        "bytes": 1128.006251379143,
+        "peak": 1658.0,
+        "retained": 0.0036674169204289685
+      },
+      "speedup": 2.0212059501052466,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "loopback",
+      "description": "Publish and read PUBACK over a reused local TCP connection",
+      "php": {
+        "ns": 24882.9708994709,
+        "min": 10474.84126984127,
+        "max": 32715.335978835978,
+        "samples": 15,
+        "calls": 756,
+        "cpu": 11725.308641975309,
+        "peak": 3008.0,
+        "retained": 0.033156966490299825,
+        "rss": 75964416.0
+      },
+      "rust": {
+        "ns": 26091.188372093024,
+        "min": 8748.154651162791,
+        "max": 32993.536046511625,
+        "samples": 15,
+        "calls": 860,
+        "cpu": 10391.965658914729,
+        "rss": 13553664.0,
+        "allocations": 1.0008527131782945,
+        "bytes": 22.219612403100776,
+        "peak": 1658.0,
+        "retained": 0.1288372093023256
+      },
+      "speedup": 0.9536925089270972,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}

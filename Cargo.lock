@@ -1147,6 +1147,7 @@ dependencies = [
  "utopia-database",
  "utopia-domains",
  "utopia-mongo",
+ "utopia-mqtt",
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
@@ -5850,6 +5851,13 @@ dependencies = [
  "thiserror 2.0.21",
  "utopia-async",
  "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-mqtt"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
