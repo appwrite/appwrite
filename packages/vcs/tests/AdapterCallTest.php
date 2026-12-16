@@ -168,6 +168,7 @@ final class AdapterCallTest extends TestCase
             'gitea' => new Gitea($cache),
             'gogs' => new Gogs($cache),
             'bitbucket' => new Bitbucket($cache),
+            default => throw new \InvalidArgumentException('Unknown provider: ' . $provider),
         };
         $adapter->setEndpoint($this->endpoint);
 
