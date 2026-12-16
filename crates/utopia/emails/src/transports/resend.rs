@@ -345,3 +345,6 @@ mod tests {
         assert!(matches!(err, TransportError::Rejected(msg) if msg.contains("Invalid `to` field.")));
     }
 }
+
+#[cfg(test)]
+mod tls;

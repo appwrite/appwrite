@@ -52,6 +52,7 @@ utopia-client = { workspace = true, optional = true }
 utopia-smtp = { workspace = true, optional = true }
 
 [dev-dependencies]
+tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [package.metadata.utopia]
