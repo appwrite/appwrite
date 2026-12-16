@@ -75,7 +75,7 @@ final class ReadsRustCustomServerTest extends Scope
                     continue;
                 }
 
-                $this->assertSame($reference['body'], $actual['body']);
+                $this->assertSame(0, \strcmp($reference['body'], $actual['body']), "Response bytes differ for $path");
                 $list = \json_decode($actual['body'], true, flags: JSON_THROW_ON_ERROR);
                 $this->assertSame($total, $list['total']);
                 $this->assertSame($ids, \array_column($list['transactions'], '$id'));
