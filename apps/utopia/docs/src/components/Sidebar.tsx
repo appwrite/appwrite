@@ -2,6 +2,7 @@ import { Link, getRouteApi } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { crates, isTopLevel, moduleSplat, type Index, type Navigation } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
 import { VersionBadge } from './Page'
 
 const root = getRouteApi('__root__')
@@ -115,9 +116,9 @@ export function LibraryMenu({ nav, onNavigate }: { nav: Navigation; onNavigate?:
   )
 }
 
-/** The categories the menus list: those with a crate, each with how many it has. */
-export function menuCategories(index: Index) {
-  const slugs = new Set(crates(index.libraries).map((l) => l.slug))
+/** The categories the menus list: those with a crate, each with how many it has (the debug-only ones while `debug`). */
+export function menuCategories(index: Index, debug: boolean) {
+  const slugs = new Set(crates(index.libraries, debug).map((l) => l.slug))
   return index.categories.flatMap((category) => {
     const count = category.libraries.filter((s) => slugs.has(s)).length
     return count ? [{ category, count }] : []
@@ -127,6 +128,7 @@ export function menuCategories(index: Index) {
 /** The site's pages and categories as a column: the header's menu, in the drawer on small screens. */
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const index = root.useLoaderData()
+  const debug = useDebug()
   return (
     <nav className="grid content-start gap-3 p-3" onClick={(e) => (e.target as HTMLElement).closest('a') && onNavigate?.()}>
       <div className="grid gap-px">
@@ -151,7 +153,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       {index ? (
         <Section title="Categories">
-          {menuCategories(index).map(({ category: c, count }) => (
+          {menuCategories(index, debug).map(({ category: c, count }) => (
             <Link key={c.id} to="/categories/$category" params={{ category: c.id }} className={row}>
               <span className="truncate">{c.title}</span>
               <span className="ml-auto font-mono text-[10px] text-muted-foreground tabular-nums">{count}</span>

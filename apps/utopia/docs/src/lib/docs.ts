@@ -26,6 +26,8 @@ export interface Size {
 export interface LibrarySummary {
   slug: string
   title: string
+  /** Listed only while the debug menu is open (`debug` in content/categories.json); never in the site-wide figures. */
+  debug?: boolean
   category: string
   description: string
   status: Status
@@ -217,6 +219,8 @@ export interface GraphNode {
   id: string
   kind: 'library' | 'app'
   title: string
+  /** Drawn only while the debug menu is open. */
+  debug?: boolean
   category: string | null
   status: Status | null
   description: string
@@ -299,9 +303,17 @@ export const STATUS: Record<Status, { label: string; note: string }> = {
 /** Furthest along first. */
 export const STATUSES: Status[] = ['rust', 'partial', 'switchable', 'planned']
 
-/** The libraries with a Rust crate, which the site is about; the ones still only in PHP show on the vs PHP page alone. */
-export function crates<T extends { rust: unknown }>(libraries: T[]): T[] {
-  return libraries.filter((l) => l.rust)
+/** Whether a library is listed: always, or only while the debug menu is open (`debug`). */
+export function listed(library: { debug?: boolean }, debug: boolean) {
+  return debug || !library.debug
+}
+
+/**
+ * The libraries with a Rust crate, which the site is about; the ones still only in PHP show on the vs PHP page alone.
+ * `debug`: whether the debug menu is open, which lists the debug-only crates too.
+ */
+export function crates<T extends { rust: unknown; debug?: boolean }>(libraries: T[], debug: boolean): T[] {
+  return libraries.filter((l) => l.rust && listed(l, debug))
 }
 
 /**

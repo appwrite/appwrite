@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Search, X } from 'lucide-react'
 import { LayoutToggle, LibraryList, Section } from './Page'
 import { crates, type Index, type LibrarySummary } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
 import { epoch } from '@/lib/time'
 
 /**
@@ -58,7 +59,7 @@ function sorted(libs: LibrarySummary[], sort: Sort): LibrarySummary[] {
 }
 
 export function Catalog({ index, filters, set }: { index: Index; filters: Filters; set: (patch: Filters) => void }) {
-  const all = crates(index.libraries)
+  const all = crates(index.libraries, useDebug())
   const bySlug = new Map(all.map((l) => [l.slug, l]))
   const term = (filters.q ?? '').trim().toLowerCase()
   const categoryTitle = new Map(index.categories.map((c) => [c.id, c.title]))

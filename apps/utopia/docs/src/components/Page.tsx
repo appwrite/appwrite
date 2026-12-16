@@ -68,7 +68,7 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
     <LibraryLink lib={lib} className="group grid content-start gap-3 border-r border-b border-border bg-card p-5">
       <div className="flex items-start justify-between gap-2">
         <div className="grid gap-1.5">
-          <span className="flex items-center gap-1.5 font-display text-[16px] font-semibold tracking-tight">
+          <span className={`flex items-center gap-1.5 font-display text-[16px] font-semibold tracking-tight ${lib.debug ? 'text-debug' : ''}`}>
             {lib.title}
             <ArrowUpRight className="size-3.5 text-muted-foreground/0 transition-colors group-hover:text-highlight" />
           </span>
@@ -106,7 +106,7 @@ export function LibraryRow({ lib }: { lib: LibrarySummary }) {
   return (
     <LibraryLink lib={lib} className="group grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(150px,220px)_minmax(0,1fr)_auto]">
       <span className="grid min-w-0 gap-0.5">
-        <span className="truncate font-display text-[14.5px] font-semibold tracking-tight">{lib.title}</span>
+        <span className={`truncate font-display text-[14.5px] font-semibold tracking-tight ${lib.debug ? 'text-debug' : ''}`}>{lib.title}</span>
         <span className="truncate font-mono text-[11px] text-muted-foreground">{lib.rust?.crate ?? lib.slug}</span>
       </span>
       <span className="min-w-0 truncate text-[13px] text-muted-foreground">{lib.description}</span>

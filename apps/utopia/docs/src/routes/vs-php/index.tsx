@@ -5,7 +5,8 @@ import { ExampleView } from '@/components/Code'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader, Section } from '@/components/Page'
 import { StatusBadge, StatusDot } from '@/components/Status'
-import { STATUS, STATUSES, formatCount, loadLibrary, progressLine, times, type Index, type LibrarySummary, type Status } from '@/lib/docs'
+import { STATUS, STATUSES, formatCount, listed, loadLibrary, progressLine, times, type Index, type LibrarySummary, type Status } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
 import { share } from '@/lib/share'
 import { day } from '@/lib/time'
 import moving from '../../../content/vs-php.md?raw'
@@ -32,13 +33,15 @@ const BAR: Record<Status, string> = { rust: 'bg-ok', partial: 'bg-progress', swi
 
 /** The move in one box: libraries on Rust of all the PHP ones, as a bar by status, and the classes and lines on each side. */
 function Progress({ index }: { index: Index }) {
-  const php = index.libraries.filter((l) => l.php)
+  const debug = useDebug()
+  const shown = index.libraries.filter((l) => listed(l, debug))
+  const php = shown.filter((l) => l.php)
   const count = (s: Status) => php.filter((l) => l.status === s).length
   return (
     <div className="grid min-w-0 gap-3 border border-border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-[13px] font-medium">From PHP to Rust</span>
-        <span className="text-[13px] text-muted-foreground tabular-nums">{progressLine(index.libraries)}</span>
+        <span className="text-[13px] text-muted-foreground tabular-nums">{progressLine(shown)}</span>
       </div>
       <div className="flex h-2 overflow-hidden rounded-full bg-muted">
         {STATUSES.map((s) => (
@@ -68,7 +71,7 @@ function MigrationRow({ lib }: { lib: LibrarySummary }) {
   const body = (
     <>
       <span className="grid min-w-0 gap-0.5">
-        <span className="flex items-center gap-1.5 font-display text-[14.5px] font-semibold tracking-tight">
+        <span className={`flex items-center gap-1.5 font-display text-[14.5px] font-semibold tracking-tight ${lib.debug ? 'text-debug' : ''}`}>
           {lib.title}
           {lib.rust ? <ArrowUpRight className="size-3.5 text-transparent transition-colors group-hover:text-highlight" /> : null}
         </span>
@@ -95,7 +98,8 @@ function MigrationRow({ lib }: { lib: LibrarySummary }) {
 
 /** Every PHP library, a group per status, furthest along first. */
 function Migration({ index }: { index: Index }) {
-  const php = index.libraries.filter((l) => l.php).sort((a, b) => a.title.localeCompare(b.title))
+  const debug = useDebug()
+  const php = index.libraries.filter((l) => l.php && listed(l, debug)).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <div className="grid gap-8">
       <Progress index={index} />
@@ -126,7 +130,8 @@ function Migration({ index }: { index: Index }) {
 /** Every library's recorded run against PHP, fastest first, on one log scale. */
 function Performance({ index }: { index: Index }) {
   const all = index.bench
-  const libs = index.libraries.filter((l): l is LibrarySummary & { bench: NonNullable<LibrarySummary['bench']> } => !!l.bench).sort((a, b) => b.bench.speedup - a.bench.speedup)
+  const debug = useDebug()
+  const libs = index.libraries.filter((l): l is LibrarySummary & { bench: NonNullable<LibrarySummary['bench']> } => !!l.bench && listed(l, debug)).sort((a, b) => b.bench.speedup - a.bench.speedup)
   // Past 100×, a range runs off the scale: one outlier would otherwise squeeze every other library to the left.
   const CAP = 100
   const { at, ticks } = rangeScale(libs.flatMap((l) => l.bench.range), CAP)
@@ -184,7 +189,7 @@ function Performance({ index }: { index: Index }) {
               title={`${l.title}: ${advantage(l.bench.speedup)} than PHP; benchmarks from ${times(l.bench.range[0])} to ${times(l.bench.range[1])}`}
             >
               <span className="grid min-w-0 gap-0.5">
-                <span className="flex items-center gap-1.5 font-display text-[14.5px] font-semibold tracking-tight">
+                <span className={`flex items-center gap-1.5 font-display text-[14.5px] font-semibold tracking-tight ${l.debug ? 'text-debug' : ''}`}>
                   {l.title}
                   <ArrowUpRight className="size-3.5 text-transparent transition-colors group-hover:text-highlight" />
                 </span>

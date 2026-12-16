@@ -8,7 +8,7 @@
     {
       "id": "data",
       "title": "Data",
-      "description": "Storing and querying data: databases and their queries, MongoDB and ClickHouse, caches, connection strings, files on disk and in S3, image previews and compression."
+      "description": "Storing and querying data: databases and their queries, caches, connection strings, files on disk and in S3, image previews and compression."
     },
     {
       "id": "messaging",
@@ -55,5 +55,9 @@
   "unlisted": [
     "php-std",
     "psr7"
+  ],
+  "debug": [
+    "clickhouse",
+    "mongo"
   ]
 }

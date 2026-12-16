@@ -2,6 +2,7 @@ import { HeadContent, Outlet, Scripts, createRootRoute, useMatch, useRouterState
 import { useEffect, useState, type ReactNode } from 'react'
 import appCss from '../styles.css?url'
 import { Analytics } from '@/components/Analytics'
+import { DebugMenu } from '@/components/Debug'
 import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { LibraryMenu, Sidebar } from '@/components/Sidebar'
@@ -64,6 +65,7 @@ function Layout() {
   return (
     <div className="min-h-screen">
       <Analytics />
+      <DebugMenu />
       <Header onMenu={() => setMenu(true)} />
       {/* The site's pages are in the header; a library's pages add its own menu on the left. */}
       <div className={nav ? 'lg:grid lg:grid-cols-[300px_minmax(0,1fr)]' : ''}>

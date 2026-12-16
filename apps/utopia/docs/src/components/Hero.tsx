@@ -7,6 +7,7 @@ import { Factory, type Plan } from './Factory'
 import { shortLines } from './Size'
 import { Time } from './Time'
 import { crates, formatCount, type Index } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
 import { epoch } from '@/lib/time'
 
 // The user-agent guide's first example, compiled and run in CI.
@@ -77,7 +78,7 @@ function Ends({ left, right }: { left: ReactNode; right: ReactNode }) {
  * (the share documented), their examples (one bar per crate) and their source (code against comments).
  */
 function Metrics({ index }: { index: Index }) {
-  const published = crates(index.libraries)
+  const published = crates(index.libraries, useDebug())
   const categories = new Set(published.map((l) => l.category)).size
   const items = published.reduce((n, l) => n + l.counts.items, 0) || 1
   const documented = published.reduce((n, l) => n + l.counts.documented, 0)
@@ -86,7 +87,11 @@ function Metrics({ index }: { index: Index }) {
   const perCrate = published.map((l) => ({ slug: l.slug, title: l.title, examples: l.counts.examples })).sort((a, b) => b.examples - a.examples)
   const most = perCrate[0]?.examples || 1
   const guides = published.filter((l) => l.counts.guide).length
-  const lines = index.size.rust
+  // The shown crates' lines, so the figure counts what the squares do (the debug-only crates too while debug is open).
+  const lines = published.reduce(
+    (t, l) => (l.size.rust ? { total: t.total + l.size.rust.total, code: t.code + l.size.rust.code, comments: t.comments + l.size.rust.comments, blank: t.blank + l.size.rust.blank } : t),
+    { total: 0, code: 0, comments: 0, blank: 0 },
+  )
   return (
     <div className="relative mx-auto grid w-full max-w-[1100px] border-y border-foreground bg-background sm:grid-cols-2 lg:grid-cols-4 [&>*]:border-border max-sm:[&>*+*]:border-t sm:max-lg:[&>*:nth-child(n+3)]:border-t sm:[&>*:nth-child(even)]:border-l lg:[&>*+*]:border-l">
       <Metric
@@ -103,7 +108,7 @@ function Metrics({ index }: { index: Index }) {
         drawing={
           <span className="grid max-w-[260px] grid-cols-[repeat(18,minmax(0,1fr))] gap-[3px]" role="img" aria-label={`${published.length} crates`}>
             {published.map((l) => (
-              <span key={l.slug} className="aspect-square bg-rust" title={l.rust?.name ?? l.title} />
+              <span key={l.slug} className={`aspect-square ${l.debug ? 'bg-debug' : 'bg-rust'}`} title={l.rust?.name ?? l.title} />
             ))}
           </span>
         }
@@ -187,7 +192,7 @@ function Metrics({ index }: { index: Index }) {
 export function Hero({ index, factory }: { index: Index; factory: Plan | null }) {
   const start = index.libraries.find((l) => l.slug === 'user-agent' && l.rust)
   const install = `cargo add ${start?.rust?.name ?? 'utopia-user-agent'}`
-  const latest = crates(index.libraries).sort((a, b) => epoch(b.released) - epoch(a.released))[0]
+  const latest = crates(index.libraries, useDebug()).sort((a, b) => epoch(b.released) - epoch(a.released))[0]
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-20 pt-10 pb-4 sm:pt-16">
       {/* The opening: one centred column (news, claim, pitch, actions, install), the figures, and the board on the same axis below. */}

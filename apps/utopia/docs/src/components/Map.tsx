@@ -5,6 +5,7 @@ import { chord, ribbon, type Chord, type ChordSubgroup } from 'd3-chord'
 import { arc } from 'd3-shape'
 import { APPWRITE, type Graph, type GraphNode, type Index } from '@/lib/docs'
 import { links as linksOf, neighbours, weight, type Link as Edge } from '@/lib/graph'
+import { useDebug } from '@/lib/prefs'
 
 const SIZE = 840
 
@@ -715,12 +716,13 @@ function Board({
  */
 export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
   // The crates and Appwrite: the crates' Cargo dependencies, and the crates Appwrite is built from. Libraries
-  // still only in PHP, and the Composer ties between packages, are left off.
+  // still only in PHP, and the Composer ties between packages, are left off; debug-only crates show while debug is.
+  const debug = useDebug()
   const graph = useMemo(() => {
-    const nodes = all.nodes.filter((n) => n.kind === 'app' || n.rust)
+    const nodes = all.nodes.filter((n) => n.kind === 'app' || (n.rust && (debug || !n.debug)))
     const ids = new Set(nodes.map((n) => n.id))
     return { nodes, edges: all.edges.filter((e) => ids.has(e.source) && ids.has(e.target) && (e.runtime === 'rust' || e.source === APPWRITE)) }
-  }, [all])
+  }, [all, debug])
   const [dev, setDev] = useState(false)
   const [showApp, setShowApp] = useState(true)
   const [mode, setMode] = useState<Mode>('libraries')
@@ -820,7 +822,8 @@ export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
     })
     const chordNodes: ChordNode[] = ordered.map((n) => {
       const group = groupOf(n)
-      return { key: n.id, group, label: n.title, color: colors.get(group) ?? 'var(--muted-foreground)' }
+      // A debug-only crate in purple, like everything only the debug menu shows.
+      return { key: n.id, group, label: n.title, color: n.debug ? 'var(--debug)' : (colors.get(group) ?? 'var(--muted-foreground)') }
     })
     const ties: ChordTie[] = shown.filter((l) => l.source !== l.target).map((l) => ({ a: l.source, b: l.target, weight: weight(l) }))
     return { nodes: chordNodes, ties, grouped: true }
