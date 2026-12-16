@@ -1,0 +1,95 @@
+{
+  "namecom_one": {
+    "count": 1,
+    "status": 200,
+    "reply": "{\"results\":[{\"domainName\":\"d1.example.org\",\"purchasable\":true,\"purchasePrice\":12.99}]}",
+    "expected": {
+      "d1.example.org": true
+    },
+    "hash": "19f6779ee9f5b5622e0b6762b965fe09127b8c12de656e55ee93e713ea7db8fb"
+  },
+  "namecom_full": {
+    "count": 50,
+    "status": 200,
+    "reply": "{\"results\":[{\"domainName\":\"d1.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d2.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d3.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d4.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d5.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d6.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d7.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d8.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d9.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d10.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d11.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d12.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d13.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d14.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d15.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d16.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d17.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d18.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d19.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d20.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d21.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d22.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d23.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d24.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d25.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d26.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d27.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d28.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d29.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d30.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d31.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d32.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d33.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d34.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d35.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d36.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d37.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d38.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d39.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d40.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d41.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d42.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d43.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d44.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d45.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d46.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d47.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d48.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d49.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d50.example.org\",\"purchasable\":true,\"purchasePrice\":12.99}]}",
+    "expected": {
+      "d1.example.org": true,
+      "d2.example.org": true,
+      "d3.example.org": true,
+      "d4.example.org": true,
+      "d5.example.org": true,
+      "d6.example.org": true,
+      "d7.example.org": true,
+      "d8.example.org": true,
+      "d9.example.org": true,
+      "d10.example.org": true,
+      "d11.example.org": true,
+      "d12.example.org": true,
+      "d13.example.org": true,
+      "d14.example.org": true,
+      "d15.example.org": true,
+      "d16.example.org": true,
+      "d17.example.org": true,
+      "d18.example.org": true,
+      "d19.example.org": true,
+      "d20.example.org": true,
+      "d21.example.org": true,
+      "d22.example.org": true,
+      "d23.example.org": true,
+      "d24.example.org": true,
+      "d25.example.org": true,
+      "d26.example.org": true,
+      "d27.example.org": true,
+      "d28.example.org": true,
+      "d29.example.org": true,
+      "d30.example.org": true,
+      "d31.example.org": true,
+      "d32.example.org": true,
+      "d33.example.org": true,
+      "d34.example.org": true,
+      "d35.example.org": true,
+      "d36.example.org": true,
+      "d37.example.org": true,
+      "d38.example.org": true,
+      "d39.example.org": true,
+      "d40.example.org": true,
+      "d41.example.org": true,
+      "d42.example.org": true,
+      "d43.example.org": true,
+      "d44.example.org": true,
+      "d45.example.org": true,
+      "d46.example.org": true,
+      "d47.example.org": true,
+      "d48.example.org": true,
+      "d49.example.org": true,
+      "d50.example.org": true
+    },
+    "hash": "9d35a6c8265f56662780ea16ca0e7b3066692e53c09333e6537b8d89b38030eb"
+  },
+  "namecom_mixed": {
+    "count": 2,
+    "status": 200,
+    "reply": "{\"results\":[{\"domainName\":\"d1.example.org\",\"purchasable\":true,\"purchasePrice\":12.99},{\"domainName\":\"d2.example.org\",\"purchasable\":false,\"purchasePrice\":12.99}]}",
+    "expected": {
+      "d1.example.org": true,
+      "d2.example.org": false
+    },
+    "hash": "e6f5bc4bd8998030d6df2bf698e1a73e9bab7d4b2befe47ddc1dd9def5c7ad6c"
+  },
+  "namecom_error": {
+    "count": 1,
+    "status": 429,
+    "reply": "{\"message\":\"Rate Limit Exceeded\"}",
+    "expected": 429,
+    "hash": "19f6779ee9f5b5622e0b6762b965fe09127b8c12de656e55ee93e713ea7db8fb"
+  },
+  "namecom_loopback": {
+    "count": 1,
+    "status": 200,
+    "reply": "{\"results\":[{\"domainName\":\"d1.example.org\",\"purchasable\":true,\"purchasePrice\":12.99}]}",
+    "expected": {
+      "d1.example.org": true
+    },
+    "hash": "19f6779ee9f5b5622e0b6762b965fe09127b8c12de656e55ee93e713ea7db8fb"
+  }
+}

@@ -289,13 +289,14 @@ pub struct Verification {
 #[derive(Default)]
 pub struct Cache(Option<Arc<dyn utopia_cache::DynAdapter>>);
 impl Cache {
-    /// Use a dedicated namespace for this provider.
+    /// Use a separate namespace for each provider. Native entries use
+    /// `rust:domain:` so PHP can keep its incompatible values under `domain:`.
     pub fn new(adapter: impl utopia_cache::DynAdapter + 'static) -> Self {
         Self(Some(Arc::new(adapter)))
     }
     // Allocate the prefixed key once and preserve Utopia Cache's ASCII case folding.
     fn key(key: &str) -> String {
-        let mut key = ["domain:", key].concat();
+        let mut key = ["rust:domain:", key].concat();
         key.make_ascii_lowercase();
         key
     }
@@ -366,4 +367,91 @@ pub trait Registrar: Send + Sync {
     async fn check_transfer_status(&self, domain: &str) -> Result<TransferStatus>;
     /// Cancel pending orders where supported.
     async fn cancel_purchase(&self) -> Result<bool>;
+}
+
+mod namecom;
+pub use namecom::NameCom;
+
+use std::time::Duration;
+use utopia_client::{Adapter, Bytes, HyperAdapter, Request, Response};
+
+struct Http {
+    endpoint: String,
+    client: Arc<dyn Adapter>,
+    timeout: Duration,
+}
+impl Http {
+    fn new(endpoint: &str) -> Self {
+        Self { endpoint: endpoint.into(), client: Arc::new(HyperAdapter::new()), timeout: Duration::from_secs(10) }
+    }
+    fn endpoint(&mut self, endpoint: &str) {
+        let host = endpoint.strip_prefix("http://").or_else(|| endpoint.strip_prefix("https://")).unwrap_or(endpoint);
+        self.endpoint = format!("https://{host}");
+    }
+    async fn send(&self, op: Operation, request: Request<Bytes>) -> Result<Response<Bytes>> {
+        self.client.send(request, Some(self.timeout)).await.map_err(|error| {
+            let reason = match error {
+                utopia_client::Error::Timeout(_) => "Request timed out",
+                _ => "Failed to send request",
+            };
+            op.unclear(0, reason)
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Operation {
+    Read,
+    Purchase,
+    Transfer,
+    Renew,
+    Update,
+    Nameservers,
+    Resend,
+}
+impl Operation {
+    fn unclear(self, code: u16, message: &str) -> Error {
+        let operation = match self {
+            Self::Read => return Kind::Domain.error(code, message),
+            Self::Purchase => "purchase",
+            Self::Transfer => "transfer",
+            Self::Renew => "renew",
+            Self::Update => "updateDomain",
+            Self::Nameservers => "updateNameservers",
+            Self::Resend => "resendVerification",
+        };
+        Error::Unconfirmed { operation, code, message: message.into(), order_id: None }
+    }
+    fn missing_order(self) -> Error {
+        let mut error = self.unclear(0, "Missing order ID");
+        if let Error::Unconfirmed { order_id, .. } = &mut error {
+            *order_id = Some(String::new());
+        }
+        error
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn native_prices_leave_php_entries_untouched() {
+        let cache = Cache::new(utopia_cache::Memory::new());
+        let backend = cache.0.as_ref().unwrap();
+        let php_key = "domain:example.net_1";
+        let php = br#"{"price":9.99,"premium":false}"#;
+        assert!(backend.dyn_save_bytes(php_key, php, "", 0).await.unwrap());
+
+        let key = "Example.NET_1";
+        assert_eq!(Cache::key(key), "rust:domain:example.net_1");
+        assert_eq!(cache.load::<Price>(key, 60).await.unwrap(), None);
+        let price = Price { price: 12.99, premium: true };
+        cache.save(key, &price).await.unwrap();
+        assert_eq!(cache.load::<Price>(key, 60).await.unwrap(), Some(price));
+        assert_eq!(backend.dyn_load_bytes(php_key, "").await.unwrap().as_deref(), Some(php.as_slice()));
+
+        assert!(cache.purge(key).await.unwrap());
+        assert_eq!(backend.dyn_load_bytes(php_key, "").await.unwrap().as_deref(), Some(php.as_slice()));
+    }
 }
