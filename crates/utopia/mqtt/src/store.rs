@@ -70,9 +70,16 @@ impl Store {
         if !client.filters.remove(filter) {
             return;
         }
+        let prefix = client.prefix.clone();
+        if client.filters.is_empty() {
+            self.clients.remove(&fd);
+        }
+        self.remove(&prefix, filter, fd);
+    }
+    fn remove(&mut self, prefix: &str, filter: &str, fd: u64) {
         let mut path = Vec::new();
         let mut node = 0;
-        for level in std::iter::once(client.prefix.as_str()).chain(filter.split('/')) {
+        for level in std::iter::once(prefix).chain(filter.split('/')) {
             path.push((node, level));
             node = self.nodes[node].children[level];
         }
@@ -85,14 +92,13 @@ impl Store {
             self.free.push(node);
             node = parent;
         }
-        if client.filters.is_empty() {
-            self.clients.remove(&fd);
-        }
     }
+
     pub fn close(&mut self, fd: u64) {
-        while let Some(c) = self.clients.get(&fd) {
-            let topic = c.filters.iter().next().unwrap().clone();
-            self.unsubscribe(&topic, fd);
+        if let Some(client) = self.clients.remove(&fd) {
+            for filter in client.filters {
+                self.remove(&client.prefix, &filter, fd);
+            }
         }
     }
 
@@ -101,7 +107,13 @@ impl Store {
         let mut out = Subscribers::new();
         let Some(&root) = self.nodes[0].children.get(prefix) else { return out };
         let mut collect = |node: usize| {
-            for (&fd, &qos) in &self.nodes[node].grants {
+            let grants = &self.nodes[node].grants;
+            // Keep the first matching map's buckets. Only overlaps need a QoS comparison.
+            if out.is_empty() {
+                out.clone_from(grants);
+                return;
+            }
+            for (&fd, &qos) in grants {
                 out.entry(fd).and_modify(|q| *q = (*q).max(qos)).or_insert(qos);
             }
         };

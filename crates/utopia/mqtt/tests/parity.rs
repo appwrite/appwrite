@@ -218,3 +218,14 @@ fn refusal_and_server_disconnect() {
     assert_eq!(out.response.unwrap(), [224, 7, 135, 5, 31, 0, 2, 110, 111]);
     assert!(s.connection(1).is_none());
 }
+
+#[test]
+fn fanout_merges_disjoint_and_shared_subscribers() {
+    let mut store = Store::default();
+    for (fd, filter, qos) in [(1, "a/#", 1), (1, "a/+", 2), (2, "a/+", 0), (3, "a/b", 1)] {
+        store.subscribe("p", "u", filter, fd, qos).unwrap();
+    }
+    assert_eq!(store.subscribers("p", "a/b"), Subscribers::from([(1, 2), (2, 0), (3, 1)]));
+    store.close(1);
+    assert_eq!(store.subscribers("p", "a/b"), Subscribers::from([(2, 0), (3, 1)]));
+}
