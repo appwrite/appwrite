@@ -54,6 +54,10 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
+    /// Confirmed Cloud creates eligible for verification, before sampling.
+    pub eligible_creates: Counter,
+    /// Temporary Cloud create readbacks by operation, verdict and skip reason.
+    pub create_readbacks: Counter,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
     pub dry_run_results: Counter,
     /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
@@ -184,6 +188,8 @@ impl State {
             self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
         }
         self.dry_runs = dry_runs(&*telemetry);
+        self.eligible_creates = eligible_creates(&*telemetry);
+        self.create_readbacks = create_readbacks(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
@@ -297,6 +303,8 @@ impl State {
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
+            eligible_creates: eligible_creates(&NoTelemetry),
+            create_readbacks: create_readbacks(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
@@ -348,6 +356,14 @@ impl State {
             None => false,
         }
     }
+}
+
+fn eligible_creates(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("databases.creates.eligible", Some("{write}"), None)
+}
+
+fn create_readbacks(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("databases.creates.readback", Some("{write}"), None)
 }
 
 fn dry_runs(telemetry: &dyn Telemetry) -> Counter {

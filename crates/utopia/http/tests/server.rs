@@ -491,3 +491,51 @@ fn request_size_matches_php() {
         assert_eq!(request.size(), php, "{name}");
     }
 }
+
+#[utopia_async::test(threads = 2)]
+async fn after_send_waits_for_a_backpressured_socket() {
+    #[derive(Clone)]
+    struct Large(Arc<std::sync::atomic::AtomicBool>);
+    use std::sync::atomic::Ordering;
+    impl Service<Request> for Large {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = std::future::Ready<Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _: Request) -> Self::Future {
+            let sent = self.0.clone();
+            let mut response = Response::text_bytes(StatusCode::OK, "x".repeat(16 * 1024 * 1024));
+            response.after_send(async move { sent.store(true, Ordering::Release) });
+            std::future::ready(Ok(response))
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let sent = Arc::default();
+    let server =
+        utopia_async::spawn(serve_listener(listener, Large(Arc::clone(&sent)), ServerOptions::default(), async {
+            let _ = stopped.await;
+        }));
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
+    stream.read_exact(&mut [0u8; 128]).await.unwrap();
+    utopia_async::sleep(Duration::from_millis(50)).await;
+    assert!(!sent.load(Ordering::Acquire));
+    let mut buffer = [0u8; 8192];
+    while stream.read(&mut buffer).await.unwrap() != 0 {}
+    utopia_async::timeout(Duration::from_secs(2), async {
+        while !sent.load(Ordering::Acquire) {
+            utopia_async::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+}
