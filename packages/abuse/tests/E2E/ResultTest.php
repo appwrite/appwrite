@@ -25,7 +25,7 @@ final class ResultTest extends TestCase
     {
         self::$original = getenv('_APP_EXTENSION_LIBRARIES');
         $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'abuse-result']);
-        if (!(new ReflectionClass(Result::class))->isInternal()) {
+        if (!new ReflectionClass(Result::class)->isInternal()) {
             $libraries[] = 'abuse-result';
         }
         self::assertTrue(putenv('_APP_EXTENSION_LIBRARIES=' . implode(',', $libraries)));
@@ -41,14 +41,14 @@ final class ResultTest extends TestCase
     #[PreserveGlobalState(false)]
     public function testIsolatedResults(): array
     {
-        return [(new ReflectionClass(Result::class))->isInternal(), self::results()];
+        return [new ReflectionClass(Result::class)->isInternal(), self::results()];
     }
 
     /** @param array{bool, list<string>} $other */
     #[Depends('testIsolatedResults')]
     public function testPhpAndExtensionAgree(array $other): void
     {
-        self::assertNotSame($other[0], (new ReflectionClass(Result::class))->isInternal());
+        self::assertNotSame($other[0], new ReflectionClass(Result::class)->isInternal());
         self::assertSame($other[1], self::results());
     }
 

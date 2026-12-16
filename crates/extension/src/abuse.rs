@@ -138,8 +138,18 @@ fn result(ret: &mut Zval, verdict: utopia_abuse::Result<Verdict>) {
 }
 
 fn window(ex: &mut ExecuteData, ret: &mut Zval) {
-    let Some(args) = arguments::<4>(ex, &METHODS[1]) else { return };
-    let [limit, used, start, seconds] = args.map(|v| v.long().expect("int"));
+    let count = engine::args_count(ex);
+    if count < 4 {
+        engine::too_few(ex, &format!("{NAME}::window"), count, 4, 4);
+        return;
+    }
+    let mut values = [0; 4];
+    for (i, value) in values.iter_mut().enumerate() {
+        let Some(arg) = engine::arg(ex, i) else { return };
+        let Some(n) = engine::long_arg(ex, u32::try_from(i + 1).expect("four arguments"), arg) else { return };
+        *value = n;
+    }
+    let [limit, used, start, seconds] = values;
     result(ret, Verdict::window(limit, used, start, seconds));
 }
 
