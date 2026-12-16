@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Origin\Callback;
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
@@ -68,7 +68,7 @@ class Get extends Action
         if (empty($installationReceipt)) {
             // A cancelled or denied install comes back with only the state it
             // was given; when it is ours, send the user back to the Console
-            $cancelled = State::verify($state, ...EncryptionKey::accepted());
+            $cancelled = State::verify($state, ...SigningKey::accepted());
             if ($cancelled !== null) {
                 $settings = ($platform['consoleUrl'] ?? '') . "/projects/{$cancelled->projectId}/settings";
                 $this->failure($response, $cancelled->failure ?: $settings, 'The Origin installation was cancelled. Please restart the installation from the Appwrite Console.');
@@ -117,7 +117,7 @@ class Get extends Action
         // The receipt authenticates Cursor, and this signature the Appwrite
         // Console session that started the flow -- without it anyone could
         // attach an installation to an arbitrary projectId.
-        $state = State::verify($state, ...EncryptionKey::accepted());
+        $state = State::verify($state, ...SigningKey::accepted());
 
         if ($state === null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid state parameter. Please restart the installation from the Appwrite Console.');
