@@ -163,15 +163,19 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     if context.state.config.edition != "cloud" || context.state.is_shadow() {
         return Ok(());
     }
+    // With no fallback an empty update reaches the action for missing-payload validation.
+    // An empty permissions list clears grants, and numeric PATCHes default to a change of one.
+    if matches!(context.route.name, "updateDocument" | "updateRow")
+        && context.param("data").is_none()
+        && context.param("permissions").is_none()
+    {
+        return Ok(());
+    }
     let delete = context.route.method == http::Method::DELETE;
     let create = context.route.method == http::Method::POST;
     let body = context.request.payload_params();
     let empty_create =
         create && !body.is_empty() && body.get("data").and_then(Json::as_object).is_none_or(|fields| fields.is_empty());
-    let empty = context.param("data").and_then(Json::as_object).is_none_or(|fields| fields.is_empty());
-    if !delete && !create && empty {
-        return Ok(());
-    }
 
     let lookup: Result<_> = async {
         let db = context.db()?;
@@ -184,10 +188,8 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     // Keep parent errors for the action, but hand off an unavailable database before metering.
     let result = match lookup {
         Ok((db, database)) => {
-            if create || delete {
-                let handle = write_database(context, &database).await?;
-                context.extensions.insert(CheckedWriteDatabase(handle));
-            }
+            let handle = write_database(context, &database).await?;
+            context.extensions.insert(CheckedWriteDatabase(handle));
             async {
                 let collection_id = context.required_str(api.group_param(), &api::uid(&db))?;
                 api::load_collection(context, api, &db, database, &collection_id, false).await
