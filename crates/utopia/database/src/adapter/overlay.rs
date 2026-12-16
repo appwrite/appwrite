@@ -253,14 +253,22 @@ fn refused(what: &str) -> Error {
 }
 
 /// The row the Memory adapter's filters and orders read, of a document.
-fn row_of(document: &Document, mark: usize) -> Array {
+fn row_of(collection: &Collection, document: &Document, mark: usize) -> Result<Array> {
+    let attributes = collection.attributes()?;
     let mut row = Array::new();
     for (key, value) in document.as_array().iter() {
         let key = super::memory::store::key_text(key);
-        row.set(k(&super::filter(storage::column(&key))), value.clone());
+        // A seeded document holds a boolean as its driver gives it, `"0"` or `0`, which the
+        // engine matches with `false` and the Memory adapter's rules do not.
+        let boolean = || attributes.iter().any(|a| a.key == key && a.kind == ColumnType::Boolean && !a.array);
+        let value = match value {
+            Value::Str(_) | Value::Int(_) if boolean() => Value::Bool(value.truthy()),
+            value => value.clone(),
+        };
+        row.set(k(&super::filter(storage::column(&key))), value);
     }
     row.set(k(MARK), Value::Int(mark as i64));
-    row
+    Ok(row)
 }
 
 /// The queries that filter rows (`fusedFilter()`'s).
@@ -851,9 +859,10 @@ impl Adapter for Overlay {
             .filter(|d| !held.iter().any(|id| id == d.id()))
             .collect();
         let filters = filters(&queries);
-        let mut rows: Vec<Array> = documents.iter().enumerate().map(|(i, d)| row_of(d, i)).collect();
+        let mut rows =
+            documents.iter().enumerate().map(|(i, d)| row_of(collection, d, i)).collect::<Result<Vec<Array>>>()?;
         for document in buffered {
-            let row = row_of(&document, documents.len());
+            let row = row_of(collection, &document, documents.len())?;
             if self.permitted(&document, options.for_permission) && matches_all(&row, &filters)? {
                 rows.push(row);
                 documents.push(document);
@@ -902,7 +911,9 @@ impl Adapter for Overlay {
         let filters = filters(&queries);
         let mut added = 0;
         for document in &buffered {
-            if self.permitted(document, PermissionType::Read) && matches_all(&row_of(document, 0), &filters)? {
+            if self.permitted(document, PermissionType::Read)
+                && matches_all(&row_of(collection, document, 0)?, &filters)?
+            {
                 added += 1;
             }
         }
