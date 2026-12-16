@@ -961,6 +961,13 @@ impl Adapter for Mongo {
         requested: &Document,
         _skip_permissions: bool,
     ) -> Result<Document> {
+        // With a transaction, the read and write share a snapshot. A
+        // competing edit aborts the write, so retain PHP's normalization
+        // of stored defaults and BSON types inside that transaction.
+        if self.transaction_session().is_some() {
+            return self.update_document_impl(collection, id, document).await;
+        }
+
         // MongoDB standalone has no read lock. Project the encoded document
         // onto the input keys, including explicit nulls, before building
         // either $set or an operator pipeline. Never replay a merged row.

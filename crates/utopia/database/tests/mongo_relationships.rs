@@ -77,6 +77,16 @@ async fn linking_on_mongo_preserves_a_concurrent_edit_and_its_timestamp() {
     // the same direct path for writes outside sessions.
     let replica = mongo.driver().is_replica_set().await.unwrap();
     eprintln!("MongoDB replica set: {replica}");
+    // A normal update in a replica-set transaction materializes missing
+    // nullable attributes as PHP does. A standalone write leaves them absent.
+    let children = db.get_collection("children").await.unwrap();
+    db.create_document("children", doc(json!({"$id":"c","other":"initial"}))).await.unwrap();
+    assert!(!mongo.get_document(&children, "c", vec![], false).await.unwrap().has("note"));
+    db.update_document("children", "c", doc(json!({"other":"updated"}))).await.unwrap();
+    let stored = mongo.get_document(&children, "c", vec![], false).await.unwrap();
+    assert_eq!(stored.get("other"), Some(&Value::from("updated")));
+    assert_eq!(stored.has("note"), replica);
+
     mongo
         .state()
         .ignoring_duplicates()
