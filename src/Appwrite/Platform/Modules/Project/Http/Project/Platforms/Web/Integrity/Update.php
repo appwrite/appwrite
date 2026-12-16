@@ -17,7 +17,6 @@ use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
 
@@ -45,7 +44,7 @@ class Update extends Action
                 group: 'platforms',
                 name: 'updateWebPlatformIntegrity',
                 description: <<<EOT
-                Set the provider that proves requests come from this web app: Appwrite's proof-of-work challenge, or a captcha. The app answers the challenge or solves the captcha, exchanges it for an integrity token, and sends that with each request. The integrity policy decides whether requests without one are rejected. Pass a null provider to go back to the default, proof-of-work.
+                Set the provider that proves requests come from this web app: Appwrite's proof-of-work challenge, or a captcha. The app answers the challenge or solves the captcha, exchanges it for an integrity token, and sends that with each request. The integrity policy decides whether requests without one are rejected. New web platforms use proof-of-work.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -56,7 +55,7 @@ class Update extends Action
                 ]
             ))
             ->param('platformId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Platform ID.', false, ['dbForPlatform'])
-            ->param('provider', null, new Nullable(new WhiteList([Provider::ProofOfWork->value, Provider::Turnstile->value, Provider::ReCaptcha->value], true)), 'Integrity provider. Can be one of: proof-of-work, turnstile, recaptcha. Pass null to use the default, proof-of-work.', enum: new Enum(name: 'WebIntegrityProvider'))
+            ->param('provider', '', new WhiteList([Provider::ProofOfWork->value, Provider::Turnstile->value, Provider::ReCaptcha->value], true), 'Integrity provider. Can be one of: proof-of-work, turnstile, recaptcha.', enum: new Enum(name: 'WebIntegrityProvider'))
             ->param('secret', '', new Text(512), 'Secret key of the captcha site, from the Cloudflare or Google dashboard. Required with turnstile and recaptcha. Max length: 512 chars.', optional: true)
             ->inject('response')
             ->inject('queueForEvents')
@@ -68,7 +67,7 @@ class Update extends Action
 
     public function action(
         string $platformId,
-        ?string $provider,
+        string $provider,
         string $secret,
         Response $response,
         QueueEvent $queueForEvents,
@@ -87,7 +86,6 @@ class Update extends Action
         }
 
         $integrity = match ($provider) {
-            null => [],
             Provider::ProofOfWork->value => ['provider' => $provider],
             default => ['provider' => $provider, 'secret' => $secret],
         };
