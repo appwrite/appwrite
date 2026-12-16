@@ -294,6 +294,7 @@ extension:
   - 'apps/worker-executions/**'
   - 'apps/worker-functions/**'
   - 'apps/worker-mails/**'
+  - 'apps/worker-messaging/**'
   - 'apps/worker-screenshots/**'
   - 'apps/worker-webhooks/**'
   - 'packages/image/**'

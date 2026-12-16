@@ -64,6 +64,7 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-messaging
           - worker-screenshots
           - worker-webhooks
     steps:

@@ -734,6 +734,11 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-messaging/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-messaging/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-messaging/Cargo.toml &&
+              cargo test --locked --manifest-path apps/worker-messaging/Cargo.toml --test replay --no-run --message-format=json > /tmp/replay.jsonl &&
+              php -r "\$path = null; while (\$line = fgets(STDIN)) { \$path = json_decode(\$line)->executable ?? \$path; } exit(\$path && copy(\$path, \"/work/messaging-replay\") ? 0 : 1);" < /tmp/replay.jsonl &&
               cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
@@ -752,11 +757,20 @@ jobs:
             /opt/kache/kache daemon stop || true
             exit $status'
 
+      - name: Save the Messaging replay for the PHP image
+        if: matrix.task == 'checks'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: messaging-replay
+          path: ~/.kache-work/messaging-replay
+          if-no-files-found: error
+          retention-days: 1
+
   # The parity corpora and package tests on the extension Build compiled into the image: with the
   # release profile the published image uses, except on pull requests that change Rust (no LTO).
   extension-php:
     name: Extension / PHP
-    needs: [changes, build]
+    needs: [changes, build, extension]
     if: needs.changes.outputs.extension == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -776,6 +790,19 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
           services: 'false'
+
+      - name: Download the Messaging replay
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: messaging-replay
+          path: ${{ runner.temp }}
+
+      - name: Compare Messaging with the PHP worker
+        run: |
+          chmod +x "$RUNNER_TEMP/messaging-replay"
+          docker run --rm --network none --add-host request-catcher-sms:127.0.0.1 --add-host request-catcher-webhook:127.0.0.1 \
+            -v "$PWD/apps/worker-messaging/tests:/usr/src/code/apps/worker-messaging/tests:ro" \
+            -v "$RUNNER_TEMP/messaging-replay:/replay:ro" --entrypoint sh "$IMAGE" apps/worker-messaging/tests/replay.sh
 
       - name: Test the extension
         run: |
@@ -810,7 +837,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-messaging apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -916,6 +943,22 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
+          - name: Build and push worker-messaging
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-messaging/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-messaging-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-messaging
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-messaging
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-messaging,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
           - name: Build and push worker-screenshots
             if: runner.environment == 'self-hosted'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -1012,6 +1055,18 @@ jobs:
           file: apps/worker-mails/Dockerfile
           tags: appwrite-worker-mails-dev
           outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-mails.tar
+          build-args: |
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
+      - name: Build worker-messaging
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-messaging/Dockerfile
+          tags: appwrite-worker-messaging-dev
+          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-messaging.tar
           build-args: |
             VERSION=dev
             ${{ steps.rust.outputs.arguments }}

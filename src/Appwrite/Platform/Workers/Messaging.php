@@ -335,7 +335,7 @@ class Messaging extends Action
                     $adapter = match ($resolvedProviderType) {
                         MESSAGE_TYPE_SMS => $this->provider->sms($provider),
                         MESSAGE_TYPE_PUSH => $this->getPushAdapter($provider, $dbForProject, $project, $message),
-                        MESSAGE_TYPE_EMAIL => $this->provider->email($provider),
+                        MESSAGE_TYPE_EMAIL => $this->getEmailAdapter($provider),
                         default => throw new \Exception('Provider with the requested ID is of the incorrect type')
                     };
                 } catch (\InvalidArgumentException $error) {
@@ -1418,6 +1418,11 @@ class Messaging extends Action
         $adapterForSMS->send($sms);
     }
 
+
+    protected function getEmailAdapter(Document $provider): ?EmailAdapter
+    {
+        return $this->provider->email($provider);
+    }
 
     protected function getPushAdapter(Document $provider, Database $dbForProject, Document $project, Document $message): ?PushAdapter
     {

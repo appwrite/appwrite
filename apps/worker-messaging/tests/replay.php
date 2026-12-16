@@ -1,0 +1,258 @@
+<?php
+
+use Appwrite\Event\Message\Messaging as Payload;
+use Appwrite\Event\Message\Usage;
+use Appwrite\Event\Publisher\Usage as Publisher;
+use Appwrite\Network\Validator\PublicHostname;
+use Appwrite\Platform\Workers\Messaging;
+use Utopia\Cache\Adapter\None;
+use Utopia\Cache\Cache;
+use Utopia\Client\Destinations\Anywhere;
+use Utopia\Database\Adapter\Memory;
+use Utopia\Database\Attribute;
+use Utopia\Database\Collection;
+use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Validator\Authorization;
+use Utopia\DNS\Lookup;
+use Utopia\Pools\Group;
+use Utopia\Queue\Message;
+use Utopia\Storage\Device\Local;
+use Utopia\Telemetry\Adapter\None as NoTelemetry;
+
+if (PHP_SAPI === 'cli-server') {
+    $request = [$_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['CONTENT_TYPE'], base64_encode(file_get_contents('php://input'))];
+    file_put_contents('/tmp/requests.jsonl', json_encode($request) . "\n", FILE_APPEND | LOCK_EX);
+    header('Content-Type: application/json');
+    if ($_SERVER['REQUEST_URI'] === '/3/device/uncertain') {
+        http_response_code(502);
+        echo '{"reason":"Unknown"}';
+    } elseif ($_SERVER['REQUEST_URI'] === '/3/device/refused') {
+        http_response_code(403);
+        echo '{"reason":"ExpiredProviderToken"}';
+    } elseif (strlen(base64_decode($request[3])) > 4096) {
+        http_response_code(413);
+        echo '{"reason":"PayloadTooLarge"}';
+    } elseif ($_SERVER['REQUEST_URI'] === '/emails/batch') {
+        $items = json_decode(base64_decode($request[3]), true);
+        echo $items[0]['subject'] === 'Partial'
+            ? '{"data":[{"id":"ok"}],"errors":[{"index":1,"message":"Refused"}]}'
+            : json_encode(['data' => array_fill(0, count($items), ['id' => 'accepted'])]);
+    } else {
+        echo '{}';
+    }
+    return;
+}
+
+require __DIR__ . '/../../../vendor/autoload.php';
+require __DIR__ . '/../../../app/init/constants.php';
+
+final readonly class Recorder extends Publisher
+{
+    public function __construct(public ArrayObject $events)
+    {
+    }
+
+    public function enqueue(Usage $message): string|bool
+    {
+        $this->events[] = $message->toArray();
+        return true;
+    }
+}
+
+final class LocalApple extends Utopia\Messaging\Adapter\Push\APNS
+{
+    protected function destinations(): Utopia\Client\Destinations
+    {
+        return new Anywhere();
+    }
+
+    protected function requestMulti(string $method, array $urls, array $headers = [], array $bodies = [], int $timeout = 30, int $connectTimeout = 10, ?Closure $onResult = null): array
+    {
+        $urls = array_map(fn ($url) => 'http://127.0.0.1:5000' . parse_url($url, PHP_URL_PATH), $urls);
+        return parent::requestMulti($method, $urls, $headers, $bodies, $timeout, $connectTimeout, $onResult);
+    }
+}
+
+final class LocalResend extends Utopia\Messaging\Adapter\Email\Resend
+{
+    protected function destinations(): Utopia\Client\Destinations
+    {
+        return new Anywhere();
+    }
+
+    protected function request(string $method, string $url, array $headers = [], ?array $body = null, int $timeout = 30, int $connectTimeout = 10): array
+    {
+        return parent::request($method, 'http://127.0.0.1:5000' . parse_url($url, PHP_URL_PATH), $headers, $body, $timeout, $connectTimeout);
+    }
+}
+
+final class Broker implements Appwrite\PubSub\Adapter
+{
+    public array $events = [];
+
+    public function ping($message = null): bool
+    {
+        return true;
+    }
+
+    public function subscribe($channels, $callback): void
+    {
+        throw new LogicException('Unexpected subscription');
+    }
+
+    public function publish($channel, $message): void
+    {
+        $event = json_decode($message, true, flags: JSON_THROW_ON_ERROR);
+        if ($channel !== 'mqtt' || $event['publishedAt'] <= 0) {
+            throw new LogicException('Invalid publish');
+        }
+        unset($event['publishedAt']);
+        $this->events[] = $event;
+    }
+}
+
+final class FixtureWorker extends Messaging
+{
+    public Broker $broker;
+
+    protected function getPushAdapter(Document $provider, Database $dbForProject, Document $project, Document $message): ?Utopia\Messaging\Adapter\Push
+    {
+        if ($provider['provider'] === 'apns') {
+            return new LocalApple(file_get_contents('/tmp/fixture.pem'), 'kid', 'team', 'example');
+        }
+        if ($provider['provider'] === 'appwrite') {
+            $mqtt = new Appwrite\Messaging\Adapter\Mqtt(new NoTelemetry(), $this->broker);
+            return new Appwrite\Messaging\Adapter\Push\Appwrite($mqtt, $dbForProject, $project->getId(), $message->getId(), $message->getSequence());
+        }
+        return parent::getPushAdapter($provider, $dbForProject, $project, $message);
+    }
+
+    protected function getEmailAdapter(Document $provider): ?Utopia\Messaging\Adapter\Email
+    {
+        return new LocalResend('fixture');
+    }
+}
+
+function database(array $schema, array $rows): Database
+{
+    $db = new Database(new Memory(), new Cache(new None()));
+    $db->setAuthorization(new Authorization(false))->setDatabase('fixture')->setNamespace('fixture');
+    $db->create();
+    foreach ($schema as $table => $fields) {
+        $attributes = [];
+        foreach ($fields as $key => $type) {
+            $attributes[] = match ($type) {
+                'bool' => Attribute::boolean($key),
+                'int' => Attribute::integer($key),
+                'json' => Attribute::string($key, 65535, filters: ['json']),
+                'list' => Attribute::string($key, 512, array: true),
+                default => Attribute::string($key, 512),
+            };
+        }
+        $db->createCollection(Collection::create($table, attributes: $attributes, documentSecurity: false));
+        foreach ($rows[$table] ?? [] as $row) {
+            $db->createDocument($table, new Document($row));
+        }
+    }
+    return $db;
+}
+
+function record(): void
+{
+    $schema = [
+        'messages' => ['status' => 'str', 'data' => 'json', 'providerType' => 'str', 'targets' => 'list', 'users' => 'list', 'topics' => 'list', 'search' => 'str', 'deliveredTotal' => 'int', 'deliveredAt' => 'str', 'deliveryErrors' => 'list'],
+        'targets' => ['userId' => 'str', 'identifier' => 'str', 'providerType' => 'str', 'providerId' => 'str', 'expired' => 'bool'],
+        'providers' => ['provider' => 'str', 'name' => 'str', 'type' => 'str', 'enabled' => 'bool', 'credentials' => 'json', 'options' => 'json'],
+        'users' => ['name' => 'str'],
+        'topics' => ['name' => 'str', 'sequence' => 'int'],
+        'pushLedger' => ['topic' => 'str', 'topicInternalId' => 'str', 'data' => 'str', 'messageId' => 'str', 'messageInternalId' => 'str', 'sequence' => 'int'],
+    ];
+    $project = new Document(['$id' => 'demo', '$sequence' => '1', 'database' => 'fixture']);
+    $lookup = new class () implements Lookup {
+        public function addresses(string $hostname): array
+        {
+            throw new LogicException('Unexpected DNS lookup');
+        }
+    };
+    $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+    openssl_pkey_export_to_file($key, '/tmp/fixture.pem');
+    $fixtures = [];
+    foreach ([
+        'internal' => ['processing', 'sms', ['+12025550123']],
+        'draft' => ['draft', 'sms', []],
+        'sent' => ['sent', 'sms', []],
+        'failed' => ['failed', 'sms', []],
+        'deleted-target' => ['processing', 'sms', []],
+        'disabled' => ['processing', 'sms', ['+12025550123']],
+        'scheduled' => ['scheduled', 'sms', ['+12025550123', '+12025550124']],
+        'immediate' => ['processing', 'sms', ['+12025550123']],
+        'single-email' => ['processing', 'email', ['one@example.org']],
+        'batch-email' => ['processing', 'email', ['one@example.org', 'two@example.org']],
+        'partial' => ['processing', 'email', ['one@example.org', 'two@example.org']],
+        'uncertain' => ['processing', 'push', ['uncertain']],
+        'token' => ['processing', 'push', ['refused']],
+        'oversize' => ['processing', 'push', ['device']],
+        'mqtt' => ['processing', 'push', ['device']],
+        'mixed' => ['processing', 'push', ['valid', 'expired-old']],
+        'expired' => ['processing', 'push', ['expired-old']],
+    ] as $case => [$status, $type, $addresses]) {
+        $targets = [];
+        foreach ($addresses as $index => $address) {
+            $targets[] = ['$id' => "t$index", 'userId' => "u$index", 'identifier' => $address, 'providerType' => $type, 'providerId' => 'mock', 'expired' => false];
+        }
+        $data = $type === 'sms' ? ['content' => 'Hello world'] : ['title' => 'Hello', 'body' => 'world', 'data' => ['key' => 'test']];
+        $options = ['from' => 'Example'];
+        if ($type === 'email') {
+            $options = ['fromEmail' => 'hello@example.org', 'fromName' => 'Fixture'];
+            $data = ['subject' => 'Hello', 'content' => 'The café / menu'];
+        }
+        $rows = [
+            'messages' => [['$id' => 'msg', 'status' => $status, 'providerType' => $type, 'search' => 'msg', 'targets' => ['t0', 't1'], 'data' => $data]],
+            'targets' => $targets,
+            'providers' => [['$id' => 'mock', 'provider' => $type === 'email' ? 'resend' : 'mock', 'name' => 'Fixture', 'type' => $type, 'enabled' => $case !== 'disabled', 'credentials' => [], 'options' => $options]],
+        ];
+        if ($case === 'partial') {
+            $rows['messages'][0]['data']['subject'] = 'Partial';
+        }
+        if (in_array($case, ['token', 'oversize', 'uncertain'], true)) {
+            $rows['providers'][0]['provider'] = 'apns';
+            if ($case === 'oversize') {
+                $rows['messages'][0]['data']['body'] = str_repeat('a', 4097);
+            }
+        }
+        if ($case === 'mqtt') {
+            $rows['providers'][0]['provider'] = 'appwrite';
+            $rows['messages'][0]['data']['title'] = 'Café / test';
+        }
+        $db = database($schema, $rows);
+        $publisher = new Recorder(new ArrayObject());
+        $internal = $case === 'internal';
+        $sms = $internal ? (new Appwrite\Messaging\Provider(new NoTelemetry(), new PublicHostname(new Anywhere(), $lookup)))->internalSMS() : null;
+        $payload = $internal
+            ? (new Payload('internal', $project, message: new Document(['data' => $data]), recipients: $addresses))->toArray()
+            : (new Payload('external', $project, 'msg', providerType: $type))->toArray();
+        $job = ['pid' => 'fixture', 'timestamp' => 1700000000, 'queue' => 'v1-messaging', 'payload' => $payload];
+        file_put_contents('/tmp/requests.jsonl', '');
+        $worker = new FixtureWorker();
+        $worker->broker = new Broker();
+        for ($i = 0; $i < ($internal ? 1 : 2); $i++) {
+            $worker->action(new Message($job), $project, $db, new Local('/tmp'), $publisher, new NoTelemetry(), new Group(), $sms, new PublicHostname(new Anywhere(), $lookup));
+        }
+        $message = $db->getDocument('messages', 'msg');
+        $state = [];
+        foreach (['status', 'search', 'deliveredTotal', 'deliveryErrors'] as $field) {
+            $state[$field] = $message->getAttribute($field);
+        }
+        $state['dated'] = !empty($message['deliveredAt']);
+        $expired = array_map(fn ($t) => $db->getDocument('targets', $t['$id'])->getAttribute('expired'), $targets);
+        $broker = $worker->broker->events;
+        $ledger = array_map(fn (Document $row) => array_intersect_key($row->getArrayCopy(), $schema['pushLedger']), $db->find('pushLedger'));
+        $events = $publisher->events->getArrayCopy();
+        $requests = array_map(fn ($line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR), file('/tmp/requests.jsonl'));
+        $fixtures[$case] = compact('job', 'rows', 'state', 'expired', 'events', 'requests', 'broker', 'ledger');
+    }
+    echo json_encode(compact('schema', 'fixtures'), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+}
+
+Swoole\Coroutine\run(record(...));
