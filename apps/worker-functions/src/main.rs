@@ -554,13 +554,11 @@ async fn update_project_access(state: &AppState, project: &ProjectContext, acces
     let _ = lock.release().await;
 }
 
-/// Dispatches a failed `ExecutionCompleted` snapshot when deployment validation fails before execution.
+/// Keep the accepted execution's identity even when no executor request can be made.
 #[expect(clippy::too_many_arguments)]
-async fn fail_before_execution(
-    state: &AppState,
-    span: &Span,
+fn failed_execution(
+    execution_id: Option<&str>,
     message: &str,
-    project: &ProjectContext,
     function: &FunctionRecord,
     trigger: &str,
     path: &str,
@@ -568,8 +566,8 @@ async fn fail_before_execution(
     user: &UserContext,
     jwt: Option<&str>,
     event: Option<&str>,
-) {
-    let execution_id = id::unique().unwrap_or_default();
+) -> Map<String, Value> {
+    let execution_id = execution_id.map(str::to_owned).unwrap_or_else(|| id::unique().unwrap_or_default());
     let mut headers = Map::new();
     headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
     headers.insert("x-appwrite-trigger".into(), Value::String(trigger.to_owned()));
@@ -581,7 +579,7 @@ async fn fail_before_execution(
     let now = datetime::now();
 
     let mut execution = Map::new();
-    execution.insert("$id".into(), Value::String(execution_id.clone()));
+    execution.insert("$id".into(), Value::String(execution_id));
     execution.insert("$createdAt".into(), Value::String(now.clone()));
     execution.insert("$updatedAt".into(), Value::String(now));
     execution.insert("$permissions".into(), permissions);
@@ -601,14 +599,7 @@ async fn fail_before_execution(
     execution.insert("logs".into(), Value::String(String::new()));
     execution.insert("duration".into(), Value::from(0.0));
 
-    span.set("function.id", function.id.as_str());
-    span.set("execution.id", execution_id.as_str());
-    span.set("deployment.id", "");
-    span.set("execution.trigger", trigger);
-    span.set("execution.status", "failed");
-
-    let spec = specification(&function.runtime_specification);
-    dispatch_execution_completed(state, span, project, function, &execution, spec).await;
+    execution
 }
 
 /// Build the worker inputs without opening a connection to any service.
@@ -797,21 +788,22 @@ async fn execute(
         }
     };
 
-    let Some(deployment) = deployment else {
-        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
+    let deployment = match deployment.filter(|deployment| deployment.resource_id == function.id) {
+        Some(deployment) if deployment.status == "ready" => deployment,
+        invalid => {
+            let message = if invalid.is_some() {
+                "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again."
+            } else {
+                "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again."
+            };
+            let execution = failed_execution(execution_id, message, function, trigger, path, method, user, jwt, event);
+            span.set("execution.id", execution["$id"].as_str().unwrap_or_default());
+            span.set("deployment.id", "");
+            span.set("execution.status", "failed");
+            dispatch_execution_completed(state, span, project, function, &execution, spec).await;
+            return Ok(());
+        }
     };
-    if deployment.resource_id != function.id {
-        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    }
-    if deployment.status != "ready" {
-        let msg = "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    }
 
     let Some(runtime) = state.runtimes.get(&function.version, &function.runtime) else {
         return Err((QueueFailure::Retry, format!("Runtime \"{}\" is not supported", function.runtime)));
@@ -1079,4 +1071,41 @@ fn parse_sentry_dsn(raw: &str) -> Result<String, String> {
         return Err("missing Sentry host".to_owned());
     }
     Ok(format!("https://{}@{host}/{}", String::from_utf8_lossy(key), String::from_utf8_lossy(project_id)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pre_execution_failure_keeps_the_accepted_id() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+        let http = FunctionMessage::from_json(&fixture).unwrap();
+        let function = http.function.as_ref().unwrap();
+        let scheduled =
+            FunctionMessage::from_json(&json!({"type":"schedule","execution":{"$id":"scheduled"}})).unwrap();
+        let event = FunctionMessage::from_json(&json!({"type":"event"})).unwrap();
+        for job in [&http, &scheduled, &event] {
+            let execution = failed_execution(
+                non_empty_opt(&job.execution_id()),
+                "deployment missing",
+                function,
+                &job.msg_type,
+                &job.path,
+                &job.method,
+                &job.user,
+                None,
+                None,
+            );
+            let snapshot = build_execution_message(&job.project, &execution);
+            let failed = &snapshot["execution"];
+            assert_eq!(failed["status"], "failed");
+            if job.msg_type == "event" {
+                assert!(!failed["$id"].as_str().unwrap().is_empty());
+            } else {
+                assert_eq!(failed["$id"], job.execution["$id"]);
+            }
+        }
+    }
 }
