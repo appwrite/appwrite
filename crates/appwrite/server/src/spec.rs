@@ -1,4 +1,4 @@
-//! SDK metadata in service order. A PHP-only declaration never registers a handler.
+//! SDK metadata for migrated routes. PHP still owns actions without a Rust handler.
 
 use serde_json::{Value, json};
 
@@ -7,33 +7,15 @@ use crate::{MODULES, Routing};
 pub(crate) fn routes() -> Value {
     let mut output = json!({});
     for (module, routing) in MODULES {
-        let source = match module.name() {
-            "teams" => appwrite_teams::SPEC,
-            _ => continue,
-        };
-        assert_eq!(*routing, Routing::Live);
-        let mut routes = module.routes();
-        let mut declarations: Vec<Value> = serde_json::from_str(source).expect("invalid SDK declarations");
-        for declaration in &mut declarations {
-            let fields = declaration.as_object_mut().expect("expected an SDK declaration");
-            let name = fields["name"].as_str().expect("missing action name");
-            let metadata = match routes.iter().position(|route| route.name == name) {
-                Some(index) => {
-                    assert!(!fields.contains_key("php"), "remove PHP metadata for ported action {name}");
-                    let route = routes.swap_remove(index);
-                    if let Some(spec) = route.spec() {
-                        assert_eq!(fields.len(), 1, "remove duplicate SDK metadata for {name}");
-                        spec
-                    } else {
-                        route.runtime_metadata()
-                    }
-                }
-                None => fields.remove("php").expect("SDK declaration has no matching route"),
-            };
-            fields.extend(metadata.as_object().expect("invalid route metadata").clone());
+        if module.name() != "teams" {
+            continue;
         }
-        assert!(routes.is_empty(), "missing SDK declarations for {}", module.name());
-        output[module.name()] = Value::Array(declarations);
+        assert_eq!(*routing, Routing::Live);
+        output[module.name()] = module
+            .routes()
+            .iter()
+            .map(|route| route.spec().unwrap_or_else(|| panic!("missing SDK declarations for {}", route.name)))
+            .collect();
     }
     output
 }

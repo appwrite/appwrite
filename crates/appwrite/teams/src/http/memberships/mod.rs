@@ -14,14 +14,8 @@ use utopia_database::datetime::Timestamp;
 use appwrite_core::Result;
 use appwrite_core::database::documents::{self, Membership, User};
 use appwrite_core::database::memberships::PRIVACY;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::{MembershipModel, Render};
-
-/// `!empty($membership->getAttribute('userId'))`: a membership left without
-/// its user is neither listed nor found.
-pub(crate) fn names_user(membership: &Membership) -> bool {
-    !membership.user_id.is_empty() && membership.user_id != "0"
-}
 
 /// The member fields a membership shows: those the project's policy
 /// (`auths.memberships*`) leaves on, all of them to a privileged user or a
@@ -48,13 +42,13 @@ impl Privacy {
     };
 
     /// What the caller sees of another member's membership.
-    pub fn of(context: &Context) -> Self {
+    pub fn of(context: &ActionContext<'_>) -> Self {
         let past = context.is_privileged() || context.is_key();
         let shown = |field: &str| {
             PRIVACY
                 .iter()
                 .find(|(name, _, _)| *name == field)
-                .is_some_and(|(_, setting, default)| context.project.auth_bool(setting, *default))
+                .is_some_and(|(_, setting, default)| context.project().auth_bool(setting, *default))
                 || past
         };
         Privacy {
@@ -68,8 +62,8 @@ impl Privacy {
     }
 
     /// What the caller sees of `membership`: [`Privacy::SELF`] for their own.
-    pub fn for_membership(self, context: &Context, membership: &Membership) -> Self {
-        let own = context.user.as_ref().is_some_and(|user| membership.user_internal_id == user.sequence.to_string());
+    pub fn for_membership(self, context: &ActionContext<'_>, membership: &Membership) -> Self {
+        let own = context.user().is_some_and(|user| membership.user_internal_id == user.sequence.to_string());
         if own { Privacy::SELF } else { self }
     }
 

@@ -646,6 +646,14 @@ pub struct Membership {
     pub secret: Option<String>,
 }
 
+impl Membership {
+    /// `!empty($membership->getAttribute('userId'))`: a membership left without
+    /// its user is neither listed nor found.
+    pub fn names_user(&self) -> bool {
+        !self.user_id.is_empty() && self.user_id != "0"
+    }
+}
+
 impl From<&Document> for Membership {
     fn from(d: &Document) -> Self {
         Self {
@@ -837,6 +845,15 @@ pub(crate) fn typed_user_kept(document: &Document) -> bool {
     let key = format!("{}\0{}", document.tenant().map(|t| format!("{t:?}")).unwrap_or_default(), document.id());
     let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
     typed.get(&key).is_some_and(|(source, _)| source.is(document.as_array()))
+}
+
+/// Read a collection as typed documents under the caller's permissions.
+pub async fn find<T: for<'a> From<&'a Document>>(
+    db: &Database,
+    collection: &str,
+    queries: Vec<utopia_database::Query>,
+) -> Result<Vec<T>> {
+    Ok(all(&db.find(collection, queries, utopia_database::PermissionType::Read).await?))
 }
 
 /// The values of a list as documents' typed views.

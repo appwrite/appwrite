@@ -5,6 +5,7 @@ require_once __DIR__ . '/init.php';
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Runtimes\Runtimes;
+use Appwrite\SDK\Specification\SpecPlatform;
 use Appwrite\Usage\Context as UsageContext;
 use Swoole\Runtime;
 use Swoole\Timer;
@@ -26,6 +27,24 @@ use function Swoole\Coroutine\run;
 
 // overwriting runtimes to be architecture agnostic for CLI
 Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
+
+if (($_SERVER['argv'][1] ?? '') === 'specs') {
+    $exporter = '/usr/local/bin/appwrite-rust';
+    if (!is_executable($exporter)) {
+        Console::error('Run the specs task in the Appwrite container with appwrite-rust installed.');
+        Console::exit(1);
+    }
+    $process = proc_open([$exporter, 'spec-routes'], [1 => ['pipe', 'w']], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Cannot start the Rust route exporter.');
+    }
+    $routes = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    if (proc_close($process) !== 0 || $routes === false) {
+        throw new RuntimeException('Rust route export failed.');
+    }
+    $specPlatform = new SpecPlatform(json_decode($routes, true, flags: JSON_THROW_ON_ERROR));
+}
 
 // require controllers after overwriting runtimes
 require_once __DIR__ . '/controllers/general.php';
