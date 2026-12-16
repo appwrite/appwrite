@@ -186,6 +186,24 @@ final class SwooleRequestTest extends TestCase
         return $request;
     }
 
+    public function testSizeCountsRequestHeaders(): void
+    {
+        $base = ['POST / HTTP/1.1', 'Host: localhost', 'Content-Type: application/json', 'Content-Length: 2'];
+        foreach ([
+            'guest' => [[], 66],
+            'session' => [['Cookie: a_session_p=abc%2Fdef; theme=dark'], 108],
+            'key' => [['X-Appwrite-Key: fixture'], 90],
+            'repeated cookies' => [['Cookie: a=b', 'cookie: c=d'], 83],
+            'empty cookie' => [['Cookie: '], 75],
+            'other headers' => [['X-Test: first', 'X-Test: second', 'User-Agent: agent', 'User-Agent: test'], 105],
+        ] as $name => [$headers, $size]) {
+            $request = SwooleRequest::create();
+            \assert($request instanceof SwooleRequest);
+            $request->parse(\implode("\r\n", [...$base, ...$headers, '', '{}']));
+            $this->assertSame($size, (new Request($request))->getSize(), $name);
+        }
+    }
+
     public function testSizeCountsTheJSONBody(): void
     {
         $body = \json_encode(['data' => \str_repeat('a', 100_000)], JSON_THROW_ON_ERROR);
