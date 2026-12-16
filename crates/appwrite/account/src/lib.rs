@@ -22,6 +22,9 @@ use utopia_http::Method;
 /// The Account module.
 pub struct Account;
 
+/// SDK declarations in service order.
+pub const SPEC: &str = include_str!("http/spec.json");
+
 const GROUPS: &[Group] = &[Group::Api, Group::Account];
 const GROUPS_MFA: &[Group] = &[Group::Api, Group::Account, Group::Mfa];
 const GROUPS_MFA_PROTECTED: &[Group] = &[Group::Api, Group::Account, Group::MfaProtected];

@@ -12,6 +12,7 @@ use Appwrite\Auth\Validator\PasswordDictionary;
 use Appwrite\Auth\Validator\PasswordStrength;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
+use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
@@ -29,6 +30,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Key;
@@ -60,6 +62,7 @@ final class SpecPlatform extends Appwrite
     {
         foreach ($services as $service) {
             $module = match ($service::class) {
+                AccountService::class => 'account',
                 TeamsService::class => 'teams',
                 UsersService::class => 'users',
                 default => null,
@@ -169,26 +172,36 @@ final class SpecPlatform extends Appwrite
             'Boolean' => new Boolean(),
             'EmptyEmail' => new Email(allowEmpty: true),
             'EmptyPhone' => new Phone(allowEmpty: true),
+            'Environments' => new WhiteList(['sandbox', 'production'], true),
+            'Factors' => new WhiteList([Type::EMAIL, Type::PHONE, Type::TOTP, Type::RECOVERY_CODE, Type::CUSTOM]),
             'HashVersions' => new WhiteList(['sha1', 'sha224', 'sha256', 'sha384', 'sha512/224', 'sha512/256', 'sha512', 'sha3-224', 'sha3-256', 'sha3-384', 'sha3-512']),
+            'IdTokenProviders' => new WhiteList(array_keys(array_filter(Config::getParam('oAuthProviders', []), fn ($provider) => !empty($provider['idToken']))), true),
             'Identities' => new Identities(),
             'KeyText' => new Text(Database::LENGTH_KEY),
             'Labels' => new ArrayList(new Text(36, allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), APP_LIMIT_ARRAY_LABELS_SIZE),
             'LoginLifetime' => new Range(60, TOKEN_EXPIRATION_LOGIN_LONG),
             'LooseBoolean' => new Boolean(true),
             'NullableEmail' => new Nullable(new Email()),
+            'NullableLoginLifetime' => new Nullable(new Range(60, TOKEN_EXPIRATION_LOGIN_LONG)),
             'NullablePasswordFormat' => fn ($project, $passwordsDictionary) => new Nullable($this->password($project, $passwordsDictionary)),
             'NullablePhone' => new Nullable(new Phone()),
+            'OAuthProviders' => new WhiteList(\array_keys(Config::getParam('oAuthProviders')), true),
             'OptionalPasswordFormat' => fn ($project, $passwordsDictionary) => $this->password($project, $passwordsDictionary, true),
             'PHPass' => new PHPass(),
             'Passkeys' => new Passkeys(),
             'Password' => new Password(),
+            'PasswordFormat' => fn ($project, $passwordsDictionary) => $this->password($project, $passwordsDictionary),
+            'PasswordText' => new PasswordFormat(new Text(256, 0)),
+            'PrintableText' => new Text(256, 0, \array_map(\chr(...), \range(0x20, 0x7e))),
             'ProjectCustomId' => fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()),
             'ProjectUID' => fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()),
             'ProviderTypes' => new WhiteList([MESSAGE_TYPE_EMAIL, MESSAGE_TYPE_SMS, MESSAGE_TYPE_PUSH]),
             'Range' => new Range($param['min'], $param['max']),
             'RecentId' => fn (Database $dbForProject) => new KeywordId('recent()', $dbForProject->getMaxUidLength()),
+            'Scopes' => new ArrayList(new Text(APP_LIMIT_ARRAY_ELEMENT_SIZE), APP_LIMIT_ARRAY_PARAMS_SIZE),
             'Targets' => new Targets(),
             'Text' => new Text($param['max'], $param['min'] ?? 1),
+            'TokenStatuses' => new WhiteList([QR_TOKEN_STATUS_APPROVED, QR_TOKEN_STATUS_REJECTED], true),
             'Users' => new Users(),
             default => throw new \LogicException('Unknown SDK parameter validator'),
         };

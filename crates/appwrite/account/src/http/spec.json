@@ -1,0 +1,834 @@
+[
+  {
+    "name": "create",
+    "summary": "Create account",
+    "group": "account",
+    "description": "Use this endpoint to allow a new user to register a new account in your project. After the user registration completes successfully, you can use the [/account/verfication](https://appwrite.io/docs/references/cloud/client-web/account#createVerification) route to start verifying the user email address. To allow the new user to login to their new account, you need to create a new [account session](https://appwrite.io/docs/references/cloud/client-web/account#createEmailSession).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "user"}],
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectCustomId", "description": "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "password", "default": "", "validator": "PasswordFormat", "description": "New user password. Must be between 8 and 256 chars.", "injections": ["project", "passwordsDictionary"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "User name. Max length: 128 chars.", "optional": true, "max": 128}
+    ]
+  },
+  {
+    "name": "get",
+    "summary": "Get account",
+    "group": "account",
+    "description": "Get the currently logged in user.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": []
+  },
+  {
+    "name": "delete",
+    "summary": "Delete account",
+    "group": "account",
+    "description": "Delete the currently logged in user.",
+    "auth": ["Admin"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": []
+  },
+  {
+    "name": "listSessions",
+    "summary": "List sessions",
+    "group": "sessions",
+    "description": "Get the list of active sessions across different devices for the currently logged in user.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "sessionList"}],
+    "params": [
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "deleteSessions",
+    "summary": "Delete sessions",
+    "group": "sessions",
+    "description": "Delete all sessions from the user account and remove any sessions cookies from the end client. Pass `current` as false to keep the session making the request and sign out of every other session.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "current", "default": true, "validator": "Boolean", "description": "Delete the current session too. Use false to sign out of every other session while staying signed in on this one.", "optional": true}
+    ]
+  },
+  {
+    "name": "getSession",
+    "summary": "Get session",
+    "group": "sessions",
+    "description": "Use this endpoint to get a logged in user's session using a Session ID. Inputting 'current' will return the current session being used.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "session"}],
+    "params": [
+      {"name": "sessionId", "default": "current", "validator": "ProjectUID", "description": "Session ID. Use the string 'current' to get the current device session.", "optional": true, "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "deleteSession",
+    "summary": "Delete session",
+    "group": "sessions",
+    "description": "Logout the user. Use 'current' as the session ID to logout on this device, use a session ID to logout on another device. If you're looking to logout the user on all devices, use [Delete Sessions](https://appwrite.io/docs/references/cloud/client-web/account#deleteSessions) instead.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "sessionId", "default": "current", "validator": "ProjectUID", "description": "Session ID. Use the string 'current' to delete the current device session.", "optional": true, "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "updateSession",
+    "summary": "Update session",
+    "group": "sessions",
+    "description": "Use this endpoint to extend a session's length. Extending a session is useful when session expiry is short. If the session was created using an OAuth provider, this endpoint refreshes the access token from the provider.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "session"}],
+    "params": [
+      {"name": "sessionId", "default": "current", "validator": "ProjectUID", "description": "Session ID. Use the string 'current' to update the current device session.", "optional": true, "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "createDevice",
+    "php": {"method": "POST", "path": "/v1/account/devices", "aliases": [], "namespace": "account", "sdk": "createDevice", "scopes": ["sessions.write"], "limits": [{"by": ["ip"], "limit": 50, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Create device",
+    "group": "devices",
+    "description": "Create an account switching device. A device is a container, scoped to one browser or app install, that holds multiple sessions and tracks which one is active. Once a device exists, session creation endpoints attach the new session to it automatically, so a single browser can stay signed in to several accounts and switch between them. A device holds at most one session per user: signing in again as a user it already holds replaces that user's session. The device lives as long as its newest session.\n\nThe device secret is returned in a cookie. Run this on app start: if the browser already has a valid device, the existing one is returned with the same status code instead of an error, so it is always safe to call.\n\nEvery session that joins the device rotates the device secret and re-issues the cookie, so an earlier copy of the secret stops working. A client that keeps the secret itself, rather than relying on the cookie, must replace it from each session response.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "device"}],
+    "params": []
+  },
+  {
+    "name": "getDevice",
+    "summary": "Get device",
+    "group": "devices",
+    "description": "Get the account switching device for the current browser, including every session it holds, the name of the user each session belongs to, and the ID of the active session. Use the string 'current' to reference the current browser's device.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "device"}],
+    "params": [
+      {"name": "deviceId", "default": "current", "validator": "ProjectUID", "description": "Device ID. Use the string 'current' to reference the device of the current browser.", "optional": true, "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "updateDeviceSession",
+    "php": {"method": "PATCH", "path": "/v1/account/devices/:deviceId/session", "aliases": [], "namespace": "account", "sdk": "updateDeviceSession", "scopes": ["sessions.write"], "limits": [{"by": ["ip"], "limit": 100, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Update device session",
+    "group": "devices",
+    "description": "Switch the active account on an account switching device to one of the sessions it holds. The chosen session becomes active and its secret is written to the browser's session cookie, so subsequent requests authenticate as that account. Use the string 'current' to reference the current browser's device.\n\nSwitching rotates the chosen session's secret. Any other holder of that session, such as a copy kept elsewhere, stops working, so a session should not be shared across devices.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "session"}],
+    "params": [
+      {"name": "deviceId", "default": "current", "validator": "ProjectUID", "description": "Device ID. Use the string 'current' to reference the device of the current browser.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "sessionId", "default": "", "validator": "ProjectUID", "description": "ID of the session, held by the device, to make active.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "deleteDevice",
+    "php": {"method": "DELETE", "path": "/v1/account/devices/:deviceId", "aliases": [], "namespace": "account", "sdk": "deleteDevice", "scopes": ["sessions.write"], "limits": [{"by": ["ip"], "limit": 100, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Delete device",
+    "group": "devices",
+    "description": "Delete the account switching device for the current browser. Every session the device holds is signed out, each firing its own session delete event, the device is removed, and both the device and session cookies are cleared. Use the string 'current' to reference the current browser's device.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "deviceId", "default": "current", "validator": "ProjectUID", "description": "Device ID. Use the string 'current' to reference the device of the current browser.", "optional": true, "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "createEmailPasswordSession",
+    "summary": "Create email password session",
+    "group": "sessions",
+    "description": "Allow the user to login into their account by providing a valid email and password combination. This route will create a new session for the user. Use the optional `duration` parameter to create a shorter session, for example when the user doesn't choose \"remember me\". It must be at least 60 seconds and cannot exceed the project maximum session length.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "session"}],
+    "params": [
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "password", "default": "", "validator": "Password", "description": "User password. Must be at least 8 chars."},
+      {"name": "duration", "default": null, "validator": "NullableLoginLifetime", "description": "Session length in seconds. Minimum is 60 seconds, and it cannot exceed the project maximum session length. Defaults to the project maximum session length.", "optional": true}
+    ]
+  },
+  {
+    "name": "createAnonymousSession",
+    "summary": "Create anonymous session",
+    "group": "sessions",
+    "description": "Use this endpoint to allow a new user to register an anonymous account in your project. This route will also create a new session for the user. To allow the new user to convert an anonymous account to a normal account, you need to update its [email and password](https://appwrite.io/docs/references/cloud/client-web/account#updateEmail) or create an [OAuth2 session](https://appwrite.io/docs/references/cloud/client-web/account#CreateOAuth2Session).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "session"}],
+    "params": []
+  },
+  {
+    "name": "createSession",
+    "summary": "Create session",
+    "group": "sessions",
+    "description": "Use this endpoint to create a session from token. Provide the **tokenId** and **secret** parameters from authentication flows initiated by token creation: the token's `$id` from email and phone token creation, or the `tokenId` and `secret` query parameters a magic URL or OAuth2 token redirect adds. A secret only works with its own token. **tokenId** replaces the earlier **userId** parameter, which the API still accepts in its place.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "session"}],
+    "params": [
+      {"name": "tokenId", "default": "", "validator": "ProjectUID", "description": "Token ID: the `$id` of the token a token creation method returned, or the `tokenId` query parameter of a magic URL or OAuth2 token redirect.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Secret of a token generated by login methods. For example, the `createMagicURLToken` or `createPhoneToken` methods.", "max": 512}
+    ]
+  },
+  {
+    "name": "createOAuth2Session",
+    "summary": "Create OAuth2 session",
+    "group": "sessions",
+    "description": "Allow the user to login to their account using the OAuth2 provider of their choice. Each OAuth2 provider should be enabled from the Appwrite console first. Use the success and failure arguments to provide a redirect URL's back to your app when login is completed.\n\nIf there is already an active session, the new session will be attached to the logged-in account. If there are no active sessions, the server will attempt to look for a user with the same email address as the email received from the OAuth2 provider and attach the new session to the existing user. If no matching user is found - the server will create a new user.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 301, "model": "none"}],
+    "contentType": "text/html",
+    "type": "webAuth",
+    "previewServer": true,
+    "params": [
+      {"name": "provider", "default": "", "validator": "OAuthProviders", "description": "OAuth2 Provider. Currently, supported providers are: amazon, apple, appwrite, atlassian, auth0, authentik, autodesk, bird, bitbucket, bitly, box, clerk, cloudflare, dailymotion, discord, disqus, dropbox, etsy, facebook, figma, fusionauth, github, gitlab, google, huggingface, instagram, kakao, keycloak, kick, line, linear, linkedin, microsoft, naver, netlify, notion, oidc, okta, patreon, paypal, paypalSandbox, podio, railway, reddit, resend, roblox, salesforce, slack, spotify, strava, stripe, supabase, tiktok, tradeshift, tradeshiftBox, twitch, vercel, vipps, vippsSandbox, vk, webflow, wordpress, workos, x, yahoo, yammer, yandex, zoho, zoom.", "enum": {"name": "OAuthProvider", "exclude": ["mock", "mock-unverified", "mock-no-email", "mock-link-only"]}},
+      {"name": "success", "default": "", "validator": "Redirect", "description": "URL to redirect back to your app after a successful login attempt.  Only URLs from hostnames in your project's platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "optional": true, "injections": ["redirectValidator"]},
+      {"name": "failure", "default": "", "validator": "Redirect", "description": "URL to redirect back to your app after a failed login attempt.  Only URLs from hostnames in your project's platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "optional": true, "injections": ["redirectValidator"]},
+      {"name": "scopes", "default": [], "validator": "Scopes", "description": "A list of custom OAuth2 scopes. Check each provider internal docs for a list of supported scopes. Maximum of 100 scopes are allowed, each 4096 characters long.", "optional": true},
+      {"name": "state", "default": "", "validator": "PrintableText", "description": "An opaque value your app generates and keeps, for example in a cookie. It is returned unchanged as the `state` query parameter on the success and failure URLs, so your app can check that the sign-in it receives is one it started. Printable ASCII only (RFC 6749 Appendix A.5). Max length: 256 chars.", "optional": true}
+    ]
+  },
+  {
+    "name": "getOAuth2Callback",
+    "docs": false
+  },
+  {
+    "name": "createOAuth2Callback",
+    "docs": false
+  },
+  {
+    "name": "getOAuth2Redirect",
+    "docs": false
+  },
+  {
+    "name": "createOAuth2Token",
+    "summary": "Create OAuth2 token",
+    "group": "tokens",
+    "description": "Allow the user to login to their account using the OAuth2 provider of their choice. Each OAuth2 provider should be enabled from the Appwrite console first. Use the success and failure arguments to provide a redirect URL's back to your app when login is completed. \n\nIf authentication succeeds, the `tokenId` and `secret` of a token will be appended to the success URL as query parameters. Pass them as **tokenId** and **secret** to the [Create session](https://appwrite.io/docs/references/cloud/client-web/account#createSession) endpoint to create a new session.\n\nIf there is already an active session, the OAuth2 identity is attached to the logged-in account and that session stays active until the token is exchanged for a new one.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 301, "model": "none"}],
+    "contentType": "text/html",
+    "type": "webAuth",
+    "params": [
+      {"name": "provider", "default": "", "validator": "OAuthProviders", "description": "OAuth2 Provider. Currently, supported providers are: amazon, apple, appwrite, atlassian, auth0, authentik, autodesk, bird, bitbucket, bitly, box, clerk, cloudflare, dailymotion, discord, disqus, dropbox, etsy, facebook, figma, fusionauth, github, gitlab, google, huggingface, instagram, kakao, keycloak, kick, line, linear, linkedin, microsoft, naver, netlify, notion, oidc, okta, patreon, paypal, paypalSandbox, podio, railway, reddit, resend, roblox, salesforce, slack, spotify, strava, stripe, supabase, tiktok, tradeshift, tradeshiftBox, twitch, vercel, vipps, vippsSandbox, vk, webflow, wordpress, workos, x, yahoo, yammer, yandex, zoho, zoom.", "enum": {"name": "OAuthProvider", "exclude": ["mock", "mock-unverified", "mock-no-email", "mock-link-only"]}},
+      {"name": "success", "default": "", "validator": "Redirect", "description": "URL to redirect back to your app after a successful login attempt.  Only URLs from hostnames in your project's platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "optional": true, "injections": ["redirectValidator"]},
+      {"name": "failure", "default": "", "validator": "Redirect", "description": "URL to redirect back to your app after a failed login attempt.  Only URLs from hostnames in your project's platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "optional": true, "injections": ["redirectValidator"]},
+      {"name": "scopes", "default": [], "validator": "Scopes", "description": "A list of custom OAuth2 scopes. Check each provider internal docs for a list of supported scopes. Maximum of 100 scopes are allowed, each 4096 characters long.", "optional": true},
+      {"name": "state", "default": "", "validator": "PrintableText", "description": "An opaque value your app generates and keeps, for example in a cookie. It is returned unchanged as the `state` query parameter on the success and failure URLs, so your app can check that the sign-in it receives is one it started. Printable ASCII only (RFC 6749 Appendix A.5). Max length: 256 chars.", "optional": true}
+    ]
+  },
+  {
+    "name": "createMagicURLToken",
+    "summary": "Create magic URL token",
+    "group": "tokens",
+    "description": "Sends the user an email with a secret key for creating a session. If the email address has never been used, a new user is created with the provided `userId`. Otherwise, the existing account keeps its own ID, and the response doesn't reveal whether the address has an account. When the user clicks the link in the email, the user is redirected back to the URL you provided with the `tokenId` and `secret` values attached to the URL query string. Pass them as **tokenId** and **secret** to submit a request to the [POST /v1/account/sessions/token](https://appwrite.io/docs/references/cloud/client-web/account#createSession) endpoint to complete the login process. The link sent to the user's email address is valid for 1 hour.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": [
+      {"name": "userId", "default": "unique()", "validator": "ProjectCustomId", "description": "ID for a new account: if the email address has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars. If the address already has an account, it keeps its own ID. The link sent to the user carries tokenId and secret for createSession.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "url", "default": "", "validator": "Redirect", "description": "URL to redirect the user back to your app from the magic URL login. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "optional": true, "injections": ["redirectValidator"]},
+      {"name": "phrase", "default": false, "validator": "Boolean", "description": "Toggle for security phrase. If enabled, email will be send with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.", "optional": true}
+    ]
+  },
+  {
+    "name": "createEmailToken",
+    "summary": "Create email token (OTP)",
+    "group": "tokens",
+    "description": "Sends the user an email with a secret key for creating a session. If the email address has never been used, a **new account is created** using the provided `userId`. Otherwise, the existing account keeps its own ID, and the response doesn't reveal whether the address has an account. Then, the user will receive an email with the one-time password. Pass the returned token's `$id` as **tokenId**, with the secret, in a request to the [POST /v1/account/sessions/token](https://appwrite.io/docs/references/cloud/client-web/account#createSession) endpoint to complete the login process. The secret sent to the user's email is valid for 15 minutes.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": [
+      {"name": "userId", "default": "unique()", "validator": "ProjectCustomId", "description": "ID for a new account: if the email address has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars. If the address already has an account, it keeps its own ID. Either way, pass the returned token's `$id` as tokenId to createSession.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "phrase", "default": false, "validator": "Boolean", "description": "Toggle for security phrase. If enabled, email will be send with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateMagicURLSession",
+    "summary": "Update magic URL session",
+    "group": "sessions",
+    "description": "Use this endpoint to create a session from token. Provide the **userId** and **secret** parameters from the successful response of authentication flows initiated by token creation. For example, magic URL and phone login. The **userId** can be the account's ID, or the `$id` of the token a token creation method returned. A secret only works with its own token, or with the account's ID.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "session"}],
+    "deprecated": {"since": "1.6.0", "replaceWith": "account.createSession"},
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectCustomId", "description": "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid verification token.", "max": 512}
+    ]
+  },
+  {
+    "name": "updatePhoneSession",
+    "summary": "Update phone session",
+    "group": "sessions",
+    "description": "Use this endpoint to create a session from token. Provide the **userId** and **secret** parameters from the successful response of authentication flows initiated by token creation. For example, magic URL and phone login. The **userId** can be the account's ID, or the `$id` of the token a token creation method returned. A secret only works with its own token, or with the account's ID.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "session"}],
+    "deprecated": {"since": "1.6.0", "replaceWith": "account.createSession"},
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectCustomId", "description": "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid verification token.", "max": 512}
+    ]
+  },
+  {
+    "name": "createPhoneToken",
+    "summary": "Create phone token",
+    "group": "tokens",
+    "description": "Sends the user an SMS with a secret key for creating a session. If the phone number has never been used, a new user is created with the provided `userId`. Otherwise, the existing account keeps its own ID, and the response doesn't reveal whether the number has an account. Pass the returned token's `$id` as **tokenId**, with the secret, in a request to the [POST /v1/account/sessions/token](https://appwrite.io/docs/references/cloud/client-web/account#createSession) endpoint to complete the login process. The secret sent to the user's phone is valid for 15 minutes.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": [
+      {"name": "userId", "default": "unique()", "validator": "ProjectCustomId", "description": "ID for a new account: if the phone number has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars. If the number already has an account, it keeps its own ID. Either way, pass the returned token's `$id` as tokenId to createSession.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "phone", "default": "", "validator": "Phone", "description": "Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."}
+    ]
+  },
+  {
+    "name": "createJWT",
+    "summary": "Create JWT",
+    "group": "tokens",
+    "description": "Use this endpoint to create a JSON Web Token. You can use the resulting JWT to authenticate on behalf of the current user when working with the Appwrite server-side API and SDKs. The JWT secret is valid for 15 minutes from its creation and will be invalid if the user will logout in that time frame.",
+    "auth": ["Admin", "Session"],
+    "responses": [{"code": 201, "model": "jwt"}],
+    "params": [
+      {"name": "duration", "default": 900, "validator": "Range", "description": "Time in seconds before JWT expires. Default duration is 900 seconds, and maximum is 3600 seconds.", "optional": true, "min": 0, "max": 3600}
+    ]
+  },
+  {
+    "name": "getPrefs",
+    "summary": "Get account preferences",
+    "group": "account",
+    "description": "Get the preferences as a key-value object for the currently logged in user.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "preferences"}],
+    "params": []
+  },
+  {
+    "name": "updateName",
+    "summary": "Update name",
+    "group": "account",
+    "description": "Update currently logged in user account name.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": [
+      {"name": "name", "default": "", "validator": "Text", "description": "User name. Max length: 128 chars.", "max": 128}
+    ]
+  },
+  {
+    "name": "updatePassword",
+    "summary": "Update password",
+    "group": "account",
+    "description": "Update currently logged in user password. For validation, user is required to pass in the new password, and the old password. For users created with OAuth, Team Invites and Magic URL, oldPassword is optional.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": [
+      {"name": "password", "default": "", "validator": "PasswordFormat", "description": "New user password. Must be at least 8 chars.", "injections": ["project", "passwordsDictionary"]},
+      {"name": "oldPassword", "default": "", "validator": "PasswordText", "description": "Current user password. Max length: 256 chars.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateEmail",
+    "summary": "Update email",
+    "group": "account",
+    "description": "Update currently logged in user account email address. After changing user address, the user confirmation status will get reset. A new confirmation email is not sent automatically however you can use the send confirmation email endpoint again to send the confirmation email. For security measures, user password is required to complete this request.\nThis endpoint can also be used to convert an anonymous account to a normal one, by passing an email address and a new password.\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": [
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "password", "default": "", "validator": "Password", "description": "User password. Must be at least 8 chars."}
+    ]
+  },
+  {
+    "name": "updatePhone",
+    "summary": "Update phone",
+    "group": "account",
+    "description": "Update the currently logged in user's phone number. After updating the phone number, the phone verification status will be reset. A confirmation SMS is not sent automatically, however you can use the [POST /account/verification/phone](https://appwrite.io/docs/references/cloud/client-web/account#createPhoneVerification) endpoint to send a confirmation SMS.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": [
+      {"name": "phone", "default": "", "validator": "Phone", "description": "Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."},
+      {"name": "password", "default": "", "validator": "Password", "description": "User password. Must be at least 8 chars."}
+    ]
+  },
+  {
+    "name": "updatePrefs",
+    "summary": "Update preferences",
+    "group": "account",
+    "description": "Update currently logged in user account preferences. The object you pass is stored as is, and replaces any previous value. The maximum allowed prefs size is 64kB and throws error if exceeded.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": [
+      {"name": "prefs", "default": [], "validator": "Assoc", "description": "Prefs key-value JSON object.", "example": "{\"language\":\"en\",\"timezone\":\"UTC\",\"darkTheme\":true}"}
+    ]
+  },
+  {
+    "name": "updateStatus",
+    "summary": "Update status",
+    "group": "account",
+    "description": "Block the currently logged in user account. Behind the scene, the user record is not deleted but permanently blocked from any access. To completely delete a user, use the Users API instead.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": []
+  },
+  {
+    "name": "createRecovery",
+    "summary": "Create password recovery",
+    "group": "recovery",
+    "description": "Sends the user an email with a temporary secret key for password reset. When the user clicks the confirmation link he is redirected back to your app password reset URL with the secret key and email address values attached to the URL query string. Use the query string params to submit a request to the [PUT /account/recovery](https://appwrite.io/docs/references/cloud/client-web/account#updateRecovery) endpoint to complete the process. The verification link sent to the user's email address is valid for 1 hour.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": [
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "url", "default": "", "validator": "Redirect", "description": "URL to redirect the user back to your app from the recovery email. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "injections": ["redirectValidator"]}
+    ]
+  },
+  {
+    "name": "updateRecovery",
+    "summary": "Update password recovery (confirmation)",
+    "group": "recovery",
+    "description": "Use this endpoint to complete the user account password reset. Both the **userId** and **secret** arguments will be passed as query parameters to the redirect URL you have provided when sending your request to the [POST /account/recovery](https://appwrite.io/docs/references/cloud/client-web/account#createRecovery) endpoint.\n\nPlease note that in order to avoid a [Redirect Attack](https://github.com/OWASP/CheatSheetSeries/blob/master/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.md) the only valid redirect URLs are the ones from domains you have set when adding your platforms in the console interface.\n\nThe new password must satisfy the project's enabled password policies, including custom deny lists. Dictionary entries match the entire password case-sensitively; personal-data terms match substrings case-insensitively. Personal-data validation runs after token verification against the recovered user's ID, name, email, and phone, closing the previous recovery gap for profile-based checks. A rejected password leaves the existing credentials unchanged and the recovery token usable.\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "token"}],
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectUID", "description": "User ID.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid reset token.", "max": 256},
+      {"name": "password", "default": "", "validator": "PasswordFormat", "description": "New user password. Must be between 8 and 256 chars.", "injections": ["project", "passwordsDictionary"]}
+    ]
+  },
+  {
+    "name": "createRecoveryOTP",
+    "summary": "Create password recovery (OTP)",
+    "group": "recovery",
+    "description": "Use this endpoint to send a 6-digit password recovery code to the user's email address. Unlike [createRecovery](https://appwrite.io/docs/references/cloud/client-web/account#createRecovery), this method requires no redirect URL, which makes it suitable for mobile and desktop apps that cannot host a recovery page. Learn more about how to [complete the recovery process](https://appwrite.io/docs/references/cloud/client-web/account#updateRecoveryOTP). The code sent to the user's email address is valid for 15 minutes.\n\nEnable the **phrase** parameter to include a randomly generated security phrase in both the email and the response. Showing that phrase in your app lets the user confirm the email genuinely came from your request, which helps protect against phishing.\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": [
+      {"name": "email", "default": "", "validator": "Email", "description": "User email."},
+      {"name": "phrase", "default": false, "validator": "Boolean", "description": "Toggle for security phrase. If enabled, email will be sent with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateRecoveryOTP",
+    "summary": "Update password recovery (OTP)",
+    "group": "recovery",
+    "description": "Use this endpoint to complete the user password recovery process using the 6-digit code that was emailed by [createRecoveryOTP](https://appwrite.io/docs/references/cloud/client-web/account#createRecoveryOTP). Pass the token's `$id` that createRecoveryOTP returned as **tokenId**, along with the **secret** code from the email and the new **password** to set. If confirmed, this route will return a 200 status code, the code is consumed and the user's password is updated.\n\nThe new password must satisfy the project's enabled password policies, including custom deny lists. Dictionary entries match the entire password case-sensitively; personal-data terms match substrings case-insensitively. Personal-data validation runs after token verification against the recovered user's ID, name, email, and phone, closing the previous recovery gap for profile-based checks. A rejected password leaves the existing credentials unchanged and the recovery token usable.\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "token"}],
+    "params": [
+      {"name": "tokenId", "default": "", "validator": "ProjectUID", "description": "Token ID: the `$id` of the token createRecoveryOTP returned.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid recovery OTP code.", "max": 256},
+      {"name": "password", "default": "", "validator": "PasswordFormat", "description": "New user password. Must be between 8 and 256 chars.", "injections": ["project", "passwordsDictionary"]}
+    ]
+  },
+  {
+    "name": "createEmailVerification",
+    "summary": "Create email verification",
+    "methods": [
+      {"group": "verification", "sdk": "createEmailVerification", "description": "Use this endpoint to send a verification message to your user email address to confirm they are the valid owners of that address. Both the **userId** and **secret** arguments will be passed as query parameters to the URL you have provided to be attached to the verification email. The provided URL should redirect the user back to your app and allow you to complete the verification process by verifying both the **userId** and **secret** parameters. Learn more about how to [complete the verification process](https://appwrite.io/docs/references/cloud/client-web/account#updateVerification). The verification link sent to the user's email address is valid for 1 hour.\n\nPlease note that in order to avoid a [Redirect Attack](https://github.com/OWASP/CheatSheetSeries/blob/master/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.md), the only valid redirect URLs are the ones from domains you have set when adding your platforms in the console interface.\n", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 201, "model": "token"}]},
+      {"group": "verification", "sdk": "createVerification", "description": "Use this endpoint to send a verification message to your user email address to confirm they are the valid owners of that address. Both the **userId** and **secret** arguments will be passed as query parameters to the URL you have provided to be attached to the verification email. The provided URL should redirect the user back to your app and allow you to complete the verification process by verifying both the **userId** and **secret** parameters. Learn more about how to [complete the verification process](https://appwrite.io/docs/references/cloud/client-web/account#updateVerification). The verification link sent to the user's email address is valid for 1 hour.\n\nPlease note that in order to avoid a [Redirect Attack](https://github.com/OWASP/CheatSheetSeries/blob/master/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.md), the only valid redirect URLs are the ones from domains you have set when adding your platforms in the console interface.\n", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 201, "model": "token"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.createEmailVerification"}, "public": false}
+    ],
+    "params": [
+      {"name": "url", "default": "", "validator": "Redirect", "description": "URL to redirect the user back to your app from the verification email. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "injections": ["redirectValidator"]}
+    ]
+  },
+  {
+    "name": "updateEmailVerification",
+    "summary": "Update email verification (confirmation)",
+    "methods": [
+      {"group": "verification", "sdk": "updateEmailVerification", "description": "Use this endpoint to complete the user email verification process. Use both the **userId** and **secret** parameters that were attached to your app URL to verify the user email ownership. If confirmed this route will return a 200 status code.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "token"}]},
+      {"group": "verification", "sdk": "updateVerification", "description": "Use this endpoint to complete the user email verification process. Use both the **userId** and **secret** parameters that were attached to your app URL to verify the user email ownership. If confirmed this route will return a 200 status code.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "token"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.updateEmailVerification"}, "public": false}
+    ],
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectUID", "description": "User ID.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid verification token.", "max": 256}
+    ]
+  },
+  {
+    "name": "createPhoneVerification",
+    "summary": "Create phone verification",
+    "group": "verification",
+    "description": "Use this endpoint to send a verification SMS to the currently logged in user. This endpoint is meant for use after updating a user's phone number using the [accountUpdatePhone](https://appwrite.io/docs/references/cloud/client-web/account#updatePhone) endpoint. Learn more about how to [complete the verification process](https://appwrite.io/docs/references/cloud/client-web/account#updatePhoneVerification). The verification code sent to the user's phone number is valid for 1 hour.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": []
+  },
+  {
+    "name": "updatePhoneVerification",
+    "summary": "Update phone verification (confirmation)",
+    "group": "verification",
+    "description": "Use this endpoint to complete the user phone verification process. Use the **userId** and **secret** that were sent to your user's phone number to verify the user email ownership. If confirmed this route will return a 200 status code.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "token"}],
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectUID", "description": "User ID.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid verification token.", "max": 256}
+    ]
+  },
+  {
+    "name": "createPushTarget",
+    "summary": "Create push target",
+    "group": "pushTargets",
+    "description": "Use this endpoint to register a device for push notifications. Provide a target ID (custom or generated using ID.unique()), a device identifier (usually a device token), and optionally specify which provider should send notifications to this target. The target is automatically linked to the current session and includes device information like brand and model. A session holds one push target per provider, so if one already exists this endpoint updates and returns that target instead of creating a second one, and a device that rotates its token is never notified twice.",
+    "auth": ["Admin", "Session"],
+    "responses": [{"code": 201, "model": "target"}],
+    "params": [
+      {"name": "targetId", "default": "", "validator": "ProjectCustomId", "description": "Target ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "identifier", "default": "", "validator": "KeyText", "description": "The target identifier (token, email, phone etc.)"},
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID. Message will be sent to this target from the specified provider ID. If no provider ID is set the first setup provider will be used.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "bundleId", "default": "", "validator": "Text", "description": "App bundle ID of the device registering an APNs token. Without `providerId`, routes the target to the enabled APNs provider for this bundle ID and `environment`.", "optional": true, "max": 256},
+      {"name": "environment", "default": "", "validator": "Environments", "description": "APNs environment the token belongs to, `sandbox` or `production`. Used with `bundleId`.", "optional": true}
+    ]
+  },
+  {
+    "name": "updatePushTarget",
+    "summary": "Update push target",
+    "group": "pushTargets",
+    "description": "Update the currently logged in user's push notification target. You can modify the target's identifier (device token) and provider ID (token, email, phone etc.). The target must exist and belong to the current user. If you change the provider ID, notifications will be sent through the new messaging provider instead.",
+    "auth": ["Admin", "Session"],
+    "responses": [{"code": 200, "model": "target"}],
+    "params": [
+      {"name": "targetId", "default": "", "validator": "ProjectUID", "description": "Target ID.", "injections": ["dbForProject"]},
+      {"name": "identifier", "default": "", "validator": "KeyText", "description": "The target identifier (token, email, phone etc.)"},
+      {"name": "bundleId", "default": "", "validator": "Text", "description": "App bundle ID of the device registering an APNs token. Routes an APNs target to the enabled APNs provider for this bundle ID and `environment`.", "optional": true, "max": 256},
+      {"name": "environment", "default": "", "validator": "Environments", "description": "APNs environment the token belongs to, `sandbox` or `production`. Used with `bundleId`.", "optional": true}
+    ]
+  },
+  {
+    "name": "deletePushTarget",
+    "summary": "Delete push target",
+    "group": "pushTargets",
+    "description": "Delete a push notification target for the currently logged in user. After deletion, the device will no longer receive push notifications. The target must exist and belong to the current user.",
+    "auth": ["Admin", "Session"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "targetId", "default": "", "validator": "ProjectUID", "description": "Target ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "listIdentities",
+    "summary": "List identities",
+    "group": "identities",
+    "description": "Get the list of identities for the currently logged in user.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "identityList"}],
+    "params": [
+      {"name": "queries", "default": [], "validator": "Identities", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: userId, provider, providerUid, providerEmail, providerAccessTokenExpiry", "optional": true},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "deleteIdentity",
+    "summary": "Delete identity",
+    "group": "identities",
+    "description": "Delete an identity by its unique ID.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "identityId", "default": "", "validator": "ProjectUID", "description": "Identity ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "createEmailVerificationOTP",
+    "summary": "Create email verification (OTP)",
+    "group": "verification",
+    "description": "Use this endpoint to send a 6-digit verification code to the currently logged in user's email address. Unlike [createEmailVerification](https://appwrite.io/docs/references/cloud/client-web/account#createEmailVerification), this method requires no redirect URL, which makes it suitable for mobile and desktop apps that cannot host a verification page. Learn more about how to [complete the verification process](https://appwrite.io/docs/references/cloud/client-web/account#updateEmailVerificationOTP). The code sent to the user's email address is valid for 15 minutes.\n\nEnable the **phrase** parameter to include a randomly generated security phrase in both the email and the response. Showing that phrase in your app lets the user confirm the email genuinely came from your request, which helps protect against phishing.\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "token"}],
+    "params": [
+      {"name": "phrase", "default": false, "validator": "Boolean", "description": "Toggle for security phrase. If enabled, email will be sent with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateEmailVerificationOTP",
+    "summary": "Update email verification (OTP)",
+    "group": "verification",
+    "description": "Use this endpoint to complete the user email verification process using the 6-digit code that was emailed by [createEmailVerificationOTP](https://appwrite.io/docs/references/cloud/client-web/account#createEmailVerificationOTP). Pass the **userId** of the user being verified along with the **secret** code from the email. If confirmed, this route will return a 200 status code and the code is consumed.\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "token"}],
+    "params": [
+      {"name": "userId", "default": "", "validator": "ProjectUID", "description": "User ID.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "Valid verification OTP code.", "max": 256}
+    ]
+  },
+  {
+    "name": "updateMFA",
+    "summary": "Update MFA",
+    "group": "mfa",
+    "description": "Enable or disable MFA on an account.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "user"}],
+    "params": [
+      {"name": "mfa", "default": null, "validator": "Boolean", "description": "Enable or disable MFA."}
+    ]
+  },
+  {
+    "name": "listMFAFactors",
+    "summary": "List factors",
+    "methods": [
+      {"group": "mfa", "sdk": "listMfaFactors", "description": "List the factors available on the account to be used as a MFA challange.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaFactors"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.listMFAFactors"}, "public": false},
+      {"group": "mfa", "sdk": "listMFAFactors", "description": "List the factors available on the account to be used as a MFA challange.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaFactors"}]}
+    ],
+    "params": []
+  },
+  {
+    "name": "createMFAAuthenticator",
+    "summary": "Create authenticator",
+    "methods": [
+      {"group": "mfa", "sdk": "createMfaAuthenticator", "description": "Add an authenticator app to be used as an MFA factor. Verify the authenticator using the [verify authenticator](/docs/references/cloud/client-web/account#updateMfaAuthenticator) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaType"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.createMFAAuthenticator"}, "public": false},
+      {"group": "mfa", "sdk": "createMFAAuthenticator", "description": "Add an authenticator app to be used as an MFA factor. Verify the authenticator using the [verify authenticator](/docs/references/cloud/client-web/account#updateMfaAuthenticator) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaType"}]}
+    ],
+    "params": [
+      {"name": "type", "default": null, "validator": "AuthenticatorTypes", "description": "Type of authenticator. Must be `totp`", "enum": {"name": "AuthenticatorType"}}
+    ]
+  },
+  {
+    "name": "updateMFAAuthenticator",
+    "summary": "Update authenticator (confirmation)",
+    "methods": [
+      {"group": "mfa", "sdk": "updateMfaAuthenticator", "description": "Verify an authenticator app after adding it using the [add authenticator](/docs/references/cloud/client-web/account#createMfaAuthenticator) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "user"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.updateMFAAuthenticator"}, "public": false},
+      {"group": "mfa", "sdk": "updateMFAAuthenticator", "description": "Verify an authenticator app after adding it using the [add authenticator](/docs/references/cloud/client-web/account#createMfaAuthenticator) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "user"}]}
+    ],
+    "params": [
+      {"name": "type", "default": null, "validator": "AuthenticatorTypes", "description": "Type of authenticator.", "enum": {"name": "AuthenticatorType"}},
+      {"name": "otp", "default": "", "validator": "Text", "description": "Valid verification token.", "max": 256}
+    ]
+  },
+  {
+    "name": "deleteMFAAuthenticator",
+    "summary": "Delete authenticator",
+    "methods": [
+      {"group": "mfa", "sdk": "deleteMfaAuthenticator", "description": "Delete an authenticator for a user by ID.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 204, "model": "none"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.deleteMFAAuthenticator"}, "contentType": "", "public": false},
+      {"group": "mfa", "sdk": "deleteMFAAuthenticator", "description": "Delete an authenticator for a user by ID.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 204, "model": "none"}], "contentType": ""}
+    ],
+    "params": [
+      {"name": "type", "default": null, "validator": "AuthenticatorTypes", "description": "Type of authenticator.", "enum": {"name": "AuthenticatorType"}}
+    ]
+  },
+  {
+    "name": "createMFARecoveryCodes",
+    "summary": "Create MFA recovery codes",
+    "methods": [
+      {"group": "mfa", "sdk": "createMfaRecoveryCodes", "description": "Generate recovery codes as backup for MFA flow. It's recommended to generate and show them immediately after the user successfully adds their authenticator. Once MFA is enabled on the account, a recent MFA challenge is required to generate them. Recovery codes can be used as a MFA verification type in [createMfaChallenge](/docs/references/cloud/client-web/account#createMfaChallenge) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 201, "model": "mfaRecoveryCodes"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.createMFARecoveryCodes"}, "public": false},
+      {"group": "mfa", "sdk": "createMFARecoveryCodes", "description": "Generate recovery codes as backup for MFA flow. It's recommended to generate and show them immediately after the user successfully adds their authenticator. Once MFA is enabled on the account, a recent MFA challenge is required to generate them. Recovery codes can be used as a MFA verification type in [createMfaChallenge](/docs/references/cloud/client-web/account#createMfaChallenge) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 201, "model": "mfaRecoveryCodes"}]}
+    ],
+    "params": []
+  },
+  {
+    "name": "updateMFARecoveryCodes",
+    "summary": "Update MFA recovery codes (regenerate)",
+    "methods": [
+      {"group": "mfa", "sdk": "updateMfaRecoveryCodes", "description": "Regenerate recovery codes that can be used as backup for MFA flow. Before regenerating codes, they must be first generated using [createMfaRecoveryCodes](/docs/references/cloud/client-web/account#createMfaRecoveryCodes) method. An OTP challenge is required to regenreate recovery codes.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaRecoveryCodes"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.updateMFARecoveryCodes"}},
+      {"group": "mfa", "sdk": "updateMFARecoveryCodes", "description": "Regenerate recovery codes that can be used as backup for MFA flow. Before regenerating codes, they must be first generated using [createMfaRecoveryCodes](/docs/references/cloud/client-web/account#createMfaRecoveryCodes) method. An OTP challenge is required to regenreate recovery codes.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaRecoveryCodes"}]}
+    ],
+    "params": []
+  },
+  {
+    "name": "getMFARecoveryCodes",
+    "summary": "List MFA recovery codes",
+    "methods": [
+      {"group": "mfa", "sdk": "getMfaRecoveryCodes", "description": "Get recovery codes that can be used as backup for MFA flow. Before getting codes, they must be generated using [createMfaRecoveryCodes](/docs/references/cloud/client-web/account#createMfaRecoveryCodes) method. An OTP challenge is required to read recovery codes.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaRecoveryCodes"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.getMFARecoveryCodes"}, "public": false},
+      {"group": "mfa", "sdk": "getMFARecoveryCodes", "description": "Get recovery codes that can be used as backup for MFA flow. Before getting codes, they must be generated using [createMfaRecoveryCodes](/docs/references/cloud/client-web/account#createMfaRecoveryCodes) method. An OTP challenge is required to read recovery codes.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "mfaRecoveryCodes"}]}
+    ],
+    "params": []
+  },
+  {
+    "name": "createMFAChallenge",
+    "summary": "Create MFA challenge",
+    "methods": [
+      {"group": "mfa", "sdk": "createMfaChallenge", "description": "Begin the process of MFA verification after sign-in. Finish the flow with [updateMfaChallenge](/docs/references/cloud/client-web/account#updateMfaChallenge) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 201, "model": "mfaChallenge"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.createMFAChallenge"}, "public": false},
+      {"group": "mfa", "sdk": "createMFAChallenge", "description": "Begin the process of MFA verification after sign-in. Finish the flow with [updateMfaChallenge](/docs/references/cloud/client-web/account#updateMfaChallenge) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 201, "model": "mfaChallenge"}]}
+    ],
+    "params": [
+      {"name": "factor", "default": "", "validator": "Factors", "description": "Factor used for verification. Must be one of following: `email`, `phone`, `totp`, `recoveryCode`, `custom`.", "enum": {"name": "AuthenticationFactor"}}
+    ]
+  },
+  {
+    "name": "updateMFAChallenge",
+    "summary": "Update MFA challenge (confirmation)",
+    "methods": [
+      {"group": "mfa", "sdk": "updateMfaChallenge", "description": "Complete the MFA challenge by providing the one-time password. Finish the process of MFA verification by providing the one-time password. To begin the flow, use [createMfaChallenge](/docs/references/cloud/client-web/account#createMfaChallenge) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "session"}], "deprecated": {"since": "1.8.0", "replaceWith": "account.updateMFAChallenge"}, "public": false},
+      {"group": "mfa", "sdk": "updateMFAChallenge", "description": "Complete the MFA challenge by providing the one-time password. Finish the process of MFA verification by providing the one-time password. To begin the flow, use [createMfaChallenge](/docs/references/cloud/client-web/account#createMfaChallenge) method.", "auth": ["Admin", "Session", "JWT"], "responses": [{"code": 200, "model": "session"}]}
+    ],
+    "params": [
+      {"name": "challengeId", "default": "", "validator": "Text", "description": "ID of the challenge.", "max": 256},
+      {"name": "otp", "default": "", "validator": "Text", "description": "Valid verification token.", "max": 256}
+    ]
+  },
+  {
+    "name": "createIdTokenSession",
+    "php": {"method": "POST", "path": "/v1/account/sessions/id-token", "aliases": [], "namespace": "account", "sdk": "createIdTokenSession", "scopes": ["sessions.write"], "limits": [{"by": ["projectId", "url", "ip"], "limit": 10, "seconds": 3600, "failures": true, "everyone": false}]},
+    "summary": "Create ID token session",
+    "group": "sessions",
+    "description": "Allow the user to login to their account using an OpenID Connect ID token obtained natively from the OAuth2 provider, for example via Google Credential Manager on Android or Sign in with Apple on iOS. No browser or redirect is involved: the ID token is verified against the provider's published signing keys and a session is created in a single request.\n\nNative sign-in is switched on per provider with its nativeEnabled setting. It is independent of the browser-based flow's enabled setting, which has no effect on this endpoint. The token's audience must match the provider's configured client ID or one of its native client IDs; tokens issued for any other client ID are rejected. For Sign in with Apple, register your app's bundle ID as a native client ID. For Google, the web client ID used by Credential Manager is usually the configured client ID; add your Android and iOS client IDs as native client IDs if your app requests tokens for them.\n\nPass the raw nonce used when requesting the ID token so it can be validated against the token's nonce claim. When signing in with Apple, the nonce is required: hash it with SHA-256 before passing it to the Apple SDK, and send the raw value here - Apple tokens requested without a nonce are rejected. For Google the nonce is optional: it is validated whenever the token carries one, and ignored when the provider issued the token without one. Apple only returns the user's name on the first authorization, and never inside the ID token - capture it on the client and pass it via the name parameter.\n\nIf there is already an active session, the new session will be attached to the logged-in account. If there are no active sessions, the server will attempt to look for a user with the same email address as the verified email received from the provider and attach the new session to the existing user. If no matching user is found - the server will create a new user.\n\nThis flow does not return provider refresh tokens. You may pass an access token the provider handed your client, along with its lifetime, to store it on the session - but Appwrite cannot renew it once it expires. If your app needs long-lived access to provider APIs, use the browser-based OAuth2 flow instead.\n\nA user is limited to 10 active sessions at a time by default. [Learn more about session limits](https://appwrite.io/docs/authentication-security#limits).\n",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "session"}],
+    "params": [
+      {"name": "provider", "default": "", "validator": "IdTokenProviders", "description": "OAuth2 provider that issued the ID token. Currently, supported providers are: apple, google.", "enum": {"name": "IdTokenProvider", "exclude": ["mock", "mock-unverified"]}},
+      {"name": "idToken", "default": "", "validator": "Text", "description": "OpenID Connect ID token (JWT) obtained natively from the provider, for example via Google Credential Manager or Sign in with Apple.", "max": 8192, "min": 0},
+      {"name": "nonce", "default": "", "validator": "Text", "description": "Raw nonce used when requesting the ID token. Required for Apple, and whenever the token carries a nonce claim, which must match it. Ignored when the provider issued the token without a nonce.", "optional": true, "max": 256, "min": 0},
+      {"name": "accessToken", "default": "", "validator": "Text", "description": "Provider access token to store alongside the session for calling provider APIs. Never used for authentication.", "optional": true, "max": 4096, "min": 0},
+      {"name": "accessTokenExpiry", "default": 0, "validator": "Range", "description": "Seconds until the provider access token expires, as reported by the provider. Stored so clients can tell when the stored token goes stale.", "optional": true, "min": 0, "max": 31536000},
+      {"name": "name", "default": "", "validator": "Text", "description": "User name. Only used when creating a new user and the ID token has no name claim, such as on the first Sign in with Apple authorization.", "optional": true, "max": 128, "min": 0}
+    ]
+  },
+  {
+    "name": "createPasskey",
+    "php": {"method": "POST", "path": "/v1/account/passkeys", "aliases": [], "namespace": "account", "sdk": "createPasskey", "scopes": ["account"], "limits": [{"by": ["projectId", "url", "userId"], "limit": 10, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Create passkey",
+    "group": "passkeys",
+    "description": "Start registering a passkey for the currently logged in user. The session must have signed in or completed an MFA challenge within the last 10 minutes. Pass the returned `publicKey` options to `navigator.credentials.create()`, then complete the registration with [Update passkey verification](/docs/references/cloud/client-web/account#updatePasskeyVerification). The passkey stays pending until verified, and the challenge expires after 5 minutes.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "passkeyChallenge"}],
+    "params": [
+      {"name": "passkeyId", "default": "unique()", "validator": "CustomId", "description": "Passkey ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "optional": true},
+      {"name": "name", "default": "", "validator": "Text", "description": "Passkey name, shown when listing passkeys. Max length: 128 chars.", "optional": true, "max": 128, "min": 0}
+    ]
+  },
+  {
+    "name": "updatePasskeyVerification",
+    "php": {"method": "PUT", "path": "/v1/account/passkeys/:passkeyId/verification", "aliases": [], "namespace": "account", "sdk": "updatePasskeyVerification", "scopes": ["account"], "limits": [{"by": ["projectId", "url", "userId"], "limit": 10, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Update passkey verification",
+    "group": "passkeys",
+    "description": "Complete a passkey registration started with [Create passkey](/docs/references/cloud/client-web/account#createPasskey). Pass the JSON form of the credential returned by `navigator.credentials.create()`, for example `credential.toJSON()`. Each registration can be verified once; a failed attempt requires starting it again.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "passkey"}],
+    "params": [
+      {"name": "passkeyId", "default": "", "validator": "ProjectUID", "description": "Passkey ID.", "injections": ["dbForProject"]},
+      {"name": "credential", "default": [], "validator": "Assoc", "description": "Registration credential returned by the authenticator, in the JSON form produced by `PublicKeyCredential.toJSON()`."}
+    ]
+  },
+  {
+    "name": "listPasskeys",
+    "summary": "List passkeys",
+    "group": "passkeys",
+    "description": "Get the list of verified passkeys registered by the currently logged in user.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "passkeyList"}],
+    "params": [
+      {"name": "queries", "default": [], "validator": "Passkeys", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter and order on the following attributes: $id, $createdAt, $updatedAt, name, accessedAt", "optional": true},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "getPasskey",
+    "summary": "Get passkey",
+    "group": "passkeys",
+    "description": "Get a verified passkey of the currently logged in user by its unique ID.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "passkey"}],
+    "params": [
+      {"name": "passkeyId", "default": "", "validator": "ProjectUID", "description": "Passkey ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "deletePasskey",
+    "summary": "Delete passkey",
+    "group": "passkeys",
+    "description": "Delete a passkey from the currently logged in user. The passkey can no longer be used to sign in, although it may remain stored on the user's device. The session must have signed in or completed an MFA challenge within the last 10 minutes.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "passkeyId", "default": "", "validator": "ProjectUID", "description": "Passkey ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "updatePasskey",
+    "summary": "Update passkey",
+    "group": "passkeys",
+    "description": "Rename a passkey of the currently logged in user.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "passkey"}],
+    "params": [
+      {"name": "passkeyId", "default": "", "validator": "ProjectUID", "description": "Passkey ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Passkey name. Max length: 128 chars.", "max": 128}
+    ]
+  },
+  {
+    "name": "listMemberships",
+    "summary": "List account memberships",
+    "group": "teams",
+    "description": "Get the team memberships of the currently logged in user.",
+    "auth": ["Session", "JWT"],
+    "responses": [{"code": 200, "model": "membershipList"}],
+    "params": [
+      {"name": "queries", "default": [], "validator": "Memberships", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: userId, teamId, invited, joined, confirm, roles", "optional": true},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "createPasskeyToken",
+    "php": {"method": "POST", "path": "/v1/account/tokens/passkey", "aliases": [], "namespace": "account", "sdk": "createPasskeyToken", "scopes": ["sessions.write"], "limits": [{"by": ["url", "ip"], "limit": 10, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Create passkey token",
+    "group": "tokens",
+    "description": "Start signing in with a passkey. No email or user ID is needed: pass the returned `publicKey` options to `navigator.credentials.get()` and the user picks one of their passkeys. Then call [Update passkey token](/docs/references/cloud/client-web/account#updatePasskeyToken) with the credential to receive a token, and exchange it with [Create session](/docs/references/cloud/client-web/account#createSession). The challenge expires after 5 minutes.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "passkeyChallenge"}],
+    "params": []
+  },
+  {
+    "name": "updatePasskeyToken",
+    "php": {"method": "PUT", "path": "/v1/account/tokens/passkey", "aliases": [], "namespace": "account", "sdk": "updatePasskeyToken", "scopes": ["sessions.write"], "limits": [{"by": ["url", "ip"], "limit": 10, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Update passkey token",
+    "group": "tokens",
+    "description": "Complete a passkey sign-in started with [Create passkey token](/docs/references/cloud/client-web/account#createPasskeyToken). Pass the challenge ID and the JSON form of the credential returned by `navigator.credentials.get()`, for example `credential.toJSON()`. The returned token includes its secret and expires after 1 minute: exchange it for a session with [Create session](/docs/references/cloud/client-web/account#createSession). Passkeys require user verification, so the session also satisfies MFA. Each challenge can only be used once.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "tokenSecret"}],
+    "params": [
+      {"name": "challengeId", "default": "", "validator": "ProjectUID", "description": "Challenge ID returned by createPasskeyToken.", "injections": ["dbForProject"]},
+      {"name": "credential", "default": [], "validator": "Assoc", "description": "Authentication credential returned by the authenticator, in the JSON form produced by `PublicKeyCredential.toJSON()`."}
+    ]
+  },
+  {
+    "name": "createQRToken",
+    "php": {"method": "POST", "path": "/v1/account/tokens/qr", "aliases": [], "namespace": "account", "sdk": "createQRToken", "scopes": ["sessions.write"], "limits": [{"by": ["url", "ip"], "limit": 60, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Create QR token",
+    "group": "tokens",
+    "description": "Start signing in on this device by approving the sign-in from another device where the user is already signed in. Show the returned `url` as a QR code, for example with the [QR code avatar](/docs/references/cloud/client-web/avatars#getQR), and keep the returned `secret` on this device. The signed-in device scans the code, reads the request with [Get QR token](/docs/references/cloud/client-web/account#getQRToken) and approves or rejects it with [Update QR token status](/docs/references/cloud/client-web/account#updateQRTokenStatus). Meanwhile, poll [Get QR token status](/docs/references/cloud/client-web/account#getQRTokenStatus) with the token ID and secret, or subscribe to the `qrTokens.{tokenId}` [Realtime](/docs/apis/realtime) channel. Once the status is `approved`, exchange the token ID and secret for a session with [Create session](/docs/references/cloud/client-web/account#createSession). The token expires after 5 minutes.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 201, "model": "qrToken"}],
+    "params": [
+      {"name": "url", "default": "", "validator": "Redirect", "description": "URL the QR code opens on the signed-in device. The token ID is added to it as the `tokenId` query parameter. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.", "injections": ["redirectValidator"]},
+      {"name": "phrase", "default": false, "validator": "Boolean", "description": "Toggle for security phrase. If enabled, a randomly generated phrase is included in the response and shown to the user who approves the sign-in. Confirming phrases match increases the security of your authentication flow.", "optional": true}
+    ]
+  },
+  {
+    "name": "getQRToken",
+    "php": {"method": "GET", "path": "/v1/account/tokens/qr/:tokenId", "aliases": [], "namespace": "account", "sdk": "getQRToken", "scopes": ["account"], "limits": [{"by": ["projectId", "url", "userId"], "limit": 60, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Get QR token",
+    "group": "tokens",
+    "description": "Get a QR token by its unique ID, as the signed-in user who scanned its QR code. The response describes the device asking to be signed in, its IP, country, browser and operating system, and the security phrase if one was requested. Show these to the user before they approve or reject the sign-in with [Update QR token status](/docs/references/cloud/client-web/account#updateQRTokenStatus). The secret is never included.",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "qrToken"}],
+    "params": [
+      {"name": "tokenId", "default": "", "validator": "ProjectUID", "description": "QR token ID, the `tokenId` query parameter of the scanned URL.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "updateQRTokenStatus",
+    "php": {"method": "PATCH", "path": "/v1/account/tokens/qr/:tokenId/status", "aliases": [], "namespace": "account", "sdk": "updateQRTokenStatus", "scopes": ["account"], "limits": [{"by": ["projectId", "url", "userId"], "limit": 60, "seconds": 3600, "failures": false, "everyone": false}]},
+    "summary": "Update QR token status",
+    "group": "tokens",
+    "description": "Approve or reject a QR token as the signed-in user. Approving lets the device that created the token sign in as this user: it exchanges the token ID and its secret for a session with [Create session](/docs/references/cloud/client-web/account#createSession). If the user has MFA enabled, they can only approve from a session that completed it, and the new session does not ask for a second factor again. Only a pending token that has not expired can be updated, and the first decision is final. Before approving, show the user the device details from [Get QR token](/docs/references/cloud/client-web/account#getQRToken).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "qrToken"}],
+    "params": [
+      {"name": "tokenId", "default": "", "validator": "ProjectUID", "description": "QR token ID, the `tokenId` query parameter of the scanned URL.", "injections": ["dbForProject"]},
+      {"name": "status", "default": "", "validator": "TokenStatuses", "description": "New status of the QR token. Can be one of: approved, rejected.", "enum": {"name": "QRTokenStatus"}}
+    ]
+  },
+  {
+    "name": "getQRTokenStatus",
+    "php": {"method": "GET", "path": "/v1/account/tokens/qr/:tokenId/status", "aliases": [], "namespace": "account", "sdk": "getQRTokenStatus", "scopes": ["sessions.write"], "limits": [{"by": ["url", "ip", "param.tokenId"], "limit": 300, "seconds": 300, "failures": false, "everyone": true}, {"by": ["projectId", "url", "ip"], "limit": 100, "seconds": 3600, "failures": true, "everyone": false}]},
+    "summary": "Get QR token status",
+    "group": "tokens",
+    "description": "Get the status of a QR token from the device that created it, using the token ID and the secret returned by [Create QR token](/docs/references/cloud/client-web/account#createQRToken). Poll this endpoint every few seconds while the QR code is shown, or subscribe to the `qrTokens.{tokenId}` [Realtime](/docs/apis/realtime) channel and call it once after each time you connect, to catch a decision made before you were listening. The status is `pending` until the signed-in user decides, then `approved` or `rejected`, and `expired` if nobody decided in time. Once it is `approved`, the response includes the ID of the user who approved, and the token ID and secret can be exchanged for a session with [Create session](/docs/references/cloud/client-web/account#createSession).",
+    "auth": ["Admin", "Session", "JWT"],
+    "responses": [{"code": 200, "model": "qrTokenApproval"}],
+    "params": [
+      {"name": "tokenId", "default": "", "validator": "ProjectUID", "description": "QR token ID.", "injections": ["dbForProject"]},
+      {"name": "secret", "default": "", "validator": "Text", "description": "QR token secret, returned when the token was created.", "max": 512}
+    ]
+  }
+]
