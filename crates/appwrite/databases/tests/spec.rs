@@ -154,7 +154,7 @@ fn every_route_is_its_php_action() {
                 vec!["databaseId", group, "queries", "total"]
             }
             "GET" if matches!(sdk, "getAttribute" | "getColumn" | "getIndex") => vec!["databaseId", group, "key"],
-            "GET" if route.name.starts_with("list") => {
+            "GET" | "POST" if route.name.starts_with("list") || sdk == "createQuery" => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
             "GET" => vec!["databaseId", group, resource, "queries", "transactionId"],

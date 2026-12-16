@@ -1294,3 +1294,27 @@ async fn unported_operations_go_to_php() {
     assert_eq!(staged(&stack, "t1").await, (0, 0));
     remove_databases("tx-stage-unported");
 }
+
+#[utopia_async::test]
+async fn staged_patches_return_inherited_fields_but_log_only_the_patch() {
+    let stack = serving("tx-partial").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write", "rows.read", "rows.write"]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let db = &stack.seeded.db;
+    for (path, id, field, permissions) in [
+        ("/v1/databases/legacy/collections/notes/documents/n1", "n1", "text", json!(["read(\"user:u1\")"])),
+        ("/v1/tablesdb/tables/tables/people/rows/r1", "r1", "name", json!([])),
+    ] {
+        let body = json!({"transactionId":"t1","data":{(field):"edited","$permissions":[]}});
+        let answer = write(&stack, "PATCH", path, &headers, body).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        assert_eq!(answer.body["$permissions"], permissions);
+        let query = Query::equal("documentId", [id]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(logs.len(), 1);
+        let data = logs[0].get("data").unwrap().try_to_json().unwrap();
+        assert_eq!(data, json!({"$id":id,(field):"edited"}));
+    }
+    remove_databases("tx-partial");
+}
