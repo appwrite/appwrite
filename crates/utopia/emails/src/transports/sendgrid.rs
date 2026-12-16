@@ -72,6 +72,7 @@ impl SendGridConfig {
 pub struct SendGridTransport {
     http: HttpClient,
     config: SendGridConfig,
+    tracked: bool,
 }
 
 impl fmt::Debug for SendGridTransport {
@@ -84,7 +85,14 @@ impl SendGridTransport {
     /// Construct a [`SendGridTransport`] from `config`.
     pub fn new(config: SendGridConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
-        Self { http, config }
+        Self { http, config, tracked: false }
+    }
+
+    /// Keep a lost reply distinct from a request that never left the client,
+    /// including when a Messaging batch contains just one recipient.
+    pub fn with_tracked_delivery(mut self) -> Self {
+        self.tracked = true;
+        self
     }
 }
 
@@ -116,7 +124,7 @@ impl Transport for SendGridTransport {
             return Err(TransportError::Rejected("Email must include a non-empty HTML or plain-text body".into()));
         }
 
-        let multi = mail.to.len() > 1;
+        let multi = self.tracked || mail.to.len() > 1;
         let cc: Vec<_> = mail.cc.iter().map(address).collect();
         let bcc: Vec<_> = mail.bcc.iter().map(address).collect();
         let personalizations: Vec<_> = mail
@@ -187,7 +195,7 @@ impl Transport for SendGridTransport {
         let response = super::send_request(request.header("user-agent", agent), multi).await?;
 
         let status = response.status().as_u16();
-        if mail.to.len() > 1 {
+        if multi {
             if status == 422 {
                 return Err(TransportError::Rejected("SendGrid rejected batch".into()));
             }

@@ -26,7 +26,7 @@ impl HttpAdapter for Loopback {
         mut req: Request<Bytes>,
         _: Option<std::time::Duration>,
     ) -> BoxFuture<'_, Result<Response<Bytes>, utopia_client::Error>> {
-        assert_eq!(req.uri().host(), Some("api.push.apple.com"));
+        assert!(matches!(req.uri().host(), Some("api.push.apple.com" | "fcm.googleapis.com" | "www.googleapis.com")));
         *req.uri_mut() = format!("http://127.0.0.1:5000{}", req.uri().path()).parse().unwrap();
         Box::pin(async move { Client::new().with_follow_redirects(false).send(req).await })
     }
@@ -59,6 +59,11 @@ impl Effects for Recorder {
         c: &Value,
         o: &Value,
     ) -> Result<Arc<dyn utopia_messaging::Adapter<utopia_messaging::Push>>, utopia_messaging::Error> {
+        if name == "fcm" {
+            let account = fs::read_to_string("/tmp/account.json").unwrap();
+            let google = utopia_messaging::push::Fcm::new(&account).unwrap();
+            return Ok(Arc::new(google.with_client(Client::with_adapter(Loopback))));
+        }
         if name == "apns" {
             let key = fs::read_to_string("/tmp/fixture.pem").unwrap();
             let apple = utopia_messaging::push::Apns::new(key, "kid".into(), "team".into(), "example".into(), false);
@@ -132,7 +137,9 @@ async fn database(schema: &Value, rows: &Value) -> Database {
 async fn replay() {
     let php: Value = serde_json::from_slice(&fs::read("/tmp/recording.json").unwrap()).unwrap();
     let dns = PublicHostname::new(utopia_client::PublicInternet::new(), RecursiveLookup::new(&["127.0.0.1"]).unwrap());
-    for (name, fixture) in php["fixtures"].as_object().unwrap() {
+    let fixtures = php["fixtures"].as_object().unwrap();
+    assert_eq!(fixtures.len(), 22, "incomplete PHP recording");
+    for (name, fixture) in fixtures {
         eprintln!("replaying {name}");
         let rows = &fixture["rows"];
         let db = database(&php["schema"], rows).await;

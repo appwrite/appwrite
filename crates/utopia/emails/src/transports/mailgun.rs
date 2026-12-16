@@ -75,6 +75,7 @@ impl MailgunConfig {
 pub struct MailgunTransport {
     http: HttpClient,
     config: MailgunConfig,
+    tracked: bool,
 }
 
 impl fmt::Debug for MailgunTransport {
@@ -87,7 +88,14 @@ impl MailgunTransport {
     /// Construct a [`MailgunTransport`] from `config`.
     pub fn new(config: MailgunConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
-        Self { http, config }
+        Self { http, config, tracked: false }
+    }
+
+    /// Keep a lost reply distinct from a request that never left the client,
+    /// including when a Messaging batch contains just one recipient.
+    pub fn with_tracked_delivery(mut self) -> Self {
+        self.tracked = true;
+        self
     }
 }
 
@@ -162,16 +170,14 @@ impl Transport for MailgunTransport {
         let base = self.config.base_url.trim_end_matches('/');
         let url = format!("{base}/v3/{}/messages", self.config.domain);
 
-        let response = self
+        let request = self
             .http
             .post(url)
             .basic_auth("api", &self.config.api_key)
             .header("content-type", format!("multipart/form-data; boundary={boundary}"))
             .header("user-agent", &self.config.user_agent)
-            .body(body)
-            .send()
-            .await
-            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+            .body(body);
+        let response = super::send_request(request, self.tracked).await?;
 
         let status = response.status().as_u16();
         if (200..300).contains(&status) {

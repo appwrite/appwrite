@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 077
 export _APP_SMS_FROM=Example _APP_SMS_PROVIDER=sms://mock
 php -S 127.0.0.1:5000 apps/worker-messaging/tests/replay.php >/tmp/server.log 2>&1 &
 server=$!

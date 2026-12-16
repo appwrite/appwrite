@@ -738,7 +738,7 @@ jobs:
               cargo clippy --manifest-path apps/worker-messaging/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-messaging/Cargo.toml &&
               cargo test --locked --manifest-path apps/worker-messaging/Cargo.toml --test replay --no-run --message-format=json > /tmp/replay.jsonl &&
-              php -r "\$path = null; while (\$line = fgets(STDIN)) { \$path = json_decode(\$line)->executable ?? \$path; } exit(\$path && copy(\$path, \"/work/messaging-replay\") ? 0 : 1);" < /tmp/replay.jsonl &&
+              php -r "\$path = null; while (\$line = fgets(STDIN)) { \$row = json_decode(\$line); if ((\$row->target->name ?? null) === \"replay\" && isset(\$row->executable)) \$path = \$row->executable; } exit(\$path && copy(\$path, \"/work/messaging-replay\") ? 0 : 1);" < /tmp/replay.jsonl &&
               cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&

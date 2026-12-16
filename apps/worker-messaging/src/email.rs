@@ -29,13 +29,16 @@ impl Email {
         let bad = "Invalid email configuration";
         let transport: Arc<dyn Transport> = match name {
             "resend" => Arc::new(ResendTransport::new(ResendConfig::new(key)).with_batch_api()),
-            "sendgrid" => Arc::new(SendGridTransport::new(SendGridConfig::new(key))),
+            "sendgrid" => Arc::new(SendGridTransport::new(SendGridConfig::new(key)).with_tracked_delivery()),
             "bird" => Arc::new(BirdTransport::new(key).map_err(|_| bad)?),
-            "mailgun" => Arc::new(MailgunTransport::new(MailgunConfig::new(
-                key,
-                text(c, "domain"),
-                c["isEuRegion"].as_bool().unwrap_or(false),
-            ))),
+            "mailgun" => Arc::new(
+                MailgunTransport::new(MailgunConfig::new(
+                    key,
+                    text(c, "domain"),
+                    c["isEuRegion"].as_bool().unwrap_or(false),
+                ))
+                .with_tracked_delivery(),
+            ),
             "ses" => Arc::new(
                 SesTransport::new(
                     text(c, "accessKey"),
@@ -127,10 +130,17 @@ impl Email {
                         statuses[i] = match r.status {
                             DeliveryStatus::Success => Status::Success,
                             DeliveryStatus::Unconfirmed => Status::Unconfirmed("Unconfirmed delivery"),
+                            DeliveryStatus::Failed
+                                if matches!(r.code, Some(500..=599))
+                                    && r.code != Some(503)
+                                    && self.transport.name() != "smtp" =>
+                            {
+                                Status::Unconfirmed("Unconfirmed delivery")
+                            }
                             DeliveryStatus::Failed => {
                                 // A copy may have succeeded. Never include it in a second send.
                                 if !r.permanent
-                                    && matches!(r.code, None | Some(429 | 503))
+                                    && matches!(r.code, None | Some(400 | 429 | 503))
                                     && copies.cc.is_empty()
                                     && copies.bcc.is_empty()
                                 {
@@ -142,7 +152,12 @@ impl Email {
                     }
                 }
                 Err(SendError::Unconfirmed(_)) => break,
-                Err(SendError::Delivery(e)) if !e.permanent && matches!(e.code, 0 | 429 | 503) => {
+                Err(SendError::Delivery(e))
+                    if (500..600).contains(&e.code) && e.code != 503 && self.transport.name() != "smtp" =>
+                {
+                    break;
+                }
+                Err(SendError::Delivery(e)) if !e.permanent && matches!(e.code, 0 | 400 | 429 | 503) => {
                     for &i in &pending {
                         statuses[i] = refused();
                     }

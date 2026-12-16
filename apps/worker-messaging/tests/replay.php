@@ -22,9 +22,20 @@ use Utopia\Telemetry\Adapter\None as NoTelemetry;
 
 if (PHP_SAPI === 'cli-server') {
     $request = [$_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'], $_SERVER['CONTENT_TYPE'], base64_encode(file_get_contents('php://input'))];
+    if ($request[1] === '/oauth2/v4/token') {
+        // Check the grant, never record a signed assertion.
+        parse_str(base64_decode($request[3]), $form);
+        if (empty($form['assertion'])) {
+            http_response_code(400);
+            return;
+        }
+        $request[3] = $form['grant_type'];
+    }
     file_put_contents('/tmp/requests.jsonl', json_encode($request) . "\n", FILE_APPEND | LOCK_EX);
     header('Content-Type: application/json');
-    if ($_SERVER['REQUEST_URI'] === '/3/device/uncertain') {
+    if ($_SERVER['REQUEST_URI'] === '/oauth2/v4/token') {
+        echo '{"access_token":"fixture","expires_in":3600}';
+    } elseif ($_SERVER['REQUEST_URI'] === '/3/device/uncertain') {
         http_response_code(502);
         echo '{"reason":"Unknown"}';
     } elseif ($_SERVER['REQUEST_URI'] === '/3/device/refused') {
@@ -60,7 +71,7 @@ final readonly class Recorder extends Publisher
     }
 }
 
-final class LocalApple extends Utopia\Messaging\Adapter\Push\APNS
+trait LoopbackRequests
 {
     protected function destinations(): Utopia\Client\Destinations
     {
@@ -72,19 +83,26 @@ final class LocalApple extends Utopia\Messaging\Adapter\Push\APNS
         $urls = array_map(fn ($url) => 'http://127.0.0.1:5000' . parse_url($url, PHP_URL_PATH), $urls);
         return parent::requestMulti($method, $urls, $headers, $bodies, $timeout, $connectTimeout, $onResult);
     }
-}
-
-final class LocalResend extends Utopia\Messaging\Adapter\Email\Resend
-{
-    protected function destinations(): Utopia\Client\Destinations
-    {
-        return new Anywhere();
-    }
 
     protected function request(string $method, string $url, array $headers = [], ?array $body = null, int $timeout = 30, int $connectTimeout = 10): array
     {
         return parent::request($method, 'http://127.0.0.1:5000' . parse_url($url, PHP_URL_PATH), $headers, $body, $timeout, $connectTimeout);
     }
+}
+
+final class LocalApple extends Utopia\Messaging\Adapter\Push\APNS
+{
+    use LoopbackRequests;
+}
+
+final class LocalGoogle extends Utopia\Messaging\Adapter\Push\FCM
+{
+    use LoopbackRequests;
+}
+
+final class LocalResend extends Utopia\Messaging\Adapter\Email\Resend
+{
+    use LoopbackRequests;
 }
 
 final class Broker implements Appwrite\PubSub\Adapter
@@ -118,6 +136,9 @@ final class FixtureWorker extends Messaging
 
     protected function getPushAdapter(Document $provider, Database $dbForProject, Document $project, Document $message): ?Utopia\Messaging\Adapter\Push
     {
+        if ($provider['provider'] === 'fcm') {
+            return new LocalGoogle(file_get_contents('/tmp/account.json'));
+        }
         if ($provider['provider'] === 'apns') {
             return new LocalApple(file_get_contents('/tmp/fixture.pem'), 'kid', 'team', 'example');
         }
@@ -160,11 +181,16 @@ function database(array $schema, array $rows): Database
 
 function record(): void
 {
+    Utopia\Config\Config::setParam('storage-mimes', require __DIR__ . '/../../../app/config/storage/mimes.php');
+    file_put_contents('/tmp/message.txt', "sample\x00attachment");
     $schema = [
+        'buckets' => ['name' => 'str'],
+        'bucket_1' => ['name' => 'str', 'mimeType' => 'str', 'path' => 'str', 'sizeOriginal' => 'int'],
         'messages' => ['status' => 'str', 'data' => 'json', 'providerType' => 'str', 'targets' => 'list', 'users' => 'list', 'topics' => 'list', 'search' => 'str', 'deliveredTotal' => 'int', 'deliveredAt' => 'str', 'deliveryErrors' => 'list'],
         'targets' => ['userId' => 'str', 'identifier' => 'str', 'providerType' => 'str', 'providerId' => 'str', 'expired' => 'bool'],
         'providers' => ['provider' => 'str', 'name' => 'str', 'type' => 'str', 'enabled' => 'bool', 'credentials' => 'json', 'options' => 'json'],
         'users' => ['name' => 'str'],
+        'subscribers' => ['topicInternalId' => 'str', 'targetInternalId' => 'str', 'providerType' => 'str', 'userId' => 'str'],
         'topics' => ['name' => 'str', 'sequence' => 'int'],
         'pushLedger' => ['topic' => 'str', 'topicInternalId' => 'str', 'data' => 'str', 'messageId' => 'str', 'messageInternalId' => 'str', 'sequence' => 'int'],
     ];
@@ -177,6 +203,9 @@ function record(): void
     };
     $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
     openssl_pkey_export_to_file($key, '/tmp/fixture.pem');
+    $rsa = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+    openssl_pkey_export($rsa, $private);
+    file_put_contents('/tmp/account.json', json_encode(['private_key' => $private, 'project_id' => 'demo', 'client_email' => 'fixture@example.org']));
     $fixtures = [];
     foreach ([
         'internal' => ['processing', 'sms', ['+12025550123']],
@@ -185,12 +214,17 @@ function record(): void
         'failed' => ['failed', 'sms', []],
         'deleted-target' => ['processing', 'sms', []],
         'disabled' => ['processing', 'sms', ['+12025550123']],
+        'topic' => ['processing', 'sms', ['+12025550123']],
+        'user' => ['processing', 'sms', ['+12025550123']],
+        'missing-provider' => ['processing', 'sms', ['+12025550123']],
         'scheduled' => ['scheduled', 'sms', ['+12025550123', '+12025550124']],
         'immediate' => ['processing', 'sms', ['+12025550123']],
         'single-email' => ['processing', 'email', ['one@example.org']],
         'batch-email' => ['processing', 'email', ['one@example.org', 'two@example.org']],
+        'attachment' => ['scheduled', 'email', ['one@example.org', 'two@example.org']],
         'partial' => ['processing', 'email', ['one@example.org', 'two@example.org']],
         'uncertain' => ['processing', 'push', ['uncertain']],
+        'fcm' => ['processing', 'push', ['device']],
         'token' => ['processing', 'push', ['refused']],
         'oversize' => ['processing', 'push', ['device']],
         'mqtt' => ['processing', 'push', ['device']],
@@ -212,6 +246,25 @@ function record(): void
             'targets' => $targets,
             'providers' => [['$id' => 'mock', 'provider' => $type === 'email' ? 'resend' : 'mock', 'name' => 'Fixture', 'type' => $type, 'enabled' => $case !== 'disabled', 'credentials' => [], 'options' => $options]],
         ];
+        if ($case === 'topic') {
+            $rows['messages'][0]['topics'] = ['topic'];
+            $rows['messages'][0]['targets'] = [];
+            $rows['topics'] = [['$id' => 'topic', 'name' => 'Test', 'sequence' => 0]];
+            $rows['subscribers'] = [['$id' => 'sub', 'topicInternalId' => '1', 'targetInternalId' => '1', 'providerType' => $type, 'userId' => 'u0']];
+        }
+        if ($case === 'user') {
+            $rows['messages'][0]['users'] = ['u0', 'removed'];
+            $rows['messages'][0]['targets'] = [];
+            $rows['users'] = [['$id' => 'u0', 'name' => 'Example']];
+        }
+        if ($case === 'missing-provider') {
+            $rows['targets'][0]['providerId'] = 'removed';
+        }
+        if ($case === 'attachment') {
+            $rows['buckets'] = [['$id' => 'docs', 'name' => 'Documents']];
+            $rows['bucket_1'] = [['$id' => 'file', 'name' => 'notes.txt', 'path' => '/tmp/message.txt', 'mimeType' => 'text/plain', 'sizeOriginal' => filesize('/tmp/message.txt')]];
+            $rows['messages'][0]['data']['attachments'] = [['bucketId' => 'docs', 'fileId' => 'file']];
+        }
         if ($case === 'partial') {
             $rows['messages'][0]['data']['subject'] = 'Partial';
         }
@@ -220,6 +273,9 @@ function record(): void
             if ($case === 'oversize') {
                 $rows['messages'][0]['data']['body'] = str_repeat('a', 4097);
             }
+        }
+        if ($case === 'fcm') {
+            $rows['providers'][0]['provider'] = 'fcm';
         }
         if ($case === 'mqtt') {
             $rows['providers'][0]['provider'] = 'appwrite';
