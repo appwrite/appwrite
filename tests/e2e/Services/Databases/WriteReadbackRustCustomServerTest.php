@@ -76,6 +76,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
                 ['key' => 'summary', 'type' => 'text'],
                 ['key' => 'article', 'type' => 'mediumtext'],
                 ['key' => 'count32', 'type' => 'integer', 'min' => -2147483648, 'max' => 2147483647],
+                ['key' => 'bounded', 'type' => 'integer', 'min' => -10, 'max' => 10],
                 ['key' => 'wide', 'type' => 'bigint'],
                 ['key' => 'amount', 'type' => 'double'],
                 ['key' => 'rounded', 'type' => 'double'],
@@ -127,18 +128,20 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $initial = ['read("any")'];
         $changed = ['update("users")'];
         $secrets = [];
+        $labels = [];
         foreach ([
             ['POST', 'first', 'created', $initial, 201],
             ['PATCH', 'first', 'patched', $changed, 200],
             ['PUT', 'first', 'replaced', $initial, 200],
             ['PUT', 'second', 'inserted', $initial, 200],
             ['DELETE', 'first', null, $initial, 204],
-            ['DELETE', 'first', null, $initial, 404],
         ] as [$method, $id, $label, $permissions, $status]) {
+            $suffix = "/$id";
             $body = [];
             if ($label === null) {
-                unset($secrets[$id]);
+                unset($secrets[$id], $labels[$id]);
             } else {
+                $labels[$id] = $label;
                 $data = ['label' => $label];
                 if (!isset($secrets[$id])) {
                     $secrets[$id] = 'seed';
@@ -146,27 +149,25 @@ final class WriteReadbackRustCustomServerTest extends Scope
                 }
                 $body = ['data' => $data, 'permissions' => $permissions];
                 if ($method === 'POST') {
+                    $suffix = '';
                     $body[$kind . 'Id'] = $id;
                 }
             }
             foreach ([[$php, $left, $a, []], [$rust, $right, $b, ['x-appwrite-fallback' => '1']]] as [$client, $path, $table, $extra]) {
-                $url = $method === 'POST' ? $path : "$path/$id";
+                $url = $path . $suffix;
                 $send = fn () => $client->call($method, $url, $this->headers + $extra, $body);
-                if ($status !== 404) {
-                    $this->failMidWrite($table, $id, $label, $send);
-                }
-                $before = $this->raw($table);
+                $this->failMidWrite($table, $id, $label, $send);
                 $result = $send();
                 $this->assertSame($status, $result['headers']['status-code'], "$method $url " . ($result['body']['message'] ?? ''));
-                if ($status === 404) {
-                    $this->assertSame($before, $this->raw($table));
+                $stored = $this->raw($table);
+                if ($method === 'DELETE') {
+                    $this->assertSame(404, $send()['headers']['status-code']);
+                    $this->assertSame($stored, $this->raw($table));
                 }
-                $rows = array_column($this->raw($table)[0], null, '_uid');
-                $this->assertSame(array_keys($secrets), array_keys($rows));
-                foreach ($rows as $key => $row) {
-                    $this->assertSame($key === 'first' ? $label : 'inserted', $row['label']);
-                    $this->assertSame(9007199254740993, $row['wide']);
-                    $this->assertSame(1.25, $row['amount']);
+                $rows = $stored[0];
+                $this->assertSame($labels, array_column($rows, 'label', '_uid'));
+                foreach ($rows as $row) {
+                    $this->assertSame([9007199254740993, 1.25], [$row['wide'], $row['amount']]);
                 }
             }
             $this->compare($a, $b, $secrets, $permissions);
@@ -286,7 +287,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $limit = $kind === 'document' ? 'attribute_limit_exceeded' : 'column_limit_exceeded';
         return [
             'exact' => ['count32', 10, ['value' => 2, $bound => 10 + 2 * $sign], 10 + 2 * $sign],
-            'column' => ['count32', $sign === 1 ? 2147483647 : -2147483648, ['value' => 1], $limit],
+            'column' => ['bounded', 10 * $sign, ['value' => 1], $limit],
             'past' => ['count32', 10, ['value' => 1, $bound => 10], $limit],
             'big' => ['wide', 9007199254740993, ['value' => 2], 9007199254740993 + 2 * $sign],
             'float' => ['amount', 1.25, ['value' => 0.125], 1.25 + 0.125 * $sign],
@@ -589,7 +590,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
             // Native prepared results preserve binary64 precision. Exclude only the
             // generated sequence and wall clock values from cross-server equality.
             $query = $db->prepare("SELECT _uid, _permissions, serialNumber, HEX(label) AS label,
-                count32, wide, amount, rounded, fraction, instant, ST_SRID(location) AS srid,
+                count32, bounded, wide, amount, rounded, fraction, instant, ST_SRID(location) AS srid,
                 HEX(ST_AsBinary(location)) AS pointBytes, secret, article, wideLabel, summary FROM $table ORDER BY _uid");
             $query->execute();
             $rows = $query->fetchAll();
