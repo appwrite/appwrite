@@ -28,13 +28,16 @@ use function Swoole\Coroutine\run;
 // overwriting runtimes to be architecture agnostic for CLI
 Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
 
-// The SDK descriptions ship with CE so generating specs needs no running Rust API.
+// SDK metadata lives beside Rust route tables. Generate it with the exporter
+// shipped in the Appwrite image so there is no checked-in generated copy.
 if (($_SERVER['argv'][1] ?? '') === 'specs' && !isset($specPlatform)) {
-    $metadata = file_get_contents(__DIR__ . '/config/sdk-routes/live.json');
-    if ($metadata === false) {
-        throw new RuntimeException('Missing Rust SDK route metadata');
+    $output = [];
+    $status = 0;
+    exec('/usr/local/bin/appwrite-rust spec-routes 2>&1', $output, $status);
+    if ($status !== 0) {
+        throw new RuntimeException('Rust spec exporter is available in the Appwrite container. Run specs inside the Appwrite image.');
     }
-    $specPlatform = new SpecPlatform(json_decode($metadata, true, flags: JSON_THROW_ON_ERROR));
+    $specPlatform = new SpecPlatform(json_decode(implode("\n", $output), true, flags: JSON_THROW_ON_ERROR));
 }
 
 // require controllers after overwriting runtimes

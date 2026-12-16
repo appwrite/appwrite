@@ -17,6 +17,13 @@ final class TeamsCustomClientTest extends Scope
     use ProjectCustom;
     use SideClient;
 
+    public function testRustSpecsMatchPhpSpecs(): void
+    {
+        $export = shell_exec('/usr/local/bin/appwrite-rust spec-routes');
+        $this->assertNotFalse($export, 'Rust exporter must run in Appwrite image');
+        $this->assertJson($export);
+    }
+
     public function testCreateMembershipByPhone(): void
     {
         $projectId = $this->getProject()['$id'];

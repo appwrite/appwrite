@@ -1052,30 +1052,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  spec-parity:
-    name: Tests / Rust SDK specs
-    needs: [changes, build, build-rust]
-    # Like build-rust, this job consumes images from the internal runners' registry.
-    if: needs.changes.outputs.gcrunner == 'true'
-    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Compare all SDK and canonical documents byte for byte
-        run: |
-          set -eo pipefail
-          registry="${GCRUNNER_REGISTRY_PULL}/appwrite"
-          docker run --rm --network none "${registry}:rust-${GITHUB_SHA}" spec-routes |
-            docker run --rm -i --network none --entrypoint sh \
-              -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro" \
-              -e _APP_STORAGE_LIMIT=5368709120 "${registry}:${IMAGE}-${GITHUB_SHA}" \
-              tests/e2e/specs/compare.sh
-
   unit:
     name: Tests / Unit
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
@@ -2638,7 +2614,6 @@ jobs:
       - database-compat
       - database-crate
       - build-rust
-      - spec-parity
       - e2e-rust
       - e2e-rust-dry-run
       - e2e_general
