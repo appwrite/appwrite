@@ -250,43 +250,76 @@ async fn malformed_credentials_fail_locally_without_echoing_input() {
 }
 
 #[tokio::test]
-async fn google_401_refreshes_only_on_the_next_send() {
+async fn google_refreshes_once_for_only_the_refused_devices() {
     let mock = MockClient::new(vec![
         MockClient::json(200, r#"{"access_token":"first"}"#),
+        MockClient::json(200, "{}"),
         MockClient::json(401, r#"{"error":{"message":"private timeout"}}"#),
+        MockClient::json(200, "{}"),
+        MockClient::json(401, "{}"),
         MockClient::json(200, r#"{"access_token":"next"}"#),
+        MockClient::json(200, "{}"),
         MockClient::json(200, "{}"),
     ]);
     let adapter = google(&mock);
     let message = Push { title: Some("title".into()), ..Default::default() };
-    let report = deliver(&adapter, &message, &["first".into()]).await.unwrap();
-    let Status::Failure(failure) = report.results[0].status else { panic!("expected rejection") };
-    assert!(!failure.retryable && !failure.error.contains("private"));
-    assert_eq!(mock.requests().len(), 2);
-    assert_eq!(send(&adapter, &message, &["second".into()]).await.unwrap().delivered_to(), 1);
+    assert_eq!(send(&adapter, &message, &["warm".into()]).await.unwrap().delivered_to(), 1);
+    let devices = ["a".into(), "b".into(), "c".into()];
+    let report = send(&adapter, &message, &devices).await.unwrap();
+    assert_eq!(report.delivered_to(), 3);
     let requests = mock.requests();
-    assert_eq!(requests.len(), 4);
-    assert!(requests[2].uri.ends_with("/token"));
-    assert!(requests[3].headers["authorization"] == "Bearer next");
+    assert_eq!(requests.len(), 8);
+    assert!(requests[5].uri.ends_with("/token"));
+    for (first, retry) in [(2, 6), (4, 7)] {
+        assert!(requests[first].headers["authorization"] == "Bearer first");
+        assert!(requests[retry].headers["authorization"] == "Bearer next");
+        assert!(requests[first].body == requests[retry].body);
+    }
 }
 
 #[tokio::test]
-async fn apple_provider_token_errors_refresh_only_on_the_next_send() {
+async fn apple_refreshes_a_cached_provider_token_without_replaying_lost_replies() {
     for reason in ["ExpiredProviderToken", "InvalidProviderToken"] {
         let mock = MockClient::new(vec![
+            MockClient::json(200, "{}"),
             MockClient::json(403, &json!({"reason":reason}).to_string()),
+            Err(utopia_client::Error::Connection("private".into()).into()),
             MockClient::json(200, "{}"),
         ]);
         let adapter = apple(&mock);
         let message = Push { title: Some("title".into()), ..Default::default() };
-        let report = deliver(&adapter, &message, &["first".into()]).await.unwrap();
-        let Status::Failure(failure) = report.results[0].status else { panic!("expected rejection") };
-        assert!(!failure.retryable);
-        assert_eq!(mock.requests().len(), 1);
-        assert_eq!(send(&adapter, &message, &["second".into()]).await.unwrap().delivered_to(), 1);
+        assert_eq!(send(&adapter, &message, &["warm".into()]).await.unwrap().delivered_to(), 1);
+        let report = deliver(&adapter, &message, &["first".into(), "second".into()]).await.unwrap();
+        assert_eq!(report.results[0].status, Status::Success);
+        assert_eq!(report.results[1].status, Status::Unconfirmed("Push delivery unconfirmed"));
         let requests = mock.requests();
-        assert_eq!(requests.len(), 2);
-        assert!(requests[0].headers["authorization"] != requests[1].headers["authorization"]);
+        assert_eq!(requests.len(), 4);
+        assert!(requests[0].headers["authorization"] == requests[1].headers["authorization"]);
+        assert!(requests[1].headers["authorization"] != requests[3].headers["authorization"]);
+        assert!(requests[3].uri.ends_with("/first"));
+    }
+}
+
+#[tokio::test]
+async fn a_second_token_refusal_is_final_for_both_providers() {
+    for is_google in [false, true] {
+        let mut replies = Vec::new();
+        for _ in 0..2 {
+            if is_google {
+                replies.push(MockClient::json(200, r#"{"access_token":"private"}"#));
+                replies.push(MockClient::json(401, r#"{"error":{"message":"private timeout"}}"#));
+            } else {
+                replies.push(MockClient::json(403, r#"{"reason":"InvalidProviderToken"}"#));
+            }
+        }
+        let mock = MockClient::new(replies);
+        let adapter: Box<dyn utopia_messaging::Adapter<Push>> =
+            if is_google { Box::new(google(&mock)) } else { Box::new(apple(&mock)) };
+        let message = Push { title: Some("title".into()), ..Default::default() };
+        let report = deliver(adapter.as_ref(), &message, &["device".into()]).await.unwrap();
+        let Status::Failure(failure) = report.results[0].status else { panic!("expected rejection") };
+        assert!(!failure.retryable && !failure.error.contains("private"));
+        assert_eq!(mock.requests().len(), if is_google { 4 } else { 2 });
     }
 }
 

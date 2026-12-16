@@ -270,6 +270,7 @@ impl Database {
 
             if on_next.is_some() || has_relationships {
                 batch = adapter.get_sequences(&collection, batch).await?;
+                super::super::readback::observe(self, &collection, &batch);
             }
 
             if let Some(hook) = self.relationship_hook()

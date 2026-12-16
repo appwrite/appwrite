@@ -12,7 +12,7 @@ use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, personal_data_ok};
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::changes::{check_current, delete_recovery_tokens, invalidate_authentication, pwned};
+use crate::changes::{check_current, delete_recovery_tokens, invalidate_authentication, lock_user, pwned};
 use crate::http::account::updated;
 use crate::{ACCOUNT, audit};
 
@@ -103,13 +103,17 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         let id = user.id.clone();
         let sequence = user.sequence;
         let updates = updates.clone();
+        let old_password = old_password.clone();
+        let verified = user.password.clone().unwrap_or_default();
         Box::pin(async move {
-            unchecked.skip(db.get_document("users", &id, Vec::new(), true)).await?;
+            if let Err(refused) = lock_user(&db, &id, &old_password, &verified).await? {
+                return Ok(Err(refused));
+            }
             unchecked.skip(delete_recovery_tokens(&db, sequence)).await?;
-            db.update_document("users", &id, updates).await
+            db.update_document("users", &id, updates).await.map(Ok)
         })
     }))
-    .await?;
+    .await??;
     if stored.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }

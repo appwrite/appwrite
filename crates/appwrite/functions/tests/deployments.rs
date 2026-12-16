@@ -32,6 +32,7 @@ async fn a_deployment_is_one_of_the_function_s() {
             "status",
             "buildLogs",
             "buildDuration",
+            "buildStartedAt",
             "providerRepositoryName",
             "providerRepositoryOwner",
             "providerRepositoryUrl",
@@ -65,7 +66,9 @@ async fn a_deployment_is_one_of_the_function_s() {
     assert_eq!(answer.body["buildTime"], 7);
     assert_eq!(answer.body["buildStdout"], "built");
     assert_eq!(answer.body["buildStderr"], "");
-    for gone in ["sourceSize", "buildSize", "buildDuration", "buildLogs", "totalSize", "screenshotLight"] {
+    for gone in
+        ["sourceSize", "buildSize", "buildDuration", "buildStartedAt", "buildLogs", "totalSize", "screenshotLight"]
+    {
         assert!(answer.body.get(gone).is_none(), "{gone}");
     }
     remove_databases("deployment");

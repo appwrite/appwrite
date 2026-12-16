@@ -8,7 +8,10 @@
 //!   appwrite-rust            start the server
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
 //!   appwrite-rust routes     print the routes served by this binary
+//!   appwrite-rust spec-routes print route metadata for SDK generation
 //!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
+
+mod spec;
 
 use std::sync::Arc;
 
@@ -28,6 +31,7 @@ fn main() {
                 println!("{method} {path}");
             }
         }
+        "spec-routes" => println!("{}", spec::routes()),
         "traefik" => println!("{}", traefik()),
         _ => serve(),
     }

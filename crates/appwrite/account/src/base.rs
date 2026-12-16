@@ -236,7 +236,7 @@ pub(crate) async fn create_session(
     // that signed in, around the token's secret (`Base.php:116-131`).
     let mut oauth: Option<(String, Option<String>)> = None;
     let mut secret = secret.to_owned();
-    if let Ok(payload) = jwt::decode_accepted(&context.state.config.openssl_keys, &secret, 60, 0) {
+    if let Ok(payload) = jwt::decode_accepted(&context.state.config.signing_keys, &secret, 60, 0) {
         let provider = payload.get("provider").filter(|p| !php_std::value::empty(p));
         let Some(provider) = provider.and_then(php_std::value::to_string) else {
             return Err(Error::new(ErrorType::UserInvalidToken));

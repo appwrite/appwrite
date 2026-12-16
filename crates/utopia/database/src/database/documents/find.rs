@@ -1077,20 +1077,7 @@ impl Database {
             buffer: VecDeque::new(),
             done: false,
         };
-        Ok(Box::pin(futures_util::stream::unfold(pages, |mut pages| async move {
-            loop {
-                if let Some(document) = pages.buffer.pop_front() {
-                    return Some((Ok(document), pages));
-                }
-                if pages.done {
-                    return None;
-                }
-                if let Err(e) = pages.next().await {
-                    pages.done = true;
-                    return Some((Err(e), pages));
-                }
-            }
-        })))
+        Ok(cursor_stream(pages))
     }
 
     /// What `find()` checks of the cursor it is given for a joined or
@@ -1235,6 +1222,25 @@ impl Pages {
         self.cursor = last;
         Ok(())
     }
+}
+
+/// Builds the boxed cursor stream outside `async fn cursor` so the `Pin<Box<Unfold<...>>>`
+/// unsize coercion happens in a plain function rather than an async state machine.
+fn cursor_stream(pages: Pages) -> BoxStream<'static, Result<Document>> {
+    Box::pin(futures_util::stream::unfold(pages, |mut pages| async move {
+        loop {
+            if let Some(document) = pages.buffer.pop_front() {
+                return Some((Ok(document), pages));
+            }
+            if pages.done {
+                return None;
+            }
+            if let Err(e) = pages.next().await {
+                pages.done = true;
+                return Some((Err(e), pages));
+            }
+        }
+    }))
 }
 
 /// What `nextPageCheck()` returns: nothing to check, or the checks of a

@@ -94,6 +94,7 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod readback;
 mod receipt;
 mod staging;
 mod transaction;

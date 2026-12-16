@@ -73,6 +73,7 @@ import { Route as PublicAdminRouteImport } from './routes/_public/admin'
 import { Route as PublicAgentRouteImport } from './routes/_public/agent'
 import { Route as PublicAppRouteImport } from './routes/_public/app'
 import { Route as PublicAssistantRouteImport } from './routes/_public/assistant'
+import { Route as PublicComplianceRouteImport } from './routes/_public/compliance'
 import { Route as PublicCompsRouteImport } from './routes/_public/comps'
 import { Route as PublicInitRouteImport } from './routes/_public/init'
 import { Route as PublicOnboardingRouteImport } from './routes/_public/onboarding'
@@ -895,6 +896,11 @@ const PublicAppRoute = PublicAppRouteImport.update({
 const PublicAssistantRoute = PublicAssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicComplianceRoute = PublicComplianceRouteImport.update({
+  id: '/compliance',
+  path: '/compliance',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicCompsRoute = PublicCompsRouteImport.update({
@@ -4188,6 +4194,7 @@ export interface FileRoutesByFullPath {
   '/agent': typeof PublicAgentRouteWithChildren
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
+  '/compliance': typeof PublicComplianceRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
@@ -4751,6 +4758,7 @@ export interface FileRoutesByTo {
   '/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
+  '/compliance': typeof PublicComplianceRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
@@ -5264,6 +5272,7 @@ export interface FileRoutesById {
   '/_public/agent': typeof PublicAgentRouteWithChildren
   '/_public/app': typeof PublicAppRoute
   '/_public/assistant': typeof PublicAssistantRoute
+  '/_public/compliance': typeof PublicComplianceRoute
   '/_public/comps': typeof PublicCompsRoute
   '/_public/init': typeof PublicInitRoute
   '/_public/onboarding': typeof PublicOnboardingRoute
@@ -5834,6 +5843,7 @@ export interface FileRouteTypes {
     | '/agent'
     | '/app'
     | '/assistant'
+    | '/compliance'
     | '/comps'
     | '/init'
     | '/onboarding'
@@ -6397,6 +6407,7 @@ export interface FileRouteTypes {
     | '/example-protected-route'
     | '/app'
     | '/assistant'
+    | '/compliance'
     | '/comps'
     | '/init'
     | '/onboarding'
@@ -6909,6 +6920,7 @@ export interface FileRouteTypes {
     | '/_public/agent'
     | '/_public/app'
     | '/_public/assistant'
+    | '/_public/compliance'
     | '/_public/comps'
     | '/_public/init'
     | '/_public/onboarding'
@@ -7925,6 +7937,13 @@ declare module '@tanstack/react-router' {
       path: '/assistant'
       fullPath: '/assistant'
       preLoaderRoute: typeof PublicAssistantRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/compliance': {
+      id: '/_public/compliance'
+      path: '/compliance'
+      fullPath: '/compliance'
+      preLoaderRoute: typeof PublicComplianceRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/comps': {
@@ -13711,6 +13730,7 @@ interface PublicRouteChildren {
   PublicAgentRoute: typeof PublicAgentRouteWithChildren
   PublicAppRoute: typeof PublicAppRoute
   PublicAssistantRoute: typeof PublicAssistantRoute
+  PublicComplianceRoute: typeof PublicComplianceRoute
   PublicCompsRoute: typeof PublicCompsRoute
   PublicInitRoute: typeof PublicInitRoute
   PublicOnboardingRoute: typeof PublicOnboardingRoute
@@ -13751,6 +13771,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicAgentRoute: PublicAgentRouteWithChildren,
   PublicAppRoute: PublicAppRoute,
   PublicAssistantRoute: PublicAssistantRoute,
+  PublicComplianceRoute: PublicComplianceRoute,
   PublicCompsRoute: PublicCompsRoute,
   PublicInitRoute: PublicInitRoute,
   PublicOnboardingRoute: PublicOnboardingRoute,

@@ -20,7 +20,7 @@ use support::{
 };
 use utopia_database::Database;
 
-/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+/// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
 
 /// The headers of a dry run from the current state that asks for its effects.
