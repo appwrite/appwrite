@@ -28,6 +28,7 @@ class Get extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/mfa/recovery-codes')
+            ->label('graphql.rust', true)
             ->desc('Get MFA recovery codes')
             ->groups(['api', 'users'])
             ->label('scope', 'users.write')

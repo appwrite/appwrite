@@ -27,6 +27,7 @@ class Get extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/targets/:targetId')
+            ->label('graphql.rust', true)
             ->desc('Get user target')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

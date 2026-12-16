@@ -30,6 +30,7 @@ class XList extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/mfa/factors')
+            ->label('graphql.rust', true)
             ->desc('List factors')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

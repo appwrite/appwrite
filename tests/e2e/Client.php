@@ -368,12 +368,13 @@ class Client
     /**
      * Send several requests at the same time and return each response in request order.
      *
-     * @param array<int, array{0: string, 1: string, 2: array<string, string>, 3: mixed}> $requests `[method, path, headers, params]` per request
+     * @param array<int, array{0: string, 1: string, 2: array<string, string>, 3: mixed, 4?: string}> $requests `[method, path, headers, params, endpoint?]` per request
+     * @param (callable(): void)|null $onProgress Runs while the batch is in flight, including while requests are blocked.
      * @param bool $followRedirects
      * @return array<int, array{headers: array, cookies: array, body: mixed}>
      * @throws Exception
      */
-    public function callConcurrently(array $requests, bool $decode = true, bool $followRedirects = true): array
+    public function callConcurrently(array $requests, bool $decode = true, bool $followRedirects = true, ?callable $onProgress = null): array
     {
         // Each write is dry-run before any request of the batch is made: the dry runs all see the state the batch starts from.
         $dryRuns = [];
@@ -388,14 +389,17 @@ class Client
 
         foreach ($requests as $index => [$method, $path, $headers, $params]) {
             $responseHeaders[$index] = [];
-            $handles[$index] = $this->handle($method, $path, $headers, $params, $followRedirects, 120, $responseHeaders[$index]);
+            $handles[$index] = $this->handle($method, $path, $headers, $params, $followRedirects, 120, $responseHeaders[$index], $requests[$index][4] ?? null);
             curl_multi_add_handle($multi, $handles[$index]);
         }
 
         do {
             $status = curl_multi_exec($multi, $running);
             if ($running) {
-                curl_multi_select($multi);
+                if ($onProgress !== null) {
+                    $onProgress();
+                }
+                curl_multi_select($multi, $onProgress === null ? 1.0 : 0.02);
             }
         } while ($running && $status === CURLM_OK);
 
