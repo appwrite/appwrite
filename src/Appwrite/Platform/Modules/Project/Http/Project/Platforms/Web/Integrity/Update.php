@@ -45,7 +45,7 @@ class Update extends Action
                 group: 'platforms',
                 name: 'updateWebPlatformIntegrity',
                 description: <<<EOT
-                Set the captcha provider that proves requests come from this web app. The app solves a captcha, exchanges its token for an integrity token, and sends that with each request. The integrity policy decides whether requests without one are rejected. Pass a null provider to remove it.
+                Set the provider that proves requests come from this web app: Appwrite's proof-of-work challenge, or a captcha. The app answers the challenge or solves the captcha, exchanges it for an integrity token, and sends that with each request. The integrity policy decides whether requests without one are rejected. Pass a null provider to go back to the default, proof-of-work.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -56,8 +56,8 @@ class Update extends Action
                 ]
             ))
             ->param('platformId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Platform ID.', false, ['dbForPlatform'])
-            ->param('provider', null, new Nullable(new WhiteList([Provider::Turnstile->value, Provider::ReCaptcha->value], true)), 'Captcha provider. Can be one of: turnstile, recaptcha. Pass null to remove it.', enum: new Enum(name: 'WebIntegrityProvider'))
-            ->param('secret', '', new Text(512), 'Secret key of the captcha site, from the Cloudflare or Google dashboard. Required with a provider. Max length: 512 chars.', optional: true)
+            ->param('provider', null, new Nullable(new WhiteList([Provider::ProofOfWork->value, Provider::Turnstile->value, Provider::ReCaptcha->value], true)), 'Integrity provider. Can be one of: proof-of-work, turnstile, recaptcha. Pass null to use the default, proof-of-work.', enum: new Enum(name: 'WebIntegrityProvider'))
+            ->param('secret', '', new Text(512), 'Secret key of the captcha site, from the Cloudflare or Google dashboard. Required with turnstile and recaptcha. Max length: 512 chars.', optional: true)
             ->inject('response')
             ->inject('queueForEvents')
             ->inject('dbForPlatform')
@@ -86,14 +86,15 @@ class Update extends Action
             throw new Exception(Exception::PLATFORM_METHOD_UNSUPPORTED);
         }
 
-        if ($provider !== null && $secret === '') {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "secret" is required with a provider.');
-        }
+        $integrity = match ($provider) {
+            null => [],
+            Provider::ProofOfWork->value => ['provider' => $provider],
+            default => ['provider' => $provider, 'secret' => $secret],
+        };
 
-        $integrity = $provider === null ? [] : [
-            'provider' => $provider,
-            'secret' => $secret,
-        ];
+        if (($integrity['secret'] ?? null) === '') {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "secret" is required with a captcha provider.');
+        }
 
         $platform = $authorization->skip(fn () => $dbForPlatform->updateDocument('platforms', $platform->getId(), new Document([
             'integrity' => $integrity,
