@@ -34,7 +34,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
         // process the opposite selection without changing the parent's classes.
         self::$original = getenv('_APP_EXTENSION_LIBRARIES');
         $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'query-types']);
-        if (!(new ReflectionEnum(StringLiteral::class))->isInternal()) {
+        if (!new ReflectionEnum(StringLiteral::class)->isInternal()) {
             $libraries[] = 'query-types';
         }
         self::assertTrue(putenv('_APP_EXTENSION_LIBRARIES=' . implode(',', $libraries)));
@@ -50,8 +50,8 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
     #[PreserveGlobalState(false)]
     public function testIsolatedQueryTypes(): array
     {
-        self::assertTrue((new ReflectionClass(Query\NativeQuery::class))->isInternal());
-        $internal = (new ReflectionEnum(StringLiteral::class))->isInternal();
+        self::assertTrue(new ReflectionClass(Query\NativeQuery::class)->isInternal());
+        $internal = new ReflectionEnum(StringLiteral::class)->isInternal();
         return [$internal, self::queryTypes($internal), self::literals(), self::formats()];
     }
 
@@ -60,8 +60,8 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
     public function testPhpAndExtensionAgree(array $other): void
     {
         [$isolated, $cases, $literals, $formats] = $other;
-        self::assertTrue((new ReflectionClass(Query\NativeQuery::class))->isInternal());
-        $internal = (new ReflectionEnum(StringLiteral::class))->isInternal();
+        self::assertTrue(new ReflectionClass(Query\NativeQuery::class)->isInternal());
+        $internal = new ReflectionEnum(StringLiteral::class)->isInternal();
         self::assertNotSame($isolated, $internal, 'Expected one native and one PHP implementation');
         self::assertSame($cases, self::queryTypes($internal));
         self::assertSame($literals, self::literals());
@@ -105,7 +105,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
             TokenType::class,
         ];
         foreach ($enums as $enum) {
-            self::assertSame($internal, (new ReflectionEnum($enum))->isInternal(), $enum);
+            self::assertSame($internal, new ReflectionEnum($enum)->isInternal(), $enum);
             foreach ($enum::cases() as $case) {
                 $value = $case instanceof BackedEnum ? $case->value : null;
                 if ($value !== null) {
@@ -114,7 +114,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
                 }
                 $answers = [];
                 foreach ($methods[$enum] ?? [] as $method) {
-                    $answers[$method] = (new ReflectionMethod($case, $method))->invoke($case);
+                    $answers[$method] = new ReflectionMethod($case, $method)->invoke($case);
                 }
                 $results[$enum][$case->name] = [$value, serialize($case), $answers];
             }
@@ -235,9 +235,9 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
         }
         foreach (['', "a\0b", "bad\xff", '42', 'a;b'] as $bad) {
             foreach ([
-                static fn () => new AST\Call\Func($bad),
-                static fn () => new AST\Expression\Cast($column, $bad),
-                static fn () => new Query\Schema\CheckConstraint($bad, 'x > 0'),
+                static fn (): \Utopia\Query\AST\Call\Func => new AST\Call\Func($bad),
+                static fn (): \Utopia\Query\AST\Expression\Cast => new AST\Expression\Cast($column, $bad),
+                static fn (): \Utopia\Query\Schema\CheckConstraint => new Query\Schema\CheckConstraint($bad, 'x > 0'),
             ] as $construct) {
                 try {
                     $construct();
@@ -308,7 +308,7 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
 
         // A token crosses the boundary twice. The tokenizer constructs it and
         // filter() reads its enum case back after PHP serialization.
-        $tokens = (new Tokenizer())->tokenize("SELECT 'é', 42 /* comment */ FROM t");
+        $tokens = new Tokenizer()->tokenize("SELECT 'é', 42 /* comment */ FROM t");
         $restored = unserialize(serialize($tokens), ['allowed_classes' => [Token::class, TokenType::class]]);
         if (!is_array($restored)) {
             self::fail('Token stream did not round-trip as an array');
