@@ -658,6 +658,7 @@
         "POST /v1/functions/:functionId/deployments/vcs",
         "POST /v1/functions/:functionId/executions",
         "POST /v1/functions/:functionId/variables",
+        "POST /v1/integrity/challenges",
         "POST /v1/integrity/tokens",
         "POST /v1/jobs/event",
         "POST /v1/messaging/messages/email",
