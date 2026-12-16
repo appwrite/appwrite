@@ -1,6 +1,7 @@
 import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { Figure, Footnote, Legend, Multiplier, Plate, Recorded, Results, Spread, advantage } from '@/components/Bench'
 import { ExampleView } from '@/components/Code'
+import { Markdown } from '@/components/Markdown'
 import { PageHeader, Section, WithToc } from '@/components/Page'
 import { SizeLine } from '@/components/Size'
 import { StatusBadge } from '@/components/Status'
@@ -13,7 +14,7 @@ export const Route = createFileRoute('/vs-php/$lib')({
     if (!lib?.library.php) throw notFound()
     // The examples of its docs that give the PHP call too: the guide's, then the crate root's.
     const pairs = [...lib.guide.flatMap((b) => ('example' in b ? [b.example] : [])), ...lib.examples].filter((e) => e.rust && e.php)
-    return { library: lib.library, classes: lib.classes, bench: lib.bench, pairs }
+    return { library: lib.library, classes: lib.classes, bench: lib.bench, notes: lib.php_notes ?? '', pairs }
   },
   head: ({ loaderData, params }) => {
     const l = loaderData?.library
@@ -127,12 +128,13 @@ function Performance({ bench, summary: s }: { bench: Bench; summary: BenchSummar
 
 /** A library in Rust and in PHP: how far it has moved, how much faster its crate runs, and its examples in both. */
 function LibraryVsPhp() {
-  const { library: l, classes, bench, pairs } = Route.useLoaderData()
+  const { library: l, classes, bench, notes, pairs } = Route.useLoaderData()
   const migration = !!(l.classes.rust || l.classes.php)
   const measured = bench?.results.length && l.bench ? { bench, summary: l.bench } : null
   const toc = [
     ...(migration ? [{ id: 'migration', label: 'In Appwrite' }] : []),
     ...(measured ? [{ id: 'performance', label: 'Performance' }, { id: 'results', label: 'Every benchmark' }] : []),
+    ...(notes ? [{ id: 'from-php', label: 'From PHP' }] : []),
     ...(pairs.length ? [{ id: 'api', label: 'Side by side' }] : []),
   ]
   return (
@@ -163,6 +165,12 @@ function LibraryVsPhp() {
       {migration ? <Migration l={l} classes={classes} /> : null}
 
       {measured ? <Performance bench={measured.bench} summary={measured.summary} /> : null}
+
+      {notes ? (
+        <Section id="from-php" title="From PHP" description="What the crate's docs say about the PHP library it replaces: which Rust item stands for each PHP class and method, and where the two differ.">
+          <Markdown text={notes} />
+        </Section>
+      ) : null}
 
       {pairs.length ? (
         <Section id="api" title="Side by side" description="The examples of its docs, in Rust and as the PHP call Appwrite makes, which the extension answers from the crate.">

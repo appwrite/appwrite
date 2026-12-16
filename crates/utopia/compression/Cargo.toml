@@ -1,6 +1,6 @@
 [package]
 name = "utopia-compression"
-description = "Compression algorithms (Brotli, Deflate, GZIP, LZ4, Snappy, XZ, Zstd) and Accept-Encoding negotiation, byte for byte as PHP's extensions."
+description = "Compression algorithms (Brotli, Deflate, GZIP, LZ4, Snappy, XZ, Zstd) behind one trait, and Accept-Encoding negotiation."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true

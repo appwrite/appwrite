@@ -49,7 +49,7 @@ To change what a page says, change its source, not the app:
 
 | On the site | Where it comes from |
 |---|---|
-| A library's overview | the crate's `//!` docs in `src/lib.rs`, as published to docs.rs |
+| A library's overview | the crate's `//!` docs in `src/lib.rs`, as published to docs.rs; a closing `# PHP` section goes to the vs PHP page instead |
 | Getting started | `guide.md` next to the crate's `Cargo.toml`: one `## ` section per task, each with a Rust example |
 | Modules and items | the module and item doc comments, as published to docs.rs |
 | vs PHP | each library's `Library` in `crates/extension/src`, its PHP package, its benchmarks, and the PHP twin after each Rust example; moving a library is explained on that page |

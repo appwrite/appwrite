@@ -255,6 +255,8 @@ export interface Library {
   library: LibrarySummary
   install: { cargo: string }
   overview: string
+  /** The crate docs' closing `# PHP` section: the PHP library it replaces and how the two differ (the vs PHP page's). */
+  php_notes?: string
   guide: GuideBlock[]
   dependencies: Dependencies
   /** The PHP classes the extension serves from this crate, and the package's classes still written in PHP. */

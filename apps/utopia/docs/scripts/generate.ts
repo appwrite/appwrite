@@ -204,6 +204,17 @@ function blocks(doc: string): GuideBlock[] {
   return result
 }
 
+/**
+ * Crate docs split at their closing `# PHP` heading: what the crate is, and what it has to do with the PHP library
+ * it replaces (the PHP section goes to the library's vs PHP page, without its heading).
+ */
+function phpSection(doc: string): { about: string; php: string } {
+  const lines = doc.split('\n')
+  const at = lines.findIndex((l) => l.trim() === '# PHP')
+  if (at < 0) return { about: doc, php: '' }
+  return { about: lines.slice(0, at).join('\n').trim(), php: lines.slice(at + 1).join('\n').trim() }
+}
+
 /** The doc text without its examples, and the examples. */
 function split(doc: string | null): { text: string; examples: Example[] } {
   const all = blocks(doc ?? '')
@@ -731,6 +742,9 @@ for (const c of crates) {
   const { modules, items, reexports } = reference(doc, c.dir)
   const guide = exists(`${c.dir}/guide.md`) ? blocks(read(`${c.dir}/guide.md`)) : []
   const overview = modules.find((m) => !m.path)
+  // The crate root's page and the library's overview leave out the closing `# PHP` section.
+  const { about, php: notes } = phpSection(overview?.doc ?? '')
+  if (overview) overview.doc = about
   const remaining = php?.dir ? declared(sources(php.dir)) : []
   const dependencies = c.dependencies.map((d): RustDependency => {
     const versions = locked.get(d.name) ?? []
@@ -780,7 +794,8 @@ for (const c of crates) {
   const library: Library = {
     library: summary,
     install: { cargo: `cargo add ${c.name}` },
-    overview: overview?.doc ?? '',
+    overview: about,
+    php_notes: notes,
     guide,
     dependencies: {
       rust: of('normal'),
