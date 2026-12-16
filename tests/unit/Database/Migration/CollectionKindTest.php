@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\CollectionKind;
+use Appwrite\Database\Migration\Sequence;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -97,13 +98,15 @@ final class CollectionKindTest extends TestCase
         $this->assertSame($expected, CollectionKind::sequences($id));
     }
 
-    public function testTheSequencePatternMatchesOnlyAWholeSequence(): void
+    public function testASequenceIsOnlyAWholeIntegerOrUuid(): void
     {
-        $pattern = '/^' . CollectionKind::SEQUENCE . '$/';
-
-        $this->assertSame(1, \preg_match($pattern, '42'));
-        $this->assertSame(1, \preg_match($pattern, self::DATABASE));
-        $this->assertSame(0, \preg_match($pattern, '0'));
-        $this->assertSame(0, \preg_match($pattern, '4_2'));
+        $this->assertTrue(Sequence::isValid('42'));
+        $this->assertTrue(Sequence::isValid(self::DATABASE));
+        $this->assertFalse(Sequence::isValid('0'));
+        $this->assertFalse(Sequence::isValid('042'));
+        $this->assertFalse(Sequence::isValid('4_2'));
+        $this->assertFalse(Sequence::isValid(''));
+        $this->assertFalse(Sequence::isValid(\strtoupper(self::DATABASE)));
+        $this->assertFalse(Sequence::isValid(\substr(self::DATABASE, 1)));
     }
 }

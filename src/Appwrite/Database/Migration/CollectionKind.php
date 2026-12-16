@@ -16,11 +16,6 @@ enum CollectionKind: string
     case Retired = 'retired';
 
     /**
-     * A row sequence as a collection id embeds it: an integer on SQL, a UUIDv7 on MongoDB.
-     */
-    public const string SEQUENCE = '(?:[1-9]\d*|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
-
-    /**
      * Collections nothing reads from a project database any more, so the move neither
      * copies them nor counts their rows as data it would leave behind.
      */
@@ -29,13 +24,6 @@ enum CollectionKind: string
         'builds',
         'executions',
         'stats',
-    ];
-
-    private const array PATTERNS = [
-        self::Collection->value => '/^database_(' . self::SEQUENCE . ')_collection_(' . self::SEQUENCE . ')$/',
-        self::Database->value => '/^database_(' . self::SEQUENCE . ')$/',
-        self::Bucket->value => '/^bucket_(' . self::SEQUENCE . ')$/',
-        self::Junction->value => '/^_(' . self::SEQUENCE . ')_(' . self::SEQUENCE . ')$/',
     ];
 
     /**
@@ -67,12 +55,42 @@ enum CollectionKind: string
      */
     private static function shape(string $id): ?array
     {
-        foreach (self::PATTERNS as $kind => $pattern) {
-            if (\preg_match($pattern, $id, $matches) === 1) {
-                return [self::from($kind), \array_slice($matches, 1)];
-            }
+        if (\str_starts_with($id, 'database_')) {
+            $database = \substr($id, \strlen('database_'));
+            $parts = \explode('_collection_', $database);
+
+            return \count($parts) === 2
+                ? self::sequenced(self::Collection, $parts, 2)
+                : self::sequenced(self::Database, [$database], 1);
+        }
+
+        if (\str_starts_with($id, 'bucket_')) {
+            return self::sequenced(self::Bucket, [\substr($id, \strlen('bucket_'))], 1);
+        }
+
+        if (\str_starts_with($id, '_')) {
+            return self::sequenced(self::Junction, \explode('_', \substr($id, 1)), 2);
         }
 
         return null;
+    }
+
+    /**
+     * @param list<string> $parts
+     * @return array{0: self, 1: list<string>}|null
+     */
+    private static function sequenced(self $kind, array $parts, int $count): ?array
+    {
+        if (\count($parts) !== $count) {
+            return null;
+        }
+
+        foreach ($parts as $part) {
+            if (!Sequence::isValid($part)) {
+                return null;
+            }
+        }
+
+        return [$kind, $parts];
     }
 }

@@ -114,6 +114,16 @@ final class DropTest extends TestCase
         $this->assertSame('John', $this->fixture->read($destination, 'users', 'john')->getAttribute('name'));
     }
 
+    public function testDropRefusesALegacyHandleOverAnEmptySharedNamespace(): void
+    {
+        $shared = $this->fixture->shared();
+
+        $this->assertTrue($this->refused($this->legacy()), 'A shared namespace no tenant has written to yet is still a shared one');
+
+        $this->assertTrue($shared->collectionExists(Database::METADATA));
+        $this->assertTrue($shared->collectionExists('users'));
+    }
+
     /**
      * The handle a move opens on a project's legacy namespace, for a project whose
      * `_{sequence}` is the shared namespace.

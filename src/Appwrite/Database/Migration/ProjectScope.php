@@ -38,9 +38,6 @@ final class ProjectScope implements Scope
     private const string BUCKET_PREFIX = 'bucket_';
     private const string COLLECTION_INFIX = '_collection_';
 
-    private const string SEQUENCE = '/^' . CollectionKind::SEQUENCE . '$/';
-    private const string SCHEMA_ID = '/^(' . CollectionKind::SEQUENCE . ')_(' . CollectionKind::SEQUENCE . ')_(.+)$/';
-    private const string FILE_RESOURCE = '/^(' . CollectionKind::SEQUENCE . '):(' . CollectionKind::SEQUENCE . ')$/';
 
     private const array INTEGERS = [
         ColumnType::TinyInteger,
@@ -193,11 +190,13 @@ final class ProjectScope implements Scope
 
     public function translateId(string $collection, string $documentId): string
     {
-        if (!$this->isSchema($collection) || \preg_match(self::SCHEMA_ID, $documentId, $match) !== 1) {
+        $parts = \explode('_', $documentId, 3);
+
+        if (!$this->isSchema($collection) || \count($parts) !== 3 || !Sequence::isValid($parts[0]) || !Sequence::isValid($parts[1]) || $parts[2] === '') {
             return $documentId;
         }
 
-        [, $database, $table, $key] = $match;
+        [$database, $table, $key] = $parts;
         $destination = $this->resolver->destination(self::DATABASES, $database);
 
         $this->carried($collection, $documentId, $database, $destination, $table, $key);
@@ -484,7 +483,7 @@ final class ProjectScope implements Scope
     {
         $sequence = (string) $document->getAttribute($attribute, '');
 
-        if (\preg_match(self::SEQUENCE, $sequence) === 1) {
+        if (Sequence::isValid($sequence)) {
             $document->setAttribute($attribute, $this->resolver->destination($parent, $sequence));
         }
 
@@ -514,11 +513,13 @@ final class ProjectScope implements Scope
             return;
         }
 
-        if (\preg_match(self::FILE_RESOURCE, (string) $document->getAttribute(self::RESOURCE_INTERNAL_ID, ''), $match) !== 1) {
+        $parts = \explode(':', (string) $document->getAttribute(self::RESOURCE_INTERNAL_ID, ''));
+
+        if (\count($parts) !== 2 || !Sequence::isValid($parts[0]) || !Sequence::isValid($parts[1])) {
             return;
         }
 
-        [, $bucket, $file] = $match;
+        [$bucket, $file] = $parts;
 
         try {
             $destination = $this->resolver->destination(self::BUCKETS, $bucket);

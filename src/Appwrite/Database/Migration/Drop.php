@@ -12,6 +12,8 @@ use Utopia\Database\Storage;
  */
 final readonly class Drop
 {
+    private const string TENANT = '_tenant';
+
     /**
      * @return int the tables this run dropped, `_metadata` included
      *
@@ -25,6 +27,10 @@ final readonly class Drop
 
         if (!$source->collectionExists(Database::METADATA)) {
             return 0;
+        }
+
+        if ($this->tenantColumn($source)) {
+            throw new \InvalidArgumentException("Refusing to drop namespace {$source->getNamespace()}: its tables have a tenant column, so it is a shared-tables namespace");
         }
 
         $metadata = $this->metadata($source);
@@ -91,6 +97,21 @@ final readonly class Drop
 
             return $rows;
         });
+    }
+
+    /**
+     * Shared-tables schemas carry the tenant column even before any tenant writes a row.
+     * Adapters without schema introspection fall back to the row check.
+     */
+    private function tenantColumn(Database $source): bool
+    {
+        foreach ($source->getSchemaAttributes(Database::METADATA) as $column) {
+            if ($column->name === self::TENANT) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
