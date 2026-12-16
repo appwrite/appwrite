@@ -98,7 +98,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     headers(&mut response, kind, &file);
 
-    let contents = contents(context, device, &file, &path, size, range).await?;
+    let contents = contents(&context.state.config.openssl_key_v1, device, &file, &path, size, range).await?;
     if context.state.is_shadow()
         && context.request.header_line(DIGEST_REQUEST_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("sha256"))
     {
@@ -180,8 +180,13 @@ pub(crate) async fn file(
 /// the preview reads them (`$deviceForFiles->read($path)`, then `decrypt()` and
 /// `decompress()`).
 pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
+    read_file(&context.state.config.openssl_key_v1, device, file, path).await
+}
+
+/// Read a file already authorized by the caller, including a segmented or compressed upload.
+pub async fn read_file(key_v1: &str, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
     let size = int(file, "sizeOriginal", 0);
-    match contents(context, device, file, path, size, None).await? {
+    match contents(key_v1, device, file, path, size, None).await? {
         Contents::Whole(bytes) => Ok(bytes),
         Contents::Streamed { first, mut rest, .. } => {
             let mut out = first.to_vec();
@@ -292,7 +297,7 @@ fn peak() -> i64 {
 
 /// The file's bytes, or the range `start` to `end` of them, as the actions read them.
 async fn contents(
-    context: &Context,
+    key_v1: &str,
     device: Arc<dyn Device>,
     file: &Document,
     path: &str,
@@ -309,7 +314,7 @@ async fn contents(
 
     // `Encryption::isSegmented()`: read by range and streamed, never held whole.
     if cipher == Cipher::NAME && algorithm.as_deref() == Some("none") {
-        let key = file_key(context, file)?;
+        let key = file_key(key_v1, file)?;
         if let Some((start, end)) = range {
             let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(storage_error)?;
             return Ok(Contents::Whole(bytes.into()));
@@ -329,7 +334,7 @@ async fn contents(
     let mut source: Option<Vec<u8>> = None;
     if !cipher.is_empty() {
         let stored = read(device.as_ref(), path, 0, None).await?;
-        source = Some(decrypt(context, file, &cipher, &stored)?);
+        source = Some(decrypt(key_v1, file, &cipher, &stored)?);
     }
     let decompressed = match algorithm.as_deref() {
         Some("zstd") => Some(Zstd::new().decompress(&stored_or(source.take(), device.as_ref(), path).await?)),
@@ -396,31 +401,31 @@ async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>)
 /// `Encryption::decrypt($data)` of a whole stored file: a segmented one with
 /// its own key, else the single AES-128-GCM envelope of files written before
 /// segmented encryption, under `_APP_OPENSSL_KEY_V<openSSLVersion>`.
-fn decrypt(context: &Context, file: &Document, cipher: &str, data: &[u8]) -> Result<Vec<u8>> {
+fn decrypt(key_v1: &str, file: &Document, cipher: &str, data: &[u8]) -> Result<Vec<u8>> {
     if cipher == Cipher::NAME {
-        return file_key(context, file)?.decrypt(data, 0, true).map_err(storage_error);
+        return file_key(key_v1, file)?.decrypt(data, 0, true).map_err(storage_error);
     }
     let failed = || Error::with_message(ErrorType::GeneralServerError, format!("Failed to decrypt file {}", file.id()));
     if cipher != "aes-128-gcm" {
         return Err(failed());
     }
-    let key = master(context, &file.string_or_empty("openSSLVersion"));
+    let key = master(key_v1, &file.string_or_empty("openSSLVersion"));
     let iv = hex::decode(file.string_or_empty("openSSLIV")).map_err(|_| failed())?;
     let tag = hex::decode(file.string_or_empty("openSSLTag")).map_err(|_| failed())?;
     appwrite_core::crypto::open_encoded(&key, data, &iv, &tag).ok_or_else(failed)
 }
 
 /// `EncryptionKey::get($version)`: `_APP_OPENSSL_KEY_V<version>`, empty when unset.
-fn master(context: &Context, version: &str) -> String {
+fn master(key_v1: &str, version: &str) -> String {
     if version == "1" {
-        return context.state.config.openssl_key_v1.clone();
+        return key_v1.to_owned();
     }
     appwrite_core::crypto::env_key(version).unwrap_or_default()
 }
 
 /// `Encryption::open()`: the file's own key, unwrapped from its metadata
 /// (`metadata.encryption`: `{"key": <base64>, "version": <master key version>}`).
-fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
+fn file_key(key_v1: &str, file: &Document) -> Result<Cipher> {
     let metadata = match file.json("metadata") {
         Some(serde_json::Value::String(text)) => serde_json::from_str(&text).unwrap_or_default(),
         Some(json) => json,
@@ -438,7 +443,7 @@ fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
         _ => String::new(),
     };
     let version = text("version");
-    let master = master(context, &version);
+    let master = master(key_v1, &version);
     let wrapped = php_std::encoding::base64_decode(text("key").as_bytes(), true);
     if let Some(wrapped) = wrapped
         && !master.is_empty()

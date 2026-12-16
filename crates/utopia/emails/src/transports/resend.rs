@@ -71,6 +71,7 @@ impl ResendConfig {
 pub struct ResendTransport {
     http: HttpClient,
     config: ResendConfig,
+    batch: bool,
 }
 
 impl fmt::Debug for ResendTransport {
@@ -83,7 +84,14 @@ impl ResendTransport {
     /// Construct a [`ResendTransport`] from `config`.
     pub fn new(config: ResendConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
-        Self { http, config }
+        Self { http, config, batch: false }
+    }
+
+    /// PHP Messaging uses the batch API even for one primary address.
+    /// Requests carrying attachments still go to /emails individually.
+    pub fn with_batch_api(mut self) -> Self {
+        self.batch = true;
+        self
     }
 }
 
@@ -149,7 +157,15 @@ impl Transport for ResendTransport {
             payload.insert("attachments".into(), Value::Array(attachments));
         }
 
-        if mail.to.len() > 1 {
+        if self.batch {
+            // Preserve Messaging's insertion order without changing ordinary mail.
+            for field in ["cc", "attachments", "bcc", "headers"] {
+                if let Some(value) = payload.shift_remove(field) {
+                    payload.insert(field.into(), value);
+                }
+            }
+        }
+        if self.batch || mail.to.len() > 1 {
             return self.multiple(mail, payload).await;
         }
         let response = self.post("emails", &Value::Object(payload), false).await?;
@@ -278,7 +294,11 @@ impl ResendTransport {
         let mut results = Vec::with_capacity(mail.to.len());
         for (to, failed) in mail.to.iter().zip(rejected) {
             if failed {
-                results.push(super::batch_http_outcome(to, Some("Resend rejected message"), None));
+                results.push(super::batch_http_outcome(
+                    to,
+                    Some("Resend rejected message"),
+                    self.batch.then_some(code),
+                ));
             } else if data.next().and_then(|item| item["id"].as_str()).is_some_and(|id| !id.trim().is_empty()) {
                 results.push(super::batch_http_outcome(to, None, None));
             } else {

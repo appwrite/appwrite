@@ -100,6 +100,7 @@ impl Default for SmtpConfig {
 pub struct SmtpTransport {
     config: SmtpConfig,
     idle: Mutex<Vec<Client>>,
+    blind: bool,
 }
 
 impl fmt::Debug for SmtpTransport {
@@ -112,7 +113,14 @@ impl fmt::Debug for SmtpTransport {
 impl SmtpTransport {
     /// Construct an [`SmtpTransport`] from `config`.
     pub fn new(config: SmtpConfig) -> Self {
-        Self { config, idle: Mutex::new(Vec::new()) }
+        Self { config, idle: Mutex::new(Vec::new()), blind: false }
+    }
+
+    /// Keep a solitary To, but hide the primary addresses on a shared envelope.
+    /// Apply this when writing MIME, after validating every original recipient.
+    pub fn with_blind_recipients(mut self) -> Self {
+        self.blind = true;
+        self
     }
 
     /// Borrow the active [`SmtpConfig`].
@@ -249,8 +257,8 @@ impl Transport for SmtpTransport {
             )));
         }
 
-        let message =
-            to_smtp_message(mail, &self.config.x_mailer).map_err(|e| TransportError::Rejected(e.to_string()))?;
+        let message = to_smtp_message(mail, &self.config.x_mailer, self.blind)
+            .map_err(|e| TransportError::Rejected(e.to_string()))?;
 
         self.deliver(mail, &message, true).await
     }
@@ -278,11 +286,14 @@ fn to_smtp_address(r: &Recipient) -> Result<Address, SmtpError> {
     Address::new(r.email.clone(), r.name.clone())
 }
 
-fn to_smtp_message(mail: &Mail, x_mailer: &str) -> Result<Message, SmtpError> {
+fn to_smtp_message(mail: &Mail, x_mailer: &str, blind: bool) -> Result<Message, SmtpError> {
     let from = to_smtp_address(&mail.from)?;
-    let to = mail.to.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
+    let mut to: Vec<_> = mail.to.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
     let cc = mail.cc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
-    let bcc = mail.bcc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
+    let mut bcc: Vec<_> = mail.bcc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
+    if blind && (to.len() > 1 || !mail.cc.is_empty() || !bcc.is_empty()) {
+        bcc.append(&mut to);
+    }
     let reply_to = match mail.effective_reply_to() {
         Some(r) => vec![to_smtp_address(r)?],
         None => Vec::new(),
