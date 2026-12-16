@@ -253,6 +253,8 @@ type MockOptions = {
     window: Models.AnalyticsMetric[]
     history?: Models.AnalyticsMetric[]
   }
+  /** Flags on every series response; not in the Console SDK model yet. */
+  seriesHistory?: { summarized?: boolean; summarizedExcluded?: boolean }
 }
 
 const MOBILE_EVENT_COUNTS: Record<string, number> = {
@@ -489,7 +491,11 @@ async function mockAppwriteApi(
     if (apiPath === `/analytics/properties/${PROPERTY_ID}/metrics`) {
       mock.metrics.push(url)
       const metrics = metricsFor(url, options)
-      return json(200, { total: metrics.length, metrics })
+      return json(200, {
+        total: metrics.length,
+        metrics,
+        ...(url.searchParams.get('interval') ? options.seriesHistory : {}),
+      })
     }
     const annotationsPath = `/analytics/properties/${PROPERTY_ID}/annotations`
     if (apiPath === annotationsPath) {
@@ -1790,6 +1796,33 @@ test.describe('analytics property (mocked API)', () => {
     await expect(page.getByText('Note deleted')).toBeVisible()
     expect(mock.annotations).toEqual([])
     await expect(dialog).toHaveCount(0)
+  })
+
+  test('says when older days show daily totals', async ({ page }) => {
+    await mockAppwriteApi(page, { seriesHistory: { summarized: true } })
+    await openProperty(page)
+
+    await expect(
+      page.getByText('Days older than 180 days show daily totals'),
+    ).toBeVisible({ timeout: 30_000 })
+    await attachScreenshot(page, 'property-history-summarized')
+  })
+
+  test('says when a view stops at the last 180 days', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      seriesHistory: { summarized: true, summarizedExcluded: true },
+    })
+    await openProperty(page)
+
+    const notice = page.getByTestId('analytics-history-notice')
+    await expect(notice).toHaveText('This view covers the last 180 days only', {
+      timeout: 30_000,
+    })
+    await expect(notice).toHaveAttribute(
+      'title',
+      'Hourly charts and some filters need event detail, which is kept for 180 days.',
+    )
+    await attachScreenshot(page, 'property-history-excluded')
   })
 
   test('shows a note in the chart tooltip and offers to add one', async ({
