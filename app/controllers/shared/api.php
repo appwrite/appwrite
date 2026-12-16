@@ -72,7 +72,8 @@ Http::init()
     ->inject('impersonatorUser')
     ->inject('targetUser')
     ->inject('usage')
-    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Context $usage) {
+    ->inject('publisherForUsage')
+    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Context $usage, UsagePublisher $publisherForUsage) {
 
         /**
          * Handle user authentication and session validation.
@@ -590,16 +591,17 @@ Http::init()
 
         // Step 8c: Check app integrity
         // One mode covers every platform: a client picks its own Origin, so a switch per platform would
-        // let it claim one without a check. Keys, privileged users and JWTs (minted from a session that
-        // was itself checked) are trusted, as are routes a browser opens without headers: OAuth2
-        // redirects and file or avatar URLs, and routes outside the SDKs.
+        // let it claim one without a check. Keys, privileged users and JWTs that sign a user of this
+        // project in (minted from a session that was itself checked) are trusted, as are routes a browser
+        // opens without headers: OAuth2 redirects and file or avatar URLs, and routes outside the SDKs.
+        // A JWT that signs nobody in, such as one from another project, is not trusted.
         $integrity = Mode::tryFrom($project->getAttribute('auths', [])['integrity'] ?? '') ?? Mode::Disabled;
         if (
             $integrity !== Mode::Disabled
             && $method instanceof Method
             && ! \in_array($method->getType(), [MethodType::WEBAUTH, MethodType::LOCATION], true)
             && $route->getLabel('integrity', true) !== false
-            && $request->getHeaderLine('x-appwrite-jwt') === ''
+            && ($request->getHeaderLine('x-appwrite-jwt') === '' || $user->isEmpty())
             && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
             && ! IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project->getId())
         ) {
@@ -607,7 +609,13 @@ Http::init()
                 throw new Exception(Exception::INTEGRITY_TOKEN_INVALID);
             }
 
-            $usage->addMetric(METRIC_INTEGRITY_UNVERIFIED, 1);
+            // Published now, from a copy that keeps the request's path, method and IP: the shutdown
+            // hook that publishes request usage is skipped when the request fails
+            $metrics = (clone $usage)->addMetric(METRIC_INTEGRITY_UNVERIFIED, 1)->getMetrics();
+            $publisherForUsage->enqueue(new UsageMessage(
+                project: $project,
+                metrics: [\end($metrics)],
+            ));
         }
 
         // Step 9: Validate scope permissions
