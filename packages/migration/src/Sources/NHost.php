@@ -919,52 +919,31 @@ class NHost extends Source
         }
     }
 
-    private function exportFile(File $file): void
+    /**
+     * @return array{string, int}
+     */
+    private function presign(File $file): array
     {
-        $start = 0;
-        $end = Transfer::STORAGE_MAX_CHUNK_SIZE - 1;
-
-        $fileSize = $file->getSize();
         $response = $this->call('GET', $this->storageURL."/v1/files/{$file->getId()}/presignedurl", [
             'X-Hasura-Admin-Secret' => $this->adminSecret,
         ]);
-
-        $fileUrl = $response['url'];
-        $refreshTime = \time() + $response['expiration'];
-
-        if ($end > $fileSize) {
-            $end = $fileSize - 1;
+        if (! \is_array($response) || ! \is_string($response['url'] ?? null) || $response['url'] === '' || ! \is_numeric($response['expiration'] ?? null)) {
+            throw new \UnexpectedValueException('Invalid NHost file URL or expiration');
         }
 
-        while ($start < $fileSize) {
+        return [$response['url'], \time() + (int) $response['expiration']];
+    }
+
+    private function exportFile(File $file): void
+    {
+        [$fileUrl, $refreshTime] = $this->presign($file);
+
+        foreach ($file->ranges() as $start => $end) {
             if (\time() > $refreshTime) {
-                $response = $this->call('GET', "/v1/files/{$file->getId()}/presignedurl", [
-                    'X-Hasura-Admin-Secret' => $this->adminSecret,
-                ]);
-
-                $fileUrl = $response['url'];
-                $refreshTime = \time() + $response['expiration'];
+                [$fileUrl, $refreshTime] = $this->presign($file);
             }
 
-            $chunkData = $this->call(
-                'GET',
-                $fileUrl,
-                ['range' => "bytes=$start-$end"],
-                raw: true
-            );
-
-            $file->setData($chunkData)
-                ->setStart($start)
-                ->setEnd($end);
-
-            $this->callback([$file]);
-
-            $start += Transfer::STORAGE_MAX_CHUNK_SIZE;
-            $end += Transfer::STORAGE_MAX_CHUNK_SIZE;
-
-            if ($end > $fileSize) {
-                $end = $fileSize - 1;
-            }
+            $this->exportFileChunk($file, $fileUrl, $start, $end);
         }
     }
 

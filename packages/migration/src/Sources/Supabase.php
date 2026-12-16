@@ -553,39 +553,10 @@ class Supabase extends NHost
 
     public function exportFile(File $file): void
     {
-        $start = 0;
-        $end = Transfer::STORAGE_MAX_CHUNK_SIZE - 1;
-
-        $fileSize = $file->getSize();
-
-        if ($end > $fileSize) {
-            $end = $fileSize - 1;
-        }
-
-        // Loop until the entire file is downloaded
-        while ($start < $fileSize) {
-            $chunkData = $this->call(
-                'GET',
-                '/storage/v1/object/'.
-                    rawurlencode($file->getBucket()->getOriginalId()).'/'.rawurlencode($file->getFileName()),
-                ['range' => "bytes=$start-$end"],
-                raw: true
-            );
-
-            // Send the chunk to the callback function
-            $file->setData($chunkData)
-                ->setStart($start)
-                ->setEnd($end);
-
-            $this->callback([$file]);
-
-            // Update the range
-            $start += Transfer::STORAGE_MAX_CHUNK_SIZE;
-            $end += Transfer::STORAGE_MAX_CHUNK_SIZE;
-
-            if ($end > $fileSize) {
-                $end = $fileSize - 1;
-            }
+        $path = '/storage/v1/object/'.
+            rawurlencode($file->getBucket()->getOriginalId()).'/'.rawurlencode($file->getFileName());
+        foreach ($file->ranges() as $start => $end) {
+            $this->exportFileChunk($file, $path, $start, $end);
         }
     }
 }
