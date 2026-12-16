@@ -444,6 +444,12 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         'reselect',
         'redux',
         'redux-thunk',
+        // TanStack Start imports h3 under the npm alias `h3-v2`. The Sites
+        // node_modules pruning drops aliased packages, so the server crashed
+        // on start with Cannot find package 'h3-v2'. Bundle it and its deps.
+        'h3-v2',
+        'rou3',
+        'srvx',
       ],
     },
     preview: {
