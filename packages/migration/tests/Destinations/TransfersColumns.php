@@ -58,6 +58,8 @@ trait TransfersColumns
 
     /**
      * @param callable(Table): Column $makeColumn
+     * @param list<string> $permissions the source table's grants, column-scoped ones included
+     * @param ?string $tableUpdatedAt set it to let an Overwrite reach the table, not just the column
      * @return array{UtopiaDatabase, AppwriteDestination, Column}
      */
     private function transferColumn(
@@ -65,6 +67,8 @@ trait TransfersColumns
         ?UtopiaDatabase $database = null,
         OnDuplicate $onDuplicate = OnDuplicate::Fail,
         string $updatedAt = '',
+        array $permissions = [],
+        ?string $tableUpdatedAt = null,
     ): array {
         $database ??= $this->projectDatabase();
 
@@ -75,7 +79,15 @@ trait TransfersColumns
             type: 'tablesdb',
             database: 'source-dsn',
         );
-        $table = new Table($databaseResource, 'Products', 'products');
+        $table = new Table($databaseResource, 'Products', 'products', permissions: $permissions);
+
+        // Left unset by default: the table then carries no timestamp, OnDuplicate compares
+        // whole seconds, and two transfers in the same second resolve to Skip -- which is what
+        // the column overwrite tests want, since only the column is meant to be rewritten.
+        if ($tableUpdatedAt !== null) {
+            $table->setUpdatedAt($tableUpdatedAt);
+        }
+
         $column = $makeColumn($table);
         $column->setId('column-'.$column->getKey());
         $column->setUpdatedAt($updatedAt);
@@ -165,6 +177,7 @@ trait TransfersColumns
                     $this->attributeArray('description', ColumnType::String, size: 1024),
                     $this->attributeArray('enabled', ColumnType::Boolean, default: true),
                     $this->attributeArray('documentSecurity', ColumnType::Boolean, default: false),
+                    $this->attributeArray('columnPermissions', ColumnType::String, default: [], size: 1000000, filters: ['json']),
                     $this->attributeArray('search', ColumnType::String, size: 16384),
                     $this->attributeArray('attributes', ColumnType::String, size: 16384, filters: ['subQueryAttributes']),
                     $this->attributeArray('indexes', ColumnType::String, size: 16384, filters: ['subQueryIndexes']),

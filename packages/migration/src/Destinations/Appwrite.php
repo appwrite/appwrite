@@ -30,6 +30,7 @@ use Utopia\Database\Attribute as UtopiaAttribute;
 use Utopia\Database\Attribute\Update as AttributeUpdate;
 use Utopia\Database\Capability;
 use Utopia\Database\Collection as UtopiaCollection;
+use Utopia\Database\Collection\Update as CollectionUpdate;
 use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document as UtopiaDocument;
@@ -930,7 +931,20 @@ class Appwrite extends Destination
                     $resource->setStatus(Resource::STATUS_SKIPPED, 'Already exists on destination');
                     return false;
                 })(),
-                SchemaAction::Overwrite => (function () use ($resource, $existing, $database, $updatedAt): bool {
+                SchemaAction::Overwrite => (function () use ($resource, $existing, $database, $dbForDatabases, $updatedAt): bool {
+                    // Kept in the two forms the row wants -- see the create path below for why
+                    // they differ. Without the split this write is refused outright: the library
+                    // does not allow a row permission that names a column.
+                    $permissions = array_values(Permission::aggregate($resource->getPermissions()) ?? []);
+
+                    // The collection before the row, and not the row alone. The collection is
+                    // where a read is gated, so updating only the row would report the source's
+                    // grants while the table went on enforcing the ones it already had -- an
+                    // overwrite that narrows read("any") to read("any", "name") would advertise
+                    // a restriction nothing applies. Written first for the reason the create
+                    // path gives in reverse: if this is refused, nothing has been promised yet.
+                    $this->applyTablePermissions($database, $existing, $dbForDatabases, $permissions);
+
                     $this->dbForProject->updateDocument(
                         $this->databaseCollectionId($database),
                         $existing->getId(),
@@ -939,7 +953,8 @@ class Appwrite extends Destination
                             'description' => $resource->getDescription(),
                             'search' => implode(' ', [$resource->getId(), $resource->getTableName(), $resource->getDescription()]),
                             'enabled' => $resource->getEnabled(),
-                            '$permissions' => Permission::aggregate($resource->getPermissions()),
+                            '$permissions' => Permission::withoutColumns($permissions),
+                            'columnPermissions' => Permission::hasColumns($permissions) ? $permissions : [],
                             'documentSecurity' => $resource->getRowSecurity(),
                             '$updatedAt' => $updatedAt,
                         ] + $this->entityTypeMetadata($resource))
@@ -954,11 +969,21 @@ class Appwrite extends Destination
             }
         }
 
+        // A permission may name one of the table's columns, and the two stores want it in
+        // different forms. The row's own permissions decide who may see the table in a listing,
+        // which is a question about the role alone: the read gate matches the stored string, so
+        // a column left in there would hide the table from the role it was granted to -- and the
+        // library refuses a row permission naming a column outright. The verbatim list is kept
+        // beside it as the one to report and to replay onto the table.
+        $permissions = array_values(Permission::aggregate($resource->getPermissions()) ?? []);
+        $columnPermissions = Permission::hasColumns($permissions) ? $permissions : [];
+
         $table = $this->dbForProject->createDocument($this->databaseCollectionId($database), new UtopiaDocument([
             '$id' => $resource->getId(),
             'databaseInternalId' => $database->getSequence(),
             'databaseId' => $resource->getDatabase()->getId(),
-            '$permissions' => Permission::aggregate($resource->getPermissions()),
+            '$permissions' => Permission::withoutColumns($permissions),
+            'columnPermissions' => $columnPermissions,
             'documentSecurity' => $resource->getRowSecurity(),
             'enabled' => $resource->getEnabled(),
             'name' => $resource->getTableName(),
@@ -970,9 +995,21 @@ class Appwrite extends Destination
 
         $resource->setSequence($table->getSequence());
 
+        // Without the grants that name a column. The table is created bare and its columns
+        // arrive one at a time through createField(), so a scoped grant here names a column the
+        // collection does not have, and createCollection() refuses the whole set -- after the
+        // metadata row above has been written. Each grant is applied in createField() instead,
+        // with the column it names.
+        //
+        // Dropped rather than stripped of their column: Permission::withoutColumns() keeps the
+        // grant and widens it, so read("any", "salary") would become read("any") and open the
+        // whole table for the length of the migration, and for good if it stops partway.
         $dbForDatabases->createCollection(UtopiaCollection::create(
             id: $this->tableCollectionId($database, $table),
-            permissions: $resource->getPermissions(),
+            permissions: \array_values(\array_filter(
+                $permissions,
+                static fn (string $permission): bool => Permission::parse($permission)->isForAllColumns(),
+            )),
             documentSecurity: $resource->getRowSecurity(),
         ));
 
@@ -1306,7 +1343,17 @@ class Appwrite extends Destination
 
         if ($type === ColumnType::Relationship->value && $options['twoWay'] && $relatedTable !== null) {
             $this->dbForProject->purgeCachedDocument($this->databaseCollectionId($database), $relatedTable->getId());
+
+            // The far side's key is created by this one relationship, not by a createField()
+            // pass of its own, so its grants have no other moment to arrive.
+            if (\is_string($twoWayKey) && $twoWayKey !== '') {
+                $this->applyColumnPermissions($database, $relatedTable, $dbForDatabases, $twoWayKey);
+            }
         }
+
+        // The column exists now, so a grant naming it can finally be judged. Held back by
+        // createTable(), which had nothing for the library to judge one against.
+        $this->applyColumnPermissions($database, $table, $dbForDatabases, $resource->getKey());
 
         $this->purgeTableCaches($database, $table, $dbForDatabases);
 
@@ -1317,6 +1364,77 @@ class Appwrite extends Destination
         $this->syncVectorDimension($resource, $type, $database, $table);
 
         return true;
+    }
+
+    /**
+     * Put the table's column-scoped grants onto the collection, once their columns exist.
+     *
+     * A grant naming a column cannot be set when the table is created: the collection is bare
+     * at that point and {@see UtopiaDatabase::createCollection()} judges every grant against
+     * the columns the collection has. So the verbatim list is parked on the metadata row and
+     * replayed from here, each time a column it names comes into being.
+     */
+    private function applyColumnPermissions(
+        UtopiaDocument $database,
+        UtopiaDocument $table,
+        UtopiaDatabase $dbForDatabases,
+        string $column,
+    ): void {
+        /** @var array<string> $declared */
+        $declared = $table->getAttribute('columnPermissions', []);
+
+        $namesThisColumn = static function (string $permission) use ($column): bool {
+            $parsed = Permission::parse($permission);
+
+            return ! $parsed->isForAllColumns() && $parsed->getColumn() === $column;
+        };
+
+        if (\array_filter($declared, $namesThisColumn) === []) {
+            return;
+        }
+
+        $this->applyTablePermissions($database, $table, $dbForDatabases, \array_values($declared));
+    }
+
+    /**
+     * Put the grants a table is meant to have onto the collection behind it.
+     *
+     * The collection is where a read is gated, so it is the half that has to be written: the
+     * metadata row alone reports the grants without applying any of them.
+     *
+     * Only the grants the collection can judge are written. One naming a column the table does
+     * not have is refused outright, taking the rest of the set with it, so a pending grant is
+     * left out and lands later through its own createField(). The whole applicable set goes in
+     * one write, because a permission set is replaced rather than appended to.
+     *
+     * @param  list<string>  $declared  the table's grants as the source wrote them
+     */
+    private function applyTablePermissions(
+        UtopiaDocument $database,
+        UtopiaDocument $table,
+        UtopiaDatabase $dbForDatabases,
+        array $declared,
+    ): void {
+        $collectionId = $this->tableCollectionId($database, $table);
+
+        $columns = \array_map(
+            static fn (UtopiaAttribute $attribute): string => $attribute->key,
+            $dbForDatabases->getCollection($collectionId)->attributes(),
+        );
+
+        $applicable = \array_values(\array_filter(
+            $declared,
+            static function (string $permission) use ($columns): bool {
+                $parsed = Permission::parse($permission);
+
+                return $parsed->isForAllColumns() || \in_array($parsed->getColumn(), $columns, true);
+            },
+        ));
+
+        $dbForDatabases->withColumnPermissions(fn () => $dbForDatabases->updateCollection(
+            $collectionId,
+            new CollectionUpdate(permissions: $applicable),
+        ));
     }
 
     /**
@@ -2132,9 +2250,13 @@ class Appwrite extends Destination
             return false;
         }
 
-        $sourcePerms = Permission::aggregate($resource->getPermissions());
+        $sourcePerms = array_values(Permission::aggregate($resource->getPermissions()) ?? []);
+        // The verbatim list, not $permissions: the row holds the grants with every column
+        // dropped, so comparing against that reads as equal whenever the only difference is a
+        // column grant -- and skips a table that does need rewriting. Falls back to the row for
+        // a destination written before the column existed.
         /** @var list<string> $destPerms */
-        $destPerms = $existing->getAttribute('$permissions', []);
+        $destPerms = $existing->getAttribute('columnPermissions') ?: $existing->getAttribute('$permissions', []);
         \sort($sourcePerms);
         \sort($destPerms);
         return $sourcePerms === $destPerms;

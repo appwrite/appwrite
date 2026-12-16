@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d117aa103f60cfe17e0acec7e4f60d38",
+    "content-hash": "e98f8c0a03bf440e47c694f7b10f8df4",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4466,16 +4466,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.5.1",
+            "version": "dev-collection-level-column-permissions",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f"
+                "reference": "1ab527b9d83d97e38eae5127b7e3cfbb88558356"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/61440b183656dfa91bf708e0d6796db25738fe8f",
-                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/1ab527b9d83d97e38eae5127b7e3cfbb88558356",
+                "reference": "1ab527b9d83d97e38eae5127b7e3cfbb88558356",
                 "shasum": ""
             },
             "require": {
@@ -4533,10 +4533,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.5.1"
+                "source": "https://github.com/utopia-php/database/tree/collection-level-column-permissions"
             },
-            "time": "2026-12-11T07:24:12+00:00",
-            "published-time": "2026-12-11T07:32:47+00:00"
+            "time": "2026-12-15T06:22:32+00:00",
+            "published-time": "2026-12-15T06:22:45+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -7804,9 +7804,18 @@
             "time": "2026-11-24T12:48:40+00:00"
         }
     ],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "utopia-php/database",
+            "version": "dev-collection-level-column-permissions",
+            "alias": "10.5.999",
+            "alias_normalized": "10.5.999.0"
+        }
+    ],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": {
+        "utopia-php/database": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

@@ -198,6 +198,7 @@ final class AppwriteIndexLengthsTest extends TestCase
                     $this->attributeArray('description', ColumnType::String, size: 1024),
                     $this->attributeArray('enabled', ColumnType::Boolean, default: true),
                     $this->attributeArray('documentSecurity', ColumnType::Boolean, default: false),
+                    $this->attributeArray('columnPermissions', ColumnType::String, default: [], size: 1000000, filters: ['json']),
                     $this->attributeArray('search', ColumnType::String, size: 16384),
                     $this->attributeArray('attributes', ColumnType::String, size: 16384, filters: ['subQueryAttributes']),
                     $this->attributeArray('indexes', ColumnType::String, size: 16384, filters: ['subQueryIndexes']),

@@ -184,6 +184,7 @@ final class AppwriteRunCompletionTest extends TestCase
                     $this->attributeArray('description', ColumnType::String, size: 1024),
                     $this->attributeArray('enabled', ColumnType::Boolean, default: true),
                     $this->attributeArray('documentSecurity', ColumnType::Boolean, default: false),
+                    $this->attributeArray('columnPermissions', ColumnType::String, default: [], size: 1000000, filters: ['json']),
                     $this->attributeArray('search', ColumnType::String, size: 16384),
                 ],
                 'indexes' => [],
@@ -333,6 +334,7 @@ final class AppwriteRunCompletionTest extends TestCase
     }
 
     /**
+     * @param array<string> $filters
      * @return array<string, mixed>
      */
     private function attributeArray(
@@ -340,6 +342,7 @@ final class AppwriteRunCompletionTest extends TestCase
         ColumnType $type,
         mixed $default = null,
         int $size = 0,
+        array $filters = [],
     ): array {
         return [
             '$id' => $id,
@@ -349,7 +352,7 @@ final class AppwriteRunCompletionTest extends TestCase
             'default' => $default,
             'array' => false,
             'signed' => true,
-            'filters' => [],
+            'filters' => $filters,
         ];
     }
 
