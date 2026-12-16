@@ -674,11 +674,7 @@ impl Relationships {
             for (key, value) in relation.attributes() {
                 changes.as_array_mut().set(key, value);
             }
-            if db.is_preserving_dates() {
-                let stored = self.lock_related_document(db, related_collection, related.id()).await?;
-                changes.put(document::UPDATED_AT, stored.updated_at().map(value::string).unwrap_or(Value::Null));
-            }
-            db.update_document(related_collection.id(), related.id(), changes).await?
+            db.update_linked_document(related_collection.id(), related.id(), changes).await?
         } else {
             related
         };

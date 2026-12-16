@@ -783,25 +783,16 @@ impl Relationships {
 
         self.authorize_link(db, collection, &related)?;
 
-        let mut link = Document::from_pairs([(two_way_key, value::string(document_id))])?;
-        if db.is_preserving_dates() {
-            link.put(document::UPDATED_AT, related.updated_at().map(value::string).unwrap_or(Value::Null));
-        }
-
-        db.skip_relationships(db.update_document(collection.id(), id, link)).await?;
+        let link = Document::from_pairs([(two_way_key, value::string(document_id))])?;
+        db.skip_relationships(db.update_linked_document(collection.id(), id, link)).await?;
         Ok(())
     }
 
-    /// A related document as last committed, locked until the transaction
-    /// ends (`lockRelatedDocument()`). Only for one a plain read found:
+    /// Lock the related document on adapters supporting row locks.
+    /// Only for one a plain read found:
     /// locking a missing row locks the gap around it, which blocks other
     /// creates.
-    pub(super) async fn lock_related_document(
-        &self,
-        db: &Database,
-        collection: &Collection,
-        id: &str,
-    ) -> Result<Document> {
+    async fn lock_related_document(&self, db: &Database, collection: &Collection, id: &str) -> Result<Document> {
         db.authorization()
             .skip(db.skip_relationships(db.skip_query_hooks(db.get_document(collection.id(), id, Vec::new(), true))))
             .await

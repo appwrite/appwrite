@@ -953,6 +953,30 @@ impl Adapter for Mongo {
         self.update_document_impl(collection, id, document).await
     }
 
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        _skip_permissions: bool,
+    ) -> Result<Document> {
+        // MongoDB standalone has no read lock. Project the encoded document
+        // onto the input keys, including explicit nulls, before building
+        // either $set or an operator pipeline. Never replay a merged row.
+        let mut patch = Document::default();
+        for key in requested.keys() {
+            let key = key.to_owned();
+            if let Some(value) = document.as_array().get(&key) {
+                patch.as_array_mut().set(key, value.clone());
+            }
+        }
+        if !patch.is_empty() {
+            self.update_document_impl(collection, id, patch).await?;
+        }
+        Ok(document)
+    }
+
     async fn update_documents(
         &self,
         collection: &Collection,
