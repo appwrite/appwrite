@@ -1,18 +1,24 @@
 //! Transaction lists for Databases and TablesDB (Transactions/XList.php).
 
-use appwrite_core::database::collections::Schema;
-use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::response::rules::{Content, Plain, key};
-use appwrite_core::{Error, ErrorType, Result};
-use utopia_database::{PermissionType, Query};
+use appwrite_core::database::{collections::Schema, documents};
+use appwrite_core::platform::params::{Bool, QueryList};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 use utopia_http::{Method, Response};
 use utopia_query::schema::ColumnType;
 
 use super::GROUPS;
 use super::get::SCOPES;
-use crate::api::ALLOWED_TYPES;
-use crate::{LABELS, model, transaction};
+use crate::LABELS;
+use crate::transaction::model::{Transaction, TransactionList};
+
+const TRANSACTIONS: Schema =
+    Schema { attributes: &[("status", ColumnType::String, false), ("expiresAt", ColumnType::Datetime, false)] };
+
+params! { Params {
+    queries: param!("queries", QueryList(&TRANSACTIONS, "Transactions"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries)."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::GET, "/v1/databases/transactions",
@@ -22,34 +28,23 @@ pub const ROUTE: Route = appwrite_core::route!(
     scopes: SCOPES,
     groups: GROUPS,
     labels: LABELS,
+    summary: "List transactions",
+    description: "List transactions across all databases.",
+    group: "transactions",
+    auth: &["Admin", "Key", "Session", "JWT"],
+    params: Params,
+    responses: &[ok!("transactionList")],
     action: action,
 );
 
-const TRANSACTIONS: Schema =
-    Schema { attributes: &[("status", ColumnType::String, false), ("expiresAt", ColumnType::Datetime, false)] };
-
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    let mut queries = context.queries(&TRANSACTIONS)?;
-    let include_total = context.optional_bool("total", true)?;
-    if let Some(id) = cursor_id(&queries)? {
-        let cursor = db.get_document("transactions", &id, Vec::new(), false).await?;
-        if cursor.is_empty() || transaction::mismatch(&cursor) {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Transaction '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        set_cursor(&mut queries, cursor);
-    }
+    let mut queries = params.queries;
+    queries.resolve_cursor::<Transaction>(&db, "transactions", "Transaction", Transaction::is_visible).await?;
+    queries.push(Transaction::current_or_legacy());
 
-    // Transactions stored before the type field was introduced belong to the legacy family.
-    queries.push(Query::or([Query::equal("type", ALLOWED_TYPES), Query::is_null("type")]));
-    let docs = db.find("transactions", queries.clone(), PermissionType::Read).await?;
-    let total = if include_total { db.count("transactions", queries, None).await? } else { 0 };
-    let items = docs.iter().map(|doc| Plain::Array(super::content(doc))).collect();
-    let mut list = Content::new();
-    list.set(key("total"), Plain::Int(total));
-    list.set(key("transactions"), Plain::Array(Content::from_list(items)));
-    model::json(&list)
+    let queries = queries.into_inner();
+    let transactions = documents::find::<Transaction>(&db, "transactions", queries.clone()).await?;
+    let total = if params.total { db.count("transactions", queries, None).await? } else { 0 };
+    Ok(context.ok(&TransactionList { total, transactions }))
 }

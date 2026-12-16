@@ -66,8 +66,8 @@ final class ReadsRustCustomServerTest extends Scope
                 [$other, ['queries' => [$after]], 400, null, null],
                 [$denied, [], 401, null, null],
             ] as [$headers, $params, $status, $total, $ids]) {
-                $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
-                $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, decode: $status !== 200, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, decode: $status !== 200, followRedirects: false);
                 $this->assertSame($status, $reference['headers']['status-code']);
                 $this->assertSame($status, $actual['headers']['status-code']);
                 if ($status !== 200) {
@@ -75,9 +75,10 @@ final class ReadsRustCustomServerTest extends Scope
                     continue;
                 }
 
-                $this->assertSame($total, $actual['body']['total']);
-                $this->assertSame($ids, \array_column($actual['body']['transactions'], '$id'));
                 $this->assertSame($reference['body'], $actual['body']);
+                $list = \json_decode($actual['body'], true, flags: JSON_THROW_ON_ERROR);
+                $this->assertSame($total, $list['total']);
+                $this->assertSame($ids, \array_column($list['transactions'], '$id'));
             }
         }
     }
