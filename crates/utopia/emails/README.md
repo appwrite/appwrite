@@ -119,3 +119,15 @@ should receive replies. Both transports report primary recipients only.
 An unconfirmed send can include accepted recipients. Reconcile it before any
 manual retry. Run the offline fixtures with
 `cargo test -p utopia-emails --features mail --test providers`.
+
+### Injecting a client
+
+Mailgun, Resend, SendGrid, SES and Bird accept a replacement HTTP client.
+It supplies its own timeouts. Use a single-attempt adapter so the caller
+retains control over retries after a lost response.
+
+```rust
+use utopia_emails::{ResendConfig, ResendTransport};
+let client = utopia_client::Client::new().with_follow_redirects(false);
+let transport = ResendTransport::new(ResendConfig::new("example")).with_client(client);
+```

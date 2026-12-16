@@ -86,6 +86,13 @@ impl SendGridTransport {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
     }
+
+    /// Replace the HTTP client, including its timeouts. Use a single-attempt
+    /// client so a lost response never triggers an implicit second POST.
+    pub fn with_client(mut self, client: HttpClient) -> Self {
+        self.http = client;
+        self
+    }
 }
 
 #[async_trait]
