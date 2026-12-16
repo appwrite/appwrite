@@ -304,6 +304,8 @@ mod tests {
                     route.name,
                     "createDatabasesTransaction"
                         | "createTransaction"
+                        | "createDatabasesTransactionOperations"
+                        | "createOperations"
                         | "createDocumentsQuery"
                         | "createRowsQuery"
                         | "upsertDocument"
