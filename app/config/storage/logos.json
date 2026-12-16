@@ -1,0 +1,13 @@
+{
+    "default": "/usr/src/code/app/config/storage/logos/none.png",
+    "default_image": "/usr/src/code/app/config/storage/logos/image.png",
+    "video/mp4": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/x-flv": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/webm": "/usr/src/code/app/config/storage/logos/video.png",
+    "application/x-mpegURL": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/MP2T": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/3gpp": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/quicktime": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/x-msvideo": "/usr/src/code/app/config/storage/logos/video.png",
+    "video/x-ms-wmv": "/usr/src/code/app/config/storage/logos/video.png"
+}

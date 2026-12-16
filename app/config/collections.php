@@ -1,11 +1,58 @@
 <?php
 
+use Utopia\Auth\Hashes\Argon2;
+use Utopia\Database\Attribute;
+use Utopia\Database\Id;
+use Utopia\Database\Index;
 
-$common = include __DIR__ . '/collections/common.php';
-$projects = include __DIR__ . '/collections/projects.php';
-$databases = include __DIR__ . '/collections/databases.php';
-$vectorsdb = include __DIR__ . '/collections/vectorsdb.php';
-$platform = include __DIR__ . '/collections/platform.php';
+$argon2 = null;
+$hydrate = static function (string $file) use (&$argon2): array {
+    $collections = \json_decode((string) \file_get_contents(__DIR__ . '/collections/' . $file), true, 512, JSON_THROW_ON_ERROR);
+
+    foreach ($collections as &$collection) {
+        if (isset($collection['$collection'])) {
+            $collection['$collection'] = Id::custom($collection['$collection']);
+        }
+        if (isset($collection['$id'])) {
+            $collection['$id'] = Id::custom($collection['$id']);
+        }
+        foreach (['attributes', 'defaultAttributes'] as $attrKey) {
+            if (isset($collection[$attrKey])) {
+                $collection[$attrKey] = \array_map(static function (array $attr) use (&$argon2): Attribute {
+                    if (\is_array($attr['default'] ?? null)) {
+                        if (($attr['default']['$type'] ?? null) === 'object') {
+                            $attr['default'] = new \stdClass();
+                        } elseif (isset($attr['default']['$argon2'])) {
+                            $argon2 ??= new Argon2();
+                            $attr['default'] = $attr['default']['$argon2'] === 'name'
+                                ? $argon2->getName()
+                                : $argon2->getOptions();
+                        }
+                    }
+
+                    return Attribute::fromArray($attr);
+                }, $collection[$attrKey]);
+            }
+        }
+        foreach (['indexes', 'defaultIndexes'] as $idxKey) {
+            if (isset($collection[$idxKey])) {
+                $collection[$idxKey] = \array_map(
+                    static fn (array $index): Index => Index::fromArray($index),
+                    $collection[$idxKey],
+                );
+            }
+        }
+    }
+    unset($collection);
+
+    return $collections;
+};
+
+$common = $hydrate('common.json');
+$projects = $hydrate('projects.json');
+$databases = $hydrate('databases.json');
+$vectorsdb = $hydrate('vectorsdb.json');
+$platform = $hydrate('platform.json');
 
 // see - http.php#245
 // $collections['buckets']['files'];
@@ -27,8 +74,8 @@ $collections = [
     'buckets' => $buckets,
     'databases' => $databases,
     'vectorsdb' => $vectorsdb,
-    'projects' => array_merge_recursive($projects, $common),
-    'console' => array_merge_recursive($platform, $common),
+    'projects' => \array_merge_recursive($projects, $common),
+    'console' => \array_merge_recursive($platform, $common),
 ];
 
 return $collections;
