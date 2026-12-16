@@ -10,6 +10,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
@@ -73,16 +74,18 @@ class Update extends Action
             throw new Exception(Exception::TOPIC_NOT_FOUND);
         }
 
+        $updates = new Document();
+
         if (!\is_null($name)) {
-            $topic->setAttribute('name', $name);
+            $updates->setAttribute('name', $name);
         }
 
         if (!\is_null($subscribe)) {
-            $topic->setAttribute('subscribe', $subscribe);
+            $updates->setAttribute('subscribe', $subscribe);
         }
 
         if (!\is_null($description)) {
-            $topic->setAttribute('description', $description);
+            $updates->setAttribute('description', $description);
         }
 
         // qos and expiry are nullable settings: an explicit null resets them to the
@@ -93,14 +96,14 @@ class Update extends Action
         $params = $request->getParams();
 
         if (\array_key_exists('qos', $params)) {
-            $topic->setAttribute('qos', $qos);
+            $updates->setAttribute('qos', $qos);
         }
 
         if (\array_key_exists('expiry', $params)) {
-            $topic->setAttribute('expiry', $expiry);
+            $updates->setAttribute('expiry', $expiry);
         }
 
-        $topic = $dbForProject->updateDocument('topics', $topicId, $topic);
+        $topic = $dbForProject->updateDocument('topics', $topicId, $updates);
 
         $queueForEvents
             ->setParam('topicId', $topic->getId());
