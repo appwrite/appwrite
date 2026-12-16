@@ -1426,7 +1426,8 @@ jobs:
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
-            /v1/databases/transactions /v1/tablesdb/transactions "${schema_paths[@]}" \
+            /v1/databases/transactions /v1/tablesdb/transactions \
+            /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1507,6 +1508,10 @@ jobs:
           for api in databases tablesdb; do
             if ! grep -Fxq "/v1/$api/transactions" "$RUNNER_TEMP/rust-gets"; then
               echo "::error::No successful Rust transaction list for $api"
+              exit 1
+            fi
+            if ! grep -Exq "/v1/$api/transactions/[^/]+" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust transaction lookup for $api"
               exit 1
             fi
           done

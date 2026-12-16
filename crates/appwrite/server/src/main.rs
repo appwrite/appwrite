@@ -310,6 +310,8 @@ mod tests {
                         | "upsertRow"
                         | "incrementRowColumn"
                         | "decrementRowColumn"
+                        | "getDatabasesTransaction"
+                        | "getTransaction"
                         | "listDatabasesTransactions"
                         | "listTransactions"
                         | "listDatabases"
