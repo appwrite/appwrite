@@ -302,3 +302,86 @@ async fn ses_batch_refusal_keeps_http_status_without_response_text() {
     assert!(result.results.iter().all(|r| r.permanent && r.code == Some(422)));
     assert!(!format!("{result:?}").contains("private"));
 }
+
+fn bird(mock: &MockClient) -> BirdTransport {
+    BirdTransport::new("bk_eu1_example").unwrap().with_client(Client::with_adapter(mock.clone()))
+}
+
+#[tokio::test]
+async fn batch_gateway_rule_is_shared_and_singles_keep_their_failure() {
+    for code in [429, 500, 502, 503, 504, 599] {
+        for message in [mail(), pair()] {
+            for is_ses in [false, true] {
+                let mock = MockClient::new(vec![MockClient::json(code, r#"{"message":"private timeout"}"#)]);
+                let result =
+                    if is_ses { ses(&mock).send(&message).await } else { bird(&mock).send(&message).await }.unwrap();
+                let expected = if message.to.len() == 1 || matches!(code, 429 | 503) {
+                    DeliveryStatus::Failed
+                } else {
+                    DeliveryStatus::Unconfirmed
+                };
+                assert_eq!(result.results.len(), message.to.len());
+                assert!(result.results.iter().all(|r| r.status == expected && !r.permanent && r.code == Some(code)));
+                assert!(!format!("{result:?}").contains("private"));
+                assert_eq!(mock.requests().len(), 1);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn raw_and_split_sends_keep_known_outcomes_around_lost_replies() {
+    for is_ses in [false, true] {
+        for code in [0, 429, 503, 504] {
+            let mut replies = Vec::new();
+            let mut message = pair();
+            message.to.push(Recipient::new("c@example.org"));
+            if is_ses {
+                message = message.with_attachments(vec![Attachment::new("file.txt", "text/plain", "hi")]);
+            } else {
+                replies.push(MockClient::json(422, r#"{"error":{"param":"to"}}"#));
+            }
+            replies.push(MockClient::json(200, "{}"));
+            replies.push(if code == 0 {
+                Err(utopia_client::Error::Connection("private".into()))
+            } else {
+                MockClient::json(code, "{}")
+            });
+            replies.push(MockClient::json(200, "{}"));
+            let mock = MockClient::new(replies);
+            let result =
+                if is_ses { ses(&mock).send(&message).await } else { bird(&mock).send(&message).await }.unwrap();
+            assert_eq!(result.delivered, 2);
+            assert_eq!(result.results[0].status, DeliveryStatus::Success);
+            assert_eq!(
+                result.results[1].status,
+                if matches!(code, 429 | 503) { DeliveryStatus::Failed } else { DeliveryStatus::Unconfirmed }
+            );
+            assert_eq!(result.results[2].status, DeliveryStatus::Success);
+            assert!(!format!("{result:?}").contains("private"));
+            assert_eq!(mock.requests().len(), if is_ses { 3 } else { 4 });
+        }
+    }
+}
+
+#[tokio::test]
+async fn ses_incomplete_batch_and_lost_template_retry_preserve_success() {
+    for retry in [false, true] {
+        let replies = if retry {
+            vec![
+                MockClient::json(
+                    200,
+                    r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"},{"Status":"TEMPLATE_NOT_FOUND"}]}"#,
+                ),
+                MockClient::json(200, "{}"),
+            ]
+        } else {
+            vec![MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"}]}"#)]
+        };
+        let mock = MockClient::new(replies);
+        let result = ses(&mock).send(&pair()).await.unwrap();
+        assert_eq!(result.results[0].status, DeliveryStatus::Success);
+        assert_eq!(result.results[1].status, DeliveryStatus::Unconfirmed);
+        assert_eq!(mock.requests().len(), if retry { 3 } else { 1 });
+    }
+}

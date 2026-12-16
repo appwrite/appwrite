@@ -63,15 +63,19 @@ fn batch_error(error: SendError) -> TransportError {
 /// throttled or unavailable send and allow retry among these transient responses.
 fn batch_http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -> RecipientOutcome {
     if matches!(code, Some(500..=599)) && code != Some(503) {
-        return RecipientOutcome {
-            recipient: recipient.email.clone(),
-            status: DeliveryStatus::Unconfirmed,
-            error: Some("Email delivery unconfirmed".into()),
-            code,
-            permanent: false,
-        };
+        return unconfirmed(recipient, code);
     }
     http_outcome(recipient, error, code)
+}
+
+fn unconfirmed(recipient: &Recipient, code: Option<u16>) -> RecipientOutcome {
+    RecipientOutcome {
+        recipient: recipient.email.clone(),
+        status: DeliveryStatus::Unconfirmed,
+        error: Some("Email delivery unconfirmed".into()),
+        code,
+        permanent: false,
+    }
 }
 
 fn http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -> RecipientOutcome {

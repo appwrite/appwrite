@@ -10,7 +10,7 @@ use utopia_cdn::aws::Signature;
 use utopia_client::Client;
 use utopia_smtp::{Address, Attachment, Message};
 
-use super::{content, http_outcome, public_client, report, validate_batch};
+use super::{batch_http_outcome, content, http_outcome, public_client, report, unconfirmed, validate_batch};
 use crate::{DeliveryFailure, Mail, Recipient, SendOutcome, Transport, TransportError};
 
 const MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -164,7 +164,9 @@ impl SesTransport {
         hash.update([0, if mail.html.is_empty() { b'0' } else { b'1' }]);
         let name = format!("utopia-{}", &format!("{:x}", hash.finalize())[..57]);
         let mut pending: Vec<_> = (0..mail.to.len()).collect();
-        let mut failures = vec![(Some("SES rejected message"), None); mail.to.len()];
+        let multi = mail.to.len() > 1;
+        let outcome = if multi { batch_http_outcome } else { http_outcome };
+        let mut results = vec![None; mail.to.len()];
         let cc: Vec<_> = mail.cc.iter().map(Recipient::formatted).collect();
         let bcc: Vec<_> = mail.bcc.iter().map(Recipient::formatted).collect();
         let mut default_content = json!({"Template":{"TemplateName":name,"TemplateData":"{}"}});
@@ -190,28 +192,39 @@ impl SesTransport {
                     .collect(),
                 reply_to_addresses: mail.effective_reply_to().map(|r| [r.formatted()]),
             };
-            let reply = self.dispatch("outbound-bulk-emails", &body).await?;
-            if let Some(items) = reply.body["BulkEmailEntryResults"].as_array() {
+            let reply = match self.dispatch("outbound-bulk-emails", &body).await {
+                Err(TransportError::Unconfirmed(_)) if multi => break,
+                other => other?,
+            };
+            // Ignore embedded entries on a failed batch HTTP request.
+            let entries = reply.body["BulkEmailEntryResults"].as_array().filter(|_| !multi || reply.success());
+            if let Some(items) = entries {
                 let mut missing = Vec::new();
                 for (position, &i) in pending.iter().enumerate() {
-                    let item = items.get(position).ok_or_else(unknown)?;
-                    match item["Status"].as_str() {
-                        Some("SUCCESS") => failures[i] = (None, None),
-                        Some("TEMPLATE_NOT_FOUND" | "TEMPLATE_DOES_NOT_EXIST") => missing.push(i),
+                    let reason = match items.get(position).and_then(|item| item["Status"].as_str()) {
+                        Some("SUCCESS") => None,
+                        Some("TEMPLATE_NOT_FOUND" | "TEMPLATE_DOES_NOT_EXIST") if attempt == 0 => {
+                            missing.push(i);
+                            continue;
+                        }
+                        Some("") | None if multi => continue,
                         Some("") | None => return Err(unknown()),
-                        Some("ACCOUNT_THROTTLED") => failures[i].0 = Some("SES account throttled"),
-                        Some("ACCOUNT_SENDING_PAUSED") => failures[i].0 = Some("SES sending paused"),
-                        Some("MAIL_FROM_DOMAIN_NOT_VERIFIED") => failures[i].0 = Some("SES sender domain not verified"),
-                        Some(_) => {}
-                    }
+                        Some("ACCOUNT_THROTTLED") => Some("SES account throttled"),
+                        Some("ACCOUNT_SENDING_PAUSED") => Some("SES sending paused"),
+                        Some("MAIL_FROM_DOMAIN_NOT_VERIFIED") => Some("SES sender domain not verified"),
+                        Some(_) => Some("SES rejected message"),
+                    };
+                    results[i] = Some(outcome(&mail.to[i], reason, None));
                 }
-                // A mixed response must never replay successful destinations.
                 pending = missing;
             } else if reply.success() {
+                if multi {
+                    break;
+                }
                 return Err(unknown());
-            } else if !reply.missing_template() {
+            } else if attempt == 1 || (multi && !matches!(reply.status, 400 | 404)) || !reply.missing_template() {
                 for &i in &pending {
-                    failures[i].1 = Some(reply.status);
+                    results[i] = Some(outcome(&mail.to[i], Some("SES rejected message"), Some(reply.status)));
                 }
                 break;
             }
@@ -220,11 +233,12 @@ impl SesTransport {
             }
             if let Err(error) = self.ensure(mail, &name).await {
                 // A whole-call retry would duplicate accepted destinations.
-                if failures.iter().all(|(reason, _)| reason.is_some()) {
+                let refused = results.iter().flatten().filter(|r| r.status == crate::DeliveryStatus::Failed).count();
+                if refused + pending.len() == mail.to.len() {
                     return Err(error);
                 }
                 for &i in &pending {
-                    failures[i] = (Some("SES template unavailable"), None);
+                    results[i] = Some(outcome(&mail.to[i], Some("SES template unavailable"), None));
                 }
                 break;
             }
@@ -232,8 +246,8 @@ impl SesTransport {
         Ok(report(
             mail.to
                 .iter()
-                .zip(failures)
-                .map(|(recipient, (reason, code))| http_outcome(recipient, reason, code))
+                .zip(results)
+                .map(|(recipient, result)| result.unwrap_or_else(|| unconfirmed(recipient, None)))
                 .collect(),
         ))
     }
@@ -242,6 +256,8 @@ impl SesTransport {
         if mail.attachment_bytes() > MAX_BYTES {
             return Err(rejected());
         }
+        let multi = mail.to.len() > 1;
+        let outcome = if multi { batch_http_outcome } else { http_outcome };
         let mut results = Vec::new();
         for recipient in &mail.to {
             let mime = match mime(mail, recipient) {
@@ -258,12 +274,14 @@ impl SesTransport {
             let mut payload = json!({"FromEmailAddress":mail.from.formatted(),
                 "Destination":{"ToAddresses":[recipient.email]},"Content":{"Raw":{"Data":STANDARD.encode(mime)}}});
             reply_to(mail, &mut payload);
-            let reply = self.dispatch("outbound-emails", &payload).await?;
-            results.push(http_outcome(
-                recipient,
-                (!reply.success()).then_some("SES rejected message"),
-                Some(reply.status),
-            ));
+            let reply = match self.dispatch("outbound-emails", &payload).await {
+                Err(TransportError::Unconfirmed(_)) if multi => {
+                    results.push(unconfirmed(recipient, None));
+                    continue;
+                }
+                other => other?,
+            };
+            results.push(outcome(recipient, (!reply.success()).then_some("SES rejected message"), Some(reply.status)));
         }
         Ok(report(results))
     }

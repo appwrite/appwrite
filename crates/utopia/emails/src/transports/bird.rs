@@ -5,7 +5,7 @@ use php_std::json::{self, Flags};
 use serde_json::{Value, json};
 use utopia_client::Client;
 
-use super::{content, http_outcome, public_client, report, validate_batch};
+use super::{batch_http_outcome, content, http_outcome, public_client, report, unconfirmed, validate_batch};
 use crate::{Mail, Recipient, SendOutcome, Transport, TransportError};
 
 const MAX_BYTES: usize = 20_000_000;
@@ -169,18 +169,36 @@ impl Transport for BirdTransport {
             .collect();
         let size = encode(&payloads[0])?.len() + 1024;
         let fitting = (MAX_BYTES / size).clamp(1, 100);
+        let multi = mail.to.len() > 1;
+        let outcome = if multi { batch_http_outcome } else { http_outcome };
         let mut results = Vec::with_capacity(mail.to.len());
         for (recipients, payloads) in mail.to.chunks(fitting).zip(payloads.chunks(fitting)) {
-            let (batch_status, split) = self.submit(payloads).await?;
+            let (batch_status, split) = match self.submit(payloads).await {
+                Err(TransportError::Unconfirmed(_)) if multi => {
+                    results.extend(recipients.iter().map(|to| unconfirmed(to, None)));
+                    continue;
+                }
+                other => other?,
+            };
             for (recipient, payload) in recipients.iter().zip(payloads) {
                 // A 422 on "to" rejects the entire batch before queuing.
-                let status = if split { self.submit(std::slice::from_ref(payload)).await?.0 } else { batch_status };
+                let status = if split {
+                    match self.submit(std::slice::from_ref(payload)).await {
+                        Err(TransportError::Unconfirmed(_)) => {
+                            results.push(unconfirmed(recipient, None));
+                            continue;
+                        }
+                        other => other?.0,
+                    }
+                } else {
+                    batch_status
+                };
                 if status == 422 && mail.to.len() == 1 {
                     return Err(TransportError::Rejected("Bird rejected the message".into()));
                 }
                 let error =
                     (!(200..300).contains(&status)).then(|| format!("Bird answered with HTTP status {status}."));
-                results.push(http_outcome(recipient, error.as_deref(), Some(status)));
+                results.push(outcome(recipient, error.as_deref(), Some(status)));
             }
         }
         Ok(report(results))
