@@ -33,7 +33,7 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
 - Utopia PHP (HTTP routing, CLI, DI, queue)
 - PostgreSQL (default platform DB); adapters: postgresql, mariadb, mongodb via utopia-php/database. DocumentsDB defaults to mongodb; VectorsDB to postgresql
 - Redis 7.x (cache, queue, pub/sub); Docker + Traefik 3.x
-- PHPUnit 12, Pint 1 (PSR-12), PHPStan 2 (level 4), Rector 2
+- PHPUnit 13, Pint 1 (PSR-12), PHPStan 2 (level 4), Rector 2
 
 ## Layout
 

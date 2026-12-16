@@ -35,8 +35,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         queries.push(Query::search("search", &search));
     }
     let db = context.db()?;
-    // Before the first connection: a project whose lists are slow holds a quarter of its pool at
-    // most. A shadow's pool already bounds its long reads.
+    // Before the first connection: limit a project's concurrent lists to its configured share
+    // (a quarter by default). A shadow's pool already bounds its long reads.
     let share = if context.state.is_shadow() {
         None
     } else {

@@ -193,7 +193,7 @@ impl State {
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
-        self.shares = crate::share::Shares::new(&*telemetry);
+        self.shares = crate::share::Shares::with_percent(&*telemetry, self.config.db_project_share_percent);
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -300,6 +300,7 @@ impl State {
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,
+            shares: crate::share::Shares::with_percent(&NoTelemetry, config.db_project_share_percent),
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
@@ -310,7 +311,6 @@ impl State {
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
-            shares: crate::share::Shares::new(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
