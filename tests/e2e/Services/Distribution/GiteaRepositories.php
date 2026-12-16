@@ -137,25 +137,7 @@ trait GiteaRepositories
         ]);
         $this->assertContains($session['headers']['status-code'], [302, 303], 'Gitea login failed.');
 
-        $consent = $this->callGitea($gitea, Client::METHOD_GET, \parse_url($login, PHP_URL_PATH) . '?' . \parse_url($login, PHP_URL_QUERY));
-
-        if (\in_array($consent['headers']['status-code'], [302, 303], true)) {
-            $redirect = (string) ($consent['headers']['location'] ?? '');
-        } else {
-            $this->assertSame(200, $consent['headers']['status-code']);
-
-            $grant = $this->callGitea($gitea, Client::METHOD_POST, '/login/oauth/grant', [
-                '_csrf' => $this->giteaCookie('_csrf'),
-                'client_id' => $query['client_id'] ?? '',
-                'state' => $query['state'],
-                'scope' => $query['scope'] ?? '',
-                'nonce' => '',
-                'redirect_uri' => $query['redirect_uri'] ?? '',
-            ]);
-            $this->assertSame(303, $grant['headers']['status-code']);
-
-            $redirect = (string) ($grant['headers']['location'] ?? '');
-        }
+        $redirect = $this->authorizeGitea($gitea, $login, $query);
 
         $callbackQuery = [];
         \parse_str((string) \parse_url($redirect, PHP_URL_QUERY), $callbackQuery);
@@ -178,6 +160,52 @@ trait GiteaRepositories
         }
 
         $this->fail('Gitea installation not found in listInstallations.');
+    }
+
+    /**
+     * Gitea creates the grant on first consent, so parallel suites consenting as the same user race on it and the loser gets server_error.
+     *
+     * @param array<string, mixed> $query
+     */
+    private function authorizeGitea(Client $gitea, string $login, array $query): string
+    {
+        for ($attempt = 1; ; $attempt++) {
+            $redirect = $this->consentGitea($gitea, $login, $query);
+
+            if ($attempt === 3 || !\str_contains($redirect, 'error=server_error')) {
+                return $redirect;
+            }
+
+            \usleep(500_000);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    private function consentGitea(Client $gitea, string $login, array $query): string
+    {
+        $consent = $this->callGitea($gitea, Client::METHOD_GET, \parse_url($login, PHP_URL_PATH) . '?' . \parse_url($login, PHP_URL_QUERY));
+
+        if (\in_array($consent['headers']['status-code'], [302, 303], true)) {
+            $redirect = (string) ($consent['headers']['location'] ?? '');
+        } else {
+            $this->assertSame(200, $consent['headers']['status-code']);
+
+            $grant = $this->callGitea($gitea, Client::METHOD_POST, '/login/oauth/grant', [
+                '_csrf' => $this->giteaCookie('_csrf'),
+                'client_id' => $query['client_id'] ?? '',
+                'state' => $query['state'],
+                'scope' => $query['scope'] ?? '',
+                'nonce' => '',
+                'redirect_uri' => $query['redirect_uri'] ?? '',
+            ]);
+            $this->assertSame(303, $grant['headers']['status-code']);
+
+            $redirect = (string) ($grant['headers']['location'] ?? '');
+        }
+
+        return $redirect;
     }
 
     private function giteaCookie(string $name): string
