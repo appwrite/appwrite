@@ -1,0 +1,132 @@
+{
+    "source": "packages/query/tests/StringLiteralTest.php",
+    "cases": [
+        {
+            "name": "plain quote",
+            "op": "literal.quote",
+            "args": {
+                "rules": "Standard",
+                "input": "O'Brien\\notes"
+            },
+            "expect": "'O''Brien\\notes'"
+        },
+        {
+            "name": "extended quote",
+            "op": "literal.quote",
+            "args": {
+                "rules": "Extended",
+                "input": "O'Brien\\notes"
+            },
+            "expect": "E'O''Brien\\\\notes'"
+        },
+        {
+            "name": "binary quote",
+            "op": "literal.quote",
+            "args": {
+                "rules": "BackslashUtf8",
+                "input": {
+                    "$bytes": "/wBc"
+                }
+            },
+            "expect": {
+                "$bytes": "J/8AXFwn"
+            }
+        },
+        {
+            "name": "high byte before backslash",
+            "op": "literal.quote",
+            "args": {
+                "rules": "Backslash",
+                "input": {
+                    "$bytes": "v1w="
+                }
+            },
+            "expect": {
+                "$error": {
+                    "class": "Utopia\\Query\\Exception\\ValidationException",
+                    "message": "String literal has a backslash after a byte of 0x80 or above, which a multibyte connection charset can read as part of the preceding character"
+                }
+            }
+        },
+        {
+            "name": "read doubled quote",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "Standard",
+                "input": "'O''Brien'"
+            },
+            "expect": "O'Brien"
+        },
+        {
+            "name": "read hex",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "BackslashUtf8",
+                "input": "'\\xff'"
+            },
+            "expect": {
+                "$bytes": "/w=="
+            }
+        },
+        {
+            "name": "read pattern",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "Backslash",
+                "input": "'\\%\\_'"
+            },
+            "expect": "\\%\\_"
+        },
+        {
+            "name": "read extended",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "Extended",
+                "input": "e'\\u00e9\\101'"
+            },
+            "expect": "\u00e9A"
+        },
+        {
+            "name": "invalid unicode",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "Extended",
+                "input": "E'\\uD800'"
+            },
+            "expect": {
+                "$error": {
+                    "class": "Utopia\\Query\\Exception\\ValidationException",
+                    "message": "String literal has an invalid Unicode escape"
+                }
+            }
+        },
+        {
+            "name": "refuse decoded nul",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "Extended",
+                "input": "E'\\000'"
+            },
+            "expect": {
+                "$error": {
+                    "class": "Utopia\\Query\\Exception\\ValidationException",
+                    "message": "String literal contains a NUL byte"
+                }
+            }
+        },
+        {
+            "name": "missing delimiter",
+            "op": "literal.unquote",
+            "args": {
+                "rules": "Extended",
+                "input": "'unfinished"
+            },
+            "expect": {
+                "$error": {
+                    "class": "Utopia\\Query\\Exception\\ValidationException",
+                    "message": "Malformed string literal"
+                }
+            }
+        }
+    ]
+}
