@@ -13,7 +13,7 @@ use utopia_database::{Database, Document, Kind, Query, Value};
 pub use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -43,6 +43,10 @@ pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
 /// `getDocument('users', $userId)`, or `user_not_found`: the whole document,
 /// sub-queries included, as PHP reads it, so a miss fills PHP's cache entry.
 pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
+    load_user(&mut ActionContext::new(context), id).await
+}
+
+pub async fn load_user(context: &mut ActionContext<'_>, id: &str) -> Result<User> {
     let db = context.db()?;
     let user = documents::load_user(&db, id).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
