@@ -1,7 +1,7 @@
 ---
 layout: changelog
 title: "Run .NET functions on Appwrite Cloud"
-date: 2026-12-09
+date: 2026-12-17
 cover: /images/blog/announcing-dotnet-runtime/cover.avif
 tags: functions, cli
 ---

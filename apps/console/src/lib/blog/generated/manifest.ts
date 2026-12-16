@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-dotnet-runtime",
+    "href": "/blog/post/announcing-dotnet-runtime",
+    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
@@ -73,20 +87,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "featured": false,
     "unlisted": false,
     "cover": "/images/blog/november-product-update-rust-mcp1-and-more/cover.avif",
-    "hasCover": true
-  },
-  {
-    "slug": "announcing-dotnet-runtime",
-    "href": "/blog/post/announcing-dotnet-runtime",
-    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
-    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
-    "date": "2026-12-09",
-    "lastUpdated": "2026-12-09",
-    "timeToRead": 5,
-    "author": "aditya-oberai",
-    "category": "announcements",
-    "featured": false,
-    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
     "hasCover": true
   },
   {

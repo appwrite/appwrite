@@ -431,7 +431,7 @@ public class Handler {
         //
         // Set project and set API key
         // var client = new Client()
-        //     .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+        //     .SetProject(System.Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
         //     .SetKey(Context.Req.Headers["x-appwrite-key"]);
 
         // You can log messages to the console
@@ -1089,6 +1089,8 @@ func main(context: RuntimeContext) async throws -> RuntimeOutput {
 }
 ```
 ```csharp
+namespace DotNetRuntime;
+
 public class Handler {
     public async Task<RuntimeOutput> Main(RuntimeContext Context)
     {
@@ -2616,7 +2618,7 @@ namespace DotNetRuntime
         {
             // Set project and set API key
             var client = new Client()
-                .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+                .SetProject(System.Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
                 .SetKey(Context.Req.Headers["x-appwrite-key"]);
 
             var tablesDB = new TablesDB(client);
@@ -3041,7 +3043,7 @@ namespace DotNetRuntime
         public async Task<RuntimeOutput> Main(RuntimeContext Context)
         {
             var client = new Client()
-               .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"));
+               .SetProject(System.Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"));
 
             if (Context.Req.Headers.ContainsKey("x-appwrite-user-jwt")) {
                 client.SetJWT(Context.Req.Headers["x-appwrite-user-jwt"]);
