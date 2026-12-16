@@ -71,6 +71,18 @@ export type ConsoleProfileFeatures = {
    * Cloud-only `sandboxes` service.
    */
   sandboxes: boolean
+  /**
+   * Internal only, switched on from the debug menu. AI product (text, image,
+   * speech and video generations and their log) via the Cloud-only `ai`
+   * service.
+   */
+  ai: boolean
+  /**
+   * Internal only, switched on from the debug menu. Gateway product (model
+   * providers with your own keys, their models and the AI data policy) via
+   * the Cloud-only `gateway` service.
+   */
+  gateway: boolean
   /** Internal only, switched on from the debug menu. Function frameworks: the picker, the settings card and the badges. */
   functionFrameworks: boolean
   /**
@@ -161,6 +173,8 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   nativeDbsMongo: 'Native DBs: MongoDB',
   gitInstallationReuse: 'Git installation reuse',
   sandboxes: 'Sandboxes',
+  ai: 'AI',
+  gateway: 'Gateway',
   functionFrameworks: 'Function frameworks',
   uptime: 'Uptime',
   sso: 'Single sign-on',
@@ -218,6 +232,8 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       nativeDbsMongo: false,
       gitInstallationReuse: false,
       sandboxes: false,
+      ai: false,
+      gateway: false,
       functionFrameworks: false,
       uptime: false,
       sso: true,
@@ -264,6 +280,8 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       nativeDbsMongo: false,
       gitInstallationReuse: false,
       sandboxes: false,
+      ai: false,
+      gateway: false,
       functionFrameworks: false,
       uptime: false,
       sso: false,

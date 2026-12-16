@@ -200,6 +200,42 @@ export function canWriteSandboxes(
   return whenOrgRoles(access, features, access.canWriteSandboxes)
 }
 
+/** Create and delete AI generations (`ai.generations.write`). */
+export function canWriteAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGenerations)
+}
+
+/** List Gateway providers and their models (`gateway.providers.read`). */
+export function canSeeGatewayProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeGatewayProviders)
+}
+
+/** Create, update and delete Gateway providers and their API keys (`gateway.providers.write`). */
+export function canWriteGatewayProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteGatewayProviders)
+}
+
+/**
+ * Update the project's AI data policy (`project.policies.write`). Console
+ * roles carry that scope together with `gateway.providers.write`, the scope
+ * the organization scopes list reports.
+ */
+export function canWriteAIDataPolicy(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteGatewayProviders)
+}
+
 export function canShowVideoSettings(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
@@ -370,6 +406,10 @@ export function canSeeProjectNavItem(
       return access.canSeeReviews
     case 'sandboxes':
       return access.canSeeSandboxes
+    case 'ai':
+      return access.canSeeAIGenerations
+    case 'gateway':
+      return access.canSeeGatewayProviders
     case 'usage':
     case 'monitors':
     case 'playground':

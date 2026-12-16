@@ -48,8 +48,9 @@ const VALID_USAGE_CATEGORY_IDS = new Set(
 /**
  * TEMPORARY: the AI service is only on some plans for now, which report
  * `supportsAI`. Once AI is on every plan, remove this
- * check with its two callers: the `ai` nav option set in Layout.tsx, and the
- * guard in the usage category route.
+ * check with its callers: the `ai` nav option set in Layout.tsx, the guard in
+ * the usage category route, and the plan gate of the AI and Gateway pages
+ * (shared/AIPlanGate.tsx).
  */
 export function planSupportsAI(
   plan: Models.BillingPlan | null | undefined,

@@ -244,6 +244,8 @@ export const heCatalog: EnCatalog = {
         messaging: 'הודעות',
         videos: 'סרטונים',
         sandboxes: 'Sandboxes',
+        ai: 'AI',
+        gateway: 'Gateway',
         reviews: 'סקירת קוד',
         sites: 'אתרים',
         distribution: 'הפצה',

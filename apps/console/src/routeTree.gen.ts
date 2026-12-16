@@ -213,6 +213,7 @@ import { Route as PublicProjectsProjectIdIndexRouteImport } from './routes/_publ
 import { Route as PublicProjectsProjectIdActivityRouteImport } from './routes/_public/projects.$projectId.activity'
 import { Route as PublicProjectsProjectIdAdvisorRouteImport } from './routes/_public/projects.$projectId.advisor'
 import { Route as PublicProjectsProjectIdAgentsRouteImport } from './routes/_public/projects.$projectId.agents'
+import { Route as PublicProjectsProjectIdAiRouteImport } from './routes/_public/projects.$projectId.ai'
 import { Route as PublicProjectsProjectIdAnalyticsRouteImport } from './routes/_public/projects.$projectId.analytics'
 import { Route as PublicProjectsProjectIdApiKeysRouteImport } from './routes/_public/projects.$projectId.api-keys'
 import { Route as PublicProjectsProjectIdAppsRouteImport } from './routes/_public/projects.$projectId.apps'
@@ -221,6 +222,7 @@ import { Route as PublicProjectsProjectIdDatabasesRouteImport } from './routes/_
 import { Route as PublicProjectsProjectIdExplorerRouteImport } from './routes/_public/projects.$projectId.explorer'
 import { Route as PublicProjectsProjectIdFirewallRouteImport } from './routes/_public/projects.$projectId.firewall'
 import { Route as PublicProjectsProjectIdFunctionsRouteImport } from './routes/_public/projects.$projectId.functions'
+import { Route as PublicProjectsProjectIdGatewayRouteImport } from './routes/_public/projects.$projectId.gateway'
 import { Route as PublicProjectsProjectIdImagineRouteImport } from './routes/_public/projects.$projectId.imagine'
 import { Route as PublicProjectsProjectIdLogsRouteImport } from './routes/_public/projects.$projectId.logs'
 import { Route as PublicProjectsProjectIdMessagingRouteImport } from './routes/_public/projects.$projectId.messaging'
@@ -257,6 +259,7 @@ import { Route as PublicOrganizationsOrgIdSettingsMembersRouteImport } from './r
 import { Route as PublicOrganizationsOrgIdSettingsOauthAppsRouteImport } from './routes/_public/organizations.$orgId.settings.oauth-apps'
 import { Route as PublicOrganizationsOrgIdSettingsPartnersRouteImport } from './routes/_public/organizations.$orgId.settings.partners'
 import { Route as PublicOrganizationsOrgIdSettingsSsoRouteImport } from './routes/_public/organizations.$orgId.settings.sso'
+import { Route as PublicProjectsProjectIdAiIndexRouteImport } from './routes/_public/projects.$projectId.ai.index'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId'
 import { Route as PublicProjectsProjectIdAnalyticsAddRouteImport } from './routes/_public/projects.$projectId.analytics.add'
 import { Route as PublicProjectsProjectIdAppsAddRouteImport } from './routes/_public/projects.$projectId.apps.add'
@@ -281,6 +284,10 @@ import { Route as PublicProjectsProjectIdFunctionsFunctionIdRouteImport } from '
 import { Route as PublicProjectsProjectIdFunctionsCreateRouteImport } from './routes/_public/projects.$projectId.functions.create'
 import { Route as PublicProjectsProjectIdFunctionsEditorRouteImport } from './routes/_public/projects.$projectId.functions.editor'
 import { Route as PublicProjectsProjectIdFunctionsTemplatesRouteImport } from './routes/_public/projects.$projectId.functions.templates'
+import { Route as PublicProjectsProjectIdGatewayIndexRouteImport } from './routes/_public/projects.$projectId.gateway.index'
+import { Route as PublicProjectsProjectIdGatewayDataPolicyRouteImport } from './routes/_public/projects.$projectId.gateway.data-policy'
+import { Route as PublicProjectsProjectIdGatewayGuardrailsRouteImport } from './routes/_public/projects.$projectId.gateway.guardrails'
+import { Route as PublicProjectsProjectIdGatewayRouterRouteImport } from './routes/_public/projects.$projectId.gateway.router'
 import { Route as PublicProjectsProjectIdMessagingIndexRouteImport } from './routes/_public/projects.$projectId.messaging.index'
 import { Route as PublicProjectsProjectIdMessagingMessageIdRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId'
 import { Route as PublicProjectsProjectIdMonitorsIndexRouteImport } from './routes/_public/projects.$projectId.monitors.index'
@@ -376,6 +383,9 @@ import { Route as PublicProjectsProjectIdFunctionsCreateIndexRouteImport } from 
 import { Route as PublicProjectsProjectIdFunctionsCreateDeployRouteImport } from './routes/_public/projects.$projectId.functions.create.deploy'
 import { Route as PublicProjectsProjectIdFunctionsCreateDeployingRouteImport } from './routes/_public/projects.$projectId.functions.create.deploying'
 import { Route as PublicProjectsProjectIdFunctionsCreateManualRouteImport } from './routes/_public/projects.$projectId.functions.create.manual'
+import { Route as PublicProjectsProjectIdGatewayProvidersIndexRouteImport } from './routes/_public/projects.$projectId.gateway.providers.index'
+import { Route as PublicProjectsProjectIdGatewayProvidersProviderIdRouteImport } from './routes/_public/projects.$projectId.gateway.providers.$providerId'
+import { Route as PublicProjectsProjectIdGatewayProvidersCreateRouteImport } from './routes/_public/projects.$projectId.gateway.providers.create'
 import { Route as PublicProjectsProjectIdMessagingMessageIdIndexRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId.index'
 import { Route as PublicProjectsProjectIdMessagingMessageIdSettingsRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId.settings'
 import { Route as PublicProjectsProjectIdMessagingMessagesIndexRouteImport } from './routes/_public/projects.$projectId.messaging.messages.index'
@@ -478,6 +488,8 @@ import { Route as PublicProjectsProjectIdFunctionsFunctionIdSettingsRuntimeRoute
 import { Route as PublicProjectsProjectIdFunctionsFunctionIdUsageCategoryIdRouteImport } from './routes/_public/projects.$projectId.functions.$functionId.usage.$categoryId'
 import { Route as PublicProjectsProjectIdFunctionsCreateRepositoryRepositoryRouteImport } from './routes/_public/projects.$projectId.functions.create.repository.$repository'
 import { Route as PublicProjectsProjectIdFunctionsCreateTemplateTemplateIdRouteImport } from './routes/_public/projects.$projectId.functions.create.template.$templateId'
+import { Route as PublicProjectsProjectIdGatewayProvidersProviderIdIndexRouteImport } from './routes/_public/projects.$projectId.gateway.providers.$providerId.index'
+import { Route as PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRouteImport } from './routes/_public/projects.$projectId.gateway.providers.$providerId.settings'
 import { Route as PublicProjectsProjectIdMessagingProvidersProviderIdIndexRouteImport } from './routes/_public/projects.$projectId.messaging.providers.$providerId.index'
 import { Route as PublicProjectsProjectIdMessagingProvidersProviderIdActivityRouteImport } from './routes/_public/projects.$projectId.messaging.providers.$providerId.activity'
 import { Route as PublicProjectsProjectIdMessagingProvidersProviderIdSettingsRouteImport } from './routes/_public/projects.$projectId.messaging.providers.$providerId.settings'
@@ -1657,6 +1669,12 @@ const PublicProjectsProjectIdAgentsRoute =
     path: '/agents',
     getParentRoute: () => PublicProjectsProjectIdRoute,
   } as any)
+const PublicProjectsProjectIdAiRoute =
+  PublicProjectsProjectIdAiRouteImport.update({
+    id: '/ai',
+    path: '/ai',
+    getParentRoute: () => PublicProjectsProjectIdRoute,
+  } as any)
 const PublicProjectsProjectIdAnalyticsRoute =
   PublicProjectsProjectIdAnalyticsRouteImport.update({
     id: '/analytics',
@@ -1703,6 +1721,12 @@ const PublicProjectsProjectIdFunctionsRoute =
   PublicProjectsProjectIdFunctionsRouteImport.update({
     id: '/functions',
     path: '/functions',
+    getParentRoute: () => PublicProjectsProjectIdRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayRoute =
+  PublicProjectsProjectIdGatewayRouteImport.update({
+    id: '/gateway',
+    path: '/gateway',
     getParentRoute: () => PublicProjectsProjectIdRoute,
   } as any)
 const PublicProjectsProjectIdImagineRoute =
@@ -1921,6 +1945,12 @@ const PublicOrganizationsOrgIdSettingsSsoRoute =
     path: '/sso',
     getParentRoute: () => PublicOrganizationsOrgIdSettingsRoute,
   } as any)
+const PublicProjectsProjectIdAiIndexRoute =
+  PublicProjectsProjectIdAiIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdAiRoute,
+  } as any)
 const PublicProjectsProjectIdAnalyticsPropertyIdRoute =
   PublicProjectsProjectIdAnalyticsPropertyIdRouteImport.update({
     id: '/$propertyId',
@@ -2064,6 +2094,30 @@ const PublicProjectsProjectIdFunctionsTemplatesRoute =
     id: '/templates',
     path: '/templates',
     getParentRoute: () => PublicProjectsProjectIdFunctionsRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayIndexRoute =
+  PublicProjectsProjectIdGatewayIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayDataPolicyRoute =
+  PublicProjectsProjectIdGatewayDataPolicyRouteImport.update({
+    id: '/data-policy',
+    path: '/data-policy',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayGuardrailsRoute =
+  PublicProjectsProjectIdGatewayGuardrailsRouteImport.update({
+    id: '/guardrails',
+    path: '/guardrails',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayRouterRoute =
+  PublicProjectsProjectIdGatewayRouterRouteImport.update({
+    id: '/router',
+    path: '/router',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
   } as any)
 const PublicProjectsProjectIdMessagingIndexRoute =
   PublicProjectsProjectIdMessagingIndexRouteImport.update({
@@ -2634,6 +2688,24 @@ const PublicProjectsProjectIdFunctionsCreateManualRoute =
     id: '/manual',
     path: '/manual',
     getParentRoute: () => PublicProjectsProjectIdFunctionsCreateRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayProvidersIndexRoute =
+  PublicProjectsProjectIdGatewayProvidersIndexRouteImport.update({
+    id: '/providers/',
+    path: '/providers/',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayProvidersProviderIdRoute =
+  PublicProjectsProjectIdGatewayProvidersProviderIdRouteImport.update({
+    id: '/providers/$providerId',
+    path: '/providers/$providerId',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayProvidersCreateRoute =
+  PublicProjectsProjectIdGatewayProvidersCreateRouteImport.update({
+    id: '/providers/create',
+    path: '/providers/create',
+    getParentRoute: () => PublicProjectsProjectIdGatewayRoute,
   } as any)
 const PublicProjectsProjectIdMessagingMessageIdIndexRoute =
   PublicProjectsProjectIdMessagingMessageIdIndexRouteImport.update({
@@ -3282,6 +3354,20 @@ const PublicProjectsProjectIdFunctionsCreateTemplateTemplateIdRoute =
     id: '/template/$templateId',
     path: '/template/$templateId',
     getParentRoute: () => PublicProjectsProjectIdFunctionsCreateRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute =
+  PublicProjectsProjectIdGatewayProvidersProviderIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () =>
+      PublicProjectsProjectIdGatewayProvidersProviderIdRoute,
+  } as any)
+const PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute =
+  PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () =>
+      PublicProjectsProjectIdGatewayProvidersProviderIdRoute,
   } as any)
 const PublicProjectsProjectIdMessagingProvidersProviderIdIndexRoute =
   PublicProjectsProjectIdMessagingProvidersProviderIdIndexRouteImport.update({
@@ -4330,6 +4416,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/activity': typeof PublicProjectsProjectIdActivityRoute
   '/projects/$projectId/advisor': typeof PublicProjectsProjectIdAdvisorRoute
   '/projects/$projectId/agents': typeof PublicProjectsProjectIdAgentsRoute
+  '/projects/$projectId/ai': typeof PublicProjectsProjectIdAiRouteWithChildren
   '/projects/$projectId/analytics': typeof PublicProjectsProjectIdAnalyticsRouteWithChildren
   '/projects/$projectId/api-keys': typeof PublicProjectsProjectIdApiKeysRoute
   '/projects/$projectId/apps': typeof PublicProjectsProjectIdAppsRouteWithChildren
@@ -4338,6 +4425,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/explorer': typeof PublicProjectsProjectIdExplorerRoute
   '/projects/$projectId/firewall': typeof PublicProjectsProjectIdFirewallRouteWithChildren
   '/projects/$projectId/functions': typeof PublicProjectsProjectIdFunctionsRouteWithChildren
+  '/projects/$projectId/gateway': typeof PublicProjectsProjectIdGatewayRouteWithChildren
   '/projects/$projectId/imagine': typeof PublicProjectsProjectIdImagineRoute
   '/projects/$projectId/logs': typeof PublicProjectsProjectIdLogsRoute
   '/projects/$projectId/messaging': typeof PublicProjectsProjectIdMessagingRouteWithChildren
@@ -4394,6 +4482,9 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/create': typeof PublicProjectsProjectIdFunctionsCreateRouteWithChildren
   '/projects/$projectId/functions/editor': typeof PublicProjectsProjectIdFunctionsEditorRoute
   '/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
+  '/projects/$projectId/gateway/data-policy': typeof PublicProjectsProjectIdGatewayDataPolicyRoute
+  '/projects/$projectId/gateway/guardrails': typeof PublicProjectsProjectIdGatewayGuardrailsRoute
+  '/projects/$projectId/gateway/router': typeof PublicProjectsProjectIdGatewayRouterRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdRouteWithChildren
   '/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
   '/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
@@ -4428,10 +4519,12 @@ export interface FileRoutesByFullPath {
   '/organizations/$orgId/apps/': typeof PublicOrganizationsOrgIdAppsIndexRoute
   '/organizations/$orgId/domains/': typeof PublicOrganizationsOrgIdDomainsIndexRoute
   '/organizations/$orgId/marketplace/': typeof PublicOrganizationsOrgIdMarketplaceIndexRoute
+  '/projects/$projectId/ai/': typeof PublicProjectsProjectIdAiIndexRoute
   '/projects/$projectId/auth/': typeof PublicProjectsProjectIdAuthIndexRoute
   '/projects/$projectId/databases/': typeof PublicProjectsProjectIdDatabasesIndexRoute
   '/projects/$projectId/firewall/': typeof PublicProjectsProjectIdFirewallIndexRoute
   '/projects/$projectId/functions/': typeof PublicProjectsProjectIdFunctionsIndexRoute
+  '/projects/$projectId/gateway/': typeof PublicProjectsProjectIdGatewayIndexRoute
   '/projects/$projectId/messaging/': typeof PublicProjectsProjectIdMessagingIndexRoute
   '/projects/$projectId/monitors/': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/projects/$projectId/realtime/': typeof PublicProjectsProjectIdRealtimeIndexRoute
@@ -4488,6 +4581,8 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/create/deploy': typeof PublicProjectsProjectIdFunctionsCreateDeployRoute
   '/projects/$projectId/functions/create/deploying': typeof PublicProjectsProjectIdFunctionsCreateDeployingRoute
   '/projects/$projectId/functions/create/manual': typeof PublicProjectsProjectIdFunctionsCreateManualRoute
+  '/projects/$projectId/gateway/providers/$providerId': typeof PublicProjectsProjectIdGatewayProvidersProviderIdRouteWithChildren
+  '/projects/$projectId/gateway/providers/create': typeof PublicProjectsProjectIdGatewayProvidersCreateRoute
   '/projects/$projectId/messaging/$messageId/settings': typeof PublicProjectsProjectIdMessagingMessageIdSettingsRoute
   '/projects/$projectId/messaging/providers/$providerId': typeof PublicProjectsProjectIdMessagingProvidersProviderIdRouteWithChildren
   '/projects/$projectId/messaging/providers/create': typeof PublicProjectsProjectIdMessagingProvidersCreateRoute
@@ -4526,6 +4621,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/auth/users/': typeof PublicProjectsProjectIdAuthUsersIndexRoute
   '/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
+  '/projects/$projectId/gateway/providers/': typeof PublicProjectsProjectIdGatewayProvidersIndexRoute
   '/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
   '/projects/$projectId/messaging/messages/': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/projects/$projectId/messaging/providers/': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
@@ -4592,6 +4688,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/$functionId/usage/$categoryId': typeof PublicProjectsProjectIdFunctionsFunctionIdUsageCategoryIdRoute
   '/projects/$projectId/functions/create/repository/$repository': typeof PublicProjectsProjectIdFunctionsCreateRepositoryRepositoryRoute
   '/projects/$projectId/functions/create/template/$templateId': typeof PublicProjectsProjectIdFunctionsCreateTemplateTemplateIdRoute
+  '/projects/$projectId/gateway/providers/$providerId/settings': typeof PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute
   '/projects/$projectId/messaging/providers/$providerId/activity': typeof PublicProjectsProjectIdMessagingProvidersProviderIdActivityRoute
   '/projects/$projectId/messaging/providers/$providerId/settings': typeof PublicProjectsProjectIdMessagingProvidersProviderIdSettingsRoute
   '/projects/$projectId/messaging/topics/$topicId/activity': typeof PublicProjectsProjectIdMessagingTopicsTopicIdActivityRoute
@@ -4615,6 +4712,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/$functionId/deployments/': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRoute
   '/projects/$projectId/functions/$functionId/domains/': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsIndexRoute
   '/projects/$projectId/functions/$functionId/settings/': typeof PublicProjectsProjectIdFunctionsFunctionIdSettingsIndexRoute
+  '/projects/$projectId/gateway/providers/$providerId/': typeof PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute
   '/projects/$projectId/messaging/providers/$providerId/': typeof PublicProjectsProjectIdMessagingProvidersProviderIdIndexRoute
   '/projects/$projectId/messaging/topics/$topicId/': typeof PublicProjectsProjectIdMessagingTopicsTopicIdIndexRoute
   '/projects/$projectId/monitors/$monitorId/settings/': typeof PublicProjectsProjectIdMonitorsMonitorIdSettingsIndexRoute
@@ -4929,6 +5027,9 @@ export interface FileRoutesByTo {
   '/projects/$projectId/firewall/sites': typeof PublicProjectsProjectIdFirewallSitesRoute
   '/projects/$projectId/functions/editor': typeof PublicProjectsProjectIdFunctionsEditorRoute
   '/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
+  '/projects/$projectId/gateway/data-policy': typeof PublicProjectsProjectIdGatewayDataPolicyRoute
+  '/projects/$projectId/gateway/guardrails': typeof PublicProjectsProjectIdGatewayGuardrailsRoute
+  '/projects/$projectId/gateway/router': typeof PublicProjectsProjectIdGatewayRouterRoute
   '/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
   '/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
@@ -4955,10 +5056,12 @@ export interface FileRoutesByTo {
   '/organizations/$orgId/apps': typeof PublicOrganizationsOrgIdAppsIndexRoute
   '/organizations/$orgId/domains': typeof PublicOrganizationsOrgIdDomainsIndexRoute
   '/organizations/$orgId/marketplace': typeof PublicOrganizationsOrgIdMarketplaceIndexRoute
+  '/projects/$projectId/ai': typeof PublicProjectsProjectIdAiIndexRoute
   '/projects/$projectId/auth': typeof PublicProjectsProjectIdAuthIndexRoute
   '/projects/$projectId/databases': typeof PublicProjectsProjectIdDatabasesIndexRoute
   '/projects/$projectId/firewall': typeof PublicProjectsProjectIdFirewallIndexRoute
   '/projects/$projectId/functions': typeof PublicProjectsProjectIdFunctionsIndexRoute
+  '/projects/$projectId/gateway': typeof PublicProjectsProjectIdGatewayIndexRoute
   '/projects/$projectId/messaging': typeof PublicProjectsProjectIdMessagingIndexRoute
   '/projects/$projectId/monitors': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeIndexRoute
@@ -5008,6 +5111,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/create/deploy': typeof PublicProjectsProjectIdFunctionsCreateDeployRoute
   '/projects/$projectId/functions/create/deploying': typeof PublicProjectsProjectIdFunctionsCreateDeployingRoute
   '/projects/$projectId/functions/create/manual': typeof PublicProjectsProjectIdFunctionsCreateManualRoute
+  '/projects/$projectId/gateway/providers/create': typeof PublicProjectsProjectIdGatewayProvidersCreateRoute
   '/projects/$projectId/messaging/$messageId/settings': typeof PublicProjectsProjectIdMessagingMessageIdSettingsRoute
   '/projects/$projectId/messaging/providers/create': typeof PublicProjectsProjectIdMessagingProvidersCreateRoute
   '/projects/$projectId/settings/domains/add': typeof PublicProjectsProjectIdSettingsDomainsAddRoute
@@ -5040,6 +5144,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/auth/users': typeof PublicProjectsProjectIdAuthUsersIndexRoute
   '/projects/$projectId/functions/$functionId': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
+  '/projects/$projectId/gateway/providers': typeof PublicProjectsProjectIdGatewayProvidersIndexRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
   '/projects/$projectId/messaging/messages': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/projects/$projectId/messaging/providers': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
@@ -5102,6 +5207,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/$functionId/usage/$categoryId': typeof PublicProjectsProjectIdFunctionsFunctionIdUsageCategoryIdRoute
   '/projects/$projectId/functions/create/repository/$repository': typeof PublicProjectsProjectIdFunctionsCreateRepositoryRepositoryRoute
   '/projects/$projectId/functions/create/template/$templateId': typeof PublicProjectsProjectIdFunctionsCreateTemplateTemplateIdRoute
+  '/projects/$projectId/gateway/providers/$providerId/settings': typeof PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute
   '/projects/$projectId/messaging/providers/$providerId/activity': typeof PublicProjectsProjectIdMessagingProvidersProviderIdActivityRoute
   '/projects/$projectId/messaging/providers/$providerId/settings': typeof PublicProjectsProjectIdMessagingProvidersProviderIdSettingsRoute
   '/projects/$projectId/messaging/topics/$topicId/activity': typeof PublicProjectsProjectIdMessagingTopicsTopicIdActivityRoute
@@ -5124,6 +5230,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/$functionId/deployments': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRoute
   '/projects/$projectId/functions/$functionId/domains': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsIndexRoute
   '/projects/$projectId/functions/$functionId/settings': typeof PublicProjectsProjectIdFunctionsFunctionIdSettingsIndexRoute
+  '/projects/$projectId/gateway/providers/$providerId': typeof PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute
   '/projects/$projectId/messaging/providers/$providerId': typeof PublicProjectsProjectIdMessagingProvidersProviderIdIndexRoute
   '/projects/$projectId/messaging/topics/$topicId': typeof PublicProjectsProjectIdMessagingTopicsTopicIdIndexRoute
   '/projects/$projectId/monitors/$monitorId/settings': typeof PublicProjectsProjectIdMonitorsMonitorIdSettingsIndexRoute
@@ -5409,6 +5516,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/activity': typeof PublicProjectsProjectIdActivityRoute
   '/_public/projects/$projectId/advisor': typeof PublicProjectsProjectIdAdvisorRoute
   '/_public/projects/$projectId/agents': typeof PublicProjectsProjectIdAgentsRoute
+  '/_public/projects/$projectId/ai': typeof PublicProjectsProjectIdAiRouteWithChildren
   '/_public/projects/$projectId/analytics': typeof PublicProjectsProjectIdAnalyticsRouteWithChildren
   '/_public/projects/$projectId/api-keys': typeof PublicProjectsProjectIdApiKeysRoute
   '/_public/projects/$projectId/apps': typeof PublicProjectsProjectIdAppsRouteWithChildren
@@ -5417,6 +5525,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/explorer': typeof PublicProjectsProjectIdExplorerRoute
   '/_public/projects/$projectId/firewall': typeof PublicProjectsProjectIdFirewallRouteWithChildren
   '/_public/projects/$projectId/functions': typeof PublicProjectsProjectIdFunctionsRouteWithChildren
+  '/_public/projects/$projectId/gateway': typeof PublicProjectsProjectIdGatewayRouteWithChildren
   '/_public/projects/$projectId/imagine': typeof PublicProjectsProjectIdImagineRoute
   '/_public/projects/$projectId/logs': typeof PublicProjectsProjectIdLogsRoute
   '/_public/projects/$projectId/messaging': typeof PublicProjectsProjectIdMessagingRouteWithChildren
@@ -5473,6 +5582,9 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/create': typeof PublicProjectsProjectIdFunctionsCreateRouteWithChildren
   '/_public/projects/$projectId/functions/editor': typeof PublicProjectsProjectIdFunctionsEditorRoute
   '/_public/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
+  '/_public/projects/$projectId/gateway/data-policy': typeof PublicProjectsProjectIdGatewayDataPolicyRoute
+  '/_public/projects/$projectId/gateway/guardrails': typeof PublicProjectsProjectIdGatewayGuardrailsRoute
+  '/_public/projects/$projectId/gateway/router': typeof PublicProjectsProjectIdGatewayRouterRoute
   '/_public/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdRouteWithChildren
   '/_public/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
   '/_public/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
@@ -5507,10 +5619,12 @@ export interface FileRoutesById {
   '/_public/organizations/$orgId/apps/': typeof PublicOrganizationsOrgIdAppsIndexRoute
   '/_public/organizations/$orgId/domains/': typeof PublicOrganizationsOrgIdDomainsIndexRoute
   '/_public/organizations/$orgId/marketplace/': typeof PublicOrganizationsOrgIdMarketplaceIndexRoute
+  '/_public/projects/$projectId/ai/': typeof PublicProjectsProjectIdAiIndexRoute
   '/_public/projects/$projectId/auth/': typeof PublicProjectsProjectIdAuthIndexRoute
   '/_public/projects/$projectId/databases/': typeof PublicProjectsProjectIdDatabasesIndexRoute
   '/_public/projects/$projectId/firewall/': typeof PublicProjectsProjectIdFirewallIndexRoute
   '/_public/projects/$projectId/functions/': typeof PublicProjectsProjectIdFunctionsIndexRoute
+  '/_public/projects/$projectId/gateway/': typeof PublicProjectsProjectIdGatewayIndexRoute
   '/_public/projects/$projectId/messaging/': typeof PublicProjectsProjectIdMessagingIndexRoute
   '/_public/projects/$projectId/monitors/': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/_public/projects/$projectId/realtime/': typeof PublicProjectsProjectIdRealtimeIndexRoute
@@ -5567,6 +5681,8 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/create/deploy': typeof PublicProjectsProjectIdFunctionsCreateDeployRoute
   '/_public/projects/$projectId/functions/create/deploying': typeof PublicProjectsProjectIdFunctionsCreateDeployingRoute
   '/_public/projects/$projectId/functions/create/manual': typeof PublicProjectsProjectIdFunctionsCreateManualRoute
+  '/_public/projects/$projectId/gateway/providers/$providerId': typeof PublicProjectsProjectIdGatewayProvidersProviderIdRouteWithChildren
+  '/_public/projects/$projectId/gateway/providers/create': typeof PublicProjectsProjectIdGatewayProvidersCreateRoute
   '/_public/projects/$projectId/messaging/$messageId/settings': typeof PublicProjectsProjectIdMessagingMessageIdSettingsRoute
   '/_public/projects/$projectId/messaging/providers/$providerId': typeof PublicProjectsProjectIdMessagingProvidersProviderIdRouteWithChildren
   '/_public/projects/$projectId/messaging/providers/create': typeof PublicProjectsProjectIdMessagingProvidersCreateRoute
@@ -5605,6 +5721,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/auth/users/': typeof PublicProjectsProjectIdAuthUsersIndexRoute
   '/_public/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/_public/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
+  '/_public/projects/$projectId/gateway/providers/': typeof PublicProjectsProjectIdGatewayProvidersIndexRoute
   '/_public/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
   '/_public/projects/$projectId/messaging/messages/': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/_public/projects/$projectId/messaging/providers/': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
@@ -5671,6 +5788,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/$functionId/usage/$categoryId': typeof PublicProjectsProjectIdFunctionsFunctionIdUsageCategoryIdRoute
   '/_public/projects/$projectId/functions/create/repository/$repository': typeof PublicProjectsProjectIdFunctionsCreateRepositoryRepositoryRoute
   '/_public/projects/$projectId/functions/create/template/$templateId': typeof PublicProjectsProjectIdFunctionsCreateTemplateTemplateIdRoute
+  '/_public/projects/$projectId/gateway/providers/$providerId/settings': typeof PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute
   '/_public/projects/$projectId/messaging/providers/$providerId/activity': typeof PublicProjectsProjectIdMessagingProvidersProviderIdActivityRoute
   '/_public/projects/$projectId/messaging/providers/$providerId/settings': typeof PublicProjectsProjectIdMessagingProvidersProviderIdSettingsRoute
   '/_public/projects/$projectId/messaging/topics/$topicId/activity': typeof PublicProjectsProjectIdMessagingTopicsTopicIdActivityRoute
@@ -5694,6 +5812,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/$functionId/deployments/': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRoute
   '/_public/projects/$projectId/functions/$functionId/domains/': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsIndexRoute
   '/_public/projects/$projectId/functions/$functionId/settings/': typeof PublicProjectsProjectIdFunctionsFunctionIdSettingsIndexRoute
+  '/_public/projects/$projectId/gateway/providers/$providerId/': typeof PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute
   '/_public/projects/$projectId/messaging/providers/$providerId/': typeof PublicProjectsProjectIdMessagingProvidersProviderIdIndexRoute
   '/_public/projects/$projectId/messaging/topics/$topicId/': typeof PublicProjectsProjectIdMessagingTopicsTopicIdIndexRoute
   '/_public/projects/$projectId/monitors_/$monitorId/settings/': typeof PublicProjectsProjectIdMonitorsMonitorIdSettingsIndexRoute
@@ -5979,6 +6098,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/activity'
     | '/projects/$projectId/advisor'
     | '/projects/$projectId/agents'
+    | '/projects/$projectId/ai'
     | '/projects/$projectId/analytics'
     | '/projects/$projectId/api-keys'
     | '/projects/$projectId/apps'
@@ -5987,6 +6107,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/explorer'
     | '/projects/$projectId/firewall'
     | '/projects/$projectId/functions'
+    | '/projects/$projectId/gateway'
     | '/projects/$projectId/imagine'
     | '/projects/$projectId/logs'
     | '/projects/$projectId/messaging'
@@ -6043,6 +6164,9 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/create'
     | '/projects/$projectId/functions/editor'
     | '/projects/$projectId/functions/templates'
+    | '/projects/$projectId/gateway/data-policy'
+    | '/projects/$projectId/gateway/guardrails'
+    | '/projects/$projectId/gateway/router'
     | '/projects/$projectId/messaging/$messageId'
     | '/projects/$projectId/monitors/alerts'
     | '/projects/$projectId/monitors/uptime'
@@ -6077,10 +6201,12 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/'
     | '/organizations/$orgId/domains/'
     | '/organizations/$orgId/marketplace/'
+    | '/projects/$projectId/ai/'
     | '/projects/$projectId/auth/'
     | '/projects/$projectId/databases/'
     | '/projects/$projectId/firewall/'
     | '/projects/$projectId/functions/'
+    | '/projects/$projectId/gateway/'
     | '/projects/$projectId/messaging/'
     | '/projects/$projectId/monitors/'
     | '/projects/$projectId/realtime/'
@@ -6137,6 +6263,8 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/create/deploy'
     | '/projects/$projectId/functions/create/deploying'
     | '/projects/$projectId/functions/create/manual'
+    | '/projects/$projectId/gateway/providers/$providerId'
+    | '/projects/$projectId/gateway/providers/create'
     | '/projects/$projectId/messaging/$messageId/settings'
     | '/projects/$projectId/messaging/providers/$providerId'
     | '/projects/$projectId/messaging/providers/create'
@@ -6175,6 +6303,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/auth/users/'
     | '/projects/$projectId/functions/$functionId/'
     | '/projects/$projectId/functions/create/'
+    | '/projects/$projectId/gateway/providers/'
     | '/projects/$projectId/messaging/$messageId/'
     | '/projects/$projectId/messaging/messages/'
     | '/projects/$projectId/messaging/providers/'
@@ -6241,6 +6370,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId/usage/$categoryId'
     | '/projects/$projectId/functions/create/repository/$repository'
     | '/projects/$projectId/functions/create/template/$templateId'
+    | '/projects/$projectId/gateway/providers/$providerId/settings'
     | '/projects/$projectId/messaging/providers/$providerId/activity'
     | '/projects/$projectId/messaging/providers/$providerId/settings'
     | '/projects/$projectId/messaging/topics/$topicId/activity'
@@ -6264,6 +6394,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId/deployments/'
     | '/projects/$projectId/functions/$functionId/domains/'
     | '/projects/$projectId/functions/$functionId/settings/'
+    | '/projects/$projectId/gateway/providers/$providerId/'
     | '/projects/$projectId/messaging/providers/$providerId/'
     | '/projects/$projectId/messaging/topics/$topicId/'
     | '/projects/$projectId/monitors/$monitorId/settings/'
@@ -6578,6 +6709,9 @@ export interface FileRouteTypes {
     | '/projects/$projectId/firewall/sites'
     | '/projects/$projectId/functions/editor'
     | '/projects/$projectId/functions/templates'
+    | '/projects/$projectId/gateway/data-policy'
+    | '/projects/$projectId/gateway/guardrails'
+    | '/projects/$projectId/gateway/router'
     | '/projects/$projectId/monitors/alerts'
     | '/projects/$projectId/monitors/uptime'
     | '/projects/$projectId/realtime/channels'
@@ -6604,10 +6738,12 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps'
     | '/organizations/$orgId/domains'
     | '/organizations/$orgId/marketplace'
+    | '/projects/$projectId/ai'
     | '/projects/$projectId/auth'
     | '/projects/$projectId/databases'
     | '/projects/$projectId/firewall'
     | '/projects/$projectId/functions'
+    | '/projects/$projectId/gateway'
     | '/projects/$projectId/messaging'
     | '/projects/$projectId/monitors'
     | '/projects/$projectId/realtime'
@@ -6657,6 +6793,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/create/deploy'
     | '/projects/$projectId/functions/create/deploying'
     | '/projects/$projectId/functions/create/manual'
+    | '/projects/$projectId/gateway/providers/create'
     | '/projects/$projectId/messaging/$messageId/settings'
     | '/projects/$projectId/messaging/providers/create'
     | '/projects/$projectId/settings/domains/add'
@@ -6689,6 +6826,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/auth/users'
     | '/projects/$projectId/functions/$functionId'
     | '/projects/$projectId/functions/create'
+    | '/projects/$projectId/gateway/providers'
     | '/projects/$projectId/messaging/$messageId'
     | '/projects/$projectId/messaging/messages'
     | '/projects/$projectId/messaging/providers'
@@ -6751,6 +6889,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId/usage/$categoryId'
     | '/projects/$projectId/functions/create/repository/$repository'
     | '/projects/$projectId/functions/create/template/$templateId'
+    | '/projects/$projectId/gateway/providers/$providerId/settings'
     | '/projects/$projectId/messaging/providers/$providerId/activity'
     | '/projects/$projectId/messaging/providers/$providerId/settings'
     | '/projects/$projectId/messaging/topics/$topicId/activity'
@@ -6773,6 +6912,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId/deployments'
     | '/projects/$projectId/functions/$functionId/domains'
     | '/projects/$projectId/functions/$functionId/settings'
+    | '/projects/$projectId/gateway/providers/$providerId'
     | '/projects/$projectId/messaging/providers/$providerId'
     | '/projects/$projectId/messaging/topics/$topicId'
     | '/projects/$projectId/monitors/$monitorId/settings'
@@ -7057,6 +7197,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/activity'
     | '/_public/projects/$projectId/advisor'
     | '/_public/projects/$projectId/agents'
+    | '/_public/projects/$projectId/ai'
     | '/_public/projects/$projectId/analytics'
     | '/_public/projects/$projectId/api-keys'
     | '/_public/projects/$projectId/apps'
@@ -7065,6 +7206,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/explorer'
     | '/_public/projects/$projectId/firewall'
     | '/_public/projects/$projectId/functions'
+    | '/_public/projects/$projectId/gateway'
     | '/_public/projects/$projectId/imagine'
     | '/_public/projects/$projectId/logs'
     | '/_public/projects/$projectId/messaging'
@@ -7121,6 +7263,9 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/create'
     | '/_public/projects/$projectId/functions/editor'
     | '/_public/projects/$projectId/functions/templates'
+    | '/_public/projects/$projectId/gateway/data-policy'
+    | '/_public/projects/$projectId/gateway/guardrails'
+    | '/_public/projects/$projectId/gateway/router'
     | '/_public/projects/$projectId/messaging/$messageId'
     | '/_public/projects/$projectId/monitors/alerts'
     | '/_public/projects/$projectId/monitors/uptime'
@@ -7155,10 +7300,12 @@ export interface FileRouteTypes {
     | '/_public/organizations/$orgId/apps/'
     | '/_public/organizations/$orgId/domains/'
     | '/_public/organizations/$orgId/marketplace/'
+    | '/_public/projects/$projectId/ai/'
     | '/_public/projects/$projectId/auth/'
     | '/_public/projects/$projectId/databases/'
     | '/_public/projects/$projectId/firewall/'
     | '/_public/projects/$projectId/functions/'
+    | '/_public/projects/$projectId/gateway/'
     | '/_public/projects/$projectId/messaging/'
     | '/_public/projects/$projectId/monitors/'
     | '/_public/projects/$projectId/realtime/'
@@ -7215,6 +7362,8 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/create/deploy'
     | '/_public/projects/$projectId/functions/create/deploying'
     | '/_public/projects/$projectId/functions/create/manual'
+    | '/_public/projects/$projectId/gateway/providers/$providerId'
+    | '/_public/projects/$projectId/gateway/providers/create'
     | '/_public/projects/$projectId/messaging/$messageId/settings'
     | '/_public/projects/$projectId/messaging/providers/$providerId'
     | '/_public/projects/$projectId/messaging/providers/create'
@@ -7253,6 +7402,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/auth/users/'
     | '/_public/projects/$projectId/functions/$functionId/'
     | '/_public/projects/$projectId/functions/create/'
+    | '/_public/projects/$projectId/gateway/providers/'
     | '/_public/projects/$projectId/messaging/$messageId/'
     | '/_public/projects/$projectId/messaging/messages/'
     | '/_public/projects/$projectId/messaging/providers/'
@@ -7319,6 +7469,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/$functionId/usage/$categoryId'
     | '/_public/projects/$projectId/functions/create/repository/$repository'
     | '/_public/projects/$projectId/functions/create/template/$templateId'
+    | '/_public/projects/$projectId/gateway/providers/$providerId/settings'
     | '/_public/projects/$projectId/messaging/providers/$providerId/activity'
     | '/_public/projects/$projectId/messaging/providers/$providerId/settings'
     | '/_public/projects/$projectId/messaging/topics/$topicId/activity'
@@ -7342,6 +7493,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/$functionId/deployments/'
     | '/_public/projects/$projectId/functions/$functionId/domains/'
     | '/_public/projects/$projectId/functions/$functionId/settings/'
+    | '/_public/projects/$projectId/gateway/providers/$providerId/'
     | '/_public/projects/$projectId/messaging/providers/$providerId/'
     | '/_public/projects/$projectId/messaging/topics/$topicId/'
     | '/_public/projects/$projectId/monitors_/$monitorId/settings/'
@@ -8919,6 +9071,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdAgentsRouteImport
       parentRoute: typeof PublicProjectsProjectIdRoute
     }
+    '/_public/projects/$projectId/ai': {
+      id: '/_public/projects/$projectId/ai'
+      path: '/ai'
+      fullPath: '/projects/$projectId/ai'
+      preLoaderRoute: typeof PublicProjectsProjectIdAiRouteImport
+      parentRoute: typeof PublicProjectsProjectIdRoute
+    }
     '/_public/projects/$projectId/analytics': {
       id: '/_public/projects/$projectId/analytics'
       path: '/analytics'
@@ -8973,6 +9132,13 @@ declare module '@tanstack/react-router' {
       path: '/functions'
       fullPath: '/projects/$projectId/functions'
       preLoaderRoute: typeof PublicProjectsProjectIdFunctionsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdRoute
+    }
+    '/_public/projects/$projectId/gateway': {
+      id: '/_public/projects/$projectId/gateway'
+      path: '/gateway'
+      fullPath: '/projects/$projectId/gateway'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayRouteImport
       parentRoute: typeof PublicProjectsProjectIdRoute
     }
     '/_public/projects/$projectId/imagine': {
@@ -9227,6 +9393,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicOrganizationsOrgIdSettingsSsoRouteImport
       parentRoute: typeof PublicOrganizationsOrgIdSettingsRoute
     }
+    '/_public/projects/$projectId/ai/': {
+      id: '/_public/projects/$projectId/ai/'
+      path: '/'
+      fullPath: '/projects/$projectId/ai/'
+      preLoaderRoute: typeof PublicProjectsProjectIdAiIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdAiRoute
+    }
     '/_public/projects/$projectId/analytics/$propertyId': {
       id: '/_public/projects/$projectId/analytics/$propertyId'
       path: '/$propertyId'
@@ -9394,6 +9567,34 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/functions/templates'
       preLoaderRoute: typeof PublicProjectsProjectIdFunctionsTemplatesRouteImport
       parentRoute: typeof PublicProjectsProjectIdFunctionsRoute
+    }
+    '/_public/projects/$projectId/gateway/': {
+      id: '/_public/projects/$projectId/gateway/'
+      path: '/'
+      fullPath: '/projects/$projectId/gateway/'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
+    }
+    '/_public/projects/$projectId/gateway/data-policy': {
+      id: '/_public/projects/$projectId/gateway/data-policy'
+      path: '/data-policy'
+      fullPath: '/projects/$projectId/gateway/data-policy'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayDataPolicyRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
+    }
+    '/_public/projects/$projectId/gateway/guardrails': {
+      id: '/_public/projects/$projectId/gateway/guardrails'
+      path: '/guardrails'
+      fullPath: '/projects/$projectId/gateway/guardrails'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayGuardrailsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
+    }
+    '/_public/projects/$projectId/gateway/router': {
+      id: '/_public/projects/$projectId/gateway/router'
+      path: '/router'
+      fullPath: '/projects/$projectId/gateway/router'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayRouterRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
     }
     '/_public/projects/$projectId/messaging/': {
       id: '/_public/projects/$projectId/messaging/'
@@ -10059,6 +10260,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/functions/create/manual'
       preLoaderRoute: typeof PublicProjectsProjectIdFunctionsCreateManualRouteImport
       parentRoute: typeof PublicProjectsProjectIdFunctionsCreateRoute
+    }
+    '/_public/projects/$projectId/gateway/providers/': {
+      id: '/_public/projects/$projectId/gateway/providers/'
+      path: '/providers'
+      fullPath: '/projects/$projectId/gateway/providers/'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayProvidersIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
+    }
+    '/_public/projects/$projectId/gateway/providers/$providerId': {
+      id: '/_public/projects/$projectId/gateway/providers/$providerId'
+      path: '/providers/$providerId'
+      fullPath: '/projects/$projectId/gateway/providers/$providerId'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
+    }
+    '/_public/projects/$projectId/gateway/providers/create': {
+      id: '/_public/projects/$projectId/gateway/providers/create'
+      path: '/providers/create'
+      fullPath: '/projects/$projectId/gateway/providers/create'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayProvidersCreateRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayRoute
     }
     '/_public/projects/$projectId/messaging/$messageId/': {
       id: '/_public/projects/$projectId/messaging/$messageId/'
@@ -10773,6 +10995,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/functions/create/template/$templateId'
       preLoaderRoute: typeof PublicProjectsProjectIdFunctionsCreateTemplateTemplateIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdFunctionsCreateRoute
+    }
+    '/_public/projects/$projectId/gateway/providers/$providerId/': {
+      id: '/_public/projects/$projectId/gateway/providers/$providerId/'
+      path: '/'
+      fullPath: '/projects/$projectId/gateway/providers/$providerId/'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdRoute
+    }
+    '/_public/projects/$projectId/gateway/providers/$providerId/settings': {
+      id: '/_public/projects/$projectId/gateway/providers/$providerId/settings'
+      path: '/settings'
+      fullPath: '/projects/$projectId/gateway/providers/$providerId/settings'
+      preLoaderRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdRoute
     }
     '/_public/projects/$projectId/messaging/providers/$providerId/': {
       id: '/_public/projects/$projectId/messaging/providers/$providerId/'
@@ -12009,6 +12245,20 @@ const PublicOrganizationsOrgIdRouteWithChildren =
     PublicOrganizationsOrgIdRouteChildren,
   )
 
+interface PublicProjectsProjectIdAiRouteChildren {
+  PublicProjectsProjectIdAiIndexRoute: typeof PublicProjectsProjectIdAiIndexRoute
+}
+
+const PublicProjectsProjectIdAiRouteChildren: PublicProjectsProjectIdAiRouteChildren =
+  {
+    PublicProjectsProjectIdAiIndexRoute: PublicProjectsProjectIdAiIndexRoute,
+  }
+
+const PublicProjectsProjectIdAiRouteWithChildren =
+  PublicProjectsProjectIdAiRoute._addFileChildren(
+    PublicProjectsProjectIdAiRouteChildren,
+  )
+
 interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
   PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
@@ -12986,6 +13236,57 @@ const PublicProjectsProjectIdFunctionsRouteWithChildren =
     PublicProjectsProjectIdFunctionsRouteChildren,
   )
 
+interface PublicProjectsProjectIdGatewayProvidersProviderIdRouteChildren {
+  PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute
+  PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute
+}
+
+const PublicProjectsProjectIdGatewayProvidersProviderIdRouteChildren: PublicProjectsProjectIdGatewayProvidersProviderIdRouteChildren =
+  {
+    PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute:
+      PublicProjectsProjectIdGatewayProvidersProviderIdSettingsRoute,
+    PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute:
+      PublicProjectsProjectIdGatewayProvidersProviderIdIndexRoute,
+  }
+
+const PublicProjectsProjectIdGatewayProvidersProviderIdRouteWithChildren =
+  PublicProjectsProjectIdGatewayProvidersProviderIdRoute._addFileChildren(
+    PublicProjectsProjectIdGatewayProvidersProviderIdRouteChildren,
+  )
+
+interface PublicProjectsProjectIdGatewayRouteChildren {
+  PublicProjectsProjectIdGatewayDataPolicyRoute: typeof PublicProjectsProjectIdGatewayDataPolicyRoute
+  PublicProjectsProjectIdGatewayGuardrailsRoute: typeof PublicProjectsProjectIdGatewayGuardrailsRoute
+  PublicProjectsProjectIdGatewayRouterRoute: typeof PublicProjectsProjectIdGatewayRouterRoute
+  PublicProjectsProjectIdGatewayIndexRoute: typeof PublicProjectsProjectIdGatewayIndexRoute
+  PublicProjectsProjectIdGatewayProvidersProviderIdRoute: typeof PublicProjectsProjectIdGatewayProvidersProviderIdRouteWithChildren
+  PublicProjectsProjectIdGatewayProvidersCreateRoute: typeof PublicProjectsProjectIdGatewayProvidersCreateRoute
+  PublicProjectsProjectIdGatewayProvidersIndexRoute: typeof PublicProjectsProjectIdGatewayProvidersIndexRoute
+}
+
+const PublicProjectsProjectIdGatewayRouteChildren: PublicProjectsProjectIdGatewayRouteChildren =
+  {
+    PublicProjectsProjectIdGatewayDataPolicyRoute:
+      PublicProjectsProjectIdGatewayDataPolicyRoute,
+    PublicProjectsProjectIdGatewayGuardrailsRoute:
+      PublicProjectsProjectIdGatewayGuardrailsRoute,
+    PublicProjectsProjectIdGatewayRouterRoute:
+      PublicProjectsProjectIdGatewayRouterRoute,
+    PublicProjectsProjectIdGatewayIndexRoute:
+      PublicProjectsProjectIdGatewayIndexRoute,
+    PublicProjectsProjectIdGatewayProvidersProviderIdRoute:
+      PublicProjectsProjectIdGatewayProvidersProviderIdRouteWithChildren,
+    PublicProjectsProjectIdGatewayProvidersCreateRoute:
+      PublicProjectsProjectIdGatewayProvidersCreateRoute,
+    PublicProjectsProjectIdGatewayProvidersIndexRoute:
+      PublicProjectsProjectIdGatewayProvidersIndexRoute,
+  }
+
+const PublicProjectsProjectIdGatewayRouteWithChildren =
+  PublicProjectsProjectIdGatewayRoute._addFileChildren(
+    PublicProjectsProjectIdGatewayRouteChildren,
+  )
+
 interface PublicProjectsProjectIdMessagingMessageIdRouteChildren {
   PublicProjectsProjectIdMessagingMessageIdSettingsRoute: typeof PublicProjectsProjectIdMessagingMessageIdSettingsRoute
   PublicProjectsProjectIdMessagingMessageIdIndexRoute: typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
@@ -13629,6 +13930,7 @@ interface PublicProjectsProjectIdRouteChildren {
   PublicProjectsProjectIdActivityRoute: typeof PublicProjectsProjectIdActivityRoute
   PublicProjectsProjectIdAdvisorRoute: typeof PublicProjectsProjectIdAdvisorRoute
   PublicProjectsProjectIdAgentsRoute: typeof PublicProjectsProjectIdAgentsRoute
+  PublicProjectsProjectIdAiRoute: typeof PublicProjectsProjectIdAiRouteWithChildren
   PublicProjectsProjectIdAnalyticsRoute: typeof PublicProjectsProjectIdAnalyticsRouteWithChildren
   PublicProjectsProjectIdApiKeysRoute: typeof PublicProjectsProjectIdApiKeysRoute
   PublicProjectsProjectIdAppsRoute: typeof PublicProjectsProjectIdAppsRouteWithChildren
@@ -13637,6 +13939,7 @@ interface PublicProjectsProjectIdRouteChildren {
   PublicProjectsProjectIdExplorerRoute: typeof PublicProjectsProjectIdExplorerRoute
   PublicProjectsProjectIdFirewallRoute: typeof PublicProjectsProjectIdFirewallRouteWithChildren
   PublicProjectsProjectIdFunctionsRoute: typeof PublicProjectsProjectIdFunctionsRouteWithChildren
+  PublicProjectsProjectIdGatewayRoute: typeof PublicProjectsProjectIdGatewayRouteWithChildren
   PublicProjectsProjectIdImagineRoute: typeof PublicProjectsProjectIdImagineRoute
   PublicProjectsProjectIdLogsRoute: typeof PublicProjectsProjectIdLogsRoute
   PublicProjectsProjectIdMessagingRoute: typeof PublicProjectsProjectIdMessagingRouteWithChildren
@@ -13665,6 +13968,7 @@ const PublicProjectsProjectIdRouteChildren: PublicProjectsProjectIdRouteChildren
     PublicProjectsProjectIdActivityRoute: PublicProjectsProjectIdActivityRoute,
     PublicProjectsProjectIdAdvisorRoute: PublicProjectsProjectIdAdvisorRoute,
     PublicProjectsProjectIdAgentsRoute: PublicProjectsProjectIdAgentsRoute,
+    PublicProjectsProjectIdAiRoute: PublicProjectsProjectIdAiRouteWithChildren,
     PublicProjectsProjectIdAnalyticsRoute:
       PublicProjectsProjectIdAnalyticsRouteWithChildren,
     PublicProjectsProjectIdApiKeysRoute: PublicProjectsProjectIdApiKeysRoute,
@@ -13679,6 +13983,8 @@ const PublicProjectsProjectIdRouteChildren: PublicProjectsProjectIdRouteChildren
       PublicProjectsProjectIdFirewallRouteWithChildren,
     PublicProjectsProjectIdFunctionsRoute:
       PublicProjectsProjectIdFunctionsRouteWithChildren,
+    PublicProjectsProjectIdGatewayRoute:
+      PublicProjectsProjectIdGatewayRouteWithChildren,
     PublicProjectsProjectIdImagineRoute: PublicProjectsProjectIdImagineRoute,
     PublicProjectsProjectIdLogsRoute: PublicProjectsProjectIdLogsRoute,
     PublicProjectsProjectIdMessagingRoute:

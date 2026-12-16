@@ -227,6 +227,8 @@ export const enCatalog = {
         messaging: 'Messaging',
         videos: 'Videos',
         sandboxes: 'Sandboxes',
+        ai: 'AI',
+        gateway: 'Gateway',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',

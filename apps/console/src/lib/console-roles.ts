@@ -43,6 +43,10 @@ export const DEFAULT_SCOPES = [
   'reviews.write',
   'sandboxes.read',
   'sandboxes.write',
+  'ai.generations.read',
+  'ai.generations.write',
+  'gateway.providers.read',
+  'gateway.providers.write',
   'domains.write',
   'executions.write',
   'migrations.write',
@@ -73,6 +77,8 @@ export type ConsoleAccess = {
   canSeeVideos: boolean
   canSeeReviews: boolean
   canSeeSandboxes: boolean
+  canSeeAIGenerations: boolean
+  canSeeGatewayProviders: boolean
   /** Activity / audit log events (`GET /activities/events`). */
   canSeeEvents: boolean
   canSeeBilling: boolean
@@ -97,6 +103,8 @@ export type ConsoleAccess = {
   canWriteVideoProfiles: boolean
   canWriteReviews: boolean
   canWriteSandboxes: boolean
+  canWriteAIGenerations: boolean
+  canWriteGatewayProviders: boolean
   canWriteDomains: boolean
   canWriteExecutions: boolean
   canWriteMigrations: boolean
@@ -133,6 +141,8 @@ export function deriveAccessFromRolesScopes(
     canSeeVideos: hasVideoScopes ? has('videos.read') : has('buckets.read'),
     canSeeReviews: has('reviews.read'),
     canSeeSandboxes: has('sandboxes.read'),
+    canSeeAIGenerations: has('ai.generations.read'),
+    canSeeGatewayProviders: has('gateway.providers.read'),
     canSeeEvents: has('events.read'),
     canSeeBilling: has('billing.read'),
     canWriteProjects: has('projects.write'),
@@ -163,6 +173,8 @@ export function deriveAccessFromRolesScopes(
         : has('buckets.write'),
     canWriteReviews: has('reviews.write'),
     canWriteSandboxes: has('sandboxes.write'),
+    canWriteAIGenerations: has('ai.generations.write'),
+    canWriteGatewayProviders: has('gateway.providers.write'),
     canWriteDomains: has('domains.write'),
     canWriteExecutions: has('executions.write'),
     canWriteMigrations: has('migrations.write'),
