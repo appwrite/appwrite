@@ -132,6 +132,13 @@ mod tests {
                 "listDocuments",
             ),
             (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/documents/query",
+                "createDocumentsQuery",
+                "databases",
+                "createQuery",
+            ),
+            (
                 "GET",
                 "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
                 "getDocument",
@@ -181,6 +188,13 @@ mod tests {
                 "decrementDocumentAttribute",
             ),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "listRows", "tablesDB", "listRows"),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/rows/query",
+                "createRowsQuery",
+                "tablesDB",
+                "createQuery",
+            ),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "getRow", "tablesDB", "getRow"),
             ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "createRow", "tablesDB", "createRow"),
             ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "updateRow", "tablesDB", "updateRow"),
@@ -293,14 +307,15 @@ mod tests {
     #[test]
     fn every_route_is_of_the_database_group_and_only_writes_run_dry() {
         for route in Databases.routes() {
-            let write = route.method.as_str() != "GET";
+            let post_query = route.sdk_method == "createQuery";
+            let write = route.method.as_str() != "GET" && !post_query;
             let transaction = route.groups.contains(&Group::Transactions);
             assert_eq!(route.groups[..2], [Group::Api, Group::Database], "{}", route.path);
             assert_eq!(route.labels.resource_type, Some("databases"), "{}", route.path);
             assert_eq!(route.labels.dry_run, write, "{}", route.path);
             // PHP audits no write of a transaction.
             assert_eq!(route.audit.is_some(), write && !transaction, "{}", route.path);
-            assert_eq!(!route.labels.abuse.is_empty(), write, "{}", route.path);
+            assert_eq!(!route.labels.abuse.is_empty(), write || post_query, "{}", route.path);
         }
     }
 }
