@@ -118,10 +118,11 @@ async fn replay(name: &str) -> Result<Bench, Fault> {
     let cases: Value = serde_json::from_str(include_str!("../../../../../tests/compat/domains/fixtures.json")).unwrap();
     if name == "opensrs_sign" {
         let body = cases["opensrs_one"]["body"].as_str().unwrap().to_owned();
-        let digest =
-            |s: &str| String::from_utf8(php_std::string::md5_hex(format!("{s}key").as_bytes()).into()).unwrap();
+        let sign = move || OpenSrs::signature(body.as_bytes(), b"key");
+        let expected = cases["opensrs_one"]["requests"].as_object().unwrap().values().next().unwrap();
+        assert_eq!(std::str::from_utf8(&sign()).unwrap(), expected.as_str().unwrap());
         return Ok(Bench::sync(move || {
-            black_box(digest(&digest(&body)));
+            black_box(sign());
         }));
     }
     let case = &cases[name];

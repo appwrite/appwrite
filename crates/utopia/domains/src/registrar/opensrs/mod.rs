@@ -16,9 +16,6 @@ pub struct OpenSrs {
     pub cache: Cache,
 }
 
-fn md5(value: &str) -> String {
-    String::from_utf8(php_std::string::md5_hex(value.as_bytes()).into()).expect("hex")
-}
 fn contact(c: &Contact) -> Value {
     let owner = c.owner.clone().unwrap_or_else(|| format!("{} {}", c.firstname, c.lastname));
     json!({"first_name":c.firstname,"last_name":c.lastname,"email":c.email,"phone":c.phone,
@@ -88,16 +85,28 @@ impl OpenSrs {
         self
     }
 
+    /// X-Signature for the exact XCP envelope bytes, using OpenSRS's double MD5.
+    pub fn signature(xml: &[u8], key: &[u8]) -> [u8; 32] {
+        use php_std::string::md5_hex;
+        let mut input = Vec::with_capacity(xml.len().max(32) + key.len());
+        input.extend_from_slice(xml);
+        input.extend_from_slice(key);
+        let digest = md5_hex(&input);
+        input.clear();
+        input.extend_from_slice(&digest);
+        input.extend_from_slice(key);
+        md5_hex(&input)
+    }
+
     async fn send(&self, op: Operation, action: &str, domain: Option<&str>, attrs: Value) -> Result<Value> {
         let xml = xml::envelope(action, domain, &attrs);
-        let digest = md5(&format!("{xml}{}", self.key));
-        let signature = md5(&format!("{digest}{}", self.key));
+        let signature = Self::signature(xml.as_bytes(), self.key.as_bytes());
         let req = Request::builder()
             .method("POST")
             .uri(self.http.endpoint.as_str())
             .header("Content-Type", "text/xml")
             .header("X-Username", self.username.as_str())
-            .header("X-Signature", signature)
+            .header("X-Signature", signature.as_slice())
             .body(Bytes::from(xml))
             .map_err(|_| Kind::Domain.error(0, "Invalid OpenSRS request"))?;
         let response = self.http.send(op, req).await?;
