@@ -44,7 +44,7 @@ class Update extends Action
                 group: 'platforms',
                 name: 'updateAndroidPlatformIntegrity',
                 description: <<<EOT
-                Set the Google Cloud service account that decodes Play Integrity tokens for this Android app. The app requests a Play Integrity token, exchanges it for an integrity token, and sends that with each request. A token passes when Google Play recognizes the app, the device meets device integrity and, when the platform lists certificate fingerprints, the app is signed with one of them. The integrity policy decides whether requests without one are rejected. Pass null credentials to remove them.
+                Set the Google Cloud service account that decodes Play Integrity tokens for this Android app. The app requests a Play Integrity token, exchanges it for an integrity token, and sends that with each request. A token passes when Google Play recognizes the app, the device meets device integrity and, when the platform lists certificate fingerprints, the app is signed with one of them. The integrity policy decides whether requests without one are rejected. Pass a null service account to remove it.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -55,7 +55,7 @@ class Update extends Action
                 ]
             ))
             ->param('platformId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Platform ID.', false, ['dbForPlatform'])
-            ->param('credentials', null, new Nullable(new Text(8192, requireNonBlank: true)), 'JSON key of a Google Cloud service account in the project linked to the app in Play Console. Pass null to remove it. Max length: 8192 chars.')
+            ->param('serviceAccountJSON', null, new Nullable(new Text(8192, requireNonBlank: true)), 'JSON key of a Google Cloud service account in the project linked to the app in Play Console. Pass null to remove it. Max length: 8192 chars.')
             ->inject('response')
             ->inject('queueForEvents')
             ->inject('dbForPlatform')
@@ -66,7 +66,7 @@ class Update extends Action
 
     public function action(
         string $platformId,
-        ?string $credentials,
+        ?string $serviceAccountJSON,
         Response $response,
         QueueEvent $queueForEvents,
         Database $dbForPlatform,
@@ -83,17 +83,17 @@ class Update extends Action
             throw new Exception(Exception::PLATFORM_METHOD_UNSUPPORTED);
         }
 
-        if ($credentials !== null) {
+        if ($serviceAccountJSON !== null) {
             try {
-                new PlayIntegrity($credentials);
+                new PlayIntegrity($serviceAccountJSON);
             } catch (\InvalidArgumentException $e) {
-                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "credentials" is invalid: ' . $e->getMessage());
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "serviceAccountJSON" is invalid: ' . $e->getMessage());
             }
         }
 
-        $integrity = $credentials === null ? [] : [
+        $integrity = $serviceAccountJSON === null ? [] : [
             'provider' => Provider::PlayIntegrity->value,
-            'secret' => $credentials,
+            'secret' => $serviceAccountJSON,
         ];
 
         $platform = $authorization->skip(fn () => $dbForPlatform->updateDocument('platforms', $platform->getId(), new Document([
