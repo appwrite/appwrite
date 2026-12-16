@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Installations\Repositories\Detections;
 
+use Appwrite\Deployment\Detection;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -17,42 +18,11 @@ use Utopia\Config\Exception\Parse;
 use Utopia\Config\Parser\Dotenv as ConfigDotenv;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Detector\Detection\Framework\Analog;
-use Utopia\Detector\Detection\Framework\Angular;
-use Utopia\Detector\Detection\Framework\Astro;
 use Utopia\Detector\Detection\Framework\Django;
 use Utopia\Detector\Detection\Framework\Express;
 use Utopia\Detector\Detection\Framework\Flask;
-use Utopia\Detector\Detection\Framework\Flutter;
-use Utopia\Detector\Detection\Framework\Lynx;
 use Utopia\Detector\Detection\Framework\NestJs;
-use Utopia\Detector\Detection\Framework\NextJs;
-use Utopia\Detector\Detection\Framework\Nuxt;
-use Utopia\Detector\Detection\Framework\React;
-use Utopia\Detector\Detection\Framework\ReactNative;
-use Utopia\Detector\Detection\Framework\Remix;
-use Utopia\Detector\Detection\Framework\Svelte;
-use Utopia\Detector\Detection\Framework\SvelteKit;
-use Utopia\Detector\Detection\Framework\TanStackStart;
-use Utopia\Detector\Detection\Framework\Vue;
-use Utopia\Detector\Detection\Packager\NPM;
-use Utopia\Detector\Detection\Packager\PNPM;
-use Utopia\Detector\Detection\Packager\Yarn;
-use Utopia\Detector\Detection\Runtime\Bun;
-use Utopia\Detector\Detection\Runtime\CPP;
-use Utopia\Detector\Detection\Runtime\Dart;
-use Utopia\Detector\Detection\Runtime\Deno;
-use Utopia\Detector\Detection\Runtime\Dotnet;
-use Utopia\Detector\Detection\Runtime\Java;
-use Utopia\Detector\Detection\Runtime\Node;
-use Utopia\Detector\Detection\Runtime\PHP;
-use Utopia\Detector\Detection\Runtime\Python;
-use Utopia\Detector\Detection\Runtime\Ruby;
-use Utopia\Detector\Detection\Runtime\Swift;
 use Utopia\Detector\Detector\Framework;
-use Utopia\Detector\Detector\Packager;
-use Utopia\Detector\Detector\Runtime;
-use Utopia\Detector\Detector\Strategy;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\Text;
@@ -145,19 +115,7 @@ class Create extends Action
 
         $files = $vcs->listRepositoryContents($owner, $repositoryName, $providerRootDirectory);
         $files = \array_column($files, 'name');
-        $languages = $vcs->listRepositoryLanguages($owner, $repositoryName);
-
-        $detector = new Packager();
-        foreach ($files as $file) {
-            $detector->addInput($file);
-        }
-        $detector
-            ->addOption(new Yarn())
-            ->addOption(new PNPM())
-            ->addOption(new NPM());
-        $detection = $detector->detect();
-
-        $packager = !\is_null($detection) ? $detection->getName() : 'npm';
+        $packager = Detection::packager($files);
 
         if ($type === 'framework') {
             $packages = '';
@@ -168,122 +126,39 @@ class Create extends Action
                 // Continue detection without package.json
             }
 
+            $framework = Detection::framework($packager, $packages, $files);
+            $name = $framework?->getName() ?? 'other';
+
             $output = new Document([
-                'framework' => '',
-                'installCommand' => '',
-                'buildCommand' => '',
-                'outputDirectory' => '',
+                'framework' => \array_key_exists($name, Config::getParam('frameworks')) ? $name : 'other',
+                'installCommand' => $framework?->getInstallCommand() ?? '',
+                'buildCommand' => $framework?->getBuildCommand() ?? '',
+                'outputDirectory' => $framework?->getOutputDirectory() ?? '',
             ]);
-
-            $detector = new Framework($packager);
-            $detector->addInput($packages, Framework::INPUT_PACKAGES);
-            foreach ($files as $file) {
-                $detector->addInput($file, Framework::INPUT_FILE);
-            }
-
-            $detector
-                ->addOption(new Analog())
-                ->addOption(new Angular())
-                ->addOption(new Astro())
-                ->addOption(new Flutter())
-                ->addOption(new Lynx())
-                ->addOption(new NextJs())
-                ->addOption(new Nuxt())
-                ->addOption(new React())
-                ->addOption(new ReactNative())
-                ->addOption(new Remix())
-                ->addOption(new Svelte())
-                ->addOption(new SvelteKit())
-                ->addOption(new TanStackStart())
-                ->addOption(new Vue());
-
-            $framework = $detector->detect();
-
-            if (!\is_null($framework)) {
-                $output->setAttribute('installCommand', $framework->getInstallCommand());
-                $output->setAttribute('buildCommand', $framework->getBuildCommand());
-                $output->setAttribute('outputDirectory', $framework->getOutputDirectory());
-                $framework = $framework->getName();
-            } else {
-                $framework = 'other';
-                $output->setAttribute('installCommand', '');
-                $output->setAttribute('buildCommand', '');
-                $output->setAttribute('outputDirectory', '');
-            }
-
-            $frameworks = Config::getParam('frameworks');
-            if (!\in_array($framework, \array_keys($frameworks), true)) {
-                $framework = 'other';
-            }
-            $output->setAttribute('framework', $framework);
         } else {
-            $output = new Document([
-                'runtime' => '',
-                'commands' => '',
-                'entrypoint' => '',
-                'framework' => '',
-            ]);
+            $runtime = Detection::runtime($packager, $files, $vcs->listRepositoryLanguages($owner, $repositoryName));
 
-            $strategies = [
-                new Strategy(Strategy::FILEMATCH),
-                new Strategy(Strategy::LANGUAGES),
-                new Strategy(Strategy::EXTENSION),
-            ];
-
-            foreach ($strategies as $strategy) {
-                $detector = new Runtime($strategy, $packager);
-
-                if ($strategy->getValue() === Strategy::LANGUAGES) {
-                    foreach ($languages as $language) {
-                        $detector->addInput($language);
-                    }
-                } else {
-                    foreach ($files as $file) {
-                        $detector->addInput($file);
-                    }
-                }
-
-                $detector
-                    ->addOption(new Node())
-                    ->addOption(new Bun())
-                    ->addOption(new Deno())
-                    ->addOption(new PHP())
-                    ->addOption(new Python())
-                    ->addOption(new Dart())
-                    ->addOption(new Swift())
-                    ->addOption(new Ruby())
-                    ->addOption(new Java())
-                    ->addOption(new CPP())
-                    ->addOption(new Dotnet());
-
-                $runtime = $detector->detect();
-
-                if (!\is_null($runtime)) {
-                    $output->setAttribute('commands', $runtime->getCommands());
-                    $output->setAttribute('entrypoint', $runtime->getEntrypoint());
-                    $runtime = $runtime->getName();
-                    break;
-                }
-            }
-
-            if (!empty($runtime)) {
-                $runtimes = Config::getParam('runtimes');
-                $runtimeWithVersion = '';
-                foreach ($runtimes as $runtimeKey => $runtimeConfig) {
-                    if ($runtimeConfig['key'] === $runtime) {
-                        $runtimeWithVersion = $runtimeKey;
-                    }
-                }
-
-                if (empty($runtimeWithVersion)) {
-                    throw new Exception(Exception::FUNCTION_RUNTIME_NOT_DETECTED);
-                }
-
-                $output->setAttribute('runtime', $runtimeWithVersion);
-                $output->setAttribute('framework', $this->detectFunctionFramework($vcs, $owner, $repositoryName, $providerRootDirectory, $files, $packager, $runtimeWithVersion));
-            } else {
+            if ($runtime === null) {
                 throw new Exception(Exception::FUNCTION_RUNTIME_NOT_DETECTED);
             }
+
+            $runtimeWithVersion = '';
+            foreach (Config::getParam('runtimes') as $runtimeKey => $runtimeConfig) {
+                if ($runtimeConfig['key'] === $runtime->getName()) {
+                    $runtimeWithVersion = $runtimeKey;
+                }
+            }
+
+            if (empty($runtimeWithVersion)) {
+                throw new Exception(Exception::FUNCTION_RUNTIME_NOT_DETECTED);
+            }
+
+            $output = new Document([
+                'runtime' => $runtimeWithVersion,
+                'commands' => $runtime->getCommands(),
+                'entrypoint' => $runtime->getEntrypoint(),
+                'framework' => $this->detectFunctionFramework($vcs, $owner, $repositoryName, $providerRootDirectory, $files, $packager, $runtimeWithVersion),
+            ]);
         }
 
         $wg = new WaitGroup();
