@@ -10,8 +10,8 @@ use utopia_cdn::aws::Signature;
 use utopia_client::Client;
 use utopia_smtp::{Address, Attachment, Message};
 
-use super::{content, outcome, public_client, report, validate_batch};
-use crate::{Mail, Recipient, SendOutcome, Transport, TransportError};
+use super::{content, http_outcome, public_client, report, validate_batch};
+use crate::{DeliveryFailure, Mail, Recipient, SendOutcome, Transport, TransportError};
 
 const MAX_BYTES: usize = 10 * 1024 * 1024;
 
@@ -141,9 +141,16 @@ impl SesTransport {
         let template = json!({"TemplateName":name,"TemplateContent":{
             "Subject":mail.subject,(if mail.html.is_empty(){"Text"}else{"Html"}):content(mail)
         }});
-        let reply = self.dispatch("templates", &template).await?;
+        // Template creation cannot deliver mail. Retrying it is safe even if
+        // the reply was lost, since AlreadyExists is a successful outcome.
+        let failed =
+            |code| TransportError::Delivery(DeliveryFailure::new("SES failed to create email template", false, code));
+        let reply = match self.dispatch("templates", &template).await {
+            Err(TransportError::Unconfirmed(_)) => return Err(failed(0)),
+            other => other?,
+        };
         if !reply.success() && reply.kind != "AlreadyExistsException" {
-            return Err(TransportError::Rejected("SES failed to create email template".into()));
+            return Err(failed(reply.status));
         }
         ensured.insert(name.into());
         Ok(())
@@ -157,7 +164,7 @@ impl SesTransport {
         hash.update([0, if mail.html.is_empty() { b'0' } else { b'1' }]);
         let name = format!("utopia-{}", &format!("{:x}", hash.finalize())[..57]);
         let mut pending: Vec<_> = (0..mail.to.len()).collect();
-        let mut accepted = vec![false; mail.to.len()];
+        let mut failures = vec![(Some("SES rejected message"), None); mail.to.len()];
         let cc: Vec<_> = mail.cc.iter().map(Recipient::formatted).collect();
         let bcc: Vec<_> = mail.bcc.iter().map(Recipient::formatted).collect();
         let mut default_content = json!({"Template":{"TemplateName":name,"TemplateData":"{}"}});
@@ -189,9 +196,12 @@ impl SesTransport {
                 for (position, &i) in pending.iter().enumerate() {
                     let item = items.get(position).ok_or_else(unknown)?;
                     match item["Status"].as_str() {
-                        Some("SUCCESS") => accepted[i] = true,
+                        Some("SUCCESS") => failures[i] = (None, None),
                         Some("TEMPLATE_NOT_FOUND" | "TEMPLATE_DOES_NOT_EXIST") => missing.push(i),
                         Some("") | None => return Err(unknown()),
+                        Some("ACCOUNT_THROTTLED") => failures[i].0 = Some("SES account throttled"),
+                        Some("ACCOUNT_SENDING_PAUSED") => failures[i].0 = Some("SES sending paused"),
+                        Some("MAIL_FROM_DOMAIN_NOT_VERIFIED") => failures[i].0 = Some("SES sender domain not verified"),
                         Some(_) => {}
                     }
                 }
@@ -200,18 +210,30 @@ impl SesTransport {
             } else if reply.success() {
                 return Err(unknown());
             } else if !reply.missing_template() {
+                for &i in &pending {
+                    failures[i].1 = Some(reply.status);
+                }
                 break;
             }
             if pending.is_empty() || attempt == 1 {
                 break;
             }
-            self.ensure(mail, &name).await?;
+            if let Err(error) = self.ensure(mail, &name).await {
+                // A whole-call retry would duplicate accepted destinations.
+                if failures.iter().all(|(reason, _)| reason.is_some()) {
+                    return Err(error);
+                }
+                for &i in &pending {
+                    failures[i] = (Some("SES template unavailable"), None);
+                }
+                break;
+            }
         }
         Ok(report(
             mail.to
                 .iter()
-                .zip(accepted)
-                .map(|(recipient, success)| outcome(recipient, (!success).then_some("SES rejected message")))
+                .zip(failures)
+                .map(|(recipient, (reason, code))| http_outcome(recipient, reason, code))
                 .collect(),
         ))
     }
@@ -222,15 +244,26 @@ impl SesTransport {
         }
         let mut results = Vec::new();
         for recipient in &mail.to {
-            let mime = mime(mail, recipient).map_err(|_| rejected())?;
-            if mime.len() > MAX_BYTES {
-                return Err(TransportError::Rejected("MIME message exceeds SES limit".into()));
-            }
+            let mime = match mime(mail, recipient) {
+                Ok(bytes) if bytes.len() <= MAX_BYTES => bytes,
+                invalid => {
+                    let reason =
+                        if invalid.is_err() { "Invalid MIME message" } else { "MIME message exceeds SES limit" };
+                    let mut failure = http_outcome(recipient, Some(reason), None);
+                    failure.permanent = true;
+                    results.push(failure);
+                    continue;
+                }
+            };
             let mut payload = json!({"FromEmailAddress":mail.from.formatted(),
                 "Destination":{"ToAddresses":[recipient.email]},"Content":{"Raw":{"Data":STANDARD.encode(mime)}}});
             reply_to(mail, &mut payload);
             let reply = self.dispatch("outbound-emails", &payload).await?;
-            results.push(outcome(recipient, (!reply.success()).then_some("SES rejected message")));
+            results.push(http_outcome(
+                recipient,
+                (!reply.success()).then_some("SES rejected message"),
+                Some(reply.status),
+            ));
         }
         Ok(report(results))
     }

@@ -1,11 +1,11 @@
 //! Built-in email delivery transports implementing [`crate::Transport`].
 
 pub mod bird;
-pub mod ses;
 pub mod mailgun;
 pub mod mock;
 pub mod resend;
 pub mod sendgrid;
+pub mod ses;
 pub mod smtp;
 
 pub use crate::transports::mailgun::{MailgunConfig, MailgunTransport};
@@ -17,13 +17,11 @@ pub use crate::transports::smtp::{SmtpConfig, SmtpTransport, parse_smtp_hosts};
 pub use bird::{BirdCategory, BirdTransport};
 pub use ses::SesTransport;
 
-use crate::{Mail, DeliveryFailure, DeliveryStatus, Recipient, RecipientOutcome, SendOutcome, TransportError};
-
-use utopia_client::{Bytes, RequestBuilder, Response, SendError};
+use crate::{DeliveryFailure, DeliveryStatus, Mail, Recipient, RecipientOutcome, SendOutcome, TransportError};
 
 use std::sync::Arc;
 use std::time::Duration;
-use utopia_client::{Client, PublicInternet};
+use utopia_client::{Bytes, Client, PublicInternet, RequestBuilder, Response, SendError};
 
 fn public_client() -> Client {
     Client::new()
@@ -42,10 +40,6 @@ fn validate_batch(mail: &Mail, limit: usize) -> Result<(), TransportError> {
         return Err(TransportError::Rejected(format!("Expected 1 to {limit} To recipients")));
     }
     mail.validate().map_err(|_| TransportError::Rejected("Invalid email".into()))
-}
-
-fn outcome(recipient: &Recipient, error: Option<&str>) -> RecipientOutcome {
-    batch_http_outcome(recipient, error, None)
 }
 
 async fn send_request(request: RequestBuilder<'_>, multi: bool) -> Result<Response<Bytes>, TransportError> {
@@ -77,6 +71,10 @@ fn batch_http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u
             permanent: false,
         };
     }
+    http_outcome(recipient, error, code)
+}
+
+fn http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -> RecipientOutcome {
     RecipientOutcome {
         recipient: recipient.email.clone(),
         status: if error.is_none() { DeliveryStatus::Success } else { DeliveryStatus::Failed },
