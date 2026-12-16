@@ -157,6 +157,11 @@ class Mailgun extends EmailAdapter
                     $response->addResult($to['email'], 'Unknown error');
                 }
             }
+        } elseif ($statusCode === 0 || $statusCode >= 500) {
+            $error = $statusCode === 503 ? 'Mailgun unavailable' : 'Mailgun delivery unconfirmed';
+            foreach ($toEmails as $email) {
+                $response->addResult($email, $error, code: $statusCode);
+            }
         }
 
         return $response->toArray();
