@@ -442,3 +442,58 @@ async fn bird_retries_only_proven_unsent_destinations() {
     assert_only_second_unsent(bird(&mock).send(&pair()).await.unwrap());
     assert_eq!(mock.requests().len(), 3);
 }
+
+#[tokio::test]
+async fn ses_raw_keeps_blind_copies_in_the_envelope_only() {
+    let mock = MockClient::new(vec![MockClient::json(200, "{}"), MockClient::json(200, "{}")]);
+    let message = pair()
+        .with_cc(vec![Recipient::new("copy@example.org")])
+        .with_bcc(vec![Recipient::new("blind@example.org"), Recipient::new("second@example.org")])
+        .with_attachments(vec![Attachment::new("file.txt", "text/plain", "hi")]);
+    let result = ses(&mock).send(&message).await.unwrap();
+    assert_eq!(result.delivered, 2);
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    for (request, to) in requests.iter().zip(&message.to) {
+        let body: Value = serde_json::from_str(&request.body).unwrap();
+        assert_eq!(
+            body["Destination"],
+            serde_json::json!({
+                "ToAddresses":[to.email],"CcAddresses":["copy@example.org"],
+                "BccAddresses":["blind@example.org","second@example.org"]
+            })
+        );
+        let mime = STANDARD.decode(body["Content"]["Raw"]["Data"].as_str().unwrap()).unwrap();
+        let mime = String::from_utf8(mime).unwrap().to_ascii_lowercase();
+        assert!(mime.contains("copy@example.org"));
+        assert!(!mime.lines().any(|line| line.starts_with("bcc:")));
+        for blind in &message.bcc {
+            assert!(!mime.contains(&blind.email));
+        }
+    }
+}
+
+#[tokio::test]
+async fn ses_permanent_template_refusals_do_not_retry() {
+    for code in [400, 401, 403] {
+        let mock = MockClient::new(vec![
+            MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"TEMPLATE_NOT_FOUND"}]}"#),
+            MockClient::json(code, "{}"),
+        ]);
+        assert!(matches!(ses(&mock).send(&mail()).await, Err(TransportError::Rejected(_))));
+        assert_eq!(mock.requests().len(), 2);
+
+        let mock = MockClient::new(vec![
+            MockClient::json(
+                200,
+                r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"},{"Status":"TEMPLATE_NOT_FOUND"}]}"#,
+            ),
+            MockClient::json(code, "{}"),
+        ]);
+        let outcome = ses(&mock).send(&pair()).await.unwrap();
+        assert_eq!(outcome.results[0].status, DeliveryStatus::Success);
+        assert_eq!(outcome.results[1].status, DeliveryStatus::Failed);
+        assert!(outcome.results[1].permanent);
+        assert_eq!(mock.requests().len(), 2);
+    }
+}

@@ -150,6 +150,9 @@ impl SesTransport {
             other => other?,
         };
         if !reply.success() && reply.kind != "AlreadyExistsException" {
+            if matches!(reply.status, 400 | 401 | 403) {
+                return Err(TransportError::Rejected("SES rejected template creation".into()));
+            }
             return Err(failed(reply.status));
         }
         ensured.insert(name.into());
@@ -246,7 +249,9 @@ impl SesTransport {
                     return Err(error);
                 }
                 for &i in &pending {
-                    results[i] = Some(outcome(&mail.to[i], Some("SES template unavailable"), None));
+                    let mut failure = outcome(&mail.to[i], Some("SES template unavailable"), None);
+                    failure.permanent = matches!(error, TransportError::Rejected(_));
+                    results[i] = Some(failure);
                 }
                 break;
             }
@@ -267,6 +272,10 @@ impl SesTransport {
         let multi = mail.to.len() > 1;
         let outcome = if multi { batch_http_outcome } else { http_outcome };
         let mut results = Vec::new();
+        // Raw MIME contains the visible CC header. Blind copies belong only
+        // in the SES envelope, using the same address rules as bulk sends.
+        let cc: Vec<_> = mail.cc.iter().map(Recipient::formatted).collect();
+        let bcc: Vec<_> = mail.bcc.iter().map(Recipient::formatted).collect();
         for recipient in &mail.to {
             let mime = match mime(mail, recipient) {
                 Ok(bytes) if bytes.len() <= MAX_BYTES => bytes,
@@ -279,8 +288,9 @@ impl SesTransport {
                     continue;
                 }
             };
+            let destination = Destination { to_addresses: [&recipient.email], cc_addresses: &cc, bcc_addresses: &bcc };
             let mut payload = json!({"FromEmailAddress":mail.from.formatted(),
-                "Destination":{"ToAddresses":[recipient.email]},"Content":{"Raw":{"Data":STANDARD.encode(mime)}}});
+                "Destination":destination,"Content":{"Raw":{"Data":STANDARD.encode(mime)}}});
             reply_to(mail, &mut payload);
             let reply = match self.dispatch("outbound-emails", &payload).await {
                 Err(TransportError::Delivery(_)) if !results.is_empty() => {
