@@ -129,7 +129,7 @@ impl<'a> RequestBuilder<'a> {
         let client = self.client;
         let timeout = self.timeout;
         let request = self.build().map_err(SendError::NotSent)?;
-        client.send_tracked(request, timeout).await
+        client.send_tracked_with_timeout(request, timeout).await
     }
 
     /// Builds and sends the request, streaming each body chunk into `sink`.

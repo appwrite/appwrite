@@ -300,7 +300,13 @@ impl Client {
         self.send_with_timeout(request, None).await
     }
 
-    pub(crate) async fn send_tracked(
+    /// Send a built request once, retaining proof of failure before dispatch.
+    /// Use this for signed requests when only [SendError::NotSent] permits a retry.
+    pub async fn send_tracked(&self, request: Request<Bytes>) -> Result<Response<Bytes>, SendError> {
+        self.send_tracked_with_timeout(request, None).await
+    }
+
+    pub(crate) async fn send_tracked_with_timeout(
         &self,
         request: Request<Bytes>,
         timeout: Option<Duration>,

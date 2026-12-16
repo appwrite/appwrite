@@ -1,5 +1,5 @@
 //! APNS and FCM single-device requests, with at most 25 requests in flight.
-//! Only provider refusals can be retried. A lost reply is unconfirmed.
+//! Retry only proven non-sends and transient refusals. A lost reply is unconfirmed.
 mod payload;
 #[doc(hidden)]
 pub mod sign;
@@ -31,7 +31,7 @@ struct AccessToken {
     expires_in: Option<i64>,
 }
 
-use utopia_client::{Bytes, Client, HyperAdapter, PublicInternet, Request};
+use utopia_client::{Bytes, Client, HyperAdapter, PublicInternet, Request, SendError};
 
 const TOKEN_URL: &str = "https://www.googleapis.com/oauth2/v4/token";
 
@@ -94,7 +94,7 @@ impl Apns {
     }
 }
 
-fn apple_error(body: &Value, _: u16) -> Status {
+fn apple_error(body: &Value) -> Status {
     match body["reason"].as_str() {
         Some("ExpiredToken" | "BadDeviceToken" | "Unregistered") => Status::Expired,
         Some(reason) => Status::Failure(Failure::rejected("APNS rejected message", reason)),
@@ -102,39 +102,104 @@ fn apple_error(body: &Value, _: u16) -> Status {
     }
 }
 
-fn google_error(body: &Value, code: u16) -> Status {
+fn google_error(body: &Value) -> Status {
     let error = &body["error"];
     if matches!(error["status"].as_str(), Some("UNREGISTERED" | "NOT_FOUND")) {
         return Status::Expired;
     }
-    let message = error["message"].as_str().filter(|s| !s.is_empty());
-    let mut failure = Failure::rejected("FCM request failed", message.unwrap_or_default());
-    if message.is_none() {
-        failure.retryable = code == 429;
-    }
-    Status::Failure(failure)
+    Status::Failure(Failure::rejected("FCM request failed", error["message"].as_str().unwrap_or_default()))
 }
 
-async fn multi(client: &Client, requests: Vec<Request<Bytes>>, parse: fn(&Value, u16) -> Status) -> Vec<Status> {
+enum Provider {
+    Apple,
+    Google,
+}
+
+fn retryable(description: &'static str) -> Status {
+    Status::Failure(Failure { retryable: true, ..Failure::rejected(description, "") })
+}
+
+struct Batch {
+    statuses: Vec<Status>,
+    token_refusals: Vec<usize>,
+}
+
+trait PushSender: Sync {
+    fn submit(&self, message: &Push, to: &[String]) -> impl Future<Output = Result<Batch, Error>> + Send;
+
+    // One refresh per batch. Only explicit provider-token refusals prove the
+    // corresponding devices were not reached. Keep every other outcome in place.
+    async fn refresh_once(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        let Batch { mut statuses, token_refusals } = self.submit(message, to).await?;
+        if !token_refusals.is_empty() {
+            let refused: Vec<_> = token_refusals.iter().map(|&i| to[i].clone()).collect();
+            // A local signing or request error on refresh cannot undo prior deliveries.
+            if let Ok(retry) = self.submit(message, &refused).await {
+                for (index, status) in token_refusals.into_iter().zip(retry.statuses) {
+                    statuses[index] = status;
+                }
+            }
+        }
+        Ok(statuses)
+    }
+}
+
+async fn multi(
+    client: &Client,
+    requests: Vec<Request<Bytes>>,
+    provider: Provider,
+    cache: &Mutex<Option<Token>>,
+    used: &Arc<str>,
+) -> Batch {
+    let mut token_refusals = Vec::new();
     // Fill each freed slot immediately, preserving input order in the report.
     let mut statuses = vec![Status::Unconfirmed("Push delivery unconfirmed"); requests.len()];
     let mut replies = stream::iter(
-        requests.into_iter().enumerate().map(|(index, request)| async move { (index, client.send(request).await) }),
+        requests
+            .into_iter()
+            .enumerate()
+            .map(|(index, request)| async move { (index, client.send_tracked(request).await) }),
     )
     .buffer_unordered(25);
     while let Some((index, result)) = replies.next().await {
-        let Ok(reply) = result else {
-            continue;
+        let reply = match result {
+            Ok(reply) => reply,
+            Err(SendError::NotSent(_)) => {
+                statuses[index] = retryable("Push request not sent");
+                continue;
+            }
+            Err(SendError::Unconfirmed(_)) => continue,
         };
-        // A gateway can fail after forwarding the request. Only an explicit
-        // refusal can turn a transient phrase into a second device send.
         statuses[index] = match reply.status().as_u16() {
             200 => Status::Success,
-            code @ 400..=499 if code != 408 => parse(&serde_json::from_slice(reply.body()).unwrap_or_default(), code),
+            429 | 503 => retryable("Push request refused"),
+            code @ 400..=499 if code != 408 => {
+                let body: Value = serde_json::from_slice(reply.body()).unwrap_or_default();
+                let invalid = match provider {
+                    Provider::Google => code == 401,
+                    Provider::Apple => {
+                        matches!(body["reason"].as_str(), Some("ExpiredProviderToken" | "InvalidProviderToken"))
+                    }
+                };
+                if invalid {
+                    token_refusals.push(index);
+                    // A late refusal must not evict a newer token from another send.
+                    let mut slot = cache.lock().await;
+                    if slot.as_ref().is_some_and(|token| Arc::ptr_eq(&token.bearer, used)) {
+                        *slot = None;
+                    }
+                    Status::Failure(Failure::rejected("Push authorization rejected", ""))
+                } else {
+                    match provider {
+                        Provider::Apple => apple_error(&body),
+                        Provider::Google => google_error(&body),
+                    }
+                }
+            }
             _ => continue,
         };
     }
-    statuses
+    Batch { statuses, token_refusals }
 }
 
 #[async_trait]
@@ -150,6 +215,12 @@ impl Adapter<Push> for Apns {
     }
     async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
         message.validate()?;
+        self.refresh_once(message, to).await
+    }
+}
+
+impl PushSender for Apns {
+    async fn submit(&self, message: &Push, to: &[String]) -> Result<Batch, Error> {
         let body = Bytes::from(
             php_std::json::to_vec(&payload::apple(message), php_std::json::Flags::NONE).map_err(|_| Error::Request)?,
         );
@@ -167,7 +238,7 @@ impl Adapter<Push> for Apns {
             .iter()
             .map(|token| self.request(message, body.clone(), token, &authorization))
             .collect::<Result<_, _>>()?;
-        Ok(multi(&self.client, requests, apple_error).await)
+        Ok(multi(&self.client, requests, Provider::Apple, &self.token, &authorization).await)
     }
 }
 
@@ -220,8 +291,10 @@ impl Fcm {
         }
         Ok(token)
     }
+}
 
-    async fn submit(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+impl PushSender for Fcm {
+    async fn submit(&self, message: &Push, to: &[String]) -> Result<Batch, Error> {
         // Serialize refresh, never hold the token lock during device sends.
         let authorization = {
             let mut slot = self.token.lock().await;
@@ -232,7 +305,12 @@ impl Fcm {
                 let jwt = sign::google(&self.key, &self.email, now)?;
                 let access = match self.exchange(&jwt).await {
                     Ok(access) => access,
-                    Err(error) => return Ok(vec![Status::Failure(error); to.len()]),
+                    Err(error) => {
+                        return Ok(Batch {
+                            statuses: vec![Status::Failure(error); to.len()],
+                            token_refusals: Vec::new(),
+                        });
+                    }
                 };
                 slot.insert(Token::new(&access.access_token, now, access.expires_in.unwrap_or(3600))).bearer.clone()
             }
@@ -245,7 +323,7 @@ impl Fcm {
                 api::json(self.client.post(&self.endpoint), &body)?.header("user-agent", "Appwrite FCM Message Sender");
             requests.push(authorized(builder, &authorization)?);
         }
-        Ok(multi(&self.client, requests, google_error).await)
+        Ok(multi(&self.client, requests, Provider::Google, &self.token, &authorization).await)
     }
 }
 
@@ -262,7 +340,7 @@ impl Adapter<Push> for Fcm {
     }
     async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
         message.validate()?;
-        self.submit(message, to).await
+        self.refresh_once(message, to).await
     }
 }
 
