@@ -1544,6 +1544,24 @@ jobs:
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
 
+      - name: Compare transaction reads against PHP and Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: >-
+          docker compose exec -T
+          -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
+          -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
+          appwrite test tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-transaction-reads-${{ matrix.engine }}
+          path: tests/junit-transaction-reads.xml
+          if-no-files-found: error
+
       - name: Compare arithmetic writes and receipts with SQL
         if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
         timeout-minutes: 5
