@@ -13,7 +13,12 @@ final class MailgunHeadersTest extends TestCase
     public function testMissingReplyAndServerErrorsReportEachRecipientOnce(): void
     {
         $addresses = ['a@example.com', 'b@example.com'];
-        foreach ([0, 502, 503] as $code) {
+        foreach ([
+            0 => 'Mailgun delivery unconfirmed',
+            429 => 'Mailgun rate limit exceeded',
+            502 => 'Mailgun delivery unconfirmed',
+            503 => 'Mailgun service unavailable',
+        ] as $code => $expectedError) {
             $stub = new MailgunStub('key', 'example.com');
             $stub->statusCode = $code;
             $result = $stub->send(new Email(
@@ -30,7 +35,7 @@ final class MailgunHeadersTest extends TestCase
             foreach ($result['results'] as $entry) {
                 $this->assertSame('failure', $entry['status']);
                 $this->assertSame($code, $entry['code']);
-                $this->assertSame($code === 503 ? 'Mailgun unavailable' : 'Mailgun delivery unconfirmed', $entry['error']);
+                $this->assertSame($expectedError, $entry['error']);
             }
         }
     }
