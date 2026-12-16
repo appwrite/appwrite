@@ -289,15 +289,14 @@ pub struct Verification {
 #[derive(Default)]
 pub struct Cache(Option<Arc<dyn utopia_cache::DynAdapter>>);
 impl Cache {
-    /// Use a separate namespace for each provider and keep it isolated from PHP.
-    /// Both runtimes use the same domain key prefix, but Rust stores Native
-    /// entries that are incompatible with PHP’s cache format.
+    /// Use a separate namespace for each provider. Native entries use
+    /// `rust:domain:` so PHP can keep its incompatible values under `domain:`.
     pub fn new(adapter: impl utopia_cache::DynAdapter + 'static) -> Self {
         Self(Some(Arc::new(adapter)))
     }
     // Allocate the prefixed key once and preserve Utopia Cache's ASCII case folding.
     fn key(key: &str) -> String {
-        let mut key = ["domain:", key].concat();
+        let mut key = ["rust:domain:", key].concat();
         key.make_ascii_lowercase();
         key
     }
@@ -429,5 +428,30 @@ impl Operation {
             *order_id = Some(String::new());
         }
         error
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn native_prices_leave_php_entries_untouched() {
+        let cache = Cache::new(utopia_cache::Memory::new());
+        let backend = cache.0.as_ref().unwrap();
+        let php_key = "domain:example.net_1";
+        let php = br#"{"price":9.99,"premium":false}"#;
+        assert!(backend.dyn_save_bytes(php_key, php, "", 0).await.unwrap());
+
+        let key = "Example.NET_1";
+        assert_eq!(Cache::key(key), "rust:domain:example.net_1");
+        assert_eq!(cache.load::<Price>(key, 60).await.unwrap(), None);
+        let price = Price { price: 12.99, premium: true };
+        cache.save(key, &price).await.unwrap();
+        assert_eq!(cache.load::<Price>(key, 60).await.unwrap(), Some(price));
+        assert_eq!(backend.dyn_load_bytes(php_key, "").await.unwrap().as_deref(), Some(php.as_slice()));
+
+        assert!(cache.purge(key).await.unwrap());
+        assert_eq!(backend.dyn_load_bytes(php_key, "").await.unwrap().as_deref(), Some(php.as_slice()));
     }
 }
