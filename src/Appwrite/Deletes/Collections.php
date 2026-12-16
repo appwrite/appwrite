@@ -3,9 +3,8 @@
 namespace Appwrite\Deletes;
 
 use Appwrite\Database\Factory;
-use Throwable;
+use RuntimeException;
 use Utopia\Abuse\Adapter\TimeLimit\Database as AbuseDatabase;
-use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Query;
 
@@ -21,45 +20,39 @@ final readonly class Collections
      */
     private array $shared;
 
-    public function __construct()
+    public function __construct(private string $tenant)
     {
         $this->shared = [...Factory::projectGlobalCollections(), AbuseDatabase::COLLECTION];
     }
 
     /**
      * Drops each collection the project owns on $database and deletes its rows from the shared ones.
+     * A failure propagates, so a redelivery can finish the rest.
      */
     public function clean(Database $database): void
     {
+        $tenant = $database->getTenant();
+
+        if ($tenant === null || (string) $tenant !== $this->tenant) {
+            throw new RuntimeException('Project deletion requires the project tenant');
+        }
+
         foreach ($database->cursor(Database::METADATA, batchSize: 25) as $collection) {
             $id = $collection->getId();
+            $owner = $collection->getTenant();
 
-            try {
-                if (\in_array($id, $this->shared, true)) {
-                    $database->deleteDocuments($id, [Query::orderAsc()]);
-                    continue;
-                }
-
-                $database->deleteCollection($id);
-            } catch (Throwable $error) {
-                Console::error("Failed to delete collection {$id}: {$error->getMessage()}");
+            if ($id === Database::METADATA || ($owner !== null && (string) $owner !== $this->tenant)) {
+                continue;
             }
+
+            // Global metadata can precede this worker's config during a rollout.
+            if ($owner === null || \in_array($id, $this->shared, true)) {
+                $database->deleteDocuments($id, [Query::orderAsc()]);
+                continue;
+            }
+
+            // deleteCollection removes the owned metadata along with the table.
+            $database->deleteCollection($id);
         }
-    }
-
-    /**
-     * Deletes the `_metadata` rows the project still holds on $database.
-     *
-     * @return int the rows deleted
-     */
-    public function forget(Database $database): int
-    {
-        $queries = [
-            ...\array_map(static fn (string $id): Query => Query::notEqual('$id', $id), $this->shared),
-            Query::orderAsc(),
-        ];
-
-        // Cursor validation rejects the underscores collection ids carry.
-        return $database->skipValidation(static fn (): int => $database->deleteDocuments(Database::METADATA, $queries));
     }
 }

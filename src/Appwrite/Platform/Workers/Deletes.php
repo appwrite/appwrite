@@ -60,8 +60,6 @@ use Utopia\System\System;
 use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Usage\Tenant as UsageTenant;
 
-use function Swoole\Coroutine\batch;
-
 class Deletes extends Action
 {
     protected array $selects = ['$sequence', '$id', '$collection', '$permissions', '$updatedAt'];
@@ -1342,6 +1340,9 @@ class Deletes extends Action
         }
 
         $projectInternalId = $document->getSequence();
+        if ($projectInternalId === null || $projectInternalId === '') {
+            throw new \Exception('Missing project sequence');
+        }
 
         $executionStore?->deleteProject($projectId);
         try {
@@ -1500,31 +1501,28 @@ class Deletes extends Action
          */
         $dbForProject = $getProjectDB($document);
 
-        $collections = new Collections();
-
+        $dbForProject->setValidation(false);
         try {
-            // Cursor validation rejects the underscores collection ids carry.
-            $dbForProject->setValidation(false);
-
             $databases = $this->databases($document, $dbForProject);
+            $collections = new Collections((string) $projectInternalId);
+            $primary = (string) $document->getAttribute('database', '');
 
-            batch(\array_map(
-                fn (Document $database) => function () use ($database, $document, $getDatabasesDB, $collections): void {
-                    try {
-                        $collections->clean($getDatabasesDB($database, $document));
-                    } catch (Throwable $th) {
-                        Console::error('Failed to delete database ' . $database->getAttribute('database') . ': ' . $th->getMessage());
-                    }
-                },
-                $databases
-            ));
+            // The primary catalog is the only record of secondary pools. Keep it until every
+            // secondary finishes, and let failures reach the queue so a retry can rediscover them.
+            foreach ($databases as $database) {
+                if ($database->getAttribute('database') === $primary) {
+                    continue;
+                }
 
-            try {
-                $count = $collections->forget($dbForProject);
-                Console::info("Deleted {$count} metadata documents of project {$projectId}");
-            } catch (Throwable $th) {
-                Console::error('Failed to delete metadata documents: ' . $th->getMessage());
+                $secondary = $getDatabasesDB($database, $document);
+                // Two pools can point to the same physical namespace, e.g. VectorsDB on PostgreSQL.
+                if ($secondary->collectionExists('databases') && !$secondary->findOne('databases', [Query::equal('$id', [$database->getId()])])->isEmpty()) {
+                    continue;
+                }
+
+                $collections->clean($secondary);
             }
+            $collections->clean($dbForProject);
 
             $this->dropLegacyNamespaces($document, $databases);
 
@@ -1598,14 +1596,7 @@ class Deletes extends Action
      */
     private function databases(Document $project, Database $dbForProject): array
     {
-        $products = [];
-
-        try {
-            $products = $this->products($dbForProject);
-        } catch (Throwable $th) {
-            Console::error("Failed to list the databases of project {$project->getId()}: " . $th->getMessage());
-        }
-
+        $products = $dbForProject->collectionExists('databases') ? $this->products($dbForProject) : [];
         $databases = [];
 
         foreach ([new Document(['database' => $project->getAttribute('database', '')]), ...$products] as $database) {
@@ -1624,10 +1615,15 @@ class Deletes extends Action
      */
     private function products(Database $database): array
     {
-        return \array_values($database->find('databases', [
+        $products = [];
+
+        foreach ($database->cursor('databases', [
             Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
-            Query::limit(5000),
-        ]));
+        ]) as $product) {
+            $products[] = $product;
+        }
+
+        return $products;
     }
 
     /**

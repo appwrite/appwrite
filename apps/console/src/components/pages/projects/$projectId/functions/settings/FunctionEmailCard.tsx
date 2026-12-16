@@ -143,6 +143,12 @@ export function FunctionEmailCard({
               ) : null}
             </div>
           </div>
+        ) : emailDomain ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t(
+              'This function has no default address: the function and project IDs may hold only letters and digits. Add an SMTP domain to receive mail.',
+            )}
+          </p>
         ) : null}
       </div>
       <div className="px-6 py-4 border-t border-border bg-muted/30">
