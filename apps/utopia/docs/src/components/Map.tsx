@@ -4,8 +4,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { chord, ribbon, type Chord, type ChordSubgroup } from 'd3-chord'
 import { arc } from 'd3-shape'
 import { APPWRITE, type Graph, type GraphNode, type Index } from '@/lib/docs'
-import { links as linksOf, neighbours, weight, type Link as Edge, type Runtime } from '@/lib/graph'
-import { StatusBadge, StatusDot } from './Status'
+import { links as linksOf, neighbours, weight, type Link as Edge } from '@/lib/graph'
 
 const SIZE = 840
 
@@ -118,21 +117,6 @@ function degreeOf(links: Edge[]) {
     degree.set(l.target, (degree.get(l.target) ?? 0) + w)
   }
   return degree
-}
-
-function RuntimeSwitch({ value, onChange }: { value: Runtime; onChange: (r: Runtime) => void }) {
-  const option = (r: Runtime, label: string) => (
-    <button type="button" aria-pressed={value === r} onClick={() => onChange(r)} className="inline-flex h-7 items-center rounded px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground">
-      {label}
-    </button>
-  )
-  return (
-    <div role="group" aria-label="Runtime" className="inline-flex h-8 items-center gap-0.5 rounded-md border border-border bg-card px-0.5">
-      {option('both', 'Both')}
-      {option('rust', 'Rust')}
-      {option('php', 'PHP')}
-    </div>
-  )
 }
 
 function Segment({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: { key: string; label: string }[]; label: string }) {
@@ -422,7 +406,7 @@ function Chord({
 }
 
 function tagsOf(link: Edge) {
-  return [link.rust ? 'Rust' : '', link.php ? 'PHP' : '', link.dev ? 'dev' : ''].filter(Boolean)
+  return link.dev ? ['dev'] : []
 }
 
 function linkBetween(links: Edge[], a: string, b: string) {
@@ -452,15 +436,12 @@ function NameRow({ node, color, onSelect }: { node: GraphNode; color: string; on
     <span className="flex min-w-0 items-center gap-2">
       <span className="size-2.5 flex-none rounded-full" style={{ background: color }} />
       <button type="button" onClick={() => onSelect(node.id)} className="flex min-w-0 items-center gap-1.5 text-left hover:underline">
-        {node.status ? <StatusDot status={node.status} /> : null}
         <span className="truncate text-[15px] font-medium tracking-tight">{node.title}</span>
       </button>
-      {node.kind === 'app' ? null : node.rust ? (
+      {node.kind === 'app' ? null : (
         <Link to="/$lib" params={{ lib: node.id }} className="truncate font-mono text-[11px] text-muted-foreground hover:text-foreground">
           {node.rust}
         </Link>
-      ) : (
-        <span className="truncate font-mono text-[11px] text-muted-foreground">{node.php}</span>
       )}
     </span>
   )
@@ -512,7 +493,6 @@ function LibraryBoard({
             {node.title}
           </Link>
         )}
-        {node.status ? <StatusBadge status={node.status} /> : null}
       </div>
       {node.description ? <p className="mt-2 text-[13px] text-muted-foreground">{node.description}</p> : null}
       <div className="mt-5 grid grid-cols-2 gap-3 border-y border-border py-3">
@@ -730,12 +710,17 @@ function Board({
 }
 
 /**
- * The ecosystem's map: every library and Appwrite, a ribbon between each pair that depends on one
- * another. Hover a library to see what it depends on and what depends on it; click one to keep it.
+ * The ecosystem's map: every crate and Appwrite, a ribbon between each pair that depends on one
+ * another. Hover a crate to see what it depends on and what depends on it; click one to keep it.
  */
 export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
-  const graph = all
-  const [runtime, setRuntime] = useState<Runtime>('both')
+  // The crates and Appwrite: the crates' Cargo dependencies, and the crates Appwrite is built from. Libraries
+  // still only in PHP, and the Composer ties between packages, are left off.
+  const graph = useMemo(() => {
+    const nodes = all.nodes.filter((n) => n.kind === 'app' || n.rust)
+    const ids = new Set(nodes.map((n) => n.id))
+    return { nodes, edges: all.edges.filter((e) => ids.has(e.source) && ids.has(e.target) && (e.runtime === 'rust' || e.source === APPWRITE)) }
+  }, [all])
   const [dev, setDev] = useState(false)
   const [showApp, setShowApp] = useState(true)
   const [mode, setMode] = useState<Mode>('libraries')
@@ -748,7 +733,7 @@ export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
   const titles = useMemo(() => new Map(categories.map((c) => [c.id, c.title])), [categories])
   const colors = useMemo(() => colorForGroups(categories.map((c) => c.id)), [categories])
   const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph])
-  const shown = useMemo(() => linksOf(graph.edges, runtime, dev, showApp), [graph, runtime, dev, showApp])
+  const shown = useMemo(() => linksOf(graph.edges, 'both', dev, showApp), [graph, dev, showApp])
   const near = useMemo(() => neighbours(shown), [shown])
   const nodes = useMemo(() => graph.nodes.filter((n) => showApp || n.kind !== 'app'), [graph, showApp])
   const degree = useMemo(() => degreeOf(shown), [shown])
@@ -849,7 +834,7 @@ export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
   const term = q.trim().toLowerCase()
   const matches = term
     ? nodes
-        .filter((n) => `${n.title} ${n.id} ${n.rust ?? ''} ${n.php ?? ''}`.toLowerCase().includes(term))
+        .filter((n) => `${n.title} ${n.id} ${n.rust ?? ''}`.toLowerCase().includes(term))
         .sort((a, b) => Number(!a.title.toLowerCase().startsWith(term)) - Number(!b.title.toLowerCase().startsWith(term)))
         .slice(0, 8)
     : []
@@ -891,7 +876,7 @@ export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
                 <li key={n.id}>
                   <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(n.id)} className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[13px] hover:bg-accent">
                     <span className="truncate">{n.title}</span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">{n.rust ?? n.php}</span>
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">{n.rust}</span>
                   </button>
                 </li>
               ))}
@@ -912,7 +897,6 @@ export function MapView({ graph: all, index }: { graph: Graph; index: Index }) {
           ]}
           label="View"
         />
-        <RuntimeSwitch value={runtime} onChange={setRuntime} />
         <Toggle on={dev} onChange={setDev}>
           Dev dependencies
         </Toggle>

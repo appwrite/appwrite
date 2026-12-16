@@ -297,6 +297,11 @@ export const STATUS: Record<Status, { label: string; note: string }> = {
 /** Furthest along first. */
 export const STATUSES: Status[] = ['rust', 'partial', 'switchable', 'planned']
 
+/** The libraries with a Rust crate, which the site is about; the ones still only in PHP show on the vs PHP page alone. */
+export function crates<T extends { rust: unknown }>(libraries: T[]): T[] {
+  return libraries.filter((l) => l.rust)
+}
+
 /**
  * How many of the PHP libraries have a Rust crate behind them (partly or switchable included), of how
  * many PHP libraries there are. Crates with no PHP library are not part of the move.

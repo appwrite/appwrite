@@ -65,8 +65,8 @@ function Menu() {
         Libraries
       </Link>
       <CategoriesMenu />
-      <Link to="/benchmarks" className={link} activeProps={{ className: active }}>
-        Benchmarks
+      <Link to="/vs-php" className={link} activeProps={{ className: active }}>
+        vs PHP
       </Link>
       <Link to="/map" className={link} activeProps={{ className: active }}>
         Map

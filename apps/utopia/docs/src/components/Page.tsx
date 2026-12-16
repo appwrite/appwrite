@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, Boxes, Code2, Gauge, LayoutGrid, List, Package } from 'lucide-react'
+import { ArrowUpRight, Code2, LayoutGrid, List, Package } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { times, type LibrarySummary } from '@/lib/docs'
+import { type LibrarySummary } from '@/lib/docs'
 import { setLayout, useLayout, type Layout } from '@/lib/prefs'
 import { Crumbs } from './Crumbs'
-import { StatusBadge } from './Status'
+import { badge } from './Status'
 import { Time } from './Time'
 import { LinesBadge } from './Size'
 
@@ -47,9 +47,8 @@ export function Section({ id, title, children, description, number }: { id?: str
   )
 }
 
-/** A library's page, or a plain box for one still in PHP: it has no crate, so no page to open, and its contents are faded as not yet moved. */
+/** A crate's page. */
 function LibraryLink({ lib, className, children }: { lib: LibrarySummary; className: string; children: ReactNode }) {
-  if (!lib.rust) return <div className={`${className} [&>*]:opacity-45`}>{children}</div>
   return (
     <Link to="/$lib" params={{ lib: lib.slug }} className={`${className} transition-colors hover:bg-background`}>
       {children}
@@ -57,27 +56,10 @@ function LibraryLink({ lib, className, children }: { lib: LibrarySummary; classN
   )
 }
 
-/** The PHP classes the extension serves from the crate. */
-function ClassesBadge({ lib, short }: { lib: LibrarySummary; short?: boolean }) {
-  if (!lib.classes.rust) return null
-  return (
-    <span className="inline-flex items-center gap-1" title={`${lib.classes.rust} PHP classes served from Rust`}>
-      <Boxes className="size-3" />
-      {lib.classes.rust}
-      {short ? '' : ' PHP classes'}
-    </span>
-  )
-}
-
-/** Its benchmarks against PHP in one figure: `3.9×` PHP's speed. */
-function SpeedBadge({ lib }: { lib: LibrarySummary }) {
-  if (!lib.bench) return null
-  return (
-    <span className="inline-flex items-center gap-1 text-ink-soft" title={`${times(lib.bench.speedup)} PHP's speed: the geometric mean of ${lib.bench.benchmarks} benchmarks`}>
-      <Gauge className="size-3 text-rust" />
-      {times(lib.bench.speedup)}
-    </span>
-  )
+/** The crate's version on crates.io. */
+export function VersionBadge({ lib }: { lib: LibrarySummary }) {
+  if (!lib.rust) return null
+  return <span className={`${badge} bg-planned-soft text-planned-ink`} title={`${lib.rust.name} ${lib.rust.version} on crates.io`}>v{lib.rust.version}</span>
 }
 
 /** A library in a grid of cards. */
@@ -88,11 +70,11 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
         <div className="grid gap-1.5">
           <span className="flex items-center gap-1.5 font-display text-[16px] font-semibold tracking-tight">
             {lib.title}
-            {lib.rust ? <ArrowUpRight className="size-3.5 text-muted-foreground/0 transition-colors group-hover:text-highlight" /> : null}
+            <ArrowUpRight className="size-3.5 text-muted-foreground/0 transition-colors group-hover:text-highlight" />
           </span>
-          <span className="font-mono text-[11px] text-muted-foreground">{lib.rust?.crate ?? lib.php?.package ?? lib.slug}</span>
+          <span className="font-mono text-[11px] text-muted-foreground">{lib.rust?.crate ?? lib.slug}</span>
         </div>
-        <StatusBadge status={lib.status} />
+        <VersionBadge lib={lib} />
       </div>
       <p className="m-0 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{lib.description}</p>
       <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground empty:hidden">
@@ -108,8 +90,6 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
             {lib.counts.examples} examples
           </span>
         ) : null}
-        <SpeedBadge lib={lib} />
-        <ClassesBadge lib={lib} />
         <LinesBadge lib={lib} />
       </div>
     </LibraryLink>
@@ -127,7 +107,7 @@ export function LibraryRow({ lib }: { lib: LibrarySummary }) {
     <LibraryLink lib={lib} className="group grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(150px,220px)_minmax(0,1fr)_auto]">
       <span className="grid min-w-0 gap-0.5">
         <span className="truncate font-display text-[14.5px] font-semibold tracking-tight">{lib.title}</span>
-        <span className="truncate font-mono text-[11px] text-muted-foreground">{lib.rust?.crate ?? lib.php?.package ?? lib.slug}</span>
+        <span className="truncate font-mono text-[11px] text-muted-foreground">{lib.rust?.crate ?? lib.slug}</span>
       </span>
       <span className="min-w-0 truncate text-[13px] text-muted-foreground">{lib.description}</span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] whitespace-nowrap text-muted-foreground sm:justify-end">
@@ -143,10 +123,8 @@ export function LibraryRow({ lib }: { lib: LibrarySummary }) {
             {lib.counts.examples}
           </span>
         ) : null}
-        <SpeedBadge lib={lib} />
-        <ClassesBadge lib={lib} short />
         <LinesBadge lib={lib} />
-        <StatusBadge status={lib.status} />
+        <VersionBadge lib={lib} />
         {lib.released ? (
           <span className="min-w-[7.5rem] sm:text-right">
             Released <Time date={lib.released} />
