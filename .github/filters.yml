@@ -273,6 +273,7 @@ shared:
   - '.env'
 
 rust:
+  - 'tests/e2e/Services/Databases/ConcurrentRowWrites.php'
   - 'tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php'
   - 'tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php'
   - 'tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php'

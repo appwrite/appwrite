@@ -10,11 +10,13 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Services\Databases\ConcurrentRowWrites;
 use Utopia\Database\Id;
 use Utopia\System\System;
 
 final class StagingRustCustomServerTest extends Scope
 {
+    use ConcurrentRowWrites;
     use ProjectCustom;
     use SideServer;
 
@@ -122,38 +124,6 @@ final class StagingRustCustomServerTest extends Scope
             $entries = $db->prepare("SELECT documentId FROM $logs WHERE transactionInternalId = (SELECT _id FROM $table WHERE _uid = ?)");
             $entries->execute([$id]);
             $this->assertEqualsCanonicalizing($expected, $entries->fetchAll(PDO::FETCH_COLUMN));
-        }
-    }
-
-    private function race(PDO $db, string $table, string $id, array $requests): array
-    {
-        // Hold the transaction row until both servers reach the locking read.
-        // PROCESSLIST shows this database user's own sessions without global privileges.
-        $lock = $db->prepare("SELECT _id FROM $table WHERE _uid = ? FOR UPDATE");
-        $waiting = $db->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST
-            WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0 AND INFO LIKE '%FOR UPDATE%'");
-        $db->beginTransaction();
-        try {
-            $lock->execute([$id]);
-            $this->assertIsInt($lock->fetchColumn());
-            $deadline = microtime(true) + 10;
-            $responses = $this->client->callConcurrently($requests, onProgress: function () use ($db, $waiting, $table, $deadline): void {
-                if (!$db->inTransaction()) {
-                    return;
-                }
-                $waiting->execute([$table]);
-                if ($waiting->fetchColumn() === 2) {
-                    $db->commit();
-                } elseif (microtime(true) >= $deadline) {
-                    $this->fail('Both staging requests must reach the MariaDB row lock together');
-                }
-            });
-            $this->assertFalse($db->inTransaction(), 'Requests finished without contending for the transaction row');
-            return $responses;
-        } finally {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
         }
     }
 }
