@@ -302,7 +302,9 @@ mod tests {
             .filter(|route| {
                 matches!(
                     route.name,
-                    "createDocumentsQuery"
+                    "createDatabasesTransaction"
+                        | "createTransaction"
+                        | "createDocumentsQuery"
                         | "createRowsQuery"
                         | "upsertDocument"
                         | "incrementDocumentAttribute"
