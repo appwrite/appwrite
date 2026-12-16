@@ -823,7 +823,7 @@ export async function fetchAnalyticsEventMetrics(
   )
 
   // Not in the Console SDK until it is regenerated after the cloud API ships them.
-  const history = response as {
+  const history = response as typeof response & {
     summarized?: boolean
     summarizedExcluded?: boolean
   }
