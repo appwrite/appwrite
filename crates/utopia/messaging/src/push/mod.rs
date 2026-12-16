@@ -34,6 +34,21 @@ use utopia_client::{Bytes, Client, HyperAdapter, PublicInternet, Request};
 
 const TOKEN_URL: &str = "https://www.googleapis.com/oauth2/v4/token";
 
+fn push_client() -> Client {
+    Client::with_adapter(HyperAdapter::http2())
+        .with_destinations(Arc::new(PublicInternet::new()))
+        .with_timeout(Duration::from_secs(30))
+        .with_connect_timeout(Duration::from_secs(10))
+        .with_follow_redirects(false)
+        .with_connection_reuse(true)
+}
+
+fn authorized(builder: utopia_client::RequestBuilder<'_>, bearer: &str) -> Result<Request<Bytes>, Error> {
+    let mut request = builder.header("authorization", bearer).build().map_err(|_| Error::Request)?;
+    request.headers_mut().get_mut("authorization").ok_or(Error::Request)?.set_sensitive(true);
+    Ok(request)
+}
+
 pub struct Apns {
     token: Mutex<Option<Token>>,
     key: String,
@@ -46,12 +61,7 @@ pub struct Apns {
 
 impl Apns {
     pub fn new(key: String, key_id: String, team: String, bundle: String, sandbox: bool) -> Self {
-        let client = Client::with_adapter(HyperAdapter::http2())
-            .with_destinations(Arc::new(PublicInternet::new()))
-            .with_timeout(Duration::from_secs(30))
-            .with_connect_timeout(Duration::from_secs(10))
-            .with_follow_redirects(false)
-            .with_connection_reuse(true);
+        let client = push_client();
         Self { key, key_id, team, bundle, sandbox, client, token: Mutex::default() }
     }
 
@@ -71,7 +81,6 @@ impl Apns {
             .header("accept", "application/json")
             .body(body)
             .header("user-agent", "Appwrite APNS Message Sender")
-            .header("authorization", authorization)
             .header("apns-topic", self.bundle.as_str())
             .header("apns-push-type", if background { "background" } else { "alert" });
         if let Some(priority) = if background { Some("5") } else { message.priority.map(payload::priority) } {
@@ -80,7 +89,7 @@ impl Apns {
         if let Some(tag) = message.tag.as_deref().filter(|s| s.len() <= 64) {
             request = request.header("apns-collapse-id", tag);
         }
-        request.build().map_err(|_| Error::Request)
+        authorized(request, authorization)
     }
 }
 
@@ -100,7 +109,7 @@ fn google_error(body: &Value, code: u16) -> Status {
     let message = error["message"].as_str().filter(|s| !s.is_empty());
     let mut failure = Failure::rejected("FCM request failed", message.unwrap_or_default());
     if message.is_none() {
-        failure.retryable = matches!(code, 429 | 503);
+        failure.retryable = code == 429;
     }
     Status::Failure(failure)
 }
@@ -116,10 +125,12 @@ async fn multi(client: &Client, requests: Vec<Request<Bytes>>, parse: fn(&Value,
         let Ok(reply) = result else {
             continue;
         };
-        statuses[index] = if reply.status().as_u16() == 200 {
-            Status::Success
-        } else {
-            parse(&serde_json::from_slice(reply.body()).unwrap_or_default(), reply.status().as_u16())
+        // A gateway can fail after forwarding the request. Only an explicit
+        // refusal can turn a transient phrase into a second device send.
+        statuses[index] = match reply.status().as_u16() {
+            200 => Status::Success,
+            code @ 400..=499 if code != 408 => parse(&serde_json::from_slice(reply.body()).unwrap_or_default(), code),
+            _ => continue,
         };
     }
     statuses
@@ -174,7 +185,7 @@ impl Fcm {
             credentials[name].as_str().filter(|s| !s.is_empty()).map(str::to_owned).ok_or(Error::Configuration)
         };
         Ok(Self {
-            client: api::client().with_connection_reuse(true),
+            client: push_client(),
             endpoint: format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", field("project_id")?),
             token: Mutex::default(),
             key: field("private_key")?,
@@ -198,7 +209,7 @@ impl Fcm {
             .body(body)
             .send()
             .await
-            .map_err(|error| failure(&error.to_string()))?;
+            .map_err(|error| Failure { retryable: error.is_retryable(), ..failure("") })?;
         if response.status().as_u16() != 200 {
             return Err(failure(response.status().as_str()));
         }
@@ -229,13 +240,9 @@ impl Fcm {
         let mut requests = Vec::with_capacity(to.len());
         for token in to {
             body["message"]["token"] = json!(token);
-            requests.push(
-                api::json(self.client.post(&self.endpoint), &body)?
-                    .header("authorization", authorization.as_ref())
-                    .header("user-agent", "Appwrite FCM Message Sender")
-                    .build()
-                    .map_err(|_| Error::Request)?,
-            );
+            let builder =
+                api::json(self.client.post(&self.endpoint), &body)?.header("user-agent", "Appwrite FCM Message Sender");
+            requests.push(authorized(builder, &authorization)?);
         }
         Ok(multi(&self.client, requests, google_error).await)
     }
@@ -283,8 +290,10 @@ impl Adapter<Push> for Mock {
             .await;
         let status = match result {
             Ok(reply) if reply.status().as_u16() == 200 => Status::Success,
-            Ok(_) => Status::Failure(Failure::rejected("Unknown Error.", "")),
-            Err(_) => Status::Unconfirmed("Unknown Error."),
+            Ok(reply) if reply.status().is_client_error() && reply.status().as_u16() != 408 => {
+                Status::Failure(Failure::rejected("Unknown Error.", ""))
+            }
+            _ => Status::Unconfirmed("Unknown Error."),
         };
         Ok(to.iter().map(|token| if token.starts_with("expired-") { Status::Expired } else { status }).collect())
     }

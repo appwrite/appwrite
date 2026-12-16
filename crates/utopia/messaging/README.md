@@ -46,11 +46,15 @@ async fn send_sms(provider: Provider, number: String, content: String) -> Result
 ## Push
 
 Enable the `push` feature for `push::Apns`, `push::Fcm` and the local
-`push::Mock` request catcher. APNS uses HTTP/2 and a P-256 signing key.
+`push::Mock` request catcher. Both providers multiplex over HTTP/2. APNS uses a P-256 signing key.
 FCM accepts service account JSON and caches each access token until shortly before expiry. APNS reuses
 its signed token for up to 59 minutes. Both accept up to 5000 devices and send at most 25 requests at once.
-An expired device gets `Status::Expired`. A lost reply gets
+An expired device gets `Status::Expired`. A lost reply, HTTP 408, 5xx or unexpected non-error status gets
 `Status::Unconfirmed`. Neither is retried.
 
 Run `cargo test -p utopia-messaging --features push` to exercise local
 HTTP/2 negotiation, generated signing keys and recorded requests.
+With the repository PHP dependencies installed, run
+`php crates/utopia/messaging/tests/fixtures/push.php` from the repository root
+to verify the same payload fixtures against PHP. Both suites generate ephemeral
+signing keys and intercept all provider requests.

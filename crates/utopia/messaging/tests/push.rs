@@ -90,6 +90,12 @@ async fn apple_alert_sets_sound_and_image_flags() {
     assert_eq!(payload["aps"]["sound"]["name"], "default");
 }
 
+fn google(mock: &MockClient) -> Fcm {
+    let key = PrivateKey::new(&mut rand::rng(), 2048).unwrap().to_pkcs8_pem(LineEnding::LF).unwrap();
+    let credentials = json!({"project_id":"test","client_email":"test@example.org","private_key":key.as_str()});
+    Fcm::new(&credentials.to_string()).unwrap().with_client(Client::with_adapter(mock.clone()))
+}
+
 #[tokio::test]
 async fn google_exchanges_once_and_keeps_failures_private() {
     let mock = MockClient::new(vec![
@@ -98,9 +104,7 @@ async fn google_exchanges_once_and_keeps_failures_private() {
         MockClient::json(404, r#"{"error":{"status":"NOT_FOUND"}}"#),
         MockClient::json(429, r#"{"error":{"message":"private quota"}}"#),
     ]);
-    let key = PrivateKey::new(&mut rand::rng(), 2048).unwrap().to_pkcs8_pem(LineEnding::LF).unwrap();
-    let credentials = json!({"project_id":"test","client_email":"test@example.org","private_key":key.as_str()});
-    let adapter = Fcm::new(&credentials.to_string()).unwrap().with_client(Client::with_adapter(mock.clone()));
+    let adapter = google(&mock);
     let message = Push { data: Some(json!({"k":"v"})), priority: Some(Priority::High), ..Default::default() };
     let result = send(&adapter, &message, &["a".into(), "b".into(), "c".into()]).await.unwrap();
     assert_eq!(result.delivered_to(), 1);
@@ -135,4 +139,112 @@ async fn catcher_retains_false_and_zero() {
     assert_eq!(result.results[0].status, Status::Expired);
     assert_eq!(result.delivered_to(), 1);
     assert!(mock.requests()[0].body == r#"{"to":["expired-one","two"],"body":"body","badge":0,"critical":false}"#);
+}
+
+fn fixture(input: &Value) -> Push {
+    let text = |name: &str| input[name].as_str().map(str::to_owned);
+    Push {
+        title: text("title"),
+        body: text("body"),
+        data: input.get("data").cloned(),
+        action: text("action"),
+        sound: text("sound"),
+        image: text("image"),
+        icon: text("icon"),
+        color: text("color"),
+        tag: text("tag"),
+        channel_id: text("channelId"),
+        priority: input["priority"].as_i64().map(|n| match n {
+            0 => Priority::Normal,
+            1 => Priority::High,
+            _ => panic!("unexpected priority"),
+        }),
+        badge: input["badge"].as_i64(),
+        content_available: input["contentAvailable"].as_bool(),
+        mutable_content: input["mutableContent"].as_bool(),
+        critical: input["critical"].as_bool(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn shared_php_payloads_and_sensitive_headers() {
+    let cases: Vec<Value> = serde_json::from_str(include_str!("fixtures/push.json")).unwrap();
+    let mut replies = vec![MockClient::json(200, r#"{"access_token":"offline"}"#)];
+    replies.extend(cases.iter().map(|_| MockClient::json(200, "{}")));
+    let fcm = MockClient::new(replies);
+    let apns = MockClient::new(cases.iter().map(|_| MockClient::json(200, "")).collect());
+    let google = google(&fcm);
+    let apple = apple(&apns);
+    for case in &cases {
+        let message = fixture(&case["input"]);
+        for adapter in [&apple as &dyn utopia_messaging::Adapter<Push>, &google] {
+            let response = send(adapter, &message, &["device".into()]).await.unwrap();
+            assert_eq!(response.delivered_to(), 1);
+        }
+    }
+    let apple_requests = apns.requests();
+    let google_requests = fcm.requests();
+    for (provider, requests) in [("apns", &apple_requests[..]), ("fcm", &google_requests[1..])] {
+        assert_eq!(requests.len(), cases.len());
+        for (index, (case, request)) in cases.iter().zip(requests).enumerate() {
+            assert!(request.headers["authorization"].is_sensitive());
+            assert!(request.body == case[provider], "unexpected {provider} payload in case {index}");
+            assert!(request.headers["authorization"] == requests[0].headers["authorization"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn ambiguous_device_replies_are_private_and_never_replayed() {
+    let codes = [202, 302, 408, 500, 502, 503, 504];
+    let detail = r#"{"reason":"private timeout","error":{"message":"private timeout","status":"NOT_FOUND"}}"#;
+    let message = Push { body: Some("private text".into()), ..Default::default() };
+    let to: Vec<_> = codes.iter().map(|n| format!("private-{n}")).collect();
+    for is_google in [false, true] {
+        let mut replies = vec![];
+        if is_google {
+            replies.push(MockClient::json(200, r#"{"access_token":"private"}"#));
+        }
+        replies.extend(codes.map(|code| MockClient::json(code, detail)));
+        let mock = MockClient::new(replies);
+        let adapter: Box<dyn utopia_messaging::Adapter<Push>> =
+            if is_google { Box::new(google(&mock)) } else { Box::new(apple(&mock)) };
+        let report = deliver(adapter.as_ref(), &message, &to).await.unwrap();
+        assert_eq!(report.results.len(), to.len());
+        for result in report.results {
+            assert_eq!(result.status, Status::Unconfirmed("Push delivery unconfirmed"));
+        }
+        assert_eq!(mock.requests().len(), to.len() + usize::from(is_google));
+    }
+}
+
+#[tokio::test]
+async fn google_refreshes_short_lived_tokens_and_drops_oauth_error_details() {
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"access_token":"short","expires_in":60}"#),
+        MockClient::json(200, "{}"),
+        MockClient::json(200, r#"{"error":"private text"}"#),
+    ]);
+    let adapter = google(&mock);
+    let message = Push { title: Some("title".into()), ..Default::default() };
+    let to = ["device".into()];
+    assert_eq!(send(&adapter, &message, &to).await.unwrap().delivered_to(), 1);
+    let report = send(&adapter, &message, &to).await.unwrap();
+    let Status::Failure(failure) = report.results[0].status else { panic!("expected token failure") };
+    assert_eq!(failure.error, "Failed to obtain FCM access token");
+    assert_eq!(mock.requests().len(), 3);
+    assert!(mock.requests()[2].uri.ends_with("/token"));
+}
+
+#[tokio::test]
+async fn malformed_credentials_fail_locally_without_echoing_input() {
+    let mock = MockClient::new(vec![]);
+    let adapter = Apns::new("private-invalid-key".into(), "kid".into(), "team".into(), "app".into(), false)
+        .with_client(Client::with_adapter(mock.clone()));
+    let message = Push { title: Some("private text".into()), ..Default::default() };
+    let result = send(&adapter, &message, &["private-device".into()]).await;
+    assert!(matches!(result, Err(utopia_messaging::Error::Configuration)));
+    assert!(matches!(Fcm::new("private-invalid-account"), Err(utopia_messaging::Error::Configuration)));
+    assert!(mock.requests().is_empty());
 }
