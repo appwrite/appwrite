@@ -102,7 +102,6 @@ class Create extends Action
 
         $files = $vcs->listRepositoryContents($owner, $repositoryName, $providerRootDirectory);
         $files = \array_column($files, 'name');
-        $languages = $vcs->listRepositoryLanguages($owner, $repositoryName);
 
         $detection = new Detection($vcs, $owner, $repositoryName, \rtrim($providerRootDirectory, '/') . '/');
         $packager = $detection->packager($files);
@@ -139,7 +138,7 @@ class Create extends Action
                 'framework' => '',
             ]);
 
-            $runtime = $detection->runtime($files, $languages, $packager);
+            $runtime = $detection->runtime($files, $vcs->listRepositoryLanguages($owner, $repositoryName), $packager);
 
             if (!\is_null($runtime)) {
                 $output->setAttribute('commands', $runtime->getCommands());
