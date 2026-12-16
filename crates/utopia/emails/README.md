@@ -122,6 +122,14 @@ manual retry. Run the offline fixtures with
 
 ### Injecting a client
 
+Enable the `mail` feature and add `utopia-client` directly to your dependencies.
+
+```toml
+[dependencies]
+utopia-emails = { git = "https://github.com/appwrite/appwrite", features = ["mail"] }
+utopia-client = { git = "https://github.com/appwrite/appwrite" }
+```
+
 Mailgun, Resend, SendGrid, SES and Bird accept a replacement HTTP client.
 It supplies its own timeouts. Use a single-attempt adapter so the caller
 retains control over retries after a lost response.
