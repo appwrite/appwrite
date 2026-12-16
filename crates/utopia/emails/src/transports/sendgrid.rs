@@ -190,7 +190,7 @@ impl Transport for SendGridTransport {
         } else {
             &self.config.user_agent
         };
-        let response = request.header("user-agent", agent).send().await.map_err(|e| super::request_error(e, multi))?;
+        let response = super::send_request(request.header("user-agent", agent), multi).await?;
 
         let status = response.status().as_u16();
         if mail.to.len() > 1 {
@@ -198,7 +198,9 @@ impl Transport for SendGridTransport {
                 return Err(TransportError::Rejected("SendGrid rejected batch".into()));
             }
             let error = (!(200..300).contains(&status)).then_some("SendGrid rejected message");
-            return Ok(super::report(mail.to.iter().map(|to| super::http_outcome(to, error, Some(status))).collect()));
+            return Ok(super::report(
+                mail.to.iter().map(|to| super::batch_http_outcome(to, error, Some(status))).collect(),
+            ));
         }
         if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(mail));

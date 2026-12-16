@@ -41,23 +41,47 @@ fn validate_batch(mail: &Mail, limit: usize) -> Result<(), TransportError> {
     mail.validate().map_err(|_| TransportError::Rejected("Invalid email".into()))
 }
 
-fn request_error(error: utopia_client::Error, multi: bool) -> TransportError {
-    use utopia_client::Error;
-    // The existing one-recipient worker retries Delivery but acknowledges Unconfirmed.
-    if !multi {
-        return TransportError::Delivery(DeliveryFailure::new(error.to_string(), false, 0));
-    }
-    match error {
-        Error::Dns(_) | Error::Destination(_) | Error::InvalidUri(_) | Error::InvalidRequest(_) => {
-            TransportError::Delivery(DeliveryFailure::new("Email request was not sent", false, 0))
-        }
-        // A TLS alert can arrive after writing the request. Proxy, connection
-        // and timeout errors also give no reliable dispatch phase.
-        _ => TransportError::Unconfirmed("Email delivery unconfirmed".into()),
+fn http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -> RecipientOutcome {
+    RecipientOutcome {
+        recipient: recipient.email.clone(),
+        status: if error.is_none() { DeliveryStatus::Success } else { DeliveryStatus::Failed },
+        error: error.map(str::to_owned),
+        code: code.filter(|_| error.is_some()),
+        permanent: error.is_some() && matches!(code, Some(400 | 401 | 403 | 404 | 413 | 422)),
     }
 }
 
-fn http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -> RecipientOutcome {
+use utopia_client::{Bytes, RequestBuilder, Response, SendError};
+
+async fn send_request(request: RequestBuilder<'_>, multi: bool) -> Result<Response<Bytes>, TransportError> {
+    if multi { request.send_tracked().await.map_err(batch_error) } else { request.send().await.map_err(single_error) }
+}
+
+// The existing one-recipient worker retries Delivery but acknowledges Unconfirmed.
+fn single_error(error: utopia_client::Error) -> TransportError {
+    TransportError::Delivery(DeliveryFailure::new(error.to_string(), false, 0))
+}
+
+fn batch_error(error: SendError) -> TransportError {
+    match error {
+        SendError::NotSent(_) => TransportError::Delivery(DeliveryFailure::new("Email request was not sent", false, 0)),
+        SendError::Unconfirmed(_) => TransportError::Unconfirmed("Email delivery unconfirmed".into()),
+    }
+}
+
+/// Only for multi-recipient mail, including separate requests for each attachment copy.
+/// A gateway can fail after acceptance. Only 429 and 503 explicitly refuse a
+/// throttled or unavailable send and allow retry among these transient responses.
+fn batch_http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -> RecipientOutcome {
+    if matches!(code, Some(500..=599)) && code != Some(503) {
+        return RecipientOutcome {
+            recipient: recipient.email.clone(),
+            status: DeliveryStatus::Unconfirmed,
+            error: Some("Email delivery unconfirmed".into()),
+            code,
+            permanent: false,
+        };
+    }
     RecipientOutcome {
         recipient: recipient.email.clone(),
         status: if error.is_none() { DeliveryStatus::Success } else { DeliveryStatus::Failed },
@@ -80,12 +104,12 @@ mod tests {
     #[test]
     fn batch_tls_and_proxy_errors_do_not_prove_the_request_was_unsent() {
         for error in [Error::Tls("private".into()), Error::Proxy("private".into())] {
-            let TransportError::Unconfirmed(message) = request_error(error, true) else {
+            let TransportError::Unconfirmed(message) = batch_error(SendError::Unconfirmed(error)) else {
                 panic!("a lost reply must not cause another send");
             };
             assert!(!message.contains("private"));
         }
-        let TransportError::Delivery(failure) = request_error(Error::Tls("private".into()), false) else {
+        let TransportError::Delivery(failure) = single_error(Error::Tls("private".into())) else {
             panic!("preserve the single-recipient worker's retry");
         };
         assert!(!failure.permanent);
@@ -95,17 +119,22 @@ mod tests {
     #[test]
     fn only_ambiguous_batch_errors_are_unconfirmed() {
         for error in [
+            Error::Connection("private".into()),
+            Error::Tls("private".into()),
+            Error::Proxy("private".into()),
             Error::Dns("private".into()),
             Error::Destination("private".into()),
             Error::InvalidUri("private".into()),
             Error::InvalidRequest("private".into()),
         ] {
-            let failure = request_error(error, true);
+            let failure = batch_error(SendError::NotSent(error));
             assert!(!failure.to_string().contains("private"));
             assert!(matches!(failure, TransportError::Delivery(_)));
         }
-        for error in [Error::Timeout("private".into()), Error::Connection("private".into())] {
-            assert!(matches!(request_error(error, true), TransportError::Unconfirmed(_)));
+        for error in
+            [Error::Timeout("private".into()), Error::Connection("private".into()), Error::Dns("private".into())]
+        {
+            assert!(matches!(batch_error(SendError::Unconfirmed(error)), TransportError::Unconfirmed(_)));
         }
     }
 }
