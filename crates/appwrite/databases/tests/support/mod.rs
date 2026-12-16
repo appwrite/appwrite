@@ -445,6 +445,19 @@ pub async fn platform_configured(
     hooks: Arc<dyn Hooks>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
+    let state = state_configured(pools, cache, redis_port, shadow, edition, hooks, configure).await;
+    Platform::new(Arc::new(state))
+}
+
+pub async fn state_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> State {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -464,8 +477,7 @@ pub async fn platform_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
-    Platform::new(Arc::new(state))
+    State::with_backends(config, hooks, shadow, backends).await.unwrap()
 }
 
 /// A response: its status, JSON body and headers (a repeated one joined by `, `).

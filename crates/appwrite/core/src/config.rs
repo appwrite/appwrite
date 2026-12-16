@@ -302,6 +302,8 @@ pub struct Config {
     pub telemetry_service: String,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
+    /// Temporary Cloud create verification fraction. Zero disables readback.
+    pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
     pub fallback: Option<String>,
@@ -444,6 +446,12 @@ fn list(value: Option<String>) -> Vec<String> {
 }
 
 impl Config {
+    /// Sample Cloud creates independently of route selection and shadow traffic.
+    pub fn sample_create_readback(&self) -> bool {
+        let rate = self.create_readback_rate;
+        rate == 1.0 || (rate > 0.0 && getrandom::u32().is_ok_and(|n| f64::from(n) < rate * 4294967296.0))
+    }
+
     /// Loads configuration from the environment.
     pub fn from_env() -> Self {
         let domain = env_or("_APP_DOMAIN", "localhost").into_owned();
@@ -530,6 +538,11 @@ impl Config {
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
+            // Read raw so the literal "0" disables sampling.
+            create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|v| (0.0..=1.0).contains(v))
+                .unwrap_or(1.0),
             fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
             fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
