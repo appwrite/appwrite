@@ -11,16 +11,19 @@ use serde_json::Value;
 use crate::adapter::{Fault, OpResult, Session};
 use crate::bench::Bench;
 
+mod abuse;
 pub mod database;
 mod domains;
 mod mqtt;
 
 /// Library ids (the `tests/compat/<lib>` directory names) and their operations.
-pub const LIBS: &[(&str, &[&str])] = &[("database", database::OPS), ("domains", &[]), ("mqtt", &[])];
+pub const LIBS: &[(&str, &[&str])] =
+    &[("abuse", abuse::OPS), ("database", database::OPS), ("domains", &[]), ("mqtt", &[])];
 
 /// Runs one operation of one library.
 pub async fn call(lib: &str, op: &str, args: &Value, session: &mut Session) -> OpResult {
     match lib {
+        "abuse" => abuse::call(op, args),
         "database" => database::call(op, args, session).await,
         _ => Err(Fault::new(format!("unknown library `{lib}`"))),
     }
@@ -29,6 +32,7 @@ pub async fn call(lib: &str, op: &str, args: &Value, session: &mut Session) -> O
 /// The benchmarks of a library: name and what it times.
 pub fn benches(lib: &str) -> &'static [(&'static str, &'static str)] {
     match lib {
+        "abuse" => abuse::BENCHES,
         "database" => database::BENCHES,
         "domains" => domains::BENCHES,
         "mqtt" => mqtt::BENCHES,
@@ -39,6 +43,7 @@ pub fn benches(lib: &str) -> &'static [(&'static str, &'static str)] {
 /// Sets up one benchmark of one library and returns the closure to time.
 pub async fn bench(lib: &str, name: &str, session: &mut Session) -> Result<Bench, Fault> {
     match lib {
+        "abuse" => abuse::bench(name),
         "database" => database::bench(name, session).await,
         "domains" => domains::bench(name).await,
         "mqtt" => mqtt::bench(name),
