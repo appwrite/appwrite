@@ -229,3 +229,71 @@ fn fanout_merges_disjoint_and_shared_subscribers() {
     store.close(1);
     assert_eq!(store.subscribers("p", "a/b"), Subscribers::from([(2, 0), (3, 1)]));
 }
+
+#[test]
+fn incomplete_packets_do_not_extend_deadlines_and_errors_cleanup_once() {
+    let mut server = Server::new(Policy::default());
+    server.open(1, 0.);
+    send(&mut server, CONNECT5);
+    send(&mut server, SUBSCRIBE5);
+    assert!(server.receive(1, &[0x30, 0x80], 54.).unwrap().is_none());
+    assert_eq!(server.connection(1).unwrap().expires_at, Some(55.));
+    server.max_packet_size = 100;
+    assert!(matches!(server.receive(1, &[0x30, 120], 54.), Err(Error::TooLarge)));
+    assert!(server.subscribers("p", "a/b").is_empty());
+    server.close(1);
+    assert_eq!(server.handler.closed, 1);
+}
+
+#[test]
+fn disabled_keep_alive_uses_a_configured_limit_only() {
+    for version in [V3, V5] {
+        let wire = Packet::Connect(Connect {
+            version,
+            client_id: "",
+            clean: true,
+            keep_alive: 0,
+            username: None,
+            password: None,
+            will: None,
+            properties: Properties::default(),
+        })
+        .encode(version)
+        .unwrap();
+        for limit in [0, 20] {
+            let mut s = Server::new(Policy::default());
+            s.max_keep_alive = limit;
+            s.open(1, 0.);
+            let reply = send(&mut s, &wire).response.unwrap();
+            let c = s.connection(1).unwrap();
+            assert_eq!(c.client_id, "mqtt_1");
+            assert_eq!(c.expires_at, if limit == 0 { None } else { Some(40.) });
+            if version == V5 {
+                let Packet::Connack(0, props) = Packet::decode(&reply, V5).unwrap() else { panic!() };
+                assert!(props.get(0x13) == (limit != 0).then_some(&Value::Number(20)));
+            } else {
+                assert_eq!(reply, [32, 2, 0, 0]);
+            }
+        }
+    }
+}
+
+#[test]
+fn closed_during_subscribe_does_not_grant_or_send() {
+    struct Closing;
+    impl Handler for Closing {
+        fn handle<'a>(&'a mut self, _: &mut Connection, p: &Packet<'a>, _: &Subscribers) -> Result<Decision<'a>> {
+            Ok(if matches!(p, Packet::Connect(_)) {
+                Decision::Connack(0, Properties::default())
+            } else {
+                Decision::Close
+            })
+        }
+    }
+    let mut server = Server::new(Closing);
+    server.open(1, 0.);
+    server.receive(1, CONNECT5, 1.).unwrap();
+    let (_, out) = server.receive(1, SUBSCRIBE5, 2.).unwrap().unwrap();
+    assert!(out.close && out.response.is_none());
+    assert!(server.subscribers("", "a/b").is_empty());
+}
