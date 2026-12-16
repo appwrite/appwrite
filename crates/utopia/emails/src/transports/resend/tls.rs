@@ -6,27 +6,24 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::time::{Duration, timeout};
 use tokio_rustls::TlsAcceptor;
-use tokio_rustls::rustls::{
-    self,
-    pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
-};
+use tokio_rustls::rustls::{self, pki_types::PrivatePkcs8KeyDer};
 
 #[tokio::test]
 async fn damaged_tls_reply_after_full_batch_is_unconfirmed_without_resending() {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let certs = CertificateDer::pem_slice_iter(SERVER_CERT).map(|c| c.unwrap()).collect();
-    let key = PrivateKeyDer::from_pem_slice(SERVER_KEY).unwrap();
+    let rcgen::CertifiedKey { cert, key_pair } = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+    let key = PrivatePkcs8KeyDer::from(key_pair.serialize_der());
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()
-        .with_single_cert(certs, key)
+        .with_single_cert(vec![cert.der().clone()], key.into())
         .unwrap();
     let acceptor = TlsAcceptor::from(Arc::new(config));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("https://{}", listener.local_addr().unwrap());
     let mut transport = ResendTransport::new(ResendConfig::new("test").with_base_url(url));
-    transport.http = transport.http.with_custom_ca_pem(CA_CERT);
+    transport.http = transport.http.with_custom_ca_pem(cert.pem());
     let mut mail = Mail::single(Recipient::new("from@example.org"), Recipient::new("a@example.org"), "Hello", "Hi");
     mail.to.push(Recipient::new("b@example.org"));
 
@@ -66,40 +63,3 @@ async fn damaged_tls_reply_after_full_batch_is_unconfirmed_without_resending() {
     assert!(matches!(result, Err(TransportError::Unconfirmed(_))));
     assert!(timeout(Duration::from_millis(100), listener.accept()).await.is_err(), "unexpected second connection");
 }
-
-// Synthetic loopback certificates from utopia-client's TLS tests.
-const CA_CERT: &[u8] = b"\
------BEGIN CERTIFICATE-----
-MIIBYzCCAQqgAwIBAgICEAAwCgYIKoZIzj0EAwIwGTEXMBUGA1UEAwwOVXRvcGlh
-IFRlc3QgQ0EwHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAZMRcwFQYD
-VQQDDA5VdG9waWEgVGVzdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJyR
-6dLfr9NCEzj7JNpL+lgN22rRUKARTWTot6Dmkn/Vr1ae5ueRcnHUlbY2kiEWHH4+
-jhD9yIWM0dqRKQmWmB6jQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQD
-AgEGMB0GA1UdDgQWBBRbdDehqhu9nfV+/LOh6CqRXRF6uzAKBggqhkjOPQQDAgNH
-ADBEAiBQzrz2W4Niu8IYGKy4lhF6bdYBe8UY2Da9Y1azom4I/AIgbfkNRkqomzpk
-ID6uw4dnxUtpKqjNiYznSGBUM5lNgeI=
------END CERTIFICATE-----
-";
-
-const SERVER_CERT: &[u8] = b"\
------BEGIN CERTIFICATE-----
-MIIBrjCCAVOgAwIBAgICEAEwCgYIKoZIzj0EAwIwGTEXMBUGA1UEAwwOVXRvcGlh
-IFRlc3QgQ0EwHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAUMRIwEAYD
-VQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQ22GGr7d0o
-RiU3JYQFfpY0kknohxoSlvGJK4vDObQa7gOkE5kwn21t4E+Ov0aMK8KoSCkeiVBr
-wWdNa7DFsBMLo4GPMIGMMAkGA1UdEwQCMAAwGgYDVR0RBBMwEYcEfwAAAYIJbG9j
-YWxob3N0MBMGA1UdJQQMMAoGCCsGAQUFBwMBMA4GA1UdDwEB/wQEAwIHgDAdBgNV
-HQ4EFgQUPVyiFMF78CNSSrW11UdoKdpWDPMwHwYDVR0jBBgwFoAUW3Q3oaobvZ31
-fvyzoegqkV0RerswCgYIKoZIzj0EAwIDSQAwRgIhAJjZjqcf1tk2C37xSiAQTdhu
-G9zwUqJagMcMa8nGffCmAiEAj8PZ/r9ZXwEoLO8SNbVmPOxrrI03k1VoM4UXj427
-PU4=
------END CERTIFICATE-----
-";
-
-const SERVER_KEY: &[u8] = b"\
------BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgVaq02CWalxzvuD3x
-dO5R9a/adVVZL6vn9uQIPjfBHo2hRANCAAQ22GGr7d0oRiU3JYQFfpY0kknohxoS
-lvGJK4vDObQa7gOkE5kwn21t4E+Ov0aMK8KoSCkeiVBrwWdNa7DFsBML
------END PRIVATE KEY-----
-";
