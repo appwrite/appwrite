@@ -1,7 +1,7 @@
 [package]
 name = "utopia-client"
 description = "An async HTTP client over hyper and utopia-async with SSRF destination enforcement, TLS configuration, redirects, streaming, retries and W3C trace propagation."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
