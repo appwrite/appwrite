@@ -35,8 +35,9 @@
 //! var_dump($limit->check()->limited); // bool(false)
 //! ```
 //!
-//! PHP: ports `utopia-php/abuse`. Keys and counters are byte for byte the
-//! ones PHP writes, so both runtimes count against the same limits.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/abuse`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -53,6 +54,9 @@
 //! | the overridable `now()` | `check_at`, `peek_at`, `reset_at` |
 //! | `Utopia\Abuse\Challenge` and `Challenge\*` | [`challenge`] (see its table) |
 //! | `\InvalidArgumentException`, `\RuntimeException`, ... | [`Error`] |
+//!
+//! Keys and counters are byte for byte the ones PHP writes, so both runtimes
+//! count against the same limits.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

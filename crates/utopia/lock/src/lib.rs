@@ -8,7 +8,9 @@
 //! [`Semaphore`] are async: a held lock is waited on for as long as the
 //! [`Wait`] allows.
 //!
-//! PHP: ports `utopia-php/lock`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/lock`.
 //!
 //! | PHP | Rust |
 //! |---|---|

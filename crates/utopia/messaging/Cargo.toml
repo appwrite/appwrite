@@ -29,7 +29,7 @@ rsa.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "io-util", "net"] }
 
 [package.metadata.utopia]
-category = "messaging"
+category = "transport"
 php-sync = "4ee583224b34386397c801d584615335fc39a2e6"
 
 [lints]
