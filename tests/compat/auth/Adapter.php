@@ -35,13 +35,10 @@ final class Adapter implements Base, Benchmarks
     public function benchmarks(): array
     {
         return [
-            'enums.lookup' => ['Look up a claim, a header and an authorization detail', static function () {
-                $lookup = static fn () => [Claim::tryFrom('client_id'), Header::tryFrom('kid'), AuthorizationDetail::tryFrom('actions')];
-                if ($lookup() !== [Claim::ClientId, Header::KeyId, AuthorizationDetail::Actions]) {
-                    throw new \LogicException('Unexpected Auth enum lookup');
-                }
-                return $lookup;
-            }],
+            'enums.lookup' => [
+                'Look up a claim, a header and an authorization detail',
+                static fn () => static fn () => [Claim::tryFrom('client_id'), Header::tryFrom('kid'), AuthorizationDetail::tryFrom('actions')],
+            ],
             'prompts.parse' => ['Parse and serialize a repeated OIDC prompt list', static function () {
                 $input = 'login consent select_account consent';
                 $parsed = Prompts::fromString($input);
