@@ -26,7 +26,10 @@ impl HttpAdapter for Loopback {
         mut req: Request<Bytes>,
         _: Option<std::time::Duration>,
     ) -> BoxFuture<'_, Result<Response<Bytes>, utopia_client::Error>> {
-        assert!(matches!(req.uri().host(), Some("api.push.apple.com" | "fcm.googleapis.com" | "www.googleapis.com")));
+        assert!(matches!(
+            req.uri().host(),
+            Some("www.fast2sms.com" | "api.push.apple.com" | "fcm.googleapis.com" | "www.googleapis.com")
+        ));
         *req.uri_mut() = format!("http://127.0.0.1:5000{}", req.uri().path()).parse().unwrap();
         Box::pin(async move { Client::new().with_follow_redirects(false).send(req).await })
     }
@@ -163,7 +166,7 @@ async fn replay() -> Result<(), String> {
     let php: Value = serde_json::from_slice(&fs::read("/tmp/recording.json").unwrap()).unwrap();
     let dns = PublicHostname::new(utopia_client::PublicInternet::new(), RecursiveLookup::new(&["127.0.0.1"]).unwrap());
     let fixtures = php["fixtures"].as_object().unwrap();
-    assert_eq!(fixtures.len(), 35, "incomplete PHP recording");
+    assert_eq!(fixtures.len(), 39, "incomplete PHP recording");
     for (name, fixture) in fixtures {
         eprintln!("replaying {name}");
         let rows = &fixture["rows"];
@@ -198,7 +201,15 @@ async fn replay() -> Result<(), String> {
                 message_id
             }
             Job::Internal { message, recipients, project } => {
-                let adapter = worker_messaging::providers::internal("sms://mock", "Example").unwrap();
+                let adapter: worker_messaging::providers::SmsRoute = if name.starts_with("fast-") {
+                    let query = if name == "fast-quick" { "&useDLT=0" } else { "" };
+                    let dsn = utopia_dsn::Dsn::parse(&format!("sms://sender:key@fast2sms?messageId=template{query}"))
+                        .unwrap();
+                    let sender = worker_messaging::providers::internal_sender(&dsn, "Example").unwrap();
+                    Arc::new(sender.with_client(Client::with_adapter(Loopback)))
+                } else {
+                    worker_messaging::providers::internal("sms://mock", "Example").unwrap()
+                };
                 let send = async |db: &Database, message: &Value| {
                     worker_messaging::internal(db, 2592000, &adapter, &project.id, "Example", message, &recipients)
                         .await
@@ -260,7 +271,16 @@ async fn replay() -> Result<(), String> {
         if matches!(name.as_str(), "failed-write" | "independent" | "scheduled-race") {
             assert!(requests.len() == 1 && usage.as_array().unwrap().len() == 1);
         }
-        if matches!(name.as_str(), "redis-requeue" | "nats-redrive" | "internal") {
+        if matches!(
+            name.as_str(),
+            "redis-requeue"
+                | "nats-redrive"
+                | "internal"
+                | "fast-default"
+                | "fast-quick"
+                | "legacy-gzip"
+                | "legacy-zstd"
+        ) {
             assert!(requests.len() == 1);
         }
         if name == "distinct-sms" {

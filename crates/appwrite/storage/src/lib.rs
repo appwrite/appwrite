@@ -61,7 +61,7 @@ pub mod unported;
 
 pub use device::files;
 pub use device::{Credentials, Settings, UPLOADS};
-pub use http::buckets::files::contents::read_file;
+pub use http::buckets::files::contents::read_attachment;
 pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};
 pub use mimes::VIEWABLE;
 

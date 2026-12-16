@@ -243,7 +243,7 @@ impl Copies {
             }
             let mime = file.string_or_empty("mimeType");
             let mime = if appwrite_storage::VIEWABLE.contains(&mime.as_str()) { &mime } else { "text/plain" };
-            let bytes = appwrite_storage::read_file(key, device.clone(), &file, &path).await.map_err(|_| bad)?;
+            let bytes = appwrite_storage::read_attachment(key, device.clone(), &file, &path).await.map_err(|_| bad)?;
             copies.attachments.push(Attachment::new(file.string_or_empty("name"), mime, bytes));
         }
         Ok(copies)

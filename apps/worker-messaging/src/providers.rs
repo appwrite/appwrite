@@ -12,6 +12,10 @@ use utopia_messaging::{
 pub type SmsRoute = Arc<dyn Adapter<Sms>>;
 
 pub fn sms(name: &str, c: &Value, from: Option<String>) -> Result<SmsRoute, Error> {
+    Ok(Arc::new(sender(name, c, from)?))
+}
+
+fn sender(name: &str, c: &Value, from: Option<String>) -> Result<Sender, Error> {
     let get = |key| text(c, key).to_owned();
     let key = get("apiKey");
     let provider = match name {
@@ -44,10 +48,15 @@ pub fn sms(name: &str, c: &Value, from: Option<String>) -> Result<SmsRoute, Erro
         },
         _ => return Err(Error::Configuration),
     };
-    Ok(Arc::new(Sender::new(provider)?))
+    Sender::new(provider)
 }
 
 fn route(dsn: &Dsn, from: &str) -> Result<SmsRoute, Error> {
+    Ok(Arc::new(internal_sender(dsn, from)?))
+}
+
+/// Build one internal SMS provider before applying geographic routing.
+pub fn internal_sender(dsn: &Dsn, from: &str) -> Result<Sender, Error> {
     let attr = |v: Option<&[u8]>| String::from_utf8_lossy(v.unwrap_or_default()).into_owned();
     let user = attr(dsn.user());
     let pass = attr(dsn.password());
@@ -61,13 +70,13 @@ fn route(dsn: &Dsn, from: &str) -> Result<SmsRoute, Error> {
         "msg91" => json!({"senderId":user,"authKey":pass,"templateId":param("templateId").as_deref().unwrap_or(from)}),
         "vonage" => json!({"apiKey":user,"apiSecret":pass}),
         "fast2sms" => {
-            json!({"senderId":user,"apiKey":pass,"messageId":param("messageId"),"useDLT":param("useDLT").is_some_and(|s|!s.is_empty()&&s!="0")})
+            json!({"senderId":user,"apiKey":pass,"messageId":param("messageId"),"useDLT":param("useDLT").map(|s| !s.is_empty() && s != "0")})
         }
         "inforu" => json!({"senderId":user,"apiKey":pass}),
         "mock" => Value::Null,
         _ => return Err(Error::Configuration),
     };
-    sms(dsn.host(), &credentials, Some(from.to_owned()))
+    sender(dsn.host(), &credentials, Some(from.to_owned()))
 }
 
 pub fn internal(dsns: &str, from: &str) -> Result<SmsRoute, Error> {

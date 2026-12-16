@@ -33,7 +33,9 @@ if (PHP_SAPI === 'cli-server') {
     }
     file_put_contents('/tmp/requests.jsonl', json_encode($request) . "\n", FILE_APPEND | LOCK_EX);
     header('Content-Type: application/json');
-    if ($_SERVER['REQUEST_URI'] === '/oauth2/v4/token') {
+    if ($_SERVER['REQUEST_URI'] === '/dev/bulkV2') {
+        echo '{"return":true}';
+    } elseif ($_SERVER['REQUEST_URI'] === '/oauth2/v4/token') {
         echo '{"access_token":"fixture","expires_in":3600}';
     } elseif ($_SERVER['REQUEST_URI'] === '/3/device/uncertain') {
         http_response_code(502);
@@ -93,6 +95,11 @@ trait LoopbackRequests
     {
         return parent::request($method, 'http://127.0.0.1:5000' . parse_url($url, PHP_URL_PATH), $headers, $body, $timeout, $connectTimeout);
     }
+}
+
+final class LocalFast2SMS extends Utopia\Messaging\Adapter\SMS\Fast2SMS
+{
+    use LoopbackRequests;
 }
 
 final class LocalApple extends Utopia\Messaging\Adapter\Push\APNS
@@ -191,7 +198,7 @@ function record(): void
     $schema = [
         'cache' => ['resource' => 'str', 'resourceType' => 'str', 'accessedAt' => 'str'],
         'buckets' => ['name' => 'str'],
-        'bucket_1' => ['name' => 'str', 'mimeType' => 'str', 'path' => 'str', 'sizeOriginal' => 'int'],
+        'bucket_1' => ['name' => 'str', 'mimeType' => 'str', 'path' => 'str', 'sizeOriginal' => 'int', 'algorithm' => 'str'],
         'messages' => ['status' => 'str', 'data' => 'json', 'providerType' => 'str', 'targets' => 'list', 'users' => 'list', 'topics' => 'list', 'search' => 'str', 'deliveredTotal' => 'int', 'deliveredAt' => 'str', 'deliveryErrors' => 'list'],
         'targets' => ['userId' => 'str', 'identifier' => 'str', 'providerType' => 'str', 'providerId' => 'str', 'expired' => 'bool'],
         'providers' => ['provider' => 'str', 'name' => 'str', 'type' => 'str', 'enabled' => 'bool', 'credentials' => 'json', 'options' => 'json'],
@@ -253,6 +260,10 @@ function record(): void
         'immediate' => ['processing', 'sms', ['+12025550123']],
         'single-email' => ['processing', 'email', ['one@example.org']],
         'batch-email' => ['processing', 'email', ['one@example.org', 'two@example.org']],
+        'fast-default' => ['processing', 'sms', ['+919876543210']],
+        'fast-quick' => ['processing', 'sms', ['+919876543210']],
+        'legacy-gzip' => ['processing', 'email', ['one@example.org']],
+        'legacy-zstd' => ['processing', 'email', ['one@example.org']],
         'attachment' => ['scheduled', 'email', ['one@example.org', 'two@example.org']],
         'partial' => ['processing', 'email', ['one@example.org', 'two@example.org']],
         'uncertain' => ['processing', 'push', ['uncertain']],
@@ -315,9 +326,12 @@ function record(): void
         if ($case === 'missing-provider') {
             $rows['targets'][0]['providerId'] = 'removed';
         }
-        if ($case === 'attachment') {
+        if (in_array($case, ['attachment', 'legacy-gzip', 'legacy-zstd'], true)) {
             $rows['buckets'] = [['$id' => 'docs', 'name' => 'Documents']];
             $rows['bucket_1'] = [['$id' => 'file', 'name' => 'notes.txt', 'path' => '/tmp/message.txt', 'mimeType' => 'text/plain', 'sizeOriginal' => filesize('/tmp/message.txt')]];
+            if ($case !== 'attachment') {
+                $rows['bucket_1'][0]['algorithm'] = substr($case, strlen('legacy-'));
+            }
             $rows['messages'][0]['data']['attachments'] = [['bucketId' => 'docs', 'fileId' => 'file']];
         }
         if ($case === 'partial') {
@@ -338,8 +352,12 @@ function record(): void
         }
         $db = database($schema, $rows);
         $publisher = new Recorder(new ArrayObject());
-        $internal = in_array($case, ['internal', 'internal-claimed', 'redis-requeue', 'nats-redrive', 'expired-requeue', 'distinct-sms'], true);
+        $internal = in_array($case, ['internal', 'fast-default', 'fast-quick', 'internal-claimed', 'redis-requeue', 'nats-redrive', 'expired-requeue', 'distinct-sms'], true);
         $sms = $internal ? (new Appwrite\Messaging\Provider(new NoTelemetry(), new PublicHostname(new Anywhere(), $lookup)))->internalSMS() : null;
+        if (str_starts_with($case, 'fast-')) {
+            // Provider::sms defaults an absent useDLT to true.
+            $sms = new LocalFast2SMS('key', 'sender', 'template', $case === 'fast-default');
+        }
         $payload = $internal
             ? (new Payload('internal', $project, message: new Document(['$id' => $smsId, 'data' => $data]), recipients: $addresses, providerType: 'sms'))->toArray()
             : (new Payload('external', $project, 'msg', providerType: $type))->toArray();

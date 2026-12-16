@@ -98,7 +98,8 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     headers(&mut response, kind, &file);
 
-    let contents = contents(&context.state.config.openssl_key_v1, device, &file, &path, size, range).await?;
+    let contents =
+        contents(&context.state.config.openssl_key_v1, device, &file, &path, size, ReadMode::Storage(range)).await?;
     if context.state.is_shadow()
         && context.request.header_line(DIGEST_REQUEST_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("sha256"))
     {
@@ -180,13 +181,28 @@ pub(crate) async fn file(
 /// the preview reads them (`$deviceForFiles->read($path)`, then `decrypt()` and
 /// `decompress()`).
 pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
-    read_file(&context.state.config.openssl_key_v1, device, file, path).await
+    read_file(&context.state.config.openssl_key_v1, device, file, path, ReadMode::Storage(None)).await
 }
 
 /// Read a file already authorized by the caller, including a segmented or compressed upload.
-pub async fn read_file(key_v1: &str, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
+pub async fn read_attachment(key_v1: &str, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
+    read_file(key_v1, device, file, path, ReadMode::Attachment).await
+}
+
+enum ReadMode {
+    Storage(Option<(i64, i64)>),
+    Attachment,
+}
+
+async fn read_file(
+    key_v1: &str,
+    device: Arc<dyn Device>,
+    file: &Document,
+    path: &str,
+    mode: ReadMode,
+) -> Result<Bytes> {
     let size = int(file, "sizeOriginal", 0);
-    match contents(key_v1, device, file, path, size, None).await? {
+    match contents(key_v1, device, file, path, size, mode).await? {
         Contents::Whole(bytes) => Ok(bytes),
         Contents::Streamed { first, mut rest, .. } => {
             let mut out = first.to_vec();
@@ -302,8 +318,12 @@ async fn contents(
     file: &Document,
     path: &str,
     size: i64,
-    range: Option<(i64, i64)>,
+    mode: ReadMode,
 ) -> Result<Contents> {
+    let range = match mode {
+        ReadMode::Storage(range) => range,
+        ReadMode::Attachment => None,
+    };
     let cipher = file.string_or_empty("openSSLCipher");
     // `getAttribute('algorithm', Compression::NONE)`: absent is `none`, `null` is no algorithm.
     let algorithm = match file.get("algorithm") {
@@ -336,13 +356,19 @@ async fn contents(
         let stored = read(device.as_ref(), path, 0, None).await?;
         source = Some(decrypt(key_v1, file, &cipher, &stored)?);
     }
-    let decompressed = match algorithm.as_deref() {
-        Some("zstd") => Some(Zstd::new().decompress(&stored_or(source.take(), device.as_ref(), path).await?)),
-        Some("gzip") => Some(Gzip::new().decompress(&stored_or(source.take(), device.as_ref(), path).await?)),
-        _ => None,
-    };
-    if let Some(decompressed) = decompressed {
-        source = Some(decompressed.map_err(|error| Error::internal(error.to_string()))?);
+    if let Some(codec @ ("gzip" | "zstd")) = algorithm.as_deref() {
+        let bytes = stored_or(source.take(), device.as_ref(), path).await?;
+        let decoded = match codec {
+            "gzip" => Gzip::new().decompress(&bytes),
+            _ => Zstd::new().decompress(&bytes),
+        };
+        // Before 1.5, large files could record a codec but contain raw bytes.
+        // Match Messaging.php only after reading and decrypting successfully.
+        source = Some(match decoded {
+            Ok(output) if !output.is_empty() => output,
+            _ if matches!(mode, ReadMode::Attachment) && size > 0 => bytes,
+            result => result.map_err(|error| Error::internal(error.to_string()))?,
+        });
     }
 
     if let Some(source) = source {
