@@ -4,13 +4,14 @@
 mod api;
 pub mod chat;
 mod delivery;
+pub mod sms;
 
 pub use delivery::{Adapter, Channel, Delivery, Error, Failure, Response, Status, deliver, send};
 use serde_json::Value;
 
 /// Message payloads omit destinations so retries can only see the pending slice.
 /// Never format these values into logs, even in a transport error.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Sms {
     pub content: String,
     pub from: Option<String>,
@@ -24,7 +25,7 @@ pub enum Priority {
     High,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Push {
     pub title: Option<String>,
     pub body: Option<String>,
