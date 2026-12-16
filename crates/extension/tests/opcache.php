@@ -183,6 +183,11 @@ if (class_exists(\Utopia\Auth\Hash::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\Prompts::class)) {
+    class ExtendsUtopiaAuthOAuth2Prompts extends \Utopia\Auth\OAuth2\Prompts
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\Hashes\Argon2::class)) {
     class ExtendsUtopiaAuthHashesArgon2 extends \Utopia\Auth\Hashes\Argon2
     {
