@@ -160,6 +160,22 @@ fn send(s: &mut Server<Policy>, frame: &[u8]) -> Output {
     s.receive(1, frame, 10.).unwrap().unwrap().1
 }
 #[test]
+fn accepting_qos_zero_keeps_the_connection_open_without_puback() {
+    for (connect, subscribe, publish) in
+        [(CONNECT3, SUBSCRIBE3, &b"\x30\x06\x00\x03a/bx"[..]), (CONNECT5, SUBSCRIBE5, &b"\x30\x07\x00\x03a/b\x00x"[..])]
+    {
+        let mut s = Server::new(Policy::default());
+        s.open(1, 0.);
+        send(&mut s, connect);
+        send(&mut s, subscribe);
+        let out = send(&mut s, publish);
+        assert!(out.response.is_none());
+        assert!(!out.close);
+        assert_eq!(send(&mut s, &[192, 0]).response.unwrap(), [208, 0]);
+    }
+}
+
+#[test]
 fn broker_dispatch() {
     let mut s = Server::new(Policy::default());
     s.max_keep_alive = 20;

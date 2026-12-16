@@ -195,6 +195,7 @@ impl<H: Handler> Server<H> {
                     Some(Packet::Unsuback(*id, &vec![0; filters.len()], Properties::default()).encode(v)?)
                 }
                 (Packet::Publish(msg), Decision::Ack) if msg.qos == 1 => Some(Packet::Puback(msg.id, 0).encode(v)?),
+                (Packet::Publish(msg), Decision::Ack) if msg.qos == 0 => None,
                 (Packet::Publish(_) | Packet::Puback(..), Decision::Ignore) => None,
                 _ => return Err(Error::State),
             };
