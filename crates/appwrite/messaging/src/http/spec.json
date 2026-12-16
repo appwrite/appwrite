@@ -1,0 +1,950 @@
+[
+  {
+    "name": "createMailgunProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/mailgun", "aliases": [], "namespace": "messaging", "sdk": "createMailgunProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Mailgun provider",
+    "group": "providers",
+    "description": "Create a new Mailgun provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Mailgun API Key.", "optional": true, "max": 0},
+      {"name": "domain", "default": "", "validator": "Text", "description": "Mailgun Domain.", "optional": true, "example": "example.com", "max": 0},
+      {"name": "isEuRegion", "default": null, "validator": "NullableBoolean", "description": "Set as EU region.", "optional": true},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128, "min": 0},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name. Reply to name must have reply to email as well.", "optional": true, "max": 128, "min": 0},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the reply to field for the mail. Default value is sender email. Reply to email must have reply to name as well.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateMailgunProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/mailgun/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateMailgunProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Mailgun provider",
+    "group": "providers",
+    "description": "Update a Mailgun provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Mailgun API Key.", "optional": true, "max": 0},
+      {"name": "domain", "default": "", "validator": "Text", "description": "Mailgun Domain.", "optional": true, "example": "example.com", "max": 0},
+      {"name": "isEuRegion", "default": null, "validator": "NullableBoolean", "description": "Set as EU region.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name.", "optional": true, "max": 128},
+      {"name": "replyToEmail", "default": "", "validator": "Text", "description": "Email set in the reply to field for the mail. Default value is sender email.", "optional": true, "max": 128}
+    ]
+  },
+  {
+    "name": "createSendgridProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/sendgrid", "aliases": [], "namespace": "messaging", "sdk": "createSendgridProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Sendgrid provider",
+    "group": "providers",
+    "description": "Create a new Sendgrid provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Sendgrid API key.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128, "min": 0},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name.", "optional": true, "max": 128, "min": 0},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the reply to field for the mail. Default value is sender email.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateSendgridProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/sendgrid/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateSendgridProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Sendgrid provider",
+    "group": "providers",
+    "description": "Update a Sendgrid provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Sendgrid API key.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the Reply To field for the mail. Default value is Sender Name.", "optional": true, "max": 128},
+      {"name": "replyToEmail", "default": "", "validator": "Text", "description": "Email set in the Reply To field for the mail. Default value is Sender Email.", "optional": true, "max": 128}
+    ]
+  },
+  {
+    "name": "createSesProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/ses", "aliases": [], "namespace": "messaging", "sdk": "createSesProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Amazon SES provider",
+    "group": "providers",
+    "description": "Create a new Amazon SES provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "accessKey", "default": "", "validator": "Text", "description": "AWS access key ID.", "optional": true, "max": 0},
+      {"name": "secretKey", "default": "", "validator": "Text", "description": "AWS secret access key.", "optional": true, "max": 0},
+      {"name": "region", "default": "", "validator": "Text", "description": "AWS region, for example us-east-1.", "optional": true, "max": 128},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128, "min": 0},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name.", "optional": true, "max": 128, "min": 0},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the reply to field for the mail. Default value is sender email.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateSesProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/ses/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateSesProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Amazon SES provider",
+    "group": "providers",
+    "description": "Update an Amazon SES provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "accessKey", "default": "", "validator": "Text", "description": "AWS access key ID.", "optional": true, "max": 0},
+      {"name": "secretKey", "default": "", "validator": "Text", "description": "AWS secret access key.", "optional": true, "max": 0},
+      {"name": "region", "default": "", "validator": "Text", "description": "AWS region, for example us-east-1.", "optional": true, "max": 128},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the Reply To field for the mail. Default value is Sender Name.", "optional": true, "max": 128},
+      {"name": "replyToEmail", "default": "", "validator": "Text", "description": "Email set in the Reply To field for the mail. Default value is Sender Email.", "optional": true, "max": 128}
+    ]
+  },
+  {
+    "name": "createResendProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/resend", "aliases": [], "namespace": "messaging", "sdk": "createResendProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Resend provider",
+    "group": "providers",
+    "description": "Create a new Resend provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Resend API key.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128, "min": 0},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name.", "optional": true, "max": 128, "min": 0},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the reply to field for the mail. Default value is sender email.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateResendProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/resend/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateResendProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Resend provider",
+    "group": "providers",
+    "description": "Update a Resend provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Resend API key.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the Reply To field for the mail. Default value is Sender Name.", "optional": true, "max": 128},
+      {"name": "replyToEmail", "default": "", "validator": "Text", "description": "Email set in the Reply To field for the mail. Default value is Sender Email.", "optional": true, "max": 128}
+    ]
+  },
+  {
+    "name": "createSmtpProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/smtp", "aliases": [], "namespace": "messaging", "sdk": "createSmtpProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create SMTP provider",
+    "methods": [
+      {"group": "providers", "sdk": "createSmtpProvider", "description": "Create a new SMTP provider.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "provider"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.createSMTPProvider"}, "public": false},
+      {"group": "providers", "sdk": "createSMTPProvider", "description": "Create a new SMTP provider.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "provider"}]}
+    ],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "host", "default": "", "validator": "Text", "description": "SMTP hosts. Either a single hostname or multiple semicolon-delimited hostnames. You can also specify a different port for each host such as `smtp1.example.com:25;smtp2.example.com`. You can also specify encryption type, for example: `tls://smtp1.example.com:587;ssl://smtp2.example.com:465\"`. Hosts will be tried in order.", "max": 0},
+      {"name": "port", "default": 587, "validator": "Range", "description": "The default SMTP server port.", "optional": true, "example": "587", "min": 1, "max": 65535},
+      {"name": "username", "default": "", "validator": "Text", "description": "Authentication username.", "optional": true, "max": 0},
+      {"name": "password", "default": "", "validator": "UnlimitedPasswordText", "description": "Authentication password.", "optional": true},
+      {"name": "encryption", "default": "", "validator": "Encryption", "description": "Encryption type. Can be omitted, 'ssl', or 'tls'", "optional": true, "enum": {"name": "SmtpEncryption"}},
+      {"name": "autoTLS", "default": true, "validator": "Boolean", "description": "Enable SMTP AutoTLS feature.", "optional": true},
+      {"name": "mailer", "default": "", "validator": "Text", "description": "The value to use for the X-Mailer header.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128, "min": 0},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name.", "optional": true, "max": 128, "min": 0},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the reply to field for the mail. Default value is sender email.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateSmtpProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/smtp/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateSmtpProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update SMTP provider",
+    "methods": [
+      {"group": "providers", "sdk": "updateSmtpProvider", "description": "Update a SMTP provider by its unique ID.", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "provider"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.updateSMTPProvider"}, "public": false},
+      {"group": "providers", "sdk": "updateSMTPProvider", "description": "Update a SMTP provider by its unique ID.", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "provider"}]}
+    ],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "host", "default": "", "validator": "Text", "description": "SMTP hosts. Either a single hostname or multiple semicolon-delimited hostnames. You can also specify a different port for each host such as `smtp1.example.com:25;smtp2.example.com`. You can also specify encryption type, for example: `tls://smtp1.example.com:587;ssl://smtp2.example.com:465\"`. Hosts will be tried in order.", "optional": true, "max": 0},
+      {"name": "port", "default": null, "validator": "NullableRange", "description": "SMTP port.", "optional": true, "min": 1, "max": 65535},
+      {"name": "username", "default": "", "validator": "Text", "description": "Authentication username.", "optional": true, "max": 0},
+      {"name": "password", "default": "", "validator": "UnlimitedPasswordText", "description": "Authentication password.", "optional": true},
+      {"name": "encryption", "default": "", "validator": "Encryption", "description": "Encryption type. Can be 'ssl' or 'tls'", "optional": true, "enum": {"name": "SmtpEncryption"}},
+      {"name": "autoTLS", "default": null, "validator": "NullableBoolean", "description": "Enable SMTP AutoTLS feature.", "optional": true},
+      {"name": "mailer", "default": "", "validator": "Text", "description": "The value to use for the X-Mailer header.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the Reply To field for the mail. Default value is Sender Name.", "optional": true, "max": 128},
+      {"name": "replyToEmail", "default": "", "validator": "Text", "description": "Email set in the Reply To field for the mail. Default value is Sender Email.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "createBirdEmailProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/bird-email", "aliases": [], "namespace": "messaging", "sdk": "createBirdEmailProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Bird email provider",
+    "group": "providers",
+    "description": "Create a new Bird email provider. It sends email through Bird's email API with a workspace API key that holds the `emails:write` scope.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Bird workspace API key.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128, "min": 0},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address. Its domain must be verified in the Bird workspace.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the reply to field for the mail. Default value is sender name.", "optional": true, "max": 128, "min": 0},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the reply to field for the mail. Default value is sender email.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateBirdEmailProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/bird-email/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateBirdEmailProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Bird email provider",
+    "group": "providers",
+    "description": "Update a Bird email provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Bird workspace API key.", "optional": true, "max": 0},
+      {"name": "fromName", "default": "", "validator": "Text", "description": "Sender Name.", "optional": true, "max": 128},
+      {"name": "fromEmail", "default": "", "validator": "Email", "description": "Sender email address. Its domain must be verified in the Bird workspace.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name set in the Reply To field for the mail. Default value is Sender Name.", "optional": true, "max": 128},
+      {"name": "replyToEmail", "default": "", "validator": "Email", "description": "Email set in the Reply To field for the mail. Default value is Sender Email.", "optional": true}
+    ]
+  },
+  {
+    "name": "createMsg91Provider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/msg91", "aliases": [], "namespace": "messaging", "sdk": "createMsg91Provider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Msg91 provider",
+    "group": "providers",
+    "description": "Create a new MSG91 provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "templateId", "default": "", "validator": "Text", "description": "Msg91 template ID", "optional": true, "max": 0},
+      {"name": "senderId", "default": "", "validator": "Text", "description": "Msg91 sender ID.", "optional": true, "max": 0},
+      {"name": "authKey", "default": "", "validator": "Text", "description": "Msg91 auth key.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateMsg91Provider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/msg91/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateMsg91Provider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Msg91 provider",
+    "group": "providers",
+    "description": "Update a MSG91 provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "templateId", "default": "", "validator": "Text", "description": "Msg91 template ID.", "optional": true, "max": 0},
+      {"name": "senderId", "default": "", "validator": "Text", "description": "Msg91 sender ID.", "optional": true, "max": 0},
+      {"name": "authKey", "default": "", "validator": "Text", "description": "Msg91 auth key.", "optional": true, "max": 0}
+    ]
+  },
+  {
+    "name": "createTelesignProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/telesign", "aliases": [], "namespace": "messaging", "sdk": "createTelesignProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Telesign provider",
+    "group": "providers",
+    "description": "Create a new Telesign provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "from", "default": "", "validator": "Phone", "description": "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212.", "optional": true},
+      {"name": "customerId", "default": "", "validator": "Text", "description": "Telesign customer ID.", "optional": true, "max": 0},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Telesign API key.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateTelesignProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/telesign/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateTelesignProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Telesign provider",
+    "group": "providers",
+    "description": "Update a Telesign provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "customerId", "default": "", "validator": "Text", "description": "Telesign customer ID.", "optional": true, "max": 0},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Telesign API key.", "optional": true, "max": 0},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender number.", "optional": true, "max": 256}
+    ]
+  },
+  {
+    "name": "createTelnyxProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/telnyx", "aliases": [], "namespace": "messaging", "sdk": "createTelnyxProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Telnyx provider",
+    "group": "providers",
+    "description": "Create a new Telnyx provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "from", "default": "", "validator": "Phone", "description": "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Telnyx API key.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateTelnyxProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/telnyx/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateTelnyxProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Telnyx provider",
+    "group": "providers",
+    "description": "Update the Telnyx provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Telnyx API key.", "optional": true, "max": 0},
+      {"name": "from", "default": "", "validator": "EmptyPhone", "description": "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212.", "optional": true}
+    ]
+  },
+  {
+    "name": "createTextmagicProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/textmagic", "aliases": [], "namespace": "messaging", "sdk": "createTextmagicProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Textmagic provider",
+    "group": "providers",
+    "description": "Create a new Textmagic provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "from", "default": "", "validator": "Phone", "description": "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212.", "optional": true},
+      {"name": "username", "default": "", "validator": "Text", "description": "Textmagic username.", "optional": true, "max": 0},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Textmagic apiKey.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateTextmagicProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/textmagic/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateTextmagicProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Textmagic provider",
+    "group": "providers",
+    "description": "Update a Textmagic provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "username", "default": "", "validator": "Text", "description": "Textmagic username.", "optional": true, "max": 0},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Textmagic apiKey.", "optional": true, "max": 0},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender number.", "optional": true, "max": 256}
+    ]
+  },
+  {
+    "name": "createTwilioProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/twilio", "aliases": [], "namespace": "messaging", "sdk": "createTwilioProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Twilio provider",
+    "group": "providers",
+    "description": "Create a new Twilio provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender phone number or alphanumeric sender ID. Format phone numbers with a leading '+' and a country code, e.g., +16175551212.", "optional": true, "max": 256},
+      {"name": "accountSid", "default": "", "validator": "Text", "description": "Twilio account secret ID.", "optional": true, "max": 0},
+      {"name": "authToken", "default": "", "validator": "Text", "description": "Twilio authentication token.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateTwilioProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/twilio/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateTwilioProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Twilio provider",
+    "group": "providers",
+    "description": "Update a Twilio provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "accountSid", "default": "", "validator": "Text", "description": "Twilio account secret ID.", "optional": true, "max": 0},
+      {"name": "authToken", "default": "", "validator": "Text", "description": "Twilio authentication token.", "optional": true, "max": 0},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender phone number or alphanumeric sender ID. Format phone numbers with a leading '+' and a country code, e.g., +16175551212.", "optional": true, "max": 256}
+    ]
+  },
+  {
+    "name": "createVonageProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/vonage", "aliases": [], "namespace": "messaging", "sdk": "createVonageProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Vonage provider",
+    "group": "providers",
+    "description": "Create a new Vonage provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "from", "default": "", "validator": "Phone", "description": "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Vonage API key.", "optional": true, "max": 0},
+      {"name": "apiSecret", "default": "", "validator": "Text", "description": "Vonage API secret.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateVonageProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/vonage/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateVonageProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Vonage provider",
+    "group": "providers",
+    "description": "Update a Vonage provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Vonage API key.", "optional": true, "max": 0},
+      {"name": "apiSecret", "default": "", "validator": "Text", "description": "Vonage API secret.", "optional": true, "max": 0},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender number.", "optional": true, "max": 256}
+    ]
+  },
+  {
+    "name": "createBirdSMSProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/bird-sms", "aliases": [], "namespace": "messaging", "sdk": "createBirdSMSProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Bird SMS provider",
+    "group": "providers",
+    "description": "Create a new Bird SMS provider. It sends SMS through Bird with a workspace API key that holds the `sms:write` scope.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender phone number or alphanumeric sender ID. Format phone numbers with a leading '+' and a country code, e.g., +16175551212.", "optional": true, "max": 256},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Bird workspace API key.", "optional": true, "max": 0},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateBirdSMSProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/bird-sms/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateBirdSMSProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Bird SMS provider",
+    "group": "providers",
+    "description": "Update a Bird SMS provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "apiKey", "default": "", "validator": "Text", "description": "Bird workspace API key.", "optional": true, "max": 0},
+      {"name": "from", "default": "", "validator": "Text", "description": "Sender phone number or alphanumeric sender ID. Format phone numbers with a leading '+' and a country code, e.g., +16175551212.", "optional": true, "max": 256}
+    ]
+  },
+  {
+    "name": "createFcmProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/fcm", "aliases": [], "namespace": "messaging", "sdk": "createFcmProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create FCM provider",
+    "methods": [
+      {"group": "providers", "sdk": "createFcmProvider", "description": "Create a new Firebase Cloud Messaging provider.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "provider"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.createFCMProvider"}, "public": false},
+      {"group": "providers", "sdk": "createFCMProvider", "description": "Create a new Firebase Cloud Messaging provider.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "provider"}]}
+    ],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "serviceAccountJSON", "default": null, "validator": "NullableFCM", "description": "FCM service account JSON.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateFcmProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/fcm/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateFcmProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update FCM provider",
+    "methods": [
+      {"group": "providers", "sdk": "updateFcmProvider", "description": "Update a Firebase Cloud Messaging provider by its unique ID.", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "provider"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.updateFCMProvider"}, "public": false},
+      {"group": "providers", "sdk": "updateFCMProvider", "description": "Update a Firebase Cloud Messaging provider by its unique ID.", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "provider"}]}
+    ],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "serviceAccountJSON", "default": null, "validator": "NullableFCM", "description": "FCM service account JSON.", "optional": true}
+    ]
+  },
+  {
+    "name": "createApnsProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/apns", "aliases": [], "namespace": "messaging", "sdk": "createApnsProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create APNS provider",
+    "methods": [
+      {"group": "providers", "sdk": "createApnsProvider", "description": "Create a new Apple Push Notification service provider.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "provider"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.createAPNSProvider"}, "public": false},
+      {"group": "providers", "sdk": "createAPNSProvider", "description": "Create a new Apple Push Notification service provider.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "provider"}]}
+    ],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "authKey", "default": "", "validator": "Text", "description": "APNS authentication key.", "optional": true, "max": 0},
+      {"name": "authKeyId", "default": "", "validator": "Text", "description": "APNS authentication key ID.", "optional": true, "max": 0},
+      {"name": "teamId", "default": "", "validator": "Text", "description": "APNS team ID.", "optional": true, "max": 0},
+      {"name": "bundleId", "default": "", "validator": "Text", "description": "APNS bundle ID.", "optional": true, "max": 0},
+      {"name": "sandbox", "default": false, "validator": "Boolean", "description": "Use APNS sandbox environment.", "optional": true},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateApnsProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/apns/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateApnsProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update APNS provider",
+    "methods": [
+      {"group": "providers", "sdk": "updateApnsProvider", "description": "Update a Apple Push Notification service provider by its unique ID.", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "provider"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.updateAPNSProvider"}, "public": false},
+      {"group": "providers", "sdk": "updateAPNSProvider", "description": "Update a Apple Push Notification service provider by its unique ID.", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "provider"}]}
+    ],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "authKey", "default": "", "validator": "Text", "description": "APNS authentication key.", "optional": true, "max": 0},
+      {"name": "authKeyId", "default": "", "validator": "Text", "description": "APNS authentication key ID.", "optional": true, "max": 0},
+      {"name": "teamId", "default": "", "validator": "Text", "description": "APNS team ID.", "optional": true, "max": 0},
+      {"name": "bundleId", "default": "", "validator": "Text", "description": "APNS bundle ID.", "optional": true, "max": 0},
+      {"name": "sandbox", "default": null, "validator": "NullableBoolean", "description": "Use APNS sandbox environment.", "optional": true}
+    ]
+  },
+  {
+    "name": "createAppwriteProvider",
+    "php": {"method": "POST", "path": "/v1/messaging/providers/appwrite", "aliases": [], "namespace": "messaging", "sdk": "createAppwriteProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Create Appwrite provider",
+    "group": "providers",
+    "description": "Create a new Appwrite push provider.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectCustomId", "description": "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "qos", "default": null, "validator": "NullableRange", "description": "Default QoS for topics on this provider (0 or 1). Null lets the subscriber choose.", "optional": true, "min": 0, "max": 1},
+      {"name": "expiry", "default": null, "validator": "NullableRetention", "description": "Default message retention in seconds for offline delivery. Max 7 days (604800). Applies to topics with a null expiry; the lowest across enabled Appwrite providers wins.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateAppwriteProvider",
+    "php": {"method": "PATCH", "path": "/v1/messaging/providers/appwrite/:providerId", "aliases": [], "namespace": "messaging", "sdk": "updateAppwriteProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Update Appwrite provider",
+    "group": "providers",
+    "description": "Update an Appwrite push provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Provider name.", "optional": true, "max": 128},
+      {"name": "enabled", "default": null, "validator": "NullableBoolean", "description": "Set as enabled.", "optional": true},
+      {"name": "qos", "default": null, "validator": "NullableRange", "description": "Default QoS for topics on this provider (0 or 1). Null lets the subscriber choose.", "optional": true, "min": 0, "max": 1},
+      {"name": "expiry", "default": null, "validator": "NullableRetention", "description": "Default message retention in seconds for offline delivery. Max 7 days (604800). Applies to topics with a null expiry; the lowest across enabled Appwrite providers wins.", "optional": true}
+    ]
+  },
+  {
+    "name": "listProviders",
+    "summary": "List providers",
+    "group": "providers",
+    "description": "Get a list of all providers from the current Appwrite project.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "providerList"}],
+    "params": [
+      {"name": "queries", "default": [], "validator": "Providers", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, provider, type, enabled", "optional": true},
+      {"name": "search", "default": "", "validator": "Text", "description": "Search term to filter your list results. Max length: 256 chars.", "optional": true, "max": 256},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "getProvider",
+    "summary": "Get provider",
+    "group": "providers",
+    "description": "Get a provider by its unique ID.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "provider"}],
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "deleteProvider",
+    "php": {"method": "DELETE", "path": "/v1/messaging/providers/:providerId", "aliases": [], "namespace": "messaging", "sdk": "deleteProvider", "scopes": ["providers.write"], "limits": []},
+    "summary": "Delete provider",
+    "group": "providers",
+    "description": "Delete a provider by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "providerId", "default": "", "validator": "ProjectUID", "description": "Provider ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "createTopic",
+    "php": {"method": "POST", "path": "/v1/messaging/topics", "aliases": [], "namespace": "messaging", "sdk": "createTopic", "scopes": ["topics.write"], "limits": []},
+    "summary": "Create topic",
+    "group": "topics",
+    "description": "Create a new topic.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "topic"}],
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectCustomId", "description": "Topic ID. Choose a custom Topic ID or a new Topic ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": "", "validator": "Text", "description": "Topic Name.", "max": 128},
+      {"name": "subscribe", "default": ["users"], "validator": "MessageRoles", "description": "An array of role strings with subscribe permission. By default all users are granted with any subscribe permission. [learn more about roles](https://appwrite.io/docs/permissions#permission-roles). Maximum of 100 roles are allowed, each 64 characters long.", "optional": true},
+      {"name": "qos", "default": null, "validator": "NullableRange", "description": "MQTT delivery quality of service for this topic. 0 is fire-and-forget (delivered only to clients connected at publish time). 1 persists each message and replays it when a client reconnects without having acknowledged it. Null lets the subscriber choose.", "optional": true, "min": 0, "max": 1},
+      {"name": "expiry", "default": null, "validator": "NullableRetention", "description": "Message retention in seconds for offline delivery. Max 7 days (604800). Null inherits the lowest expiry of the project's enabled Appwrite providers, or the 7-day ledger window if none sets one.", "optional": true},
+      {"name": "description", "default": "", "validator": "Text", "description": "Optional description for the topic.", "optional": true, "max": 1024, "min": 0}
+    ]
+  },
+  {
+    "name": "listTopics",
+    "summary": "List topics",
+    "group": "topics",
+    "description": "Get a list of all topics from the current Appwrite project.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "topicList"}],
+    "params": [
+      {"name": "queries", "default": [], "validator": "Topics", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, description, emailTotal, smsTotal, pushTotal", "optional": true},
+      {"name": "search", "default": "", "validator": "Text", "description": "Search term to filter your list results. Max length: 256 chars.", "optional": true, "max": 256},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "getTopic",
+    "summary": "Get topic",
+    "group": "topics",
+    "description": "Get a topic by its unique ID.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "topic"}],
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "updateTopic",
+    "php": {"method": "PATCH", "path": "/v1/messaging/topics/:topicId", "aliases": [], "namespace": "messaging", "sdk": "updateTopic", "scopes": ["topics.write"], "limits": []},
+    "summary": "Update topic",
+    "group": "topics",
+    "description": "Update a topic by its unique ID.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "topic"}],
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID.", "injections": ["dbForProject"]},
+      {"name": "name", "default": null, "validator": "NullableText", "description": "Topic Name.", "optional": true, "max": 128},
+      {"name": "subscribe", "default": null, "validator": "NullableMessageRoles", "description": "An array of role strings with subscribe permission. By default all users are granted with any subscribe permission. [learn more about roles](https://appwrite.io/docs/permissions#permission-roles). Maximum of 100 roles are allowed, each 64 characters long.", "optional": true},
+      {"name": "qos", "default": null, "validator": "NullableRange", "description": "MQTT delivery quality of service for this topic. 0 is fire-and-forget (delivered only to clients connected at publish time). 1 persists each message and replays it when a client reconnects without having acknowledged it. Null lets the subscriber choose.", "optional": true, "min": 0, "max": 1},
+      {"name": "expiry", "default": null, "validator": "NullableRetention", "description": "Message retention in seconds for offline delivery. Max 7 days (604800). Null inherits the lowest expiry of the project's enabled Appwrite providers, or the 7-day ledger window if none sets one.", "optional": true},
+      {"name": "description", "default": null, "validator": "NullableText", "description": "Optional description for the topic.", "optional": true, "max": 1024, "min": 0}
+    ]
+  },
+  {
+    "name": "deleteTopic",
+    "php": {"method": "DELETE", "path": "/v1/messaging/topics/:topicId", "aliases": [], "namespace": "messaging", "sdk": "deleteTopic", "scopes": ["topics.write"], "limits": []},
+    "summary": "Delete topic",
+    "group": "topics",
+    "description": "Delete a topic by its unique ID.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "createSubscriber",
+    "php": {"method": "POST", "path": "/v1/messaging/topics/:topicId/subscribers", "aliases": [], "namespace": "messaging", "sdk": "createSubscriber", "scopes": ["subscribers.write"], "limits": []},
+    "summary": "Create subscriber",
+    "group": "subscribers",
+    "description": "Create a new subscriber.",
+    "auth": ["JWT", "Session", "Admin", "Key"],
+    "responses": [{"code": 201, "model": "subscriber"}],
+    "params": [
+      {"name": "subscriberId", "default": "", "validator": "ProjectCustomId", "description": "Subscriber ID. Choose a custom Subscriber ID or a new Subscriber ID.", "injections": ["dbForProject"]},
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID. The topic ID to subscribe to.", "injections": ["dbForProject"]},
+      {"name": "targetId", "default": "", "validator": "ProjectUID", "description": "Target ID. The target ID to link to the specified Topic ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "listSubscribers",
+    "summary": "List subscribers",
+    "group": "subscribers",
+    "description": "Get a list of all subscribers from the current Appwrite project.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "subscriberList"}],
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID. The topic ID subscribed to.", "injections": ["dbForProject"]},
+      {"name": "queries", "default": [], "validator": "Subscribers", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: targetId, topicId, userId, providerType", "optional": true},
+      {"name": "search", "default": "", "validator": "Text", "description": "Search term to filter your list results. Max length: 256 chars.", "optional": true, "max": 256},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "getSubscriber",
+    "summary": "Get subscriber",
+    "group": "subscribers",
+    "description": "Get a subscriber by its unique ID.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "subscriber"}],
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID. The topic ID subscribed to.", "injections": ["dbForProject"]},
+      {"name": "subscriberId", "default": "", "validator": "ProjectUID", "description": "Subscriber ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "deleteSubscriber",
+    "php": {"method": "DELETE", "path": "/v1/messaging/topics/:topicId/subscribers/:subscriberId", "aliases": [], "namespace": "messaging", "sdk": "deleteSubscriber", "scopes": ["subscribers.write"], "limits": []},
+    "summary": "Delete subscriber",
+    "group": "subscribers",
+    "description": "Delete a subscriber by its unique ID.",
+    "auth": ["JWT", "Session", "Admin", "Key"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "topicId", "default": "", "validator": "ProjectUID", "description": "Topic ID. The topic ID subscribed to.", "injections": ["dbForProject"]},
+      {"name": "subscriberId", "default": "", "validator": "ProjectUID", "description": "Subscriber ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "createEmail",
+    "php": {"method": "POST", "path": "/v1/messaging/messages/email", "aliases": [], "namespace": "messaging", "sdk": "createEmail", "scopes": ["messages.write"], "limits": []},
+    "summary": "Create email",
+    "group": "messages",
+    "description": "Create a new email message.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "message"}],
+    "requestExamples": {"draft": {"summary": "Create an email draft without sending it", "value": [{"name": "messageId", "value": "<MESSAGE_ID>"}, {"name": "subject", "value": "Welcome"}, {"name": "content", "value": "Welcome to our app."}, {"name": "draft", "value": true}]}},
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectCustomId", "description": "Message ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "subject", "default": "", "validator": "Text", "description": "Email Subject.", "max": 998},
+      {"name": "content", "default": "", "validator": "Text", "description": "Email Content.", "max": 64230},
+      {"name": "topics", "default": [], "validator": "ProjectIds", "description": "List of Topic IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "users", "default": [], "validator": "ProjectIds", "description": "List of User IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "targets", "default": [], "validator": "ProjectIds", "description": "List of Targets IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "cc", "default": [], "validator": "ProjectIds", "description": "Array of target IDs to be added as CC.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "bcc", "default": [], "validator": "ProjectIds", "description": "Array of target IDs to be added as BCC.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "attachments", "default": [], "validator": "Attachments", "description": "Array of compound ID strings of bucket IDs and file IDs to be attached to the email. They should be formatted as <BUCKET_ID>:<FILE_ID>.", "optional": true},
+      {"name": "draft", "default": false, "validator": "Boolean", "description": "Is message a draft", "optional": true},
+      {"name": "html", "default": false, "validator": "Boolean", "description": "Is content of type HTML", "optional": true},
+      {"name": "scheduledAt", "default": null, "validator": "FutureDatetime", "description": "Scheduled delivery time for message in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. DateTime value must be in future.", "optional": true},
+      {"name": "replyToEmail", "default": "", "validator": "EmptyEmail", "description": "Email address to reply to. If not set, defaults to the sender email address.", "optional": true},
+      {"name": "replyToName", "default": "", "validator": "Text", "description": "Name of the reply to recipient. If not set, defaults to the sender name.", "optional": true, "max": 128, "min": 0},
+      {"name": "emails", "default": [], "validator": "Emails", "description": "List of email addresses to send the message to. Use this to deliver to recipients that are not backed by an Appwrite user, target, or topic.", "optional": true}
+    ]
+  },
+  {
+    "name": "createSMS",
+    "php": {"method": "POST", "path": "/v1/messaging/messages/sms", "aliases": [], "namespace": "messaging", "sdk": "createSms", "scopes": ["messages.write"], "limits": []},
+    "summary": "Create SMS",
+    "methods": [
+      {"group": "messages", "sdk": "createSms", "description": "Create a new SMS message.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "message"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.createSMS"}, "public": false},
+      {"group": "messages", "sdk": "createSMS", "description": "Create a new SMS message.", "auth": ["Admin", "Key"], "responses": [{"code": 201, "model": "message"}], "requestExamples": {"draft": {"summary": "Create an SMS draft without sending it", "value": [{"name": "messageId", "value": "<MESSAGE_ID>"}, {"name": "content", "value": "Welcome to our app."}, {"name": "draft", "value": true}]}}}
+    ],
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectCustomId", "description": "Message ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "content", "default": "", "validator": "Text", "description": "SMS Content.", "max": 64230},
+      {"name": "topics", "default": [], "validator": "ProjectIds", "description": "List of Topic IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "users", "default": [], "validator": "ProjectIds", "description": "List of User IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "targets", "default": [], "validator": "ProjectIds", "description": "List of Targets IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "draft", "default": false, "validator": "Boolean", "description": "Is message a draft", "optional": true},
+      {"name": "scheduledAt", "default": null, "validator": "FutureDatetime", "description": "Scheduled delivery time for message in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. DateTime value must be in future.", "optional": true}
+    ]
+  },
+  {
+    "name": "createPush",
+    "php": {"method": "POST", "path": "/v1/messaging/messages/push", "aliases": [], "namespace": "messaging", "sdk": "createPush", "scopes": ["messages.write"], "limits": []},
+    "summary": "Create push notification",
+    "group": "messages",
+    "description": "Create a new push notification.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 201, "model": "message"}],
+    "requestExamples": {"draft": {"summary": "Create a push notification draft without sending it", "value": [{"name": "messageId", "value": "<MESSAGE_ID>"}, {"name": "title", "value": "Welcome"}, {"name": "body", "value": "Welcome to our app."}, {"name": "draft", "value": true}]}},
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectCustomId", "description": "Message ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars.", "injections": ["dbForProject"]},
+      {"name": "title", "default": "", "validator": "Text", "description": "Title for push notification.", "optional": true, "max": 256},
+      {"name": "body", "default": "", "validator": "Text", "description": "Body for push notification.", "optional": true, "max": 64230},
+      {"name": "topics", "default": [], "validator": "ProjectIds", "description": "List of Topic IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "users", "default": [], "validator": "ProjectIds", "description": "List of User IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "targets", "default": [], "validator": "ProjectIds", "description": "List of Targets IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "data", "default": null, "validator": "JsonObject", "description": "Additional key-value pair data for push notification.", "optional": true},
+      {"name": "action", "default": "", "validator": "Text", "description": "Action for push notification.", "optional": true, "max": 256},
+      {"name": "image", "default": "", "validator": "CompoundUID", "description": "Image for push notification. Must be a compound bucket ID to file ID of a jpeg, png, or bmp image in Appwrite Storage. It should be formatted as <BUCKET_ID>:<FILE_ID>.", "optional": true},
+      {"name": "icon", "default": "", "validator": "Text", "description": "Icon for push notification. Available only for Android and Web Platform.", "optional": true, "max": 256},
+      {"name": "sound", "default": "", "validator": "Text", "description": "Sound for push notification. Available only for Android and iOS Platform.", "optional": true, "max": 256},
+      {"name": "color", "default": "", "validator": "Text", "description": "Color for push notification. Available only for Android Platform.", "optional": true, "max": 256},
+      {"name": "tag", "default": "", "validator": "Text", "description": "Tag for push notification. Available only for Android Platform.", "optional": true, "max": 256},
+      {"name": "badge", "default": -1, "validator": "Integer", "description": "Badge for push notification. Available only for iOS Platform.", "optional": true, "example": "1"},
+      {"name": "draft", "default": false, "validator": "Boolean", "description": "Is message a draft", "optional": true},
+      {"name": "scheduledAt", "default": null, "validator": "FutureDatetime", "description": "Scheduled delivery time for message in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. DateTime value must be in future.", "optional": true},
+      {"name": "contentAvailable", "default": false, "validator": "Boolean", "description": "If set to true, the notification will be delivered in the background. Available only for iOS Platform.", "optional": true},
+      {"name": "critical", "default": false, "validator": "Boolean", "description": "If set to true, the notification will be marked as critical. This requires the app to have the critical notification entitlement. Available only for iOS Platform.", "optional": true},
+      {"name": "priority", "default": "high", "validator": "Priorities", "description": "Set the notification priority. \"normal\" will consider device state and may not deliver notifications immediately. \"high\" will always attempt to immediately deliver the notification.", "optional": true, "enum": {"name": "MessagePriority"}},
+      {"name": "channelId", "default": "", "validator": "Text", "description": "ID of the notification channel to deliver the notification on. The app must have already created a channel with this ID, otherwise the channel from the app manifest is used. Available only for Android Platform.", "optional": true, "max": 256},
+      {"name": "mutableContent", "default": false, "validator": "Boolean", "description": "If set to true, iOS runs the app's notification service extension before showing the notification, so it can change the content. Pushes with an image always set it. Available only for iOS Platform.", "optional": true}
+    ]
+  },
+  {
+    "name": "listMessages",
+    "summary": "List messages",
+    "group": "messages",
+    "description": "Get a list of all messages from the current Appwrite project.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "messageList"}],
+    "params": [
+      {"name": "queries", "default": [], "validator": "Messages", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: scheduledAt, deliveredAt, deliveredTotal, status, description, providerType, users, targets", "optional": true},
+      {"name": "search", "default": "", "validator": "Text", "description": "Search term to filter your list results. Max length: 256 chars.", "optional": true, "max": 256},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "listTargets",
+    "summary": "List message targets",
+    "group": "messages",
+    "description": "Get a list of the targets associated with a message.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "targetList"}],
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectUID", "description": "Message ID.", "injections": ["dbForProject"]},
+      {"name": "queries", "default": [], "validator": "Targets", "description": "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: userId, providerId, identifier, providerType", "optional": true},
+      {"name": "total", "default": true, "validator": "LooseBoolean", "description": "When set to false, the total count returned will be 0 and will not be calculated.", "optional": true}
+    ]
+  },
+  {
+    "name": "getMessage",
+    "summary": "Get message",
+    "group": "messages",
+    "description": "Get a message by its unique ID.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "message"}],
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectUID", "description": "Message ID.", "injections": ["dbForProject"]}
+    ]
+  },
+  {
+    "name": "updateEmail",
+    "php": {"method": "PATCH", "path": "/v1/messaging/messages/email/:messageId", "aliases": [], "namespace": "messaging", "sdk": "updateEmail", "scopes": ["messages.write"], "limits": []},
+    "summary": "Update email",
+    "group": "messages",
+    "description": "Update an email message by its unique ID. This endpoint only works on messages that are in draft status. Messages that are already processing, sent, or failed cannot be updated.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "message"}],
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectUID", "description": "Message ID.", "injections": ["dbForProject"]},
+      {"name": "topics", "default": null, "validator": "NullableProjectIds", "description": "List of Topic IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "users", "default": null, "validator": "NullableProjectIds", "description": "List of User IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "targets", "default": null, "validator": "NullableProjectIds", "description": "List of Targets IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "subject", "default": null, "validator": "NullableText", "description": "Email Subject.", "optional": true, "max": 998},
+      {"name": "content", "default": null, "validator": "NullableText", "description": "Email Content.", "optional": true, "max": 64230},
+      {"name": "draft", "default": null, "validator": "NullableBoolean", "description": "Is message a draft", "optional": true},
+      {"name": "html", "default": null, "validator": "NullableBoolean", "description": "Is content of type HTML", "optional": true},
+      {"name": "cc", "default": null, "validator": "NullableProjectIds", "description": "Array of target IDs to be added as CC.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "bcc", "default": null, "validator": "NullableProjectIds", "description": "Array of target IDs to be added as BCC.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "scheduledAt", "default": null, "validator": "FutureDatetime", "description": "Scheduled delivery time for message in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. DateTime value must be in future.", "optional": true},
+      {"name": "attachments", "default": null, "validator": "Attachments", "description": "Array of compound ID strings of bucket IDs and file IDs to be attached to the email. They should be formatted as <BUCKET_ID>:<FILE_ID>.", "optional": true},
+      {"name": "replyToEmail", "default": null, "validator": "NullableEmptyEmail", "description": "Email address to reply to. Pass an empty string to restore the provider or sender default.", "optional": true},
+      {"name": "replyToName", "default": null, "validator": "NullableText", "description": "Name of the reply to recipient. Pass an empty string to restore the provider or sender default.", "optional": true, "max": 128, "min": 0},
+      {"name": "emails", "default": null, "validator": "NullableEmails", "description": "List of email addresses to send the message to. Use this to deliver to recipients that are not backed by an Appwrite user, target, or topic.", "optional": true}
+    ]
+  },
+  {
+    "name": "updateSMS",
+    "php": {"method": "PATCH", "path": "/v1/messaging/messages/sms/:messageId", "aliases": [], "namespace": "messaging", "sdk": "updateSms", "scopes": ["messages.write"], "limits": []},
+    "summary": "Update SMS",
+    "methods": [
+      {"group": "messages", "sdk": "updateSms", "description": "Update an SMS message by its unique ID. This endpoint only works on messages that are in draft status. Messages that are already processing, sent, or failed cannot be updated.\n", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "message"}], "deprecated": {"since": "1.8.0", "replaceWith": "messaging.updateSMS"}, "public": false},
+      {"group": "messages", "sdk": "updateSMS", "description": "Update an SMS message by its unique ID. This endpoint only works on messages that are in draft status. Messages that are already processing, sent, or failed cannot be updated.\n", "auth": ["Admin", "Key"], "responses": [{"code": 200, "model": "message"}]}
+    ],
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectUID", "description": "Message ID.", "injections": ["dbForProject"]},
+      {"name": "topics", "default": null, "validator": "NullableProjectIds", "description": "List of Topic IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "users", "default": null, "validator": "NullableProjectIds", "description": "List of User IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "targets", "default": null, "validator": "NullableProjectIds", "description": "List of Targets IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "content", "default": null, "validator": "NullableText", "description": "Email Content.", "optional": true, "max": 64230},
+      {"name": "draft", "default": null, "validator": "NullableBoolean", "description": "Is message a draft", "optional": true},
+      {"name": "scheduledAt", "default": null, "validator": "FutureDatetime", "description": "Scheduled delivery time for message in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. DateTime value must be in future.", "optional": true}
+    ]
+  },
+  {
+    "name": "updatePush",
+    "php": {"method": "PATCH", "path": "/v1/messaging/messages/push/:messageId", "aliases": [], "namespace": "messaging", "sdk": "updatePush", "scopes": ["messages.write"], "limits": []},
+    "summary": "Update push notification",
+    "group": "messages",
+    "description": "Update a push notification by its unique ID. This endpoint only works on messages that are in draft status. Messages that are already processing, sent, or failed cannot be updated.\n",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 200, "model": "message"}],
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectUID", "description": "Message ID.", "injections": ["dbForProject"]},
+      {"name": "topics", "default": null, "validator": "NullableProjectIds", "description": "List of Topic IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "users", "default": null, "validator": "NullableProjectIds", "description": "List of User IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "targets", "default": null, "validator": "NullableProjectIds", "description": "List of Targets IDs.", "optional": true, "injections": ["dbForProject"]},
+      {"name": "title", "default": null, "validator": "NullableText", "description": "Title for push notification.", "optional": true, "max": 256},
+      {"name": "body", "default": null, "validator": "NullableText", "description": "Body for push notification.", "optional": true, "max": 64230},
+      {"name": "data", "default": null, "validator": "JsonObject", "description": "Additional Data for push notification.", "optional": true},
+      {"name": "action", "default": null, "validator": "NullableText", "description": "Action for push notification.", "optional": true, "max": 256},
+      {"name": "image", "default": null, "validator": "NullableCompoundUID", "description": "Image for push notification. Must be a compound bucket ID to file ID of a jpeg, png, or bmp image in Appwrite Storage. It should be formatted as <BUCKET_ID>:<FILE_ID>.", "optional": true},
+      {"name": "icon", "default": null, "validator": "NullableText", "description": "Icon for push notification. Available only for Android and Web platforms.", "optional": true, "max": 256},
+      {"name": "sound", "default": null, "validator": "NullableText", "description": "Sound for push notification. Available only for Android and iOS platforms.", "optional": true, "max": 256},
+      {"name": "color", "default": null, "validator": "NullableText", "description": "Color for push notification. Available only for Android platforms.", "optional": true, "max": 256},
+      {"name": "tag", "default": null, "validator": "NullableText", "description": "Tag for push notification. Available only for Android platforms.", "optional": true, "max": 256},
+      {"name": "badge", "default": null, "validator": "NullableInteger", "description": "Badge for push notification. Available only for iOS platforms.", "optional": true, "example": "1"},
+      {"name": "draft", "default": null, "validator": "NullableBoolean", "description": "Is message a draft", "optional": true},
+      {"name": "scheduledAt", "default": null, "validator": "FutureDatetime", "description": "Scheduled delivery time for message in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. DateTime value must be in future.", "optional": true},
+      {"name": "contentAvailable", "default": null, "validator": "NullableBoolean", "description": "If set to true, the notification will be delivered in the background. Available only for iOS Platform.", "optional": true},
+      {"name": "critical", "default": null, "validator": "NullableBoolean", "description": "If set to true, the notification will be marked as critical. This requires the app to have the critical notification entitlement. Available only for iOS Platform.", "optional": true},
+      {"name": "priority", "default": null, "validator": "NullablePriorities", "description": "Set the notification priority. \"normal\" will consider device battery state and may send notifications later. \"high\" will always attempt to immediately deliver the notification.", "optional": true, "enum": {"name": "MessagePriority"}},
+      {"name": "channelId", "default": null, "validator": "NullableText", "description": "ID of the notification channel to deliver the notification on. The app must have already created a channel with this ID, otherwise the channel from the app manifest is used. Pass an empty string to clear it. Available only for Android platforms.", "optional": true, "max": 256, "min": 0},
+      {"name": "mutableContent", "default": null, "validator": "NullableBoolean", "description": "If set to true, iOS runs the app's notification service extension before showing the notification, so it can change the content. Pushes with an image always set it. Available only for iOS Platform.", "optional": true}
+    ]
+  },
+  {
+    "name": "delete",
+    "php": {"method": "DELETE", "path": "/v1/messaging/messages/:messageId", "aliases": [], "namespace": "messaging", "sdk": "delete", "scopes": ["messages.write"], "limits": []},
+    "summary": "Delete message",
+    "group": "messages",
+    "description": "Delete a message. If the message is not a draft or scheduled, but has been sent, this will not recall the message.",
+    "auth": ["Admin", "Key"],
+    "responses": [{"code": 204, "model": "none"}],
+    "contentType": "",
+    "params": [
+      {"name": "messageId", "default": "", "validator": "ProjectUID", "description": "Message ID.", "injections": ["dbForProject"]}
+    ]
+  }
+]

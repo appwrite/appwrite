@@ -13,6 +13,9 @@ use utopia_http::Method;
 /// The Messaging module.
 pub struct Messaging;
 
+/// SDK declarations in service order.
+pub const SPEC: &str = include_str!("http/spec.json");
+
 const GROUPS: &[Group] = &[Group::Api, Group::Messaging];
 const PROVIDERS_READ: &[&str] = &["providers.read"];
 const TOPICS_READ: &[&str] = &["topics.read"];

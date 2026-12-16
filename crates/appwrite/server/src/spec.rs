@@ -16,7 +16,8 @@ pub(crate) fn routes() -> Value {
             "users" => appwrite_users::SPEC,
             "account" => appwrite_account::SPEC,
             "storage" => appwrite_storage::SPEC,
-            _ => continue,
+            "messaging" => appwrite_messaging::SPEC,
+            name => panic!("missing SDK declarations for live module {name}"),
         };
         let mut routes = module.routes();
         let mut declarations: Vec<Value> = serde_json::from_str(source).expect("invalid SDK declarations");
