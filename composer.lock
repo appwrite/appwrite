@@ -5487,6 +5487,66 @@
             "time": "2019-02-05T23:41:09+00:00"
         },
         {
+            "name": "myclabs/deep-copy",
+            "version": "1.14.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/myclabs/DeepCopy.git",
+                "reference": "8680aa248f8e07bc8fb43f56f0f5fc77a0c96aae"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/myclabs/DeepCopy/zipball/8680aa248f8e07bc8fb43f56f0f5fc77a0c96aae",
+                "reference": "8680aa248f8e07bc8fb43f56f0f5fc77a0c96aae",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.0"
+            },
+            "conflict": {
+                "doctrine/collections": "<1.6.8",
+                "doctrine/common": "<2.13.3 || >=3 <3.2.2"
+            },
+            "require-dev": {
+                "doctrine/collections": "^1.6.8",
+                "doctrine/common": "^2.13.3 || ^3.2.2",
+                "phpspec/prophecy": "^1.10",
+                "phpunit/phpunit": "^7.5.20 || ^8.5.23 || ^9.5.13"
+            },
+            "type": "library",
+            "autoload": {
+                "files": [
+                    "src/DeepCopy/deep_copy.php"
+                ],
+                "psr-4": {
+                    "DeepCopy\\": "src/DeepCopy/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Create deep copies (clones) of your objects",
+            "keywords": [
+                "clone",
+                "copy",
+                "duplicate",
+                "object",
+                "object graph"
+            ],
+            "support": {
+                "issues": "https://github.com/myclabs/DeepCopy/issues",
+                "source": "https://github.com/myclabs/DeepCopy/tree/1.14.0"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/mnapoli",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-08-11T10:17:44+00:00"
+        },
+        {
             "name": "nikic/php-parser",
             "version": "v5.10.0",
             "source": {
@@ -6111,16 +6171,16 @@
         },
         {
             "name": "phpunit/phpunit",
-            "version": "13.5.4",
+            "version": "13.5.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/sebastianbergmann/phpunit.git",
-                "reference": "d46a7351358d328dc47c56555ff4c3a9bb03e692"
+                "reference": "5fc75256d15540c8f5d5400e0959ddda7054c582"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/d46a7351358d328dc47c56555ff4c3a9bb03e692",
-                "reference": "d46a7351358d328dc47c56555ff4c3a9bb03e692",
+                "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/5fc75256d15540c8f5d5400e0959ddda7054c582",
+                "reference": "5fc75256d15540c8f5d5400e0959ddda7054c582",
                 "shasum": ""
             },
             "require": {
@@ -6130,16 +6190,17 @@
                 "ext-libxml": "*",
                 "ext-mbstring": "*",
                 "ext-xmlwriter": "*",
+                "myclabs/deep-copy": "^1.14.0",
                 "phar-io/manifest": "^2.0.4",
                 "phar-io/version": "^3.2.1",
                 "php": ">=8.4.1",
-                "phpunit/php-code-coverage": "^14.6.3",
+                "phpunit/php-code-coverage": "^14.6.1",
                 "phpunit/php-file-iterator": "^7.0.2",
                 "phpunit/php-invoker": "^7.0.0",
                 "phpunit/php-text-template": "^6.0.1",
                 "phpunit/php-timer": "^9.0.0",
                 "sebastian/cli-parser": "^5.0.1",
-                "sebastian/comparator": "^8.4.1",
+                "sebastian/comparator": "^8.4",
                 "sebastian/diff": "^9.0.1",
                 "sebastian/environment": "^9.3.3",
                 "sebastian/exporter": "^8.2.1",
@@ -6191,7 +6252,7 @@
             "support": {
                 "issues": "https://github.com/sebastianbergmann/phpunit/issues",
                 "security": "https://github.com/sebastianbergmann/phpunit/security/policy",
-                "source": "https://github.com/sebastianbergmann/phpunit/tree/13.5.4"
+                "source": "https://github.com/sebastianbergmann/phpunit/tree/13.5.2"
             },
             "funding": [
                 {
@@ -6199,8 +6260,8 @@
                     "type": "other"
                 }
             ],
-            "time": "2026-12-16T08:55:50+00:00",
-            "published-time": "2026-12-16T08:57:31+00:00"
+            "time": "2026-12-08T13:06:29+00:00",
+            "published-time": "2026-12-08T13:08:53+00:00"
         },
         {
             "name": "rector/rector",

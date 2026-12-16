@@ -1791,17 +1791,19 @@ trait QueryJoinCombos
         }
 
         $cursorIndex = null;
+        $cursorRow = null;
         foreach ($rows as $index => $row) {
             $id = $this->joinHardcoreCursorId($row);
             $amount = $this->joinHardcoreField($row, 'amount');
             if ($id !== '' && \is_numeric($amount)) {
                 $cursorIndex = $index;
+                $cursorRow = $row;
                 break;
             }
         }
 
-        $this->assertIsInt($cursorIndex);
-        $cursorRow = $rows[$cursorIndex];
+        $this->assertNotNull($cursorRow);
+        $this->assertSame(true, \is_int($cursorIndex));
         $cursorId = $this->joinHardcoreCursorId($cursorRow);
         $this->assertNotSame('', $cursorId);
         $this->assertSame(true, \is_numeric($this->joinHardcoreField($cursorRow, 'amount')));
