@@ -53,9 +53,9 @@ On self-hosted Appwrite, streaming is on by default. Set `_APP_COMPUTE_STREAMING
 
 # Resource limits {% #resource-limits %}
 
-Under **Settings** - **Resource limits**, you can set **build** and **runtime** specifications independently. The build spec applies while dependencies are installed and your site is built for deployment; the runtime spec applies when your site serves traffic, including server-side rendering (SSR). Both use the same CPU and memory tiers on Cloud.
+Under **Settings** - **Resource limits**, you can set **build** and **runtime** specifications independently. The build spec applies while dependencies are installed and your site is built for deployment; the runtime spec applies when your site serves traffic, including server-side rendering (SSR). On paid plans, both use the same CPU and memory tiers on Cloud.
 
-On Appwrite Cloud, customizing specifications requires the **Pro** plan. See [Compute](/docs/advanced/billing/compute) for tiers, GB-hours, and pricing.
+On Appwrite Cloud, customizing specifications requires the **Pro** plan. On the Free plan, sites serve traffic on 512MB and 0.5 CPU and build on 2GB and 2 CPU. See [Compute](/docs/advanced/billing/compute) for tiers, GB-hours, and pricing.
 
 ## Build timeouts {% #build-timeouts %}
 
