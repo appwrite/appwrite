@@ -100,6 +100,42 @@ trait OAuth2Base
         $this->assertSame($listAll['body']['total'], $offset['body']['total']);
     }
 
+    public function testListOAuth2ProvidersWithQueries(): void
+    {
+        $response = $this->updateOAuth2('github', [
+            'clientId' => 'fake-client-id-' . \uniqid(),
+            'clientSecret' => 'fake-client-secret',
+            'enabled' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        // Test for SUCCESS
+        $enabled = $this->listOAuth2Providers([
+            Query::equal('enabled', [true])->toString(),
+        ]);
+
+        $this->assertSame(200, $enabled['headers']['status-code']);
+        $this->assertContains('github', \array_column($enabled['body']['providers'], '$id'));
+        $this->assertSame([true], \array_values(\array_unique(\array_column($enabled['body']['providers'], 'enabled'))));
+        $this->assertSame(\count($enabled['body']['providers']), $enabled['body']['total']);
+        $this->assertLessThan($this->listOAuth2Providers()['body']['total'], $enabled['body']['total']);
+
+        $byId = $this->listOAuth2Providers([
+            Query::equal('$id', ['apple', 'oidc'])->toString(),
+        ]);
+
+        $this->assertSame(200, $byId['headers']['status-code']);
+        $this->assertEqualsCanonicalizing(['apple', 'oidc'], \array_column($byId['body']['providers'], '$id'));
+        $this->assertArrayHasKey('serviceId', $byId['body']['providers'][\array_search('apple', \array_column($byId['body']['providers'], '$id'))]);
+
+        // Test for FAILURE
+        $response = $this->listOAuth2Providers([
+            Query::equal('clientId', ['x'])->toString(),
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+    }
+
     public function testGetOAuth2Provider(): void
     {
         $response = $this->getOAuth2Provider('github');
