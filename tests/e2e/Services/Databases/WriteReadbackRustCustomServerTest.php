@@ -320,6 +320,91 @@ final class WriteReadbackRustCustomServerTest extends Scope
     }
 
     #[Group('arithmeticReadback')]
+    public function testArithmeticErrors(): void
+    {
+        [$php, $rust] = $this->clients();
+        $project = $this->headers['x-appwrite-project'];
+        $session = $this->getUser();
+        $readKey = $this->getNewKey(['documents.read', 'rows.read']);
+        $public = $this->headers;
+        unset($public['x-appwrite-key']);
+        $callers = [
+            'guest' => $public,
+            'session' => $public + ['cookie' => "a_session_$project=" . $session['session']],
+            'key' => $this->headers,
+        ];
+
+        foreach (self::apis() as [$api, $containers, $items, $kind, $security]) {
+            if (!$security) {
+                continue;
+            }
+            [$base, $table] = $this->fixture($php, $api, $containers, $items, $kind, true);
+            foreach (['visible' => ['read("any")'], 'hidden' => []] as $id => $permissions) {
+                $seed = $php->call('POST', $base, $this->headers, [
+                    $kind . 'Id' => $id,
+                    'data' => ['count32' => 7],
+                    'permissions' => $permissions,
+                ]);
+                $this->assertSame(201, $seed['headers']['status-code']);
+            }
+            // Test for FAILURE. An unreadable record is hidden, a readable one can still refuse updates.
+            $before = $this->raw($table);
+            $missing = str_replace('/records/', '/missing/', $base);
+            foreach ($callers as $caller => $headers) {
+                $cases = [
+                    "$base/missing/count32" => $kind . '_not_found',
+                    "$base/visible/missing" => $kind === 'document' ? 'attribute_not_found' : 'column_not_found',
+                    "$missing/visible/count32" => $kind === 'document' ? 'collection_not_found' : 'table_not_found',
+                    "$base/visible/count32" => $caller === 'key' ? 'general_unauthorized_scope' : 'user_unauthorized',
+                ];
+                if ($caller !== 'key') {
+                    $cases["$base/hidden/count32"] = $kind . '_not_found';
+                }
+                foreach (['increment', 'decrement'] as $action) {
+                    foreach ($cases as $path => $type) {
+                        $url = "$path/$action";
+                        $auth = $type === 'general_unauthorized_scope' ? $public + ['x-appwrite-key' => $readKey] : $headers;
+                        $expected = $php->call('PATCH', $url, $auth, ['value' => 1]);
+                        $this->assertSame($before, $this->raw($table));
+                        $actual = $rust->call('PATCH', $url, $auth + ['x-appwrite-fallback' => '1'], ['value' => 1]);
+                        $this->assertSame($before, $this->raw($table));
+                        $label = "$caller $url";
+                        $this->assertSame(str_ends_with($type, '_not_found') ? 404 : 401, $expected['headers']['status-code'], $label);
+                        $this->assertSame($type, $expected['body']['type'], $label);
+                        $this->assertArrayNotHasKey('x-appwrite-unported-reason', $actual['headers']);
+                        // The second request consumes the next hit in the same window, except for keys.
+                        if (isset($expected['headers']['x-ratelimit-remaining'])) {
+                            $reset = $expected['headers']['x-ratelimit-reset'];
+                            if ($actual['headers']['x-ratelimit-reset'] !== $reset) {
+                                $expected['headers']['x-ratelimit-reset'] = (string) ((int) $reset + 60);
+                                $expected['headers']['x-ratelimit-remaining'] = (string) ((int) $expected['headers']['x-ratelimit-limit'] - 1);
+                            } elseif ($caller !== 'key' && System::getEnv('_APP_OPTIONS_ABUSE') === 'enabled') {
+                                $expected['headers']['x-ratelimit-remaining'] = (string) ((int) $expected['headers']['x-ratelimit-remaining'] - 1);
+                            }
+                        }
+                        // Development mode adds the runtime's own source locations.
+                        if (isset($expected['body']['trace'])) {
+                            unset($expected['headers']['content-length'], $actual['headers']['content-length']);
+                        }
+                        foreach (['file', 'line', 'trace'] as $debug) {
+                            unset($expected['body'][$debug], $actual['body'][$debug]);
+                        }
+                        foreach (['date', 'x-debug-speed', 'connection'] as $transport) {
+                            unset($expected['headers'][$transport], $actual['headers'][$transport]);
+                        }
+                        ksort($expected['body']);
+                        ksort($actual['body']);
+                        ksort($expected['headers']);
+                        ksort($actual['headers']);
+                        $this->assertSame($expected['body'], $actual['body'], $label);
+                        $this->assertSame($expected['headers'], $actual['headers'], $label);
+                    }
+                }
+            }
+        }
+    }
+
+    #[Group('arithmeticReadback')]
     public function testCommittedArithmetic(): void
     {
         [$php, $rust] = $this->clients();
@@ -533,6 +618,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $this->fail('Undetected corruption');
     }
 
+    /** @phpstan-impure */
     private function raw(string $table): array
     {
         $db = $this->writer();
