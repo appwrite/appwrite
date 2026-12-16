@@ -2005,4 +2005,64 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Invoices are in billing.': '請求書は「請求」で確認できます。',
   'Now included': 'プランに含まれるもの',
   'Go to organization': '組織へ移動',
+
+  // Compliance page (/compliance)
+  'You aren\'t a member of any organization yet.':
+    'まだどの組織にも所属していません。',
+  'Agreements and guides':
+    '契約とガイド',
+  'Everything your legal and security teams usually ask for.':
+    '法務チームやセキュリティチームから求められる資料をまとめています。',
+  'Sign it and send a copy to':
+    '署名のうえ、写しを次の宛先に送付してください:',
+  'Need more for your security review?':
+    'セキュリティレビューにさらに資料が必要ですか?',
+  'Explore Enterprise':
+    'Enterprise を見る',
+  'HIPAA on Appwrite':
+    'Appwrite と HIPAA',
+  'Shared responsibilities and how to set up projects that store PHI.':
+    '責任分担と、PHI を保存するプロジェクトの設定方法。',
+  'Read the guide':
+    'ガイドを読む',
+  'How Appwrite processes personal data of EU residents on your behalf.':
+    'Appwrite がお客様に代わって EU 居住者の個人データを処理する方法。',
+  'How data is encrypted in transit and at rest.':
+    '転送中および保存時のデータ暗号化の仕組み。',
+  'Only organization owners can manage compliance.':
+    'コンプライアンスを管理できるのは組織のオーナーのみです。',
+  'Ends with this billing cycle':
+    '今回の請求期間の終了とともに終了',
+  'Waiting for payment confirmation':
+    '支払いの確認待ち',
+  'Review payment':
+    '支払いを確認',
+  'Not on this plan':
+    '現在のプランでは利用不可',
+  'Requires a plan upgrade':
+    'プランのアップグレードが必要',
+  'Contact sales to add a BAA':
+    'BAA の追加は営業にお問い合わせください',
+  'What the audit covers and how to add the report to an organization.':
+    '監査の対象範囲と、組織にレポートを追加する方法。',
+  'Paid add-on':
+    '有料アドオン',
+  'Priced and enabled by sales':
+    '料金設定と有効化は営業が担当',
+  'Request add-on':
+    'アドオンを依頼',
+  'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
+    'どの組織にもビジネスアソシエイト契約、シングルサインオン、SOC 2 レポートを追加でき、セキュリティレビューに必要な書類も入手できます。',
+  'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
+    '保護対象保健情報 (PHI) を保存、処理、または送信する組織には BAA を、チームが自社の ID プロバイダー経由でサインインできるようにするにはシングルサインオンを、顧客や監査人から求められた場合は SOC 2 レポートを追加してください。',
+  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+    '各アドオンはその組織のサブスクリプションに請求されます。料金は確定前に表示されます。アドオンを有効にできるのは組織のオーナーのみです。',
+  'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
+    '個別契約、セキュリティ質問票への対応支援、SLA に加え、SOC 2、BAA、SSO も含まれます。Enterprise プランについては担当チームがご案内します。',
+  'Ready when your next billing cycle starts':
+    '次の請求期間の開始時に利用可能',
+  'Contact sales to add single sign-on':
+    'シングルサインオンの追加は営業にお問い合わせください',
+  'Enable SSO':
+    'SSO を有効にする',
 }
