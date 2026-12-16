@@ -73,6 +73,18 @@ final class SchedulesTest extends TestCase
         $this->assertCount(4, $this->rows());
     }
 
+    public function testActiveFollowsTheRowOfTheResource(): void
+    {
+        $this->assertFalse($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1'));
+
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $this->artifact(), 1);
+        $this->assertTrue($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1'));
+        $this->assertFalse($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'artifact1'));
+
+        $this->schedules->stop($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1');
+        $this->assertFalse($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1'));
+    }
+
     public function testStopDeactivatesTheRowAndMovesItsMarker(): void
     {
         $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $this->artifact(), 1);

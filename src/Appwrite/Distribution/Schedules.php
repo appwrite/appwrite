@@ -45,6 +45,11 @@ readonly class Schedules
             : $this->dbForPlatform->updateDocument('schedules', $schedule->getId(), new Document($changes)));
     }
 
+    public function active(Document $project, string $type, string $resourceId): bool
+    {
+        return $this->find($project, $type, $resourceId)->getAttribute('active') === true;
+    }
+
     /**
      * Writes the schedule only when it is missing, stopped or at another interval, so a replay that finds
      * the resource already scheduled does not move `resourceUpdatedAt` and resync the scheduler.

@@ -128,7 +128,11 @@ class Update extends Action
         $providerBranchUrl = "$providerRepositoryUrl/tree/$providerBranch";
         $providerCommitHash = $pullRequestResponse['head']['sha'] ?? '';
 
-        $commitDetails = $vcs->getCommit($providerRepositoryOwner, $providerRepositoryName, $providerCommitHash);
+        try {
+            $commitDetails = $vcs->getCommit($providerRepositoryOwner, $providerRepositoryName, $providerCommitHash);
+        } catch (\Throwable) {
+            $commitDetails = [];
+        }
         $providerCommitMessage = $commitDetails["commitMessage"] ?? '';
         $providerCommitUrl = $commitDetails["commitUrl"] ?? '';
         $providerCommitAuthor = $commitDetails["commitAuthor"] ?? '';
