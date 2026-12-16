@@ -92,9 +92,7 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         write::parse_operators(&mut data, &relationship_keys)?;
     }
 
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;

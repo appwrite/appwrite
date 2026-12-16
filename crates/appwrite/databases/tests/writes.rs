@@ -261,7 +261,11 @@ async fn excluded_writes_reach_php_before_effects() {
 
     let test = "write-fallback";
     let pools = support::pools(test).await;
-    let Seeded { db, legacy, .. } = support::seed(&pools).await;
+    let Seeded { db, legacy, platform, .. } = support::seed(&pools).await;
+    let mut enabled = Document::default();
+    enabled.put("services", Value::from("{}"));
+    platform.update_document("projects", "p1", enabled).await.unwrap();
+    drop(platform);
     // Only the declaring side has a relationship in Appwrite's catalog.
     let name = column(Attribute::string("name", 128), "string");
     let teams = collection_of(&db, &legacy, "legacy", "teams", &[], false, true, vec![name]).await;
@@ -298,7 +302,32 @@ async fn excluded_writes_reach_php_before_effects() {
         let update = json!({"data":{field:"Changed"}});
         let mut mixed = create.clone();
         mixed[plural] = json!([]);
-        let mut cases = vec![
+        let remote = if base == BOOKS {
+            "/v1/databases/remote/collections/books/documents"
+        } else {
+            "/v1/tablesdb/remote/tables/books/rows"
+        };
+        let mut cases = Vec::new();
+        for (method, target, body) in [
+            ("POST", remote.to_owned(), create.clone()),
+            ("POST", remote.to_owned(), json!({singular:"new","data":{}})),
+            ("POST", remote.to_owned(), json!({singular:"new"})),
+            ("PATCH", format!("{remote}/{id}"), update.clone()),
+            ("PATCH", format!("{remote}/{id}"), grant.clone()),
+            ("PATCH", format!("{remote}/{id}"), json!({"permissions":[]})),
+            ("PATCH", format!("{remote}/{id}/pages/increment"), json!({"value":2,"max":100})),
+            ("PATCH", format!("{remote}/{id}/pages/decrement"), json!({"value":3,"min":0})),
+        ] {
+            let answer = send_json(&platform, method, &target, &[ADA], Some(&body)).await;
+            assert_eq!(answer.body, json!({"php":true}), "{method} {target} {body}: {}", answer.raw);
+            assert!(sent.lock().unwrap().pop().unwrap().ends_with(&format!("\r\n\r\n{body}")));
+            cases.push((method, target, body, "dedicatedDatabase"));
+        }
+        cases.extend([
+            ("DELETE", format!("{remote}/{id}"), json!({}), "dedicatedDatabase"),
+            ("PATCH", format!("{remote}/{id}"), json!({}), "writeShape"),
+            ("POST", base.to_owned(), json!({singular:"new","data":{}}), "writeShape"),
+            ("POST", base.to_owned(), json!({singular:"new"}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{"pages":operator.to_string()}}), "operator"),
             ("PATCH", item.clone(), json!({"data":{"pages":operator}}), "operator"),
             ("PATCH", item.clone(), json!({"data":{"nested":[{"pages":operator}]}}), "operator"),
@@ -322,7 +351,7 @@ async fn excluded_writes_reach_php_before_effects() {
                 json!({"data":{field:"Changed"},"transactionId":null}),
                 "transaction",
             ),
-        ];
+        ]);
         for (method, path, mut body) in [
             ("POST", base.to_owned(), create),
             ("PATCH", item.clone(), update.clone()),
@@ -395,8 +424,8 @@ async fn excluded_writes_reach_php_before_effects() {
     assert!(request.starts_with(&format!("PATCH {increment} HTTP/1.1\r\n")));
     assert!(request.ends_with("\r\n\r\n{}"));
     settle().await;
-    assert!(files() == before, "SQLite changed");
     assert_eq!(support::effects(&commands), Vec::<String>::new());
+    assert!(files() == before, "SQLite changed");
     assert!(cache.take_purged().is_empty());
 
     // A single write stays here and exercises the same recorders.
@@ -420,12 +449,16 @@ async fn excluded_writes_reach_php_before_effects() {
 #[utopia_async::test]
 async fn checking_relationships_reuses_the_actions_schema_reads() {
     use appwrite_core::platform::{Context, Hooks};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use utopia_database::database::Hook;
     use utopia_database::event::Domain;
 
     #[derive(Clone, Default)]
-    struct Reads(Arc<Mutex<Vec<(String, String)>>>);
+    struct Reads {
+        parents: Arc<Mutex<Vec<(String, String)>>>,
+        handles: Arc<AtomicUsize>,
+    }
 
     #[async_trait::async_trait]
     impl utopia_database::hook::Lifecycle for Reads {
@@ -433,13 +466,22 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
             if let Domain::DocumentRead { collection, document } = event
                 && (collection == "databases" || collection.starts_with("database_"))
             {
-                self.0.lock().unwrap().push((collection.clone(), document.id().to_owned()));
+                self.parents.lock().unwrap().push((collection.clone(), document.id().to_owned()));
             }
             Ok(())
         }
     }
 
     impl Hooks for Reads {
+        fn databases_db<'a>(
+            &'a self,
+            _: &'a mut Context,
+            _: &'a Document,
+        ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+            self.handles.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { Ok(None) })
+        }
+
         fn database(&self, _: &Context, db: &utopia_database::Database) -> appwrite_core::Result<()> {
             db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
             Ok(())
@@ -476,7 +518,7 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
         )
         .await;
         assert_eq!((denied.status, denied.kind()), (401, "general_unauthorized_scope"));
-        assert!(reads.0.lock().unwrap().is_empty());
+        assert!(reads.parents.lock().unwrap().is_empty());
 
         // Both editions should read each parent exactly once. The existing author of p1 is untouched.
         for (method, target, body, status) in [
@@ -487,7 +529,8 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
         ] {
             let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
             assert_eq!(answer.status, status, "{edition} {method} {target}: {}", answer.raw);
-            let actual = std::mem::take(&mut *reads.0.lock().unwrap());
+            assert_eq!(reads.handles.swap(0, Ordering::Relaxed), 1, "{edition} {method} {target}");
+            let actual = std::mem::take(&mut *reads.parents.lock().unwrap());
             assert_eq!(
                 actual,
                 [
@@ -500,16 +543,23 @@ async fn checking_relationships_reuses_the_actions_schema_reads() {
         // Both editions reuse the two parent reads. Cloud DELETE also checks the database
         // library's table definition once before rate limiting, outside this catalog hook.
         for target in [format!("{BOOKS}/b1"), "/v1/tablesdb/legacy/tables/books/rows/b2".to_owned()] {
-            let answer = send_json(&platform, "DELETE", &target, &headers, None).await;
-            assert_eq!(answer.status, 204, "{edition} {target}: {}", answer.raw);
-            assert_eq!(
-                std::mem::take(&mut *reads.0.lock().unwrap()),
-                [
-                    ("databases".to_owned(), "legacy".to_owned()),
-                    (format!("database_{}", seeded.legacy), "books".to_owned()),
-                ],
-                "{edition} {target}"
-            );
+            for (method, path, body, status) in [
+                ("PATCH", format!("{target}/pages/increment"), Some(json!({})), 200),
+                ("PATCH", format!("{target}/pages/decrement"), Some(json!({})), 200),
+                ("DELETE", target, None, 204),
+            ] {
+                let answer = send_json(&platform, method, &path, &headers, body.as_ref()).await;
+                assert_eq!(answer.status, status, "{edition} {path}: {}", answer.raw);
+                assert_eq!(reads.handles.swap(0, Ordering::Relaxed), 1, "{edition} {path}");
+                assert_eq!(
+                    std::mem::take(&mut *reads.parents.lock().unwrap()),
+                    [
+                        ("databases".to_owned(), "legacy".to_owned()),
+                        (format!("database_{}", seeded.legacy), "books".to_owned()),
+                    ],
+                    "{edition} {path}"
+                );
+            }
         }
         remove_databases(&test);
     }
@@ -559,6 +609,22 @@ async fn a_key_updates_a_document() {
     assert_eq!(published[0]["roles"], json!(["users"]));
     assert_eq!(data["payload"]["title"], "Dune Messiah");
     remove_databases("update-document");
+}
+
+#[utopia_async::test]
+async fn empty_updates_without_fallback_validate_before_opening_the_database() {
+    let test = "empty-update-remote";
+    let stack = support::cloud_stack(test).await;
+    for (path, kind) in [
+        ("/v1/databases/remote/collections/books/documents/b1", "document_missing_payload"),
+        ("/v1/tablesdb/remote/tables/books/rows/b1", "row_missing_payload"),
+    ] {
+        let answer = keyed(&stack, "PATCH", path, json!({})).await;
+        assert_eq!((answer.status, answer.kind()), (400, kind), "{}", answer.raw);
+        let clear = keyed(&stack, "PATCH", path, json!({"permissions":[]})).await;
+        assert_eq!(clear.headers["x-appwrite-unported-reason"], "dedicatedDatabase");
+    }
+    remove_databases(test);
 }
 
 /// `Update.php:111-115` and `147-149`: nothing to change, and a missing document.

@@ -5689,6 +5689,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "utopia-cdn",
  "utopia-client",
  "utopia-domains",
  "utopia-php-std",
@@ -5826,7 +5827,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "futures-util",
  "rand 0.10.4",
+ "ring",
+ "rsa",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
