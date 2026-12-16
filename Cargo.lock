@@ -5808,6 +5808,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-mqtt"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "utopia-php-std"
 version = "0.1.2"
 dependencies = [

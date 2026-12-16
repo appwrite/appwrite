@@ -1,0 +1,19 @@
+[package]
+name = "utopia-mqtt"
+description = "MQTT 3.1.1 and 5 packets, subscriptions and transport-independent broker dispatch."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[package.metadata.utopia]
+category = "transport"
+php-sync = "078d6eebe0bfe3bfdc83d10bb89a995204b838a2"
+
+[lints]
+workspace = true
