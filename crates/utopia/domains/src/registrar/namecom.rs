@@ -5,6 +5,9 @@ use php_std::encoding::{base64_encode, rawurlencode};
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
 
+// NameCom.php AVAILABILITY_CACHE_TTL, in seconds.
+const AVAILABILITY_TTL: i64 = 60;
+
 /// Name.com registrar using the Core v1 endpoints.
 pub struct NameCom {
     http: Http,
@@ -174,6 +177,17 @@ impl NameCom {
             return Err(op.unclear(code, "Unexpected Name.com response"));
         }
         Ok(v)
+    }
+
+    /// Whether availability primed a usable purchase price for this term.
+    /// Use a fresh cache for each batch and check before calling `get_price`.
+    /// This read never makes a pricing request, even on a miss.
+    pub async fn has_purchase_quote(&self, domain: &str, years: u32) -> Result<bool> {
+        let key = format!("{domain}_{years}");
+        let Some(prices) = self.cache.load::<Prices>(&key, AVAILABILITY_TTL).await? else {
+            return Ok(false);
+        };
+        Ok(!prices.complete && prices.new.is_some_and(|price| price.is_finite() && price > 0.0))
     }
 
     async fn request(&self, op: Operation, method: &str, path: &str, body: Bytes) -> Result<Response<Bytes>> {
@@ -448,7 +462,7 @@ impl Registrar for NameCom {
             premium: v["premium"] == true,
             complete: true,
         };
-        let cached = self.cache.load::<String>(&format!("{domain}_availability"), 60).await?;
+        let cached = self.cache.load::<String>(&format!("{domain}_availability"), AVAILABILITY_TTL).await?;
         let mut cacheable = true;
         let availability = match cached.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             Some(a) => a,

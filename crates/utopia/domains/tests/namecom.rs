@@ -114,11 +114,30 @@ async fn availability_primes_minimum_term() {
     names.extend(["example.ai".into(), "example.ai".into()]);
     names.swap(0, 50);
     assert_eq!(a.available(&names).await.unwrap().len(), 51);
+    assert!(a.has_purchase_quote("example.ai", 2).await.unwrap());
+    assert!(!a.has_purchase_quote("example.ai", 1).await.unwrap());
     assert_eq!(
         a.get_price("example.ai", 2, Registration::New, 3600).await.unwrap(),
         Price { price: 100., premium: true }
     );
     assert_eq!(s.take().len(), 2);
+}
+
+#[tokio::test]
+async fn purchase_quotes_are_checked_without_a_second_request() {
+    let (mut a, s) = fixture();
+    a.cache = Cache::new(utopia_cache::Memory::new());
+    let amounts = [json!("12.50"), json!(""), json!(null), json!(0), json!(-1), json!("NaN"), json!("inf")];
+    let names: Vec<_> = (0..amounts.len()).map(|i| format!("d{i}.com")).collect();
+    let results: Vec<_> = names.iter().zip(amounts).map(|(name, amount)| {
+        json!({"domainName": name, "purchasable": true, "purchasePrice": amount, "renewalPrice": 15})
+    }).collect();
+    s.reply(200, &json!({"results": results}).to_string());
+    a.available(&names).await.unwrap();
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(a.has_purchase_quote(name, 1).await.unwrap(), i == 0);
+    }
+    assert_eq!(s.take().len(), 1);
 }
 
 #[tokio::test]
