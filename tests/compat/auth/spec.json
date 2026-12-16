@@ -1,0 +1,31 @@
+{
+  "lib": "auth",
+  "description": "The first opt-in extension bindings for utopia-php/auth, over utopia-auth.",
+  "complete": false,
+  "php": {
+    "src": ["packages/auth/src"],
+    "tests": ["packages/auth/tests"]
+  },
+  "rust": {
+    "crate": "crates/utopia/auth"
+  },
+  "ops": {
+    "prompt.try_from": {
+      "doc": "The OIDC prompt enum's backed-value lookup."
+    },
+    "prompts.parse": {
+      "doc": "Parse, deduplicate and serialize the OIDC prompt parameter.",
+      "covers": ["Utopia\\Auth\\OAuth2\\Prompts::fromString", "Utopia\\Auth\\OAuth2\\Prompts::toArray", "Utopia\\Auth\\OAuth2\\Prompts::toString"]
+    },
+    "prompts.contains": {
+      "doc": "Check whether a prompt value was requested.",
+      "covers": ["Utopia\\Auth\\OAuth2\\Prompts::contains"]
+    }
+  },
+  "generators": {},
+  "waivers": {},
+  "tests_waived": {},
+  "quirks": [],
+  "deviations": [],
+  "flakes": {}
+}

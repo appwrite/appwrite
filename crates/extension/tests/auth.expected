@@ -1,0 +1,5 @@
+{"case":"empty","array":[],"string":"","contains_login":false}
+{"case":"duplicates","array":["login","consent","select_account"],"string":"login consent select_account","contains_login":true}
+{"case":"none","array":["none"],"string":"none","contains_login":false}
+{"case":"unknown","error":"Utopia\\Auth\\OAuth2\\InvalidPromptException","message":"Invalid prompt value 'unknown'."}
+{"case":"none_with_other","error":"Utopia\\Auth\\OAuth2\\InvalidPromptException","message":"prompt=none cannot be combined with other prompt values."}

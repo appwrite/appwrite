@@ -1,0 +1,61 @@
+{
+  "source": [
+    "packages/auth/tests/OAuth2/PromptsTest.php"
+  ],
+  "cases": [
+    {
+      "name": "empty prompt list",
+      "op": "prompts.parse",
+      "args": {"prompt": ""},
+      "expect": {"array": [], "string": ""}
+    },
+    {
+      "name": "deduplicate while retaining order",
+      "op": "prompts.parse",
+      "args": {"prompt": "login consent select_account consent"},
+      "expect": {"array": ["login", "consent", "select_account"], "string": "login consent select_account"}
+    },
+    {
+      "name": "prompt none by itself",
+      "op": "prompts.parse",
+      "args": {"prompt": "none"},
+      "expect": {"array": ["none"], "string": "none"}
+    },
+    {
+      "name": "unknown prompt returns package exception",
+      "op": "prompts.parse",
+      "args": {"prompt": "login unknown"},
+      "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidPromptException", "message": "Invalid prompt value 'unknown'."}}
+    },
+    {
+      "name": "none cannot be combined",
+      "op": "prompts.parse",
+      "args": {"prompt": "none consent"},
+      "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidPromptException", "message": "prompt=none cannot be combined with other prompt values."}}
+    },
+    {
+      "name": "known prompt enum case",
+      "op": "prompt.try_from",
+      "args": {"prompt": "select_account"},
+      "expect": "select_account"
+    },
+    {
+      "name": "unknown prompt enum case",
+      "op": "prompt.try_from",
+      "args": {"prompt": "unknown"},
+      "expect": null
+    },
+    {
+      "name": "contains requested prompt",
+      "op": "prompts.contains",
+      "args": {"prompt": "login consent", "requested": "consent"},
+      "expect": true
+    },
+    {
+      "name": "does not contain absent prompt",
+      "op": "prompts.contains",
+      "args": {"prompt": "login consent", "requested": "none"},
+      "expect": false
+    }
+  ]
+}

@@ -14,6 +14,7 @@
 
 pub mod hashes;
 mod native;
+pub mod oauth2;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -32,8 +33,11 @@ use crate::ffi::zend_type_to_string;
 use crate::libraries::Library;
 use crate::panic::guarded;
 
-/// `auth`: `Utopia\Auth\Hash` and the hashes.
-pub const LIBRARY: Library = Library { name: "auth", startup: register, ..Library::NONE };
+/// `auth-hashes`: `Utopia\Auth\Hash` and its hashes, stable and always registered.
+pub const LIBRARY: Library = Library { name: "auth-hashes", startup: register, ..Library::NONE };
+
+/// The remaining Auth package classes, selected separately while their PHP sources remain.
+pub const PACKAGE_LIBRARY: Library = oauth2::LIBRARY;
 
 /// The base class's name, which the hashes extend.
 pub const BASE: &str = "Utopia\\Auth\\Hash";

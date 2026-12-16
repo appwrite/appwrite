@@ -8,10 +8,11 @@
 //! compares secrets in constant time, and [`random_bytes`] and [`password_salt`] draw secure
 //! random bytes and salts.
 //!
-//! Feature `jwt` adds HS256 JSON Web Tokens. Feature `service` adds the rest as Rust values: a
-//! `Hash` trait over Argon2, bcrypt, scrypt, SHA, MD5 and the other algorithms (`hashes`),
-//! proofs (passwords, one-time codes, tokens, passphrases), a session `Store`, RS256 JWTs,
-//! OAuth2 request values and WebAuthn passkeys.
+//! Feature `jwt` adds HS256 JSON Web Tokens. Feature `oauth2` adds OAuth2 request values without
+//! the cryptography and random-token dependencies. Feature `service` adds the rest as Rust values:
+//! a `Hash` trait over Argon2, bcrypt, scrypt, SHA, MD5 and the other algorithms (`hashes`),
+//! proofs (passwords, one-time codes, tokens, passphrases), a session `Store`, RS256 JWTs and
+//! WebAuthn passkeys; it also includes `oauth2`.
 //!
 //! # PHP
 //!
@@ -26,7 +27,8 @@
 //! | `Utopia\Auth\Hashes\*` | `hashes` (feature `service`) |
 //! | `Utopia\Auth\Proof`, `Proofs\*` | `proofs` (feature `service`) |
 //! | `Utopia\Auth\Issuer`, `Issuers\*`, `Verifier`, `Verifiers\*` | `jwt` (feature `jwt` or `service`) |
-//! | `Utopia\Auth\OAuth2\*`, `Passkeys\*`, `Store` | `oauth2`, `passkeys`, `Store` (feature `service`) |
+//! | `Utopia\Auth\OAuth2\*` | `oauth2` (feature `oauth2` or `service`) |
+//! | `Utopia\Auth\Passkeys\*`, `Store` | `passkeys`, `Store` (feature `service`) |
 //!
 //! With no features, the crate has the algorithms of `Utopia\Auth\Hashes` that PHP itself does
 //! not provide. The rest (`password_hash()`, `password_verify()`, `crypt()`, `hash()`) are
@@ -43,7 +45,7 @@ pub mod scrypt;
 
 // Pure-Rust HS256 JWTs (`jwt`) and full Rust services types (`service`).
 // The PHP extension leaves both features off and builds the checks above alone.
-#[cfg(any(feature = "jwt", feature = "service"))]
+#[cfg(any(feature = "jwt", feature = "oauth2", feature = "service"))]
 mod error;
 #[cfg(feature = "service")]
 mod hash;
@@ -51,7 +53,7 @@ mod hash;
 pub mod hashes;
 #[cfg(any(feature = "jwt", feature = "service"))]
 pub mod jwt;
-#[cfg(feature = "service")]
+#[cfg(any(feature = "oauth2", feature = "service"))]
 pub mod oauth2;
 #[cfg(feature = "service")]
 mod options;
@@ -64,7 +66,7 @@ pub mod random;
 #[cfg(feature = "service")]
 mod store;
 
-#[cfg(any(feature = "jwt", feature = "service"))]
+#[cfg(any(feature = "jwt", feature = "oauth2", feature = "service"))]
 pub use error::Error;
 #[cfg(feature = "service")]
 pub use hash::Hash;

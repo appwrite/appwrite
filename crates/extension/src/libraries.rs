@@ -71,7 +71,7 @@ impl Library {
 }
 
 /// Every library, each after the libraries it needs.
-pub static LIBRARIES: [&Library; 18] = [
+pub static LIBRARIES: [&Library; 19] = [
     &canvas::LIBRARY,
     &dsn::LIBRARY,
     &domains::LIBRARY,
@@ -80,6 +80,7 @@ pub static LIBRARIES: [&Library; 18] = [
     &user_agent::LIBRARY,
     &validators::LIBRARY,
     &auth::LIBRARY,
+    &auth::PACKAGE_LIBRARY,
     &query::LIBRARY,
     &detector::LIBRARY,
     &compression::LIBRARY,

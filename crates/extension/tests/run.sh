@@ -43,8 +43,10 @@ for library in $libraries; do
     case $library in
         *) suite="packages/$library/tests" ;;
     esac
+    no_skips=
+    [ "$library" != auth ] || no_skips=--fail-on-skipped
     # shellcheck disable=SC2086
-    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php $suite
+    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit $no_skips --no-configuration --bootstrap vendor/autoload.php $suite
     _APP_EXTENSION_LIBRARIES= php "$tests/$library.php" > "$output/$library.php.jsonl"
     _APP_EXTENSION_LIBRARIES=$library php "$tests/$library.php" > "$output/$library.rust.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.rust.jsonl"
