@@ -261,6 +261,12 @@ class XList extends Action
         } catch (LimitException $e) {
             throw new Exception(Exception::DATABASE_QUERY_OUT_OF_RANGE, previous: $e);
         } catch (Timeout) {
+            try {
+                $this->onTimeout((\microtime(true) - $dbStart) * 1000, $database, $collection, $queries, $utopia);
+            } catch (\Throwable) {
+                // Observers must never change the error the caller gets.
+            }
+
             throw new Exception(Exception::DATABASE_TIMEOUT);
         }
 
@@ -290,6 +296,16 @@ class XList extends Action
      * @param array<Query> $queries
      */
     protected function afterQuery(float $dbDurationMs, Document $database, Document $collection, array $queries, ?Http $utopia): void
+    {
+    }
+
+    /**
+     * Timeout hook: the query ran into the database's time limit. $dbDurationMs is how long it ran
+     * before the database gave up.
+     *
+     * @param array<Query> $queries
+     */
+    protected function onTimeout(float $dbDurationMs, Document $database, Document $collection, array $queries, ?Http $utopia): void
     {
     }
 
