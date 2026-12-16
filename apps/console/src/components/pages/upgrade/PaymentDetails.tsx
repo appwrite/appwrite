@@ -36,6 +36,7 @@ export function PaymentDetails({
   onSelectMethod,
   organizationId,
   formRef,
+  onAddressCountryChange,
   onCardError,
   disabled,
 }: {
@@ -49,6 +50,7 @@ export function PaymentDetails({
   onSelectMethod: (id: string) => void
   organizationId?: string
   formRef: Ref<PaymentMethodFormHandle>
+  onAddressCountryChange: (country: string) => void
   onCardError: (error: unknown) => void
   disabled: boolean
 }) {
@@ -61,6 +63,7 @@ export function PaymentDetails({
       organizationId={organizationId}
       variant="embedded"
       handleRef={formRef}
+      onAddressCountryChange={onAddressCountryChange}
       onError={onCardError}
     />
   )

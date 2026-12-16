@@ -4,6 +4,7 @@ pub mod contents;
 pub mod download;
 pub mod get;
 pub mod list;
+pub mod preview;
 pub mod view;
 
 use std::future::Future;

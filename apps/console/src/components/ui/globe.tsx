@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useWebGLAvailable } from '@/hooks/use-webgl-available'
 import {
-  Color,
+  MeshPhongMaterial,
   PerspectiveCamera,
   Vector3,
   type Group,
@@ -254,16 +254,13 @@ export function Globe({
   useEffect(() => {
     if (!globeRef.current || !isInitialized) return
 
-    const globeMaterial = globeRef.current.globeMaterial() as unknown as {
-      color: Color
-      emissive: Color
-      emissiveIntensity: number
-      shininess: number
+    const globeMaterial = globeRef.current.globeMaterial()
+    if (globeMaterial instanceof MeshPhongMaterial) {
+      globeMaterial.color.set(resolved.globeColor)
+      globeMaterial.emissive.set(resolved.emissive)
+      globeMaterial.emissiveIntensity = resolved.emissiveIntensity
+      globeMaterial.shininess = resolved.shininess
     }
-    globeMaterial.color = new Color(resolved.globeColor)
-    globeMaterial.emissive = new Color(resolved.emissive)
-    globeMaterial.emissiveIntensity = resolved.emissiveIntensity
-    globeMaterial.shininess = resolved.shininess
 
     globeRef.current
       .showAtmosphere(resolved.showAtmosphere)
@@ -347,24 +344,24 @@ export function Globe({
 
     globeRef.current
       .arcsData(arcs)
-      .arcStartLat((entry) => (entry as GlobeArc).startLat)
-      .arcStartLng((entry) => (entry as GlobeArc).startLng)
-      .arcEndLat((entry) => (entry as GlobeArc).endLat)
-      .arcEndLng((entry) => (entry as GlobeArc).endLng)
-      .arcColor((entry) => (entry as GlobeArc).color)
-      .arcAltitude((entry: object) => (entry as GlobeArc).arcAlt)
+      .arcStartLat('startLat')
+      .arcStartLng('startLng')
+      .arcEndLat('endLat')
+      .arcEndLng('endLng')
+      .arcColor('color')
+      .arcAltitude('arcAlt')
       .arcStroke(() => ARC_STROKE)
       .arcDashLength(arcLength)
-      .arcDashInitialGap((entry) => (entry as GlobeArc).order)
+      .arcDashInitialGap('order')
       .arcDashGap(15)
       .arcDashAnimateTime(() => arcTime)
 
     globeRef.current
       .pointsData(filteredPoints)
-      .pointColor((entry) => (entry as { color: string }).color)
+      .pointColor('color')
       .pointsMerge(countryMarkers.length === 0)
-      .pointAltitude((entry) => (entry as { altitude: number }).altitude)
-      .pointRadius((entry) => (entry as { radius: number }).radius)
+      .pointAltitude('altitude')
+      .pointRadius('radius')
 
     if (countryMarkers.length > 0) {
       const ringMarkers = countryMarkers.filter(
@@ -373,8 +370,8 @@ export function Globe({
 
       globeRef.current
         .ringsData(ringMarkers.map(markerToRingEntry))
-        .ringColor((entry) => (entry as { color: string }).color)
-        .ringMaxRadius((entry) => (entry as GlobeRingEntry).ringMaxRadius)
+        .ringColor('color')
+        .ringMaxRadius('ringMaxRadius')
         .ringPropagationSpeed(RING_PROPAGATION_SPEED)
         .ringRepeatPeriod((arcTime * arcLength) / rings)
     } else {
@@ -425,7 +422,7 @@ export function Globe({
 
         globeRef.current
           .ringsData(ringIndexes.map((index) => markerToRingEntry(ringMarkers[index])))
-          .ringMaxRadius((entry) => (entry as GlobeRingEntry).ringMaxRadius)
+          .ringMaxRadius('ringMaxRadius')
         return
       }
 
@@ -504,7 +501,6 @@ export function World({
   maxPixelRatio = 1.5,
   onReady,
 }: WorldProps) {
-  const eventSourceRef = useRef<HTMLDivElement>(null)
   const webglAvailable = useWebGLAvailable()
   const skippedReadyRef = useRef(false)
   const [layersBuilt, setLayersBuilt] = useState(false)
@@ -541,10 +537,9 @@ export function World({
   }
 
   return (
-    <div ref={eventSourceRef} className="h-full w-full">
+    <div className="h-full w-full">
       <Canvas
         className="h-full w-full"
-        eventSource={eventSourceRef}
         dpr={[1, maxPixelRatio]}
         frameloop={active ? 'always' : 'never'}
         gl={{

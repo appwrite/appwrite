@@ -1132,6 +1132,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         })
     }
 
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(self.read_pool().timeout().clamp(0.0, 1e9)))
+    }
+
     fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
         if self.pin().is_some() {
             return None;
@@ -1261,6 +1265,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         delegate!(self, "deleteIndex", |a| a.delete_index(collection, key).await)
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        delegate!(self, "getSharedIndexes", |a| a.shared_indexes(collection, owner).await)
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {

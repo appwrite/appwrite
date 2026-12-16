@@ -129,6 +129,16 @@ type ThreatBlockPlan = {
   users: (threat: Models.Threat) => string[]
 }
 
+/** Cloud keeps at most this many characters of an organization block's reason. */
+const ORGANIZATION_REASON_LENGTH = 255
+
+/** A threat's description, cut to what an organization block keeps. */
+function organizationReason(reason: string | undefined) {
+  const chars = Array.from(reason ?? '')
+  if (chars.length <= ORGANIZATION_REASON_LENGTH) return reason
+  return `${chars.slice(0, ORGANIZATION_REASON_LENGTH - 1).join('')}…`
+}
+
 /** A threat's resource when it can be blocked on its own, inside its project. */
 function ownResource(threat: Models.Threat) {
   return BLOCKABLE.has(threat.resourceType) && threat.resourceType !== 'projects'
@@ -151,7 +161,12 @@ function threatBlocks(threat: Models.Threat, plan: ThreatBlockPlan | undefined) 
     if (target === 'organization') {
       blocks.push({
         key: `organization:${threat.teamId}`,
-        place: () => updateOrganizationStatus({ teamId: threat.teamId, status: false, reason }),
+        place: () =>
+          updateOrganizationStatus({
+            teamId: threat.teamId,
+            status: false,
+            reason: organizationReason(reason),
+          }),
       })
     }
     if (target === 'project') {
@@ -798,15 +813,16 @@ function BlockAndResolveDialog({
  * Asks for care before blocking organizations that pay: a block stops a
  * customer's projects, and a wrong one costs their trust and revenue.
  */
-function PayingCustomers({
+export function PayingCustomers({
   organizations,
   of,
   findings,
 }: {
   organizations: { name: string; plan: string }[]
-  /** Organizations the threats are in, paying or not. */
+  /** Organizations being blocked, paying or not. */
   of: number
-  findings: number
+  /** Threat findings behind the block; without them, the abuse in general. */
+  findings?: number
 }) {
   const [first] = organizations
   const alone = organizations.length === 1
@@ -825,7 +841,9 @@ function PayingCustomers({
           <p>{shown.join(', ') + (more > 0 ? `, and ${more} more` : '')}.</p>
         )}
         <p>
-          {`Blocking stops a paying customer. Make sure the ${findings === 1 ? 'finding is' : 'findings are'} real before you go on.`}
+          {findings === undefined
+            ? 'Blocking stops a paying customer. Make sure the abuse is real before you go on.'
+            : `Blocking stops a paying customer. Make sure the ${findings === 1 ? 'finding is' : 'findings are'} real before you go on.`}
         </p>
       </AlertDescription>
     </Alert>

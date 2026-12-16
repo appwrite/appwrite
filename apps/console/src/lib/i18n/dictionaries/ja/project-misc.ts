@@ -2588,8 +2588,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     '選択したトピックに加えて、プロジェクトユーザーを追加し、アカウント上の一致するすべてのチャンネルターゲット (メール、SMS、プッシュ) に配信します。',
   'Add subscriber': 'サブスクライバーの追加',
-  'Add subscriber functionality coming soon':
-    'サブスクライバー追加機能は近日公開予定です',
   'Add subscribers': 'サブスクライバーの追加',
   'Add subscribers to this topic': 'このトピックにサブスクライバーを追加',
   'Add subscribers to this topic to start sending messages':
@@ -2870,8 +2868,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'Service Account JSON',
   'Service account JSON must be valid JSON':
     'サービスアカウント JSON は有効な JSON である必要があります',
-  'Settings tab coming soon': '設定タブは近日公開予定です',
-  'Settings update functionality coming soon': '設定更新機能は近日公開予定です',
   Sound: 'サウンド',
   'Subscriber ID': 'サブスクライバー ID',
   'Subscriber actions': 'サブスクライバーアクション',
@@ -4949,7 +4945,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Log volume': 'ログ量',
   'Message copied': 'メッセージをコピーしました',
   'Newer line': '新しい行',
-  'No deployment selected': 'デプロイが選択されていません',
   'No lines in this time range': 'この時間範囲に行はありません',
   'No matching lines': '一致する行はありません',
   'No resources found': 'リソースが見つかりません',
@@ -4959,8 +4954,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Only this resource': 'このリソースのみ',
   'Open function': '関数を開く',
   'Open site': 'サイトを開く',
-  'Pick a deployment to see its logs.':
-    'ログを表示するデプロイを選択してください。',
   'Reset zoom': 'ズームをリセット',
   'Search logs': 'ログを検索',
   'Search resources': 'リソースを検索',
@@ -4979,8 +4972,10 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'ご利用のプランでは、ログを一定期間だけ保持します。より新しい範囲を選択するか、プランをアップグレードして保持期間を延ばしてください。',
   'Show the last 24 hours': '過去 24 時間を表示',
   "Your project's runtime logs": 'プロジェクトのランタイムログ',
-  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
-    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。この時間範囲にはまだ何も出力されていません。',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in the last 24 hours.':
+    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。過去 24 時間には何も出力されていません。',
+  'Nothing was written in this range. Pick a longer one to look further back.':
+    'この範囲には何も出力されていません。さらにさかのぼるには、より長い範囲を選択してください。',
   "Logs may not be collected in this project's region yet.":
     'このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
   'Every line, as it is written': '出力されたすべての行をすぐに',
@@ -5103,4 +5098,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   Outage: '障害',
   'Down for': 'ダウン時間',
   'Endpoints affected': '影響を受けたエンドポイント',
+  'The operation already finished.': 'この操作はすでに完了しています。',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'コレクションとそのインデックスをスキャンし、破損や不整合がないかを検査します。標準の検査はバックグラウンドで実行され、読み取りと書き込みを妨げません。完全検査は時間がかかり、実行中はコレクションをロックします。',
 }

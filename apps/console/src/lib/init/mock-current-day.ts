@@ -21,10 +21,11 @@ type InitDayCountSource = {
  * Bump this (1, 2, 3, 4, 5, then the day after the last one for the recap;
  * Init 5: 6 for One more thing, 7 for the recap) when ready to reveal a day:
  * when that day's launch event starts (Init 5: 8:00 PT), since the
- * countdowns end then, not at midnight.
+ * countdowns end then, not at midnight. One more bump closes the event: the
+ * recap stays and the promo banner comes down (Init 5: 8).
  */
 export function getInitMockCurrentDayDefault(): number {
-  return 7
+  return 8
 }
 
 /** Every day the event unlocks, its surprise day included. */

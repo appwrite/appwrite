@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-post-quantum-passkeys",
+    "href": "/blog/post/announcing-post-quantum-passkeys",
+    "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
+    "description": "Appwrite Auth passkeys now support ML-DSA, NIST's post-quantum digital signature standard. Apps on Appwrite Cloud get quantum-resistant passkey sign-in with no changes to code or settings.",
+    "date": "2026-12-14",
+    "lastUpdated": "2026-12-14",
+    "timeToRead": 3,
+    "author": "chirag-aggarwal",
+    "category": "announcements, security",
+    "featured": false,
+    "cover": "/images/blog/announcing-post-quantum-passkeys/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-cursor-origin-support",
     "href": "/blog/post/announcing-cursor-origin-support",
     "title": "Announcing Origin support for Sites and Functions",
@@ -14,6 +28,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "appwrite-vs-pocketbase",
+    "href": "/blog/post/appwrite-vs-pocketbase",
+    "title": "Appwrite vs PocketBase: key differences",
+    "description": "Compare Appwrite and PocketBase across databases, authentication, scaling, hosting, and pricing to find the right open-source backend for your app.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "atharva",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite vs PocketBase: key differences explained",
+    "cover": "/images/blog/appwrite-vs-pocketbase/cover.avif",
     "hasCover": true
   },
   {
@@ -3515,7 +3545,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Appwrite vs Supabase for AI app builders",
     "description": "Appwrite vs Supabase AI: compare Auth, databases, Storage, Functions, Realtime, Sites, MCP, and self-hosting for AI-generated apps.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-11-29",
+    "lastUpdated": "2026-12-15",
     "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "comparisons",
@@ -3527,10 +3557,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "slug": "best-backend-as-a-service-platforms",
     "href": "/blog/post/best-backend-as-a-service-platforms",
     "title": "Best backend as a service platforms (2026)",
-    "description": "A shortlist of serious BaaS platforms (Appwrite, Firebase, Supabase, AWS Amplify) and where to read a vendor-neutral comparison table.",
+    "description": "Compare the best Backend-as-a-Service (BaaS) platforms in 2026: Appwrite, Supabase, Firebase, Convex, and AWS Amplify across databases, PostgreSQL, pricing, AI workflows, and lock-in.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-04-27",
-    "timeToRead": 6,
+    "lastUpdated": "2026-12-15",
+    "timeToRead": 7,
     "author": "aditya-oberai",
     "category": "products",
     "cover": "/images/blog/baas-backend-as-a-service/cover.avif",

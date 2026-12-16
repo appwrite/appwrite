@@ -1,0 +1,312 @@
+//! `POST /v1/databases/transactions/:transactionId/operations`:
+//! `Modules/Databases/Http/Databases/Transactions/Operations/Create.php`, which TablesDB's
+//! `createOperations` extends ([`create`]). Creates, updates and deletes of one document each; a
+//! request with any other action is refused as not ported yet, before anything is staged.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use http::StatusCode;
+use serde_json::Value as Json;
+use utopia_database::value::{ArrayKey, Str, list};
+use utopia_database::{Array, Authorization, Database, Document, PermissionType, Value};
+use utopia_http::{Method, Response};
+use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
+
+use appwrite_core::platform::{Context, Labels, Route};
+use appwrite_core::unported::refuse;
+use appwrite_core::{Error, ErrorType, Result};
+
+use super::GROUPS;
+use crate::api::{self, Parents};
+use crate::staging;
+use crate::unported::Unported;
+use crate::write::{self, PermissionsParam, WRITE_LIMITS};
+use crate::{Api, DOCUMENTS_WRITE, LABELS};
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::POST, "/v1/databases/transactions/:transactionId/operations",
+    namespace: "databases",
+    name: "createDatabasesTransactionOperations",
+    sdk: "createOperations",
+    scopes: DOCUMENTS_WRITE,
+    groups: GROUPS,
+    labels: Labels { abuse: WRITE_LIMITS, dry_run: true, ..LABELS },
+    action: action,
+);
+
+/// The actions an operation may name, in PHP's order.
+const ACTIONS: [&str; 10] = [
+    "create",
+    "update",
+    "upsert",
+    "delete",
+    "increment",
+    "decrement",
+    "bulkCreate",
+    "bulkUpdate",
+    "bulkUpsert",
+    "bulkDelete",
+];
+
+/// `POST /v1/databases/transactions/:transactionId/operations`.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    create(context, Api::Collections).await
+}
+
+/// `Operations\Create::action()`: `operations` checked one after another, each as the ones before
+/// it leave its document, then all of them staged in the transaction at once.
+pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
+    let db = context.db()?;
+    let transaction_id = context.required_str("transactionId", &api::uid(&db))?;
+    if let Some(reason) = context.param("operations").and_then(unported) {
+        return Err(refuse(context, reason));
+    }
+    let operations = context.optional("operations", Json::Array(Vec::new()), &ArrayList::new(Operation { api }, 0))?;
+    let operations: Vec<Json> = match operations {
+        Json::Array(operations) => operations,
+        Json::Object(operations) => operations.into_iter().map(|(_, operation)| operation).collect(),
+        _ => Vec::new(),
+    };
+    if operations.is_empty() {
+        return Err(Error::with_message(ErrorType::GeneralBadRequest, "Operations array cannot be empty"));
+    }
+
+    let transaction = staging::transaction(context, &db, &transaction_id).await?;
+    let settled = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
+    let max = staging::check(context, &transaction, &transaction_id, operations.len(), settled)?;
+
+    let trusted = api::trusted(context);
+    // The transaction's operations, then those of this request as each is checked.
+    let mut known = staging::known(&db, &transaction).await?;
+    let stored = known.len();
+    let mut databases: HashMap<String, (Document, Database)> = HashMap::new();
+    let mut collections: HashMap<(String, String), Parents> = HashMap::new();
+    for operation in &operations {
+        let field = |name: &str| operation.get(name).and_then(Json::as_str).unwrap_or_default();
+        let (database_id, collection_id) = (field("databaseId"), field(api.group_param()));
+        let (document_id, action) = (field(api.resource_param()), field("action"));
+        // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
+        let generated = (action == "create" && document_id == "unique()").then(appwrite_core::database::unique_id);
+        let document_id = generated.as_deref().unwrap_or(document_id);
+
+        let (database, databases_db) = match databases.entry(database_id.to_owned()) {
+            Entry::Occupied(found) => found.into_mut(),
+            Entry::Vacant(slot) => {
+                let database = api::database(context, &db, database_id).await?;
+                let Some(databases_db) = context.databases_db(&database).await? else {
+                    return Err(refuse(context, Unported::DedicatedDatabase));
+                };
+                slot.insert((database, databases_db))
+            }
+        };
+        let parents = match collections.entry((database_id.to_owned(), collection_id.to_owned())) {
+            Entry::Occupied(found) => found.into_mut(),
+            Entry::Vacant(slot) => {
+                slot.insert(api::collection(context, api, &db, database.clone(), collection_id).await?)
+            }
+        };
+        if parents.has_relationships() {
+            return Err(refuse(context, Unported::Transaction));
+        }
+
+        let document = if action == "create" {
+            Document::empty()
+        } else {
+            // `empty($documentId)`: the validator refuses a blank one, not "0".
+            if document_id == "0" {
+                let resource = if api == Api::Tables { "Row" } else { "Document" };
+                return Err(Error::with_message(
+                    ErrorType::GeneralBadRequest,
+                    format!("{resource} ID is required for {action} operations"),
+                ));
+            }
+            let document = staging::document(context, databases_db, &known, &parents.table, document_id).await?;
+            if document.is_empty() {
+                return Err(api.not_found(document_id));
+            }
+            document
+        };
+
+        let mut data = match operation.get("data").map(Value::from_json) {
+            Some(Value::Array(data)) => data,
+            _ => Array::new(),
+        };
+        if let Some(id) = &generated
+            && data.get_str("$id").is_some()
+        {
+            data.set(key("$id"), Value::from(id.as_str()));
+        }
+        if let Some(permissions) = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null)) {
+            let permissions = permissions_of(permissions)?;
+            let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
+            data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+        }
+
+        if !trusted {
+            if action == "delete" {
+                may_delete(&databases_db.authorization(), parents, &document)?;
+            } else {
+                authorize(databases_db, parents, action, document_id, &document, data.clone())
+                    .await
+                    .map_err(|error| staging::refused(error, api, collection_id))?;
+            }
+        }
+        known.push(staging::log(parents, &transaction, Some(document_id), action, data));
+    }
+
+    let staged = known.split_off(stored);
+    let transaction = db.authorization().skip(staging::stage(context, &db, &transaction_id, staged, max)).await?;
+    let mut response = super::render(&transaction)?;
+    response.set_status(StatusCode::CREATED);
+    Ok(response)
+}
+
+/// Whether the caller may create or update the document with `data`, as the commit then does.
+async fn authorize(
+    databases_db: &Database,
+    parents: &Parents,
+    action: &str,
+    document_id: &str,
+    document: &Document,
+    mut data: Array,
+) -> utopia_database::Result<()> {
+    if action == "create" {
+        data.set(key("$id"), Value::from(document_id));
+        return databases_db.authorize_create(&parents.table, &Document::new(data)?, None).await;
+    }
+    databases_db.authorize_update(&parents.table, document, &Document::new(data)?, None).await
+}
+
+/// A delete needs the permission of the collection or, with document security, of the document.
+fn may_delete(authorization: &Authorization, parents: &Parents, document: &Document) -> Result<()> {
+    let mut permissions = parents.collection.permissions_by_type(PermissionType::Delete)?;
+    if parents.collection.get("documentSecurity").is_some_and(Value::truthy) {
+        permissions.extend(document.permissions_by_type(PermissionType::Delete)?);
+    }
+    let input = utopia_database::validator::authorization::Input::new(PermissionType::Delete, permissions);
+    if !authorization.is_valid(&input) {
+        return Err(Error::new(ErrorType::UserUnauthorized));
+    }
+    Ok(())
+}
+
+/// `normalizePermissions()`'s checks: the permission strings of a staged document.
+fn permissions_of(permissions: &Value) -> Result<Vec<String>> {
+    let Value::Array(items) = permissions else {
+        return Err(Error::with_message(
+            ErrorType::GeneralBadRequest,
+            "Permissions must be an array of permission strings.",
+        ));
+    };
+    PermissionsParam::new().check_value(permissions)?;
+    Ok(items.values().map(utopia_database::value::to_text).collect())
+}
+
+fn key(name: &str) -> ArrayKey {
+    ArrayKey::normalize(Str::from(name))
+}
+
+/// Why PHP serves a request with these `operations`, whatever else they hold: one names an action
+/// not ported yet.
+fn unported(operations: &Json) -> Option<Unported> {
+    let actions: Vec<&str> = match operations {
+        Json::Array(operations) => operations.iter().filter_map(|o| o.get("action")?.as_str()).collect(),
+        Json::Object(operations) => operations.values().filter_map(|o| o.get("action")?.as_str()).collect(),
+        _ => Vec::new(),
+    };
+    actions.into_iter().find_map(|action| match action {
+        "bulkCreate" | "bulkUpdate" | "bulkUpsert" | "bulkDelete" => Some(Unported::Bulk),
+        "upsert" | "increment" | "decrement" => Some(Unported::Transaction),
+        _ => None,
+    })
+}
+
+/// `new Operation(type: 'legacy' | 'tablesdb')`, for the actions served here: [`unported`] left
+/// the others to PHP before this validates.
+struct Operation {
+    api: Api,
+}
+
+impl Operation {
+    /// `isValid()`: the description of the first rule `value` breaks.
+    fn broken(&self, value: &Json) -> Option<String> {
+        // An empty JSON object stays `stdClass` in PHP, so is not an array.
+        let empty = serde_json::Map::new();
+        let fields = match value {
+            Json::Object(fields) if !fields.is_empty() => fields,
+            Json::Array(_) => &empty,
+            _ => return Some("Value must be an array".to_owned()),
+        };
+        let required = ["databaseId", "action", self.api.group_param()];
+        if let Some(key) = required.into_iter().find(|key| !fields.contains_key(*key)) {
+            return Some(format!("Missing required key: {key}"));
+        }
+        if let Some(key) = required.into_iter().find(|key| blank(&fields[*key])) {
+            return Some(format!("Key '{key}' must be a non\u{2011}empty string"));
+        }
+        let action = fields["action"].as_str().unwrap_or_default();
+        if !ACTIONS.contains(&action) {
+            return Some(format!("Key 'action' must be one of: {}", ACTIONS.join(", ")));
+        }
+        let document = self.api.resource_param();
+        match fields.get(document) {
+            None => return Some(format!("Key '{document}' is required for action '{action}'")),
+            Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
+            // `unique()` is only for creating. A document may be stored under that text.
+            Some(Json::String(id)) if matches!(action, "update" | "delete") && id == "unique()" => {
+                return Some(format!("Key '{document}' must not be 'unique()' for action '{action}'"));
+            }
+            Some(_) => {}
+        }
+        let array = |data: &Json| match data {
+            Json::Array(_) => true,
+            Json::Object(data) => !data.is_empty(),
+            _ => false,
+        };
+        match fields.get("data") {
+            None if action != "delete" => Some("Missing required key: data".to_owned()),
+            Some(data) if !array(data) => Some("Key 'data' must be an array".to_owned()),
+            Some(Json::Array(data)) if data.is_empty() => None,
+            Some(_) if action == "delete" => Some("Key 'data' must be empty for delete".to_owned()),
+            _ => None,
+        }
+    }
+}
+
+/// `!\is_string($value) || \trim($value) === ''`.
+fn blank(value: &Json) -> bool {
+    value.as_str().is_none_or(|text| text.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b']).is_empty())
+}
+
+impl Validator for Operation {
+    fn description(&self) -> String {
+        String::new()
+    }
+
+    fn is_valid(&self, value: &Json) -> bool {
+        self.broken(value).is_none()
+    }
+
+    fn validate(&self, value: Input<'_>) -> std::result::Result<Verdict, utopia_validators::object::Error> {
+        let broken = match value {
+            Input::Json(value) => self.broken(value),
+            Input::Value(value) => match value.try_to_json() {
+                Some(value) => self.broken(&value),
+                None => Some("Value must be an array".to_owned()),
+            },
+        };
+        Ok(match broken {
+            None => Verdict::VALID,
+            Some(description) => Verdict::decided(false, Some(description.into())),
+        })
+    }
+
+    fn is_array(&self) -> bool {
+        true
+    }
+
+    fn kind(&self) -> Type {
+        Type::Object
+    }
+}

@@ -14,7 +14,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { Query, type Models } from '@appwrite.io/console'
+import { Query, UsageInterval, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
@@ -23,7 +23,7 @@ import {
   type ResourceRow,
 } from '@/lib/admin/resources'
 import { ROWS_DEFAULT_PAGE_SIZE } from './constants'
-import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
+import { resolveUsageListOrder } from '@/lib/usage/breakdown-limits'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 import { USAGE_EVENTS_METRICS_PER_REQUEST } from '@/lib/usage/usage-events-common'
 
@@ -410,12 +410,13 @@ export function adminProjectUsageQueryOptions(args: {
       const start = new Date(end.getTime() - (days - 1) * DAY_MS)
       start.setUTCHours(0, 0, 0, 0)
       const window = {
-        interval: '1d' as const,
+        interval: UsageInterval.OneDay,
         startAt: start.toISOString(),
         endAt: end.toISOString(),
-        orderBy: 'time' as const,
-        orderDir: 'asc' as const,
-        limit: USAGE_API_MAX_LIMIT,
+        ...resolveUsageListOrder({
+          interval: UsageInterval.OneDay,
+          hasDimensions: false,
+        }),
       }
       const usage = sdk.forProjectAs(projectId, region, actorId!).usage
       // The API takes a few metrics per request: ask in batches.
@@ -641,6 +642,73 @@ export function adminProjectNamesQueryOptions(
     },
     enabled: groups.length > 0,
     staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+}
+
+/** Cloud's cap on the values of one query. */
+const QUERY_VALUES_MAX = 100
+
+function chunks<T>(items: T[], size: number) {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/**
+ * Projects known only by ID, such as those a Block all link names: looked up
+ * in `organizationIds`, then in the organizations threats on them name.
+ * Projects found in neither are left out.
+ */
+export function adminProjectsByIdQueryOptions(
+  projectIds: (string | undefined | null)[],
+  organizationIds: (string | undefined | null)[],
+) {
+  const projects = uniqueIds(projectIds)
+  const organizations = uniqueIds(organizationIds)
+  return queryOptions({
+    queryKey: ['admin', 'names', 'projects-by-id', projects, organizations],
+    queryFn: async () => {
+      const found = new Map<string, Models.Project>()
+      const missing = () => projects.filter((id) => !found.has(id))
+      const lookIn = async (teams: string[]) => {
+        const lists = await Promise.all(
+          teams.flatMap((organizationId) =>
+            chunks(missing(), QUERY_VALUES_MAX).map((ids) =>
+              sdk
+                .forAdmin()
+                .listOrganizationProjects({
+                  organizationId,
+                  queries: [Query.equal('$id', ids), Query.limit(ids.length)],
+                  total: false,
+                })
+                .then((r) => r.projects)
+                .catch(() => []),
+            ),
+          ),
+        )
+        for (const project of lists.flat()) found.set(project.$id, project)
+      }
+      await lookIn(organizations)
+      if (missing().length) {
+        const lists = await Promise.all(
+          chunks(missing(), QUERY_VALUES_MAX).map((ids) =>
+            sdk
+              .forAdmin()
+              .listThreats({ queries: [Query.equal('projectId', ids), Query.limit(100)], total: false })
+              .then((r) => r.threats)
+              .catch(() => []),
+          ),
+        )
+        const teams = uniqueIds(lists.flat().map((threat) => threat.teamId)).filter(
+          (id) => !organizations.includes(id),
+        )
+        if (teams.length) await lookIn(teams)
+      }
+      return found
+    },
+    enabled: projects.length > 0,
+    staleTime: 60 * 1000,
     retry: false,
   })
 }

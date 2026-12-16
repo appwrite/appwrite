@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
-import { TriangleAlert } from 'lucide-react'
+import { AppwriteException, BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
+import { Boxes, Building2, Check, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
@@ -9,16 +9,31 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
-import { isReadOnlyBlock } from '@/lib/admin/blocks'
+import {
+  isReadOnlyBlock,
+  organizationBlockState,
+  projectBlockState,
+  userBlockState,
+} from '@/lib/admin/blocks'
 import { BLOCK_MODES, BLOCK_RESOURCE_TYPES, isOneOf } from '@/lib/admin/labels'
 import type { AdminSearch } from '@/lib/admin/search'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
-import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import {
-  useUpdateOrganizationStatus,
+  adminOrganizationNamesQueryOptions,
+  adminProjectsByIdQueryOptions,
+  adminUserNamesQueryOptions,
+  useAdminRefresh,
+} from '@/lib/react-query/hooks/admin'
+import {
+  updateConsoleUserStatus,
+  updateOrganizationStatus,
   useUpdateUserStatus,
 } from '@/lib/react-query/hooks/manager'
+import { getBillingPlanDisplayLabel, isPayingTier } from '@/lib/utils/plan-filter'
+import { adminErrorMessage } from '../_components/AdminTable'
+import { BlockedBadge, PlanBadge, When } from '../_components/Cells'
 import { EntitySelector, ResourceSelector } from '../_components/Selectors'
+import { PayingCustomers } from '../_components/ThreatsTable'
 import { useAdminSearch } from '../_components/use-admin-search'
 import {
   ActionDialog,
@@ -413,7 +428,10 @@ export function UserStatusAction({
   )
 }
 
-/** Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`. */
+/**
+ * Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`.
+ * To block its projects and accounts with it, link to Block all instead.
+ */
 export function OrganizationStatusAction({
   search,
   target,
@@ -423,7 +441,8 @@ export function OrganizationStatusAction({
   const refresh = useAdminRefresh()
   const [reason, setReason] = useState(search.reason ?? '')
   const teamId = target.organizationId ?? ''
-  const mutation = useUpdateOrganizationStatus({
+  const mutation = useMutation({
+    mutationFn: () => updateOrganizationStatus({ teamId, status, reason }),
     onSuccess: async () => {
       toast.success(status ? 'Organization unblocked' : 'Organization blocked')
       await refresh()
@@ -444,7 +463,7 @@ export function OrganizationStatusAction({
       destructive={!status}
       pending={mutation.isPending}
       disabled={!teamId}
-      onConfirm={() => mutation.mutate({ teamId, status, reason })}
+      onConfirm={() => mutation.mutate()}
       onClose={onClose}
       share={{ ...search, action: status ? 'unblock' : 'block', reason }}
     >
@@ -459,5 +478,389 @@ export function OrganizationStatusAction({
         />
       </Field>
     </ActionDialog>
+  )
+}
+
+/** IDs from a comma-separated URL field, such as `?projects=<id>,<id>`. */
+function idList(...values: (string | undefined)[]) {
+  return [
+    ...new Set(
+      values
+        .flatMap((value) => (value ?? '').split(','))
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ]
+}
+
+/** Whether a block link names more than the page's own entity. */
+export function namesBlockList(search: AdminSearch) {
+  return !!(search.organizations || search.projects || search.users)
+}
+
+type BlockKind = 'project' | 'organization' | 'account'
+
+type BlockStep = { key: string; kind: BlockKind; id: string }
+
+const BLOCK_KIND_LABELS: Record<BlockKind, string> = {
+  project: 'Project',
+  organization: 'Organization',
+  account: 'Account',
+}
+
+function count(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/** "2 organizations, 3 projects and 2 accounts" */
+function summary(steps: BlockStep[]) {
+  const parts = (['organization', 'project', 'account'] as const)
+    .map((kind) => [kind, steps.filter((step) => step.kind === kind).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([kind, n]) => count(n, kind))
+  const last = parts.pop() ?? 'nothing'
+  return parts.length ? `${parts.join(', ')} and ${last}` : last
+}
+
+/** One step of Block all. A project blocked already counts as blocked. */
+async function blockStep(step: BlockStep, reason: string) {
+  if (step.kind === 'project') {
+    await sdk
+      .forAdmin()
+      .createBlock({
+        projectId: step.id,
+        resourceType: BlockResourceType.Projects,
+        reason: reason.trim() || undefined,
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof AppwriteException && error.code === 409)) throw error
+      })
+    return
+  }
+  if (step.kind === 'organization') {
+    await updateOrganizationStatus({ teamId: step.id, status: false, reason })
+    return
+  }
+  await updateConsoleUserStatus({ userId: step.id, status: false, reason })
+}
+
+/** Shown in this order; blocked projects first, then organizations, then accounts. */
+const BLOCK_GROUPS: { kind: BlockKind; label: string; icon: LucideIcon }[] = [
+  { kind: 'organization', label: 'Organizations', icon: Building2 },
+  { kind: 'project', label: 'Projects', icon: Boxes },
+  { kind: 'account', label: 'Accounts', icon: UserRound },
+]
+const BLOCK_ORDER: BlockKind[] = ['project', 'organization', 'account']
+
+/** What the dialog knows about one ID: enough to tell a mistake before confirming. */
+type BlockDetail = {
+  name?: string
+  badges: ReactNode[]
+  facts: ReactNode[]
+  /** Something to check before blocking, such as an ID that was not found. */
+  warning?: string
+  /** Blocked already, so Block all skips it. */
+  blocked: boolean
+}
+
+/**
+ * Block organizations, projects and Console accounts on one confirm, from a
+ * link such as `/admin/blocks?action=block&organizations=<id>&projects=<id>,<id>&users=<id>`.
+ * The page's own organization, project or user joins the list. Each row shows
+ * what the ID is (name, plan, owner, dates, block state) so a wrong ID stands
+ * out, and paying organizations are called out above the list. Projects stop
+ * serving first, then organizations go read-only, then accounts are blocked.
+ * Accounts and projects blocked already are skipped. A step that fails
+ * doesn't stop the others; confirming again retries only the failed ones.
+ */
+export function BlockAllAction({
+  search,
+  page,
+  onClose,
+}: {
+  search: AdminSearch
+  /** The entity of the page the link opened on, if any. */
+  page: ActionTarget
+  onClose: () => void
+}) {
+  const refresh = useAdminRefresh()
+  const [reason, setReason] = useState(search.reason ?? '')
+  const steps: BlockStep[] = [
+    ...idList(page.projectId, search.projects).map((id) => ({ kind: 'project' as const, id })),
+    ...idList(page.organizationId, search.organizations).map((id) => ({ kind: 'organization' as const, id })),
+    ...idList(page.userId, search.users).map((id) => ({ kind: 'account' as const, id })),
+  ].map((step) => ({ ...step, key: `${step.kind}:${step.id}` }))
+  const ids = (kind: BlockKind) => steps.filter((step) => step.kind === kind).map((step) => step.id)
+
+  const projects = useQuery(adminProjectsByIdQueryOptions(ids('project'), ids('organization')))
+  // Organizations named in the link, and those the projects belong to.
+  const teams = useQuery(
+    adminOrganizationNamesQueryOptions([
+      ...ids('organization'),
+      ...[...(projects.data?.values() ?? [])].map((project) => project.teamId),
+    ]),
+  )
+  const people = useQuery(adminUserNamesQueryOptions(ids('account')))
+  const loading = projects.isLoading || teams.isLoading || people.isLoading
+
+  const detail = (step: BlockStep): BlockDetail => {
+    if (step.kind === 'organization') {
+      const team = teams.data?.get(step.id)
+      if (!team) return { badges: [], facts: [], blocked: false, warning: teams.isFetched ? 'Not found' : undefined }
+      return {
+        name: team.name,
+        badges: [
+          <PlanBadge key="plan" plan={team.billingPlan} />,
+          <BlockedBadge key="block" state={organizationBlockState(team)} label={team.status === 'readonly' ? 'Read-only' : undefined} />,
+        ],
+        facts: [
+          count(team.total, 'member'),
+          <span key="created">
+            created <When date={team.$createdAt} />
+          </span>,
+        ],
+        blocked: false,
+      }
+    }
+    if (step.kind === 'project') {
+      const project = projects.data?.get(step.id)
+      if (!project)
+        return {
+          badges: [],
+          facts: [],
+          blocked: false,
+          warning: projects.isFetched ? 'Not in these organizations: check the ID before blocking' : undefined,
+        }
+      const state = projectBlockState(project.blocks)
+      return {
+        name: project.name,
+        badges: [<BlockedBadge key="block" state={state} />],
+        facts: [
+          teams.data?.get(project.teamId)?.name ?? project.teamId,
+          project.region?.toUpperCase(),
+          <span key="created">
+            created <When date={project.$createdAt} />
+          </span>,
+          project.pingedAt ? (
+            <span key="used">
+              last used <When date={project.pingedAt} />
+            </span>
+          ) : (
+            'never used'
+          ),
+        ],
+        blocked: state?.level === 'full',
+      }
+    }
+    const user = people.data?.get(step.id)
+    if (!user) return { badges: [], facts: [], blocked: false, warning: people.isFetched ? 'Not found' : undefined }
+    const state = userBlockState(user)
+    return {
+      name: user.name || user.email,
+      badges: [<BlockedBadge key="block" state={state} />],
+      facts: [
+        user.email,
+        user.emailVerification ? null : 'unverified',
+        <span key="joined">
+          joined <When date={user.registration} />
+        </span>,
+        user.accessedAt ? (
+          <span key="seen">
+            last seen <When date={user.accessedAt} />
+          </span>
+        ) : null,
+      ],
+      blocked: !!state,
+    }
+  }
+  const details = new Map(steps.map((step) => [step.key, detail(step)]))
+  const blockedAlready = (step: BlockStep) => details.get(step.key)?.blocked ?? false
+
+  const [spared, setSpared] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(new Set())
+  const [failed, setFailed] = useState<Map<string, string>>(new Map())
+  const picked = steps
+    .filter((step) => !spared.has(step.key) && !done.has(step.key) && !blockedAlready(step))
+    .sort((a, b) => BLOCK_ORDER.indexOf(a.kind) - BLOCK_ORDER.indexOf(b.kind))
+  const paying = ids('organization').filter((id) => isPayingTier(teams.data?.get(id)?.billingPlan))
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const attempted = picked
+      const errors = new Map<string, string>()
+      for (const step of attempted) {
+        try {
+          await blockStep(step, reason)
+          setDone((prev) => new Set(prev).add(step.key))
+        } catch (error) {
+          errors.set(step.key, adminErrorMessage(error))
+        }
+      }
+      setFailed(errors)
+      return { errors, attempted: attempted.length }
+    },
+    onSuccess: ({ errors, attempted }) => {
+      // The result shows at once; pages catch up after. What was blocked
+      // stays blocked, even when a step failed.
+      void refresh()
+      if (errors.size === 0) {
+        toast.success(`Blocked ${summary(steps.filter((step) => !spared.has(step.key) && !blockedAlready(step)))}`)
+        onClose()
+        return
+      }
+      toast.error(
+        `${count(errors.size, 'step')} of ${attempted} failed. The rest are blocked; confirm again to retry.`,
+      )
+    },
+    onError: toastActionError,
+  })
+
+  const spare = (key: string, keep: boolean) =>
+    setSpared((prev) => {
+      const next = new Set(prev)
+      if (keep) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  // Copy link shares what is still picked, minus the page's own entity.
+  const shared = (kind: BlockKind, own?: string) =>
+    steps
+      .filter((step) => step.kind === kind && step.id !== own && !spared.has(step.key))
+      .map((step) => step.id)
+      .join(',') || undefined
+
+  return (
+    <ActionDialog
+      title="Block all"
+      description="Check each one before you confirm: projects stop serving, organizations become read-only and accounts cannot sign in to the Console. Untick anything to spare it."
+      confirmLabel={failed.size > 0 ? 'Retry' : picked.length > 0 ? `Block ${picked.length}` : 'Block all'}
+      destructive
+      pending={mutation.isPending}
+      disabled={picked.length === 0 || loading}
+      onConfirm={() => mutation.mutate()}
+      onClose={onClose}
+      share={{
+        ...search,
+        action: 'block',
+        reason,
+        projects: shared('project', page.projectId),
+        organizations: shared('organization', page.organizationId),
+        users: shared('account', page.userId),
+      }}
+    >
+      {paying.length > 0 ? (
+        <PayingCustomers
+          organizations={paying.map((id) => ({
+            name: teams.data?.get(id)?.name ?? id,
+            plan: getBillingPlanDisplayLabel(teams.data?.get(id)?.billingPlan),
+          }))}
+          of={ids('organization').length}
+        />
+      ) : null}
+      <div className="space-y-3">
+        {BLOCK_GROUPS.map(({ kind, label, icon: Icon }) => {
+          const group = steps.filter((step) => step.kind === kind)
+          if (group.length === 0) return null
+          return (
+            <section key={kind} aria-label={label}>
+              <h3 className="mb-1 flex items-center gap-1.5 px-2 text-[12px] font-medium text-muted-foreground">
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+                <span className="tabular-nums">· {group.length}</span>
+              </h3>
+              <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                {group.map((step) => (
+                  <BlockAllRow
+                    key={step.key}
+                    step={step}
+                    detail={details.get(step.key)!}
+                    loading={loading}
+                    checked={!spared.has(step.key)}
+                    disabled={done.has(step.key) || blockedAlready(step) || mutation.isPending}
+                    done={done.has(step.key)}
+                    error={failed.get(step.key)}
+                    onCheckedChange={(checked) => spare(step.key, checked)}
+                  />
+                ))}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+      <Field label="Reason" htmlFor="block-all-reason">
+        <Textarea
+          id="block-all-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={2}
+          className="text-[13px]"
+        />
+      </Field>
+    </ActionDialog>
+  )
+}
+
+/** One ID in Block all: its name, what it is, and what happened to it. */
+function BlockAllRow({
+  step,
+  detail,
+  loading,
+  checked,
+  disabled,
+  done,
+  error,
+  onCheckedChange,
+}: {
+  step: BlockStep
+  detail: BlockDetail
+  loading: boolean
+  checked: boolean
+  disabled: boolean
+  done: boolean
+  error?: string
+  onCheckedChange: (checked: boolean) => void
+}) {
+  const facts = detail.facts.filter((fact) => fact !== null && fact !== undefined && fact !== '')
+  return (
+    <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-accent/50">
+      <Checkbox
+        aria-label={`${BLOCK_KIND_LABELS[step.kind]} ${step.id}`}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(value) => onCheckedChange(value === true)}
+        className="mt-0.5"
+      />
+      <span className="min-w-0 flex-1 text-[13px]">
+        <span className="flex items-center gap-1.5">
+          <span className="min-w-0 truncate font-medium text-foreground">
+            {detail.name ?? <span className="font-mono text-[12px] font-normal">{step.id}</span>}
+          </span>
+          {detail.badges}
+          {done ? (
+            <span className="ms-auto flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
+              <Check className="h-3.5 w-3.5" />
+              Blocked
+            </span>
+          ) : null}
+        </span>
+        <span className="mt-0.5 block break-words text-[12px] text-muted-foreground">
+          {detail.name ? <span className="font-mono">{step.id}</span> : null}
+          {facts.map((fact, i) => (
+            <span key={i}>
+              {detail.name || i > 0 ? ' · ' : ''}
+              {fact}
+            </span>
+          ))}
+          {loading && !detail.name ? ' Loading details' : null}
+        </span>
+        {detail.blocked && !done ? (
+          <span className="mt-0.5 block text-[12px] text-muted-foreground">Blocked already: skipped.</span>
+        ) : null}
+        {detail.warning ? (
+          <span className="mt-0.5 block text-[12px] text-amber-700 dark:text-amber-400">{detail.warning}</span>
+        ) : null}
+        {error ? <span className="mt-0.5 block text-[12px] text-destructive">{error}</span> : null}
+      </span>
+    </label>
   )
 }

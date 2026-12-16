@@ -22,6 +22,7 @@ permissions:
 
 jobs:
   moderate:
+    if: github.event.sender.type != 'Bot'
     runs-on: ubuntu-24.04
     steps:
       - name: AI Moderator

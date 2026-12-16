@@ -6,6 +6,7 @@ import {
 } from '@/lib/console-impersonation'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { measureXAds } from '@/lib/x-ads'
 
 const OPENAI_ADS_PIXEL_ID = 'CcDzUNounP4xmh6weGk33t'
 const OPENAI_ADS_SCRIPT_SRC = 'https://bzrcdn.openai.com/sdk/oaiq.min.js'
@@ -298,6 +299,7 @@ async function deliverOpenAiAdsRegistration(
     window.oaiq('measure', 'registration_completed', {
       type: 'customer_action',
     })
+    measureXAds('signUp', { id: `signup_${userId}` })
     markRegistrationMeasured(userId)
   } finally {
     registrationInFlight.delete(userId)
@@ -333,9 +335,13 @@ function markSubscriptionMeasured(organizationId: string) {
 
 /**
  * Conversion for enrolling in a paid plan (upgrade or paid org create).
- * Queues until the pixel loads if the visitor has not granted optional cookies yet.
+ * Queues until the pixel loads if the visitor has not granted optional cookies
+ * yet; a queued one reaches X without the plan price.
  */
-export function measureOpenAiAdsSubscriptionCreated(organizationId: string) {
+export function measureOpenAiAdsSubscriptionCreated(
+  organizationId: string,
+  plan?: OpenAiAdsCheckoutPlan,
+) {
   if (!organizationId) return
   if (!canUseOpenAiAds()) return
   if (
@@ -351,10 +357,13 @@ export function measureOpenAiAdsSubscriptionCreated(organizationId: string) {
   }
 
   subscriptionInFlight.add(organizationId)
-  void deliverOpenAiAdsSubscription(organizationId)
+  void deliverOpenAiAdsSubscription(organizationId, plan)
 }
 
-async function deliverOpenAiAdsSubscription(organizationId: string) {
+async function deliverOpenAiAdsSubscription(
+  organizationId: string,
+  plan?: OpenAiAdsCheckoutPlan,
+) {
   try {
     if (pixelReady) await pixelReady
     if (!window.oaiq || !canUseOpenAiAds()) {
@@ -363,6 +372,10 @@ async function deliverOpenAiAdsSubscription(organizationId: string) {
     }
     await attachOpenAiAdsUser(hintedIdentity)
     window.oaiq('measure', 'subscription_created', { type: 'plan_enrollment' })
+    measureXAds('purchase', {
+      id: `purchase_${organizationId}`,
+      value: plan?.price,
+    })
     markSubscriptionMeasured(organizationId)
   } finally {
     subscriptionInFlight.delete(organizationId)
@@ -522,6 +535,7 @@ async function deliverOpenAiAdsLead(userId: string) {
       { type: 'customer_action' },
       { event_id: `lead_${userId}` },
     )
+    measureXAds('lead', { id: `lead_${userId}` })
     writeStorage(localStorage, COMPLETED_LEAD_PREFIX + userId, '1')
   } finally {
     leadInFlight.delete(userId)
@@ -585,6 +599,7 @@ async function deliverOpenAiAdsCheckout(
       },
       { event_id: `checkout_${userId}` },
     )
+    measureXAds('checkout', { id: `checkout_${userId}`, value: plan.price })
     writeStorage(localStorage, COMPLETED_CHECKOUT_PREFIX + userId, '1')
     removeStorage(sessionStorage, PENDING_CHECKOUT_KEY)
   } finally {

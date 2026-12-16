@@ -952,18 +952,29 @@ trait UsersBase
         $this->assertNotEmpty($response['body']['password']);
         $this->assertEmpty($response['body']['phone']);
 
-        // Phone
-        $response = $this->client->call(Client::METHOD_POST, '/users', array_merge([
+        // Réunion and an unassigned calling code with the same number of digits.
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
+        ], $this->getHeaders());
+
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
             'userId' => 'unique()',
-            'phone' => '+123456789012',
+            'phone' => '+262692000000',
         ]);
 
+        $this->assertSame(201, $response['headers']['status-code']);
         $this->assertEmpty($response['body']['email']);
         $this->assertEmpty($response['body']['password']);
-        $this->assertNotEmpty($response['body']['phone']);
+        $this->assertSame('+262692000000', $response['body']['phone']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => 'unique()',
+            'phone' => '+999692000000',
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
 
         // Anonymous
         $response = $this->client->call(Client::METHOD_POST, '/users', array_merge([

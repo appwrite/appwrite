@@ -35,7 +35,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if !context.request.header_or_empty("x-appwrite-jwt").is_empty() {
         return Err(Error::new(ErrorType::UserJwtCreationDenied));
     }
-    let user = base::user_for_change(context, &user_id, &[base::SESSIONS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let session =
         if session_id == "recent()" { user.sessions.last() } else { user.sessions.iter().find(|s| s.id == session_id) };
     if duration <= 0 {
@@ -45,6 +45,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     claims.insert("projectId".into(), Value::String(context.project.id.clone()));
     claims.insert("userId".into(), Value::String(user.id.clone()));
     claims.insert("sessionId".into(), Value::String(session.map(|s| s.id.clone()).unwrap_or_default()));
-    let token = jwt::encode(&context.state.config.openssl_key, claims, duration);
+    let token = jwt::encode(&context.state.config.signing_key, claims, duration);
     Ok(context.created(&JwtModel { jwt: &token }))
 }

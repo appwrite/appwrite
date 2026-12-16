@@ -14,8 +14,8 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
 
 FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
 
-# Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
-# Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
+# The FFmpeg line packages/video is written against (docs/design.md).
+# Alpine's apk ffmpeg is an older line.
 # GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
 # a presigned URL, and without a TLS library ffmpeg has no https at all.
 # Cloned from the GitHub mirror at the release tag, like every other pinned source
@@ -166,7 +166,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/interval && \
     chmod +x /usr/local/bin/maintenance &&  \
     chmod +x /usr/local/bin/migrate && \
-    chmod +x /usr/local/bin/stats-resources && \
     chmod +x /usr/local/bin/realtime && \
     chmod +x /usr/local/bin/mqtt && \
     chmod +x /usr/local/bin/schedule && \
@@ -185,14 +184,10 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/usage-setup && \
     chmod +x /usr/local/bin/vars && \
     chmod +x /usr/local/bin/queue-retry && \
-    chmod +x /usr/local/bin/queue-count-failed && \
-    chmod +x /usr/local/bin/queue-count-processing && \
-    chmod +x /usr/local/bin/queue-count-success && \
     chmod +x /usr/local/bin/worker && \
     chmod +x /usr/local/bin/worker-alerts && \
     chmod +x /usr/local/bin/worker-builds && \
     chmod +x /usr/local/bin/worker-jobs && \
-    chmod +x /usr/local/bin/worker-screenshots && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
@@ -202,8 +197,7 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-migrations && \
     chmod +x /usr/local/bin/worker-videos && \
     chmod +x /usr/local/bin/worker-stats-resources && \
-    chmod +x /usr/local/bin/worker-stats-usage && \
-    chmod +x /usr/local/bin/worker-webhooks
+    chmod +x /usr/local/bin/worker-stats-usage
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
 

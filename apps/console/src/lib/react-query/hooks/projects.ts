@@ -1565,8 +1565,7 @@ export function useProjectVariables(
     projectVariablesQueryOptions(projectId),
   )
 
-  const all = data?.variables ?? []
-
+  const all = useMemo(() => data?.variables ?? [], [data?.variables])
   const { variables, total } = useMemo(() => {
     const totalCount = all.length
     if (limit === undefined) {

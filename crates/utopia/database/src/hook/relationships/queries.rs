@@ -56,6 +56,7 @@ impl References {
                 Value::Str(_) => value::to_text(v),
                 _ => return,
             };
+            crate::macros::step!();
             if !empty(&id) && self.seen.insert(id.clone()) {
                 self.ids.push(id);
             }

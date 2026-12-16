@@ -146,18 +146,12 @@ pub(crate) async fn reset(
     context.authorization.add_role(&crate::base::user_role(&user.id));
     let new_password = proofs::hash_password(password.to_owned()).await?;
     let limit = context.project.auth_int("passwordHistory", 0);
-    let mut history = user.password_history.clone();
     if limit > 0 {
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| serde_json::json!({}));
-        if proofs::in_history(kind, options, password.to_owned(), history.clone()).await? {
+        if proofs::in_history(kind, options, password.to_owned(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
-        }
-        history.push(new_password.clone());
-        let keep = limit as usize;
-        if history.len() > keep {
-            history.drain(..history.len() - keep);
         }
     }
     let pwned = crate::changes::pwned(context, password).await?;
@@ -168,7 +162,7 @@ pub(crate) async fn reset(
     let proof = proofs::proof();
     let mut updates = Document::default();
     updates.put("password", Value::from(new_password.as_str()));
-    updates.put("passwordHistory", documents::strings(&history));
+    user.update_history(&mut updates, &new_password, limit);
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
     updates.put("passwordUpdate", Timestamp::now().into());
     updates.put("hash", Value::from(proof.name()));

@@ -770,6 +770,8 @@ test.describe('Notification center (mocked API)', () => {
   test('keeps its size and header in place when switching tabs', async ({
     page,
   }) => {
+    // The Beep promotion shakes the bell that anchors the popover.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await mockApi(page)
     const popover = await openNotifications(page)
     const settings = popover.getByRole('button', {

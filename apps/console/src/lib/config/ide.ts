@@ -238,11 +238,12 @@ export type HomeMcpStackAvatarItem = {
 }
 
 export function getHomeMcpStackAvatarItems(): HomeMcpStackAvatarItem[] {
-  const items = getHomeMcpStackVisibleIntegrations().map((integration) => ({
-    name: getDocsHomeAiToolTitle(integration),
-    imageSrc: integration.iconPath,
-    href: getDocsHomeAiToolHref(integration) ?? '/docs/tooling',
-  }))
+  const items: HomeMcpStackAvatarItem[] =
+    getHomeMcpStackVisibleIntegrations().map((integration) => ({
+      name: getDocsHomeAiToolTitle(integration),
+      imageSrc: integration.iconPath,
+      href: getDocsHomeAiToolHref(integration) ?? '/docs/tooling',
+    }))
 
   const overflowCount = getHomeMcpStackOverflowCount()
   if (overflowCount > 0) {

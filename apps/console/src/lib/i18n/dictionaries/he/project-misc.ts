@@ -3073,7 +3073,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     'הוסיפו משתמשי פרויקט כדי לשלוח לכל יעד ערוץ תואם בחשבונם (אימייל, SMS או Push), בנוסף לנושאים שבחרתם.',
   'Add subscriber': 'הוספת מנוי',
-  'Add subscriber functionality coming soon': 'אפשרות הוספת מנויים תגיע בקרוב',
   'Add subscribers': 'הוספת מנויים',
   'Add subscribers to this topic': 'הוסיפו מנויים לנושא הזה',
   'Add subscribers to this topic to start sending messages':
@@ -3348,8 +3347,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'JSON של חשבון שירות',
   'Service account JSON must be valid JSON':
     'ה-JSON של חשבון השירות חייב להיות JSON תקין',
-  'Settings tab coming soon': 'לשונית ההגדרות תגיע בקרוב',
-  'Settings update functionality coming soon': 'אפשרות עדכון הגדרות תגיע בקרוב',
   Sound: 'צליל',
   'Subscriber ID': 'מזהה מנוי',
   'Subscriber actions': 'פעולות מנוי',
@@ -4845,7 +4842,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Log volume': 'נפח לוגים',
   'Message copied': 'ההודעה הועתקה',
   'Newer line': 'שורה חדשה יותר',
-  'No deployment selected': 'לא נבחרה פריסה',
   'No lines in this time range': 'אין שורות בטווח הזמן הזה',
   'No matching lines': 'אין שורות תואמות',
   'No resources found': 'לא נמצאו משאבים',
@@ -4855,7 +4851,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Only this resource': 'רק המשאב הזה',
   'Open function': 'פתיחת הפונקציה',
   'Open site': 'פתיחת האתר',
-  'Pick a deployment to see its logs.': 'בחרו פריסה כדי לראות את הלוגים שלה.',
   'Reset zoom': 'איפוס זום',
   'Search logs': 'חיפוש בלוגים',
   'Search resources': 'חיפוש משאבים',
@@ -4874,8 +4869,10 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'התוכנית שלכם שומרת לוגים לזמן מוגבל. בחרו טווח עדכני יותר, או שדרגו את התוכנית לשמירה ארוכה יותר.',
   'Show the last 24 hours': 'הצגת 24 השעות האחרונות',
   "Your project's runtime logs": 'לוגי זמן הריצה של הפרויקט',
-  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
-    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. עדיין לא נכתב דבר בטווח הזמן הזה.',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in the last 24 hours.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. לא נכתב דבר ב-24 השעות האחרונות.',
+  'Nothing was written in this range. Pick a longer one to look further back.':
+    'לא נכתב דבר בטווח הזה. בחרו טווח ארוך יותר כדי להסתכל אחורה.',
   "Logs may not be collected in this project's region yet.":
     'ייתכן שעדיין לא נאספים לוגים באזור של הפרויקט הזה.',
   'Every line, as it is written': 'כל שורה, ברגע שנכתבת',
@@ -4997,4 +4994,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Outage: 'השבתה',
   'Down for': 'לא זמין במשך',
   'Endpoints affected': 'נקודות קצה שנפגעו',
+  'The operation already finished.': 'הפעולה כבר הסתיימה.',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. הבדיקה הרגילה רצה ברקע בלי לחסום קריאות וכתיבות. הבדיקה המלאה איטית יותר ונועלת את האוסף בזמן שהיא רצה.',
 }

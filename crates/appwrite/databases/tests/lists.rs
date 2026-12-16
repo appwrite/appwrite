@@ -361,38 +361,6 @@ async fn an_edition_may_refuse_a_database_before_it_is_opened() {
     remove_databases("elsewhere");
 }
 
-/// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
-/// Returns its endpoint.
-fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = String::new();
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                    break;
-                }
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                head.push_str(&line);
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
-            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
-                set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
-            let _ = (&stream).write_all(answer.as_bytes());
-        }
-    });
-    endpoint
-}
-
 /// `_APP_RUST_FALLBACK_ENDPOINT`: what Rust declines, refused by its action or switched off with
 /// `_APP_RUST_ROUTES_DISABLED`, PHP answers, sent the request as it arrived.
 #[utopia_async::test]
@@ -401,7 +369,7 @@ async fn php_serves_what_rust_declines() {
     support::seed(&pools).await;
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let php = fake_php(sent.clone());
+    let php = support::fake_php(sent.clone());
     let platform = |fallback: Option<String>, disabled: &[&str], retired: &[&str]| {
         let cache = std::sync::Arc::new(utopia_cache::Memory::new());
         let disabled: Vec<String> = disabled.iter().map(|entry| (*entry).to_owned()).collect();
@@ -492,7 +460,7 @@ async fn php_serves_a_read_rust_has_no_route_for() {
     support::seed(&pools).await;
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let php = fake_php(sent.clone());
+    let php = support::fake_php(sent.clone());
     let platform = |fallback: Option<String>| {
         let cache = std::sync::Arc::new(utopia_cache::Memory::new());
         let pools = pools.clone();
@@ -523,8 +491,14 @@ async fn php_serves_a_read_rust_has_no_route_for() {
     // Test for FAILURE
     let before = platform(None).await;
     let unchanged = support::get(&before, unrouted, &headers).await;
-    assert_eq!((unchanged.status, unchanged.kind()), (404, "general_route_not_found"), "{}", unchanged.raw);
+    assert_eq!(unchanged.status, 404, "{}", unchanged.raw);
+    assert_eq!(unchanged.headers.get("content-type").map(String::as_str), Some("text/html; charset=UTF-8"));
+    assert!(unchanged.raw.contains("<span class='type'>general_route_not_found</span>"), "{}", unchanged.raw);
     assert!(!unchanged.headers.contains_key("x-appwrite-unported-reason"), "{:?}", unchanged.headers);
+    let unknown = support::get(&before, unrouted, &[("x-appwrite-project", "missing")]).await;
+    assert_eq!(unknown.status, 404, "{}", unknown.raw);
+    assert_eq!(unknown.headers.get("content-type").map(String::as_str), Some("text/html; charset=UTF-8"));
+    assert!(unknown.raw.contains("<span class='type'>project_not_found</span>"), "{}", unknown.raw);
 
     for method in ["POST", "PUT", "PATCH", "DELETE"] {
         let answer = support::send_json(&live, method, unrouted, &headers, Some(&json!({}))).await;

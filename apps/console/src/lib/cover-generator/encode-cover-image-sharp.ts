@@ -1,4 +1,4 @@
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 import {
   COVER_AVIF_QUALITY,
   COVER_JPEG_QUALITY,
@@ -6,7 +6,7 @@ import {
 import type { CoverImageFormat } from '@/lib/cover-generator/constants'
 
 export async function applyCoverImageFormat(
-  pipeline: sharp.Sharp,
+  pipeline: Sharp,
   format: CoverImageFormat,
 ): Promise<Buffer> {
   switch (format) {

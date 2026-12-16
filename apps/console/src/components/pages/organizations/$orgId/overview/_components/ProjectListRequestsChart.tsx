@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link } from '@tanstack/react-router'
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { Area, AreaChart, ResponsiveContainer, Tooltip } from 'recharts'
-import type { TooltipProps } from 'recharts'
+import type { TooltipContentProps } from 'recharts'
 import type { ProjectListRequestsUsageEntry } from '@/lib/react-query/hooks/usage-events'
 import { RESOURCE_CARD_SECTION_DIVIDER_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import type { UsageChartPoint } from '@/lib/usage/usage-events-common'
@@ -157,7 +157,7 @@ function PortaledChartTooltip({
   children,
 }: {
   active?: boolean
-  coordinate?: TooltipProps<number, string>['coordinate']
+  coordinate?: TooltipContentProps<number, string>['coordinate']
   portalContainerRef: RefObject<HTMLDivElement | null>
   children: ReactNode
 }) {
@@ -231,7 +231,7 @@ function ChartTooltip({
   coordinate,
   disabled,
   portalContainerRef,
-}: TooltipProps<number, string> & {
+}: Partial<TooltipContentProps<number, string>> & {
   disabled?: boolean
   portalContainerRef?: RefObject<HTMLDivElement | null>
 }) {

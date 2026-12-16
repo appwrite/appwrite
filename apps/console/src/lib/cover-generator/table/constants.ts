@@ -38,7 +38,9 @@ export function getCoverTableCellKey(row: number, col: number): CoverTableCellKe
   return `cell_r${row}c${col}`
 }
 
-export function getCoverTableHeaderKeys(count = COVER_TABLE_MAX_COLUMNS): CoverTableHeaderKey[] {
+export function getCoverTableHeaderKeys(
+  count: number = COVER_TABLE_MAX_COLUMNS,
+): CoverTableHeaderKey[] {
   return Array.from({ length: count }, (_, col) => getCoverTableHeaderKey(col))
 }
 
@@ -68,8 +70,6 @@ export function normalizeCoverTableData(
   data: CoverRenderData,
 ): Extract<CoverRenderData, { template: 'table' }> {
   const tableData = data.template === 'table' ? data : null
-  const tableValues =
-    data.template === 'table' ? (data as Record<string, string | undefined>) : null
   const columns =
     tableData && Number.isFinite(tableData.columns)
       ? Math.min(
@@ -90,7 +90,10 @@ export function normalizeCoverTableData(
   const headerFields = Object.fromEntries(
     getCoverTableHeaderKeys(columns).map((key, col) => [
       key,
-      tableValues?.[key]?.trim() || defaults[key] || COVER_TABLE_DEFAULT_HEADERS[col] || '',
+      tableData?.[key]?.trim() ||
+        defaults[key] ||
+        COVER_TABLE_DEFAULT_HEADERS[col] ||
+        '',
     ]),
   )
 
@@ -98,7 +101,7 @@ export function normalizeCoverTableData(
     Array.from({ length: rows }, (_, row) =>
       Array.from({ length: columns }, (_, col) => {
         const key = getCoverTableCellKey(row, col)
-        return [key, tableValues?.[key]?.trim() || defaults[key] || '']
+        return [key, tableData?.[key]?.trim() || defaults[key] || '']
       }),
     ).flat(),
   )

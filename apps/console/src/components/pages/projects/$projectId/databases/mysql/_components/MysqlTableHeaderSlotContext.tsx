@@ -56,8 +56,19 @@ export function MysqlTableHeaderSlotProvider({
   )
 }
 
-function headerSlotEffectDeps(slot: MysqlTableHeaderSlotProps) {
-  return [
+export function useMysqlTableHeaderSlot(slot: MysqlTableHeaderSlotProps) {
+  const context = useContext(MysqlTableHeaderSlotContext)
+  const slotRef = useRef(slot)
+  slotRef.current = slot
+
+  useLayoutEffect(() => {
+    if (!context) return
+    context.setSlot(slotRef.current)
+    return () => {
+      context.setSlot({})
+    }
+  }, [
+    context,
     slot.searchPlaceholder,
     slot.searchValue,
     slot.onSearchChange,
@@ -71,19 +82,5 @@ function headerSlotEffectDeps(slot: MysqlTableHeaderSlotProps) {
     slot.filterTrigger,
     slot.beforeRefreshButtons,
     slot.afterRefreshButtons,
-  ] as const
-}
-
-export function useMysqlTableHeaderSlot(slot: MysqlTableHeaderSlotProps) {
-  const context = useContext(MysqlTableHeaderSlotContext)
-  const slotRef = useRef(slot)
-  slotRef.current = slot
-
-  useLayoutEffect(() => {
-    if (!context) return
-    context.setSlot(slotRef.current)
-    return () => {
-      context.setSlot({})
-    }
-  }, [context, ...headerSlotEffectDeps(slot)])
+  ])
 }

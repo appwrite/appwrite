@@ -10,10 +10,8 @@
 
 import { Prism } from 'prism-react-renderer'
 
-type PrismGlobal = { Prism: typeof Prism }
-
 function exposePrism() {
-  ;(globalThis as unknown as PrismGlobal).Prism = Prism
+  Object.assign(globalThis, { Prism })
 }
 
 exposePrism()

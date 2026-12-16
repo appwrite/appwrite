@@ -13,6 +13,10 @@ const ORG = 'phishorg000000000001'
 const PROJECT = 'phishproject00000001'
 const OWNER = 'phishowner0000000001'
 const STAFF = 'newstaff000000000001'
+/** A project Cloud has a block on already: creating another answers 409. */
+const BLOCKED_PROJECT = 'blockedproject000001'
+/** An organization whose first status update fails, as on a timeout. */
+const FLAKY_ORG = 'flakyorg000000000001'
 
 const now = new Date().toISOString()
 
@@ -85,6 +89,79 @@ const project = {
   blocks: [],
 }
 
+/**
+ * Block all: an SEO backlink network of one-project free organizations, a
+ * paying organization the same link caught, and a project and an account
+ * that are blocked already.
+ */
+const SEO_ORG = 'seoorg00000000000001'
+const PAID_ORG = 'paidorg0000000000001'
+const SEO_PROJECT = 'seoproject0000000001'
+const FLAKY_PROJECT = 'flakyproject00000001'
+const SEO_OWNER = 'seoowner000000000001'
+const FLAKY_OWNER = 'flakyowner0000000001'
+const BLOCKED_OWNER = 'blockedowner00000001'
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+const DIRECTORY = {
+  organizations: [
+    { ...organization, $id: SEO_ORG, $createdAt: hoursAgo(7), name: 'Menuiserie Lyon', projects: [SEO_PROJECT] },
+    { ...organization, $id: FLAKY_ORG, $createdAt: hoursAgo(8), name: 'Pompe à chaleur Rhône', projects: [FLAKY_PROJECT] },
+    {
+      ...organization,
+      $id: PAID_ORG,
+      $createdAt: hoursAgo(24 * 400),
+      name: 'Atelier Meubles Bois',
+      billingPlan: 'tier-1',
+      total: 3,
+      projects: [],
+    },
+  ],
+  projects: [
+    {
+      ...project,
+      $id: SEO_PROJECT,
+      $createdAt: hoursAgo(7),
+      name: 'menuiserie-lyon-porte-de-garage',
+      teamId: SEO_ORG,
+      pingedAt: hoursAgo(6),
+    },
+    {
+      ...project,
+      $id: FLAKY_PROJECT,
+      $createdAt: hoursAgo(8),
+      name: 'pompe-a-chaleur-guide',
+      teamId: FLAKY_ORG,
+      blocks: [{ $id: 'block9', projectId: FLAKY_PROJECT, resourceType: 'projects', resourceId: '', mode: 'full' }],
+    },
+  ],
+  users: [
+    user({ $id: OWNER, name: 'Mallory Phisher', email: 'mallory@example.com' }),
+    user({
+      $id: SEO_OWNER,
+      name: 'Présence Lyon',
+      email: 'presence@menuiserie-a-lyon.fr',
+      emailVerification: false,
+      registration: hoursAgo(7),
+      accessedAt: hoursAgo(6),
+    }),
+    user({
+      $id: FLAKY_OWNER,
+      name: 'Contact PAC',
+      email: 'contact@pac-rhone.fr',
+      registration: hoursAgo(8),
+      accessedAt: hoursAgo(8),
+    }),
+    user({
+      $id: BLOCKED_OWNER,
+      name: 'Backlinks FR',
+      email: 'seo@backlinks-fr.fr',
+      status: false,
+      registration: hoursAgo(24 * 30),
+      accessedAt: hoursAgo(24 * 29),
+    }),
+  ] as (ReturnType<typeof user> & { $id: string })[],
+}
+
 type Call = {
   method: string
   path: string
@@ -106,7 +183,7 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-function threat(id: string, resourceId: string) {
+function threat(id: string, resourceId: string, description = `Phishing page on ${resourceId}`) {
   return {
     $id: id,
     $createdAt: now,
@@ -120,14 +197,17 @@ function threat(id: string, resourceId: string) {
     resourceCreatedAt: now,
     type: 'phishing',
     status: 'open',
-    description: `Phishing page on ${resourceId}`,
+    description,
     createdBy: 'scanner',
     hashSignature: '',
     analysisFiles: [],
   }
 }
 
-const THREATS = [threat('threat1', 'bank-login'), threat('threat2', 'wallet-login')]
+/** Analysis writes findings far longer than the 255 chars an organization block keeps. */
+const LONG_FINDING = `Phishing page on bank-login. ${'The page copies a bank sign-in form and posts the credentials to a third-party host. '.repeat(6)}`
+
+const THREATS = [threat('threat1', 'bank-login', LONG_FINDING), threat('threat2', 'wallet-login')]
 
 async function mockAppwriteApi(
   page: Page,
@@ -135,6 +215,7 @@ async function mockAppwriteApi(
   { staff = true, plan = 'tier-0' }: { staff?: boolean; plan?: string } = {},
 ) {
   const team = { ...organization, billingPlan: plan }
+  let flakyOrgAttempts = 0
   const apiHost = new URL(env.VITE_APPWRITE_ENDPOINT).hostname
   await page.route(
     (url) => url.hostname === apiHost || url.hostname.endsWith(`.${apiHost}`),
@@ -174,6 +255,23 @@ async function mockAppwriteApi(
         return json(200, user({ $id: OWNER, name: 'Mallory Phisher', status: false }))
       }
       if (path === '/manager/organizations/status' && method === 'PATCH') {
+        // Like Cloud: the reason is `Text(255)`.
+        if (Array.from(JSON.parse(request.postData() || '{}').reason ?? '').length > 255) {
+          return json(400, {
+            message: 'Invalid `reason` param: Value must be a valid string and no longer than 255 chars',
+            code: 400,
+            type: 'general_argument_invalid',
+            version: '1.0',
+          })
+        }
+        if (JSON.parse(request.postData() || '{}').teamId === FLAKY_ORG && ++flakyOrgAttempts === 1) {
+          return json(503, {
+            message: 'The server is busy. Try again.',
+            code: 503,
+            type: 'general_server_error',
+            version: '1.0',
+          })
+        }
         return json(200, { ...organization, status: 'blocked' })
       }
       const one = THREATS.find((t) => path === `/admin/threats/${t.$id}`)
@@ -181,7 +279,10 @@ async function mockAppwriteApi(
       const status = THREATS.find((t) => path === `/admin/threats/${t.$id}/status`)
       if (status && method === 'PATCH') return json(200, { ...status, ...JSON.parse(request.postData() || '{}') })
       if (path === '/users' && method === 'GET') {
-        if (decodeURIComponent(url.search).includes('impersonator')) return json(200, { total: 1, users: [account] })
+        const search = decodeURIComponent(url.search)
+        const named = DIRECTORY.users.filter((u) => search.includes(u.$id))
+        if (search.includes('"$id"') && named.length) return json(200, { total: named.length, users: named })
+        if (search.includes('impersonator')) return json(200, { total: 1, users: [account] })
         return json(200, { total: 1, users: [user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' })] })
       }
       if (path === `/users/${STAFF}` && method === 'GET') {
@@ -210,7 +311,18 @@ async function mockAppwriteApi(
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
       }
       if (path === '/admin/organizations' && method === 'GET') {
+        const search = decodeURIComponent(url.search)
+        if (search.includes('"$id"')) {
+          const named = [team, ...DIRECTORY.organizations].filter((t) => search.includes(t.$id))
+          return json(200, { total: named.length, teams: named })
+        }
         return json(200, { total: 1, teams: [team] })
+      }
+      const listed = DIRECTORY.organizations.find((t) => path === `/admin/organizations/${t.$id}/projects`)
+      if (listed) {
+        const search = decodeURIComponent(url.search)
+        const projects = DIRECTORY.projects.filter((p) => p.teamId === listed.$id && search.includes(p.$id))
+        return json(200, { total: projects.length, projects })
       }
       if (path === `/admin/organizations/${ORG}`) return json(200, team)
       if (path === `/admin/organizations/${ORG}/memberships` && method === 'POST') {
@@ -239,7 +351,16 @@ async function mockAppwriteApi(
       if (path === '/admin/credits' && method === 'POST') {
         return json(201, { $id: 'credit1', teamId: ORG, credits: 50, total: 50, status: 'active' })
       }
+      if (path === '/admin/blocks' && method === 'GET') return json(200, { total: 0, blocks: [] })
       if (path === '/admin/blocks' && method === 'POST') {
+        if (JSON.parse(request.postData() || '{}').projectId === BLOCKED_PROJECT) {
+          return json(409, {
+            message: `Project '${BLOCKED_PROJECT}' already has a block on projects. Delete it to place another.`,
+            code: 409,
+            type: 'block_resource_already_exists',
+            version: '1.0',
+          })
+        }
         return json(201, { $id: 'block1', projectId: PROJECT, resourceType: 'sites' })
       }
       if (path === '/sites' && method === 'GET') {
@@ -299,7 +420,8 @@ test.describe('admin explorer (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Block site' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Block resources' })
-    await expect(dialog.getByLabel('Resource ID')).toHaveValue('bank-login')
+    // The resource the menu picked, shown in the dialog's resource picker.
+    await expect(dialog.getByRole('combobox', { name: 'Resource', exact: true })).toContainText('bank-login')
     await dialog.getByRole('button', { name: 'Block', exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -406,8 +528,12 @@ test.describe('admin explorer (mocked API)', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Add to organization' })
     await expect(dialog.getByText('Dana Okafor')).toBeVisible()
-    await dialog.getByLabel('Organization ID').fill(ORG)
-    await expect(dialog.getByText('Personal projects')).toBeVisible()
+    // The organization picker: search it by ID, then pick the match.
+    const organization = dialog.getByRole('combobox', { name: 'Organization', exact: true })
+    await organization.click()
+    await page.getByPlaceholder('Name or organization ID').fill(ORG)
+    await page.getByRole('option', { name: /Personal projects/ }).first().click()
+    await expect(organization).toContainText('Personal projects')
     await dialog.getByLabel('Reason').fill('Ticket 4823')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
@@ -494,12 +620,106 @@ test.describe('admin explorer (mocked API)', () => {
     expect(accounts.map((c) => c.body)).toEqual([expect.objectContaining({ userId: OWNER, status: false })])
     const org = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/organizations/status')
     expect(org?.body).toMatchObject({ teamId: ORG, status: false })
+    // The organization keeps the finding cut to 255 chars; the project block keeps all of it.
+    expect(org?.body.reason).toHaveLength(255)
+    expect(LONG_FINDING.startsWith(String(org?.body.reason).slice(0, -1))).toBe(true)
     const blocks = calls.filter((c) => c.method === 'POST' && c.path === '/admin/blocks')
     expect(blocks.map((c) => c.body)).toEqual([
-      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects' }),
+      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason: LONG_FINDING }),
     ])
     const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
     expect(resolve?.body).toMatchObject({ status: 'resolved' })
+  })
+
+  test('blocks an organization with its projects and accounts from one link', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Abuse: phishing (phishing, flagged 2026-12-14)'
+
+    await page.goto(
+      `/admin/organizations/${ORG}?action=block&projects=${PROJECT},${BLOCKED_PROJECT},spared0000000000001&users=${OWNER}&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Block all' })
+    // The page's organization joins the list.
+    await expect(dialog.getByRole('checkbox', { name: `Organization ${ORG}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Project ${PROJECT}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Project ${BLOCKED_PROJECT}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${OWNER}` })).toBeChecked()
+    // What each ID is, before anything is blocked.
+    await expect(dialog.getByRole('region', { name: 'Organizations' }).getByText('Personal projects')).toBeVisible()
+    await expect(dialog.getByText('Secure login portal')).toBeVisible()
+    await expect(dialog.getByText('Mallory Phisher')).toBeVisible()
+    // Spare one project.
+    await dialog.getByRole('checkbox', { name: 'Project spared0000000000001' }).click()
+    await dialog.getByRole('button', { name: 'Block 4' }).click()
+
+    // A project blocked already counts as blocked.
+    await expect(page.getByText('Blocked 1 organization, 2 projects and 1 account')).toBeVisible()
+    const steps = calls.filter(
+      (c) =>
+        (c.method === 'POST' && c.path === '/admin/blocks') ||
+        (c.method === 'PATCH' && c.path.startsWith('/manager/')),
+    )
+    expect(steps.map((c) => [c.path, c.body])).toEqual([
+      ['/admin/blocks', expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason })],
+      ['/admin/blocks', expect.objectContaining({ projectId: BLOCKED_PROJECT, resourceType: 'projects', reason })],
+      ['/manager/organizations/status', expect.objectContaining({ teamId: ORG, status: false, reason })],
+      ['/manager/users/status', expect.objectContaining({ userId: OWNER, status: false, reason })],
+    ])
+  })
+
+  test('blocks several organizations, projects and accounts from one link and retries what failed', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Abuse: spam-seo (seo-farm, flagged 2026-12-14)'
+
+    await page.goto(
+      `/admin/blocks?action=block&organizations=${SEO_ORG},${FLAKY_ORG},${PAID_ORG}&projects=${SEO_PROJECT},${FLAKY_PROJECT}&users=${SEO_OWNER},${FLAKY_OWNER},${BLOCKED_OWNER}&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Block all' })
+    // Each row says what the ID is.
+    const organizations = dialog.getByRole('region', { name: 'Organizations' })
+    await expect(organizations.getByText('Menuiserie Lyon')).toBeVisible()
+    const projects = dialog.getByRole('region', { name: 'Projects' })
+    await expect(projects.getByText('menuiserie-lyon-porte-de-garage')).toBeVisible()
+    await expect(projects.getByText('FRA', { exact: false }).first()).toBeVisible()
+    const accounts = dialog.getByRole('region', { name: 'Accounts' })
+    await expect(accounts.getByText('presence@menuiserie-a-lyon.fr', { exact: false })).toBeVisible()
+    // A paying organization is called out; spare it.
+    await expect(dialog.getByText('Atelier Meubles Bois pays for Pro')).toBeVisible()
+    await dialog.getByRole('checkbox', { name: `Organization ${PAID_ORG}` }).click()
+    // What is blocked already is skipped.
+    await expect(dialog.getByRole('checkbox', { name: `Project ${FLAKY_PROJECT}` })).toBeDisabled()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${BLOCKED_OWNER}` })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Block 5' }).click()
+
+    // One organization failed; everything else went through.
+    await expect(page.getByText('1 step of 5 failed. The rest are blocked; confirm again to retry.')).toBeVisible()
+    await expect(dialog.getByText('The server is busy. Try again.')).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${FLAKY_OWNER}` })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+
+    await expect(page.getByText('Blocked 2 organizations, 1 project and 2 accounts')).toBeVisible()
+    await expect(dialog).toBeHidden()
+    const steps = calls.filter(
+      (c) =>
+        (c.method === 'POST' && c.path === '/admin/blocks') ||
+        (c.method === 'PATCH' && c.path.startsWith('/manager/')),
+    )
+    // Projects, then organizations, then accounts; the retry runs only the failed step.
+    expect(steps.map((c) => [c.path, c.body.projectId ?? c.body.teamId ?? c.body.userId])).toEqual([
+      ['/admin/blocks', SEO_PROJECT],
+      ['/manager/organizations/status', SEO_ORG],
+      ['/manager/organizations/status', FLAKY_ORG],
+      ['/manager/users/status', SEO_OWNER],
+      ['/manager/users/status', FLAKY_OWNER],
+      ['/manager/organizations/status', FLAKY_ORG],
+    ])
+    expect(steps.every((c) => c.body.reason === reason)).toBe(true)
   })
 
   test('searches what detections found', async ({ page }) => {
@@ -599,8 +819,10 @@ test.describe('admin explorer (mocked API)', () => {
     await page.locator('[data-analytics="user-menu"]').click()
 
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem', { name: 'Generator' })).toBeVisible()
-    await expect(menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer)$/ })).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: 'Dashboard' })).toBeVisible()
+    await expect(
+      menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer|Generator)$/ }),
+    ).toHaveCount(0)
     await menu.getByRole('menuitem', { name: 'Dashboard' }).click()
     await expect(page).toHaveURL(/\/admin$/)
   })
