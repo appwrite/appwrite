@@ -21,7 +21,7 @@ time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
 [package.metadata.utopia]
-category = "servers"
+category = "runtime"
 
 [lints]
 workspace = true

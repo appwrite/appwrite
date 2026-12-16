@@ -229,6 +229,16 @@ pub fn backup_codes() -> crate::Result<Vec<String>> {
     Ok((0..6).map(|_| token.token()).collect())
 }
 
+/// Execution creation already authenticated the caller. As in Executions/Create.php,
+/// the last session matching the stored proof supplies the JWT session ID.
+pub fn execution_session(sessions: &Sessions, secret: &str) -> Option<Session> {
+    if secret.is_empty() {
+        return None;
+    }
+    let hashed = proofs::token_hash(secret).ok()?;
+    sessions.matching(|s| s.secret().is_some_and(|stored| utopia_auth::hash_equals(stored, hashed.as_bytes()))).last()
+}
+
 /// `User::sessionVerify($secret, $proofForToken, $invalidatedAt)`:
 /// `sha256(secret)` equals the stored hash, the session has not expired and
 /// was created after the project's sessions were last invalidated. The first

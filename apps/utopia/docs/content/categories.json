@@ -3,82 +3,66 @@
     {
       "id": "servers",
       "title": "Servers",
-      "description": "Serving requests and running work: the HTTP framework and its request and response values, WebSockets, DNS and MQTT brokers, job queues and schedules, and the base for building servers."
+      "description": "Serving requests: the HTTP framework, and DNS and MQTT servers."
     },
     {
       "id": "transport",
       "title": "Transport",
-      "description": "Reaching other services: HTTP and SMTP clients, NATS, and connection strings."
+      "description": "Reaching other services: HTTP and SMTP clients, queues and event feeds, SMS and push delivery, CDN purges, and connection strings."
     },
     {
       "id": "data",
       "title": "Data",
-      "description": "Keeping data: databases and the queries over them, caches and file storage."
+      "description": "Storing and querying data: databases and their queries, caches, and files on disk and in S3."
+    },
+    {
+      "id": "processing",
+      "title": "Processing",
+      "description": "Working on what an app takes in and sends out: image previews, compression and translations, and reading user agents, IP locations, domain names, email addresses and project frameworks."
+    },
+    {
+      "id": "runtime",
+      "title": "Runtime",
+      "description": "Running work reliably: async tasks and timers, schedules, locks, pools, circuit breakers, load balancing and typed configuration."
     },
     {
       "id": "security",
       "title": "Security",
-      "description": "Who is calling and how often: password hashing, sessions, tokens, OAuth2 and passkeys, and abuse limits."
+      "description": "Password hashing, rate limits and input validation."
     },
     {
       "id": "observability",
       "title": "Observability",
-      "description": "Seeing what a service does: audit trails, telemetry, tracing spans and usage metrics."
-    },
-    {
-      "id": "platform",
-      "title": "Platform",
-      "description": "The ground a service runs on: CLIs and consoles, configuration, dependency injection and registries, system information, locks, pools, circuit breakers and events."
-    },
-    {
-      "id": "utilities",
-      "title": "Utilities",
-      "description": "Focused helpers: input validation, translations, domain and email parsing, user-agent and device detection, OpenAPI documents, compression, load balancing and image processing."
-    },
-    {
-      "id": "integrations",
-      "title": "Integrations",
-      "description": "Third-party services: AI agents, version control, orchestration, CDNs, messaging providers for email, SMS and push, and moving data between backends."
+      "description": "Seeing what a service does: tracing spans, metrics, and the machine it runs on."
     }
   ],
   "libraries": {
-    "abuse": "security",
-    "agents": "integrations",
+    "agents": "transport",
+    "analytics": "observability",
     "audit": "observability",
-    "bus": "platform",
-    "cache": "data",
-    "cdn": "integrations",
-    "circuit-breaker": "platform",
-    "cli": "platform",
-    "client": "transport",
-    "config": "platform",
-    "console": "platform",
-    "di": "platform",
-    "dns": "servers",
-    "http": "servers",
-    "lock": "platform",
-    "messaging": "integrations",
-    "migration": "integrations",
-    "mqtt": "servers",
+    "bus": "runtime",
+    "cli": "runtime",
+    "console": "runtime",
+    "di": "runtime",
+    "fetch": "transport",
+    "migration": "data",
     "nats": "transport",
-    "openapi": "utilities",
-    "orchestration": "integrations",
-    "platform": "platform",
-    "pools": "platform",
-    "psr7": "servers",
-    "queue": "servers",
-    "registry": "platform",
-    "schedule": "servers",
+    "openapi": "servers",
+    "orchestration": "runtime",
+    "platform": "runtime",
+    "registry": "runtime",
     "servers": "servers",
-    "smtp": "transport",
-    "span": "observability",
-    "storage": "data",
-    "system": "platform",
-    "telemetry": "observability",
     "usage": "observability",
-    "vcs": "integrations",
-    "websocket": "servers",
-    "async": "platform",
-    "mongo": "data"
-  }
+    "vcs": "transport",
+    "video": "processing",
+    "websocket": "servers"
+  },
+  "unlisted": [
+    "php-std",
+    "psr7"
+  ],
+  "debug": [
+    "clickhouse",
+    "mongo"
+  ]
 }
