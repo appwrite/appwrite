@@ -10,6 +10,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
+use Utopia\Console\Command;
+use Utopia\Console\Console;
 
 final class SpecParityTest extends TestCase
 {
@@ -37,9 +39,15 @@ final class SpecParityTest extends TestCase
             $this->assertArrayHasKey("open-api3-$version$suffix.json", $reference);
         }
 
-        $process = \proc_open([PHP_BINARY, 'app/cli.php', 'specs', '--version=latest', "--mode=$mode", '--git=no'], [], $pipes, $root);
-        $this->assertIsResource($process);
-        $this->assertSame(0, \proc_close($process));
+        $command = (new Command(PHP_BINARY))
+            ->argument($root . '/app/cli.php')
+            ->argument('specs')
+            ->argument('--version=latest')
+            ->argument("--mode=$mode")
+            ->argument('--git=no');
+        $stdout = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
         $this->assertSame($reference, $this->collect($directory));
     }
 

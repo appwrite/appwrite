@@ -63,7 +63,7 @@ impl Privacy {
 
     /// What the caller sees of `membership`: [`Privacy::SELF`] for their own.
     pub fn for_membership(self, context: &ActionContext<'_>, membership: &Membership) -> Self {
-        let own = context.user().is_some_and(|user| membership.user_internal_id == user.sequence.to_string());
+        let own = context.user().is_some_and(|user| membership.is_member(user));
         if own { Privacy::SELF } else { self }
     }
 
@@ -96,7 +96,7 @@ impl Shown {
             name: if privacy.user_name { text(member.map(|user| &user.name)) } else { String::new() },
             email: if privacy.user_email { text(member.map(|user| &user.email)) } else { String::new() },
             phone: if privacy.user_phone { text(member.map(|user| &user.phone)) } else { String::new() },
-            mfa: privacy.mfa && member.is_some_and(mfa),
+            mfa: privacy.mfa && member.is_some_and(User::membership_mfa),
             accessed_at: if privacy.user_accessed_at { member.and_then(|user| user.accessed_at) } else { None },
         }
     }
@@ -114,20 +114,6 @@ impl Shown {
             render,
         }
     }
-}
-
-/// The member's `mfa`, as the membership shows it: on, and with a second
-/// factor to enforce (a verified TOTP authenticator, a verified email or a
-/// verified phone).
-fn mfa(user: &User) -> bool {
-    let filled = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty() && v != "0");
-    // `TOTP::getAuthenticatorFromUser()`: the first of the user's
-    // authenticators, newest first, that is a TOTP.
-    let totp = user.authenticators.iter().find(|authenticator| authenticator.kind.as_deref() == Some("totp"));
-    user.mfa == Some(true)
-        && (totp.is_some_and(|totp| totp.verified == Some(true))
-            || (filled(&user.email) && user.email_verification == Some(true))
-            || (filled(&user.phone) && user.phone_verification == Some(true)))
 }
 
 /// The most members read at once. All but one take a branch of the database's

@@ -45,7 +45,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if !params.search.is_empty() {
         queries.push(Query::search("search", &params.search));
     }
-    queries.push(Query::equal("teamInternalId", [team.sequence.to_string()]));
+    queries.push(Membership::for_team(&team));
     let db = context.db()?;
     queries.resolve_cursor::<Membership>(&db, "memberships", "Membership", |_| true).await?;
     let queries = queries.into_inner();

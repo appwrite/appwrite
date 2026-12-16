@@ -40,7 +40,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .await?
         .filter(Membership::names_user)
         .ok_or_else(|| Error::new(ErrorType::MembershipNotFound))?;
-    if membership.team_internal_id != team.sequence.to_string() {
+    if !membership.belongs_to(&team) {
         return Err(Error::new(ErrorType::TeamMembershipMismatch));
     }
 

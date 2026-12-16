@@ -15,6 +15,7 @@ use Utopia\Cache\Cache;
 use Utopia\CLI\Adapters\Generic;
 use Utopia\CLI\CLI;
 use Utopia\Config\Config;
+use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -34,13 +35,10 @@ if (($_SERVER['argv'][1] ?? '') === 'specs') {
         Console::error('Run the specs task in the Appwrite container with appwrite-rust installed.');
         Console::exit(1);
     }
-    $process = proc_open([$exporter, 'spec-routes'], [1 => ['pipe', 'w']], $pipes);
-    if (!is_resource($process)) {
-        throw new RuntimeException('Cannot start the Rust route exporter.');
-    }
-    $routes = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    if (proc_close($process) !== 0 || $routes === false) {
+    $command = (new Command($exporter))->argument('spec-routes');
+    $routes = '';
+    $stderr = '';
+    if (Console::execute($command, '', $routes, $stderr) !== 0) {
         throw new RuntimeException('Rust route export failed.');
     }
     $specPlatform = new SpecPlatform(json_decode($routes, true, flags: JSON_THROW_ON_ERROR));

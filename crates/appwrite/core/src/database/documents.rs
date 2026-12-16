@@ -225,12 +225,23 @@ impl User {
     /// second factor (a verified address or a verified first TOTP
     /// authenticator), else 1.
     pub fn minimum_factors(&self) -> usize {
-        let totp = self
-            .authenticators
-            .iter()
-            .find(|a| a.kind.as_deref() == Some("totp"))
-            .is_some_and(|a| a.verified == Some(true));
-        if self.mfa == Some(true) && (self.verified() || totp) { 2 } else { 1 }
+        if self.mfa == Some(true) && (self.verified() || self.has_verified_totp()) { 2 } else { 1 }
+    }
+
+    /// The first TOTP authenticator is the newest one.
+    fn has_verified_totp(&self) -> bool {
+        self.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp")).is_some_and(|a| a.verified == Some(true))
+    }
+
+    /// The member's `mfa`, as the membership shows it: on, and with a second
+    /// factor to enforce (a verified TOTP authenticator, a verified email or a
+    /// verified phone).
+    pub fn membership_mfa(&self) -> bool {
+        let filled = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty() && v != "0");
+        self.mfa == Some(true)
+            && (self.has_verified_totp()
+                || (filled(&self.email) && self.email_verification == Some(true))
+                || (filled(&self.phone) && self.phone_verification == Some(true)))
     }
 
     /// `User::getRoles()` for a session user.
@@ -647,6 +658,20 @@ pub struct Membership {
 }
 
 impl Membership {
+    /// Memberships link to teams by internal sequence.
+    pub fn belongs_to(&self, team: &Team) -> bool {
+        self.team_internal_id == team.sequence.to_string()
+    }
+
+    pub fn for_team(team: &Team) -> utopia_database::Query {
+        utopia_database::Query::equal("teamInternalId", [team.sequence.to_string()])
+    }
+
+    /// The member can see their own profile regardless of project privacy settings.
+    pub fn is_member(&self, user: &User) -> bool {
+        self.user_internal_id == user.sequence.to_string()
+    }
+
     /// `!empty($membership->getAttribute('userId'))`: a membership left without
     /// its user is neither listed nor found.
     pub fn names_user(&self) -> bool {
