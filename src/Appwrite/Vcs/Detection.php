@@ -3,14 +3,19 @@
 namespace Appwrite\Vcs;
 
 use Swoole\Coroutine\WaitGroup;
+use Utopia\Config\Config;
 use Utopia\Config\Exception\Parse;
 use Utopia\Config\Parser\Dotenv;
 use Utopia\Detector\Detection\Framework\Analog;
 use Utopia\Detector\Detection\Framework\Angular;
 use Utopia\Detector\Detection\Framework as FrameworkDetection;
 use Utopia\Detector\Detection\Framework\Astro;
+use Utopia\Detector\Detection\Framework\Django;
+use Utopia\Detector\Detection\Framework\Express;
+use Utopia\Detector\Detection\Framework\Flask;
 use Utopia\Detector\Detection\Framework\Flutter;
 use Utopia\Detector\Detection\Framework\Lynx;
+use Utopia\Detector\Detection\Framework\NestJs;
 use Utopia\Detector\Detection\Framework\NextJs;
 use Utopia\Detector\Detection\Framework\Nuxt;
 use Utopia\Detector\Detection\Framework\React;
@@ -154,6 +159,46 @@ class Detection
         }
 
         return null;
+    }
+
+    /**
+     * The web framework a function repository is an app of, such as `express`, or an empty
+     * string when none is found or the framework does not run on the detected runtime.
+     *
+     * @param array<string> $files
+     */
+    public function functionFramework(array $files, string $packager, string $runtime): string
+    {
+        $detector = new Framework($packager);
+        foreach (['package.json', 'requirements.txt'] as $manifest) {
+            if (!\in_array($manifest, $files, true)) {
+                continue;
+            }
+            try {
+                $content = $this->vcs->getRepositoryContent($this->owner, $this->repository, $this->prefix . $manifest);
+                $detector->addInput($content['content'] ?? '', Framework::INPUT_PACKAGES);
+            } catch (FileNotFound) {
+                // Listed but gone: detect from the rest
+            }
+        }
+        foreach ($files as $file) {
+            $detector->addInput($file, Framework::INPUT_FILE);
+        }
+
+        $detector
+            ->addOption(new Express())
+            ->addOption(new NestJs())
+            ->addOption(new Flask())
+            ->addOption(new Django());
+
+        $framework = $detector->detect()?->getName() ?? '';
+        $frameworks = Config::getParam('functionFrameworks');
+
+        if (!\in_array($runtime, $frameworks[$framework]['runtimes'] ?? [], true)) {
+            return '';
+        }
+
+        return $framework;
     }
 
     /**
