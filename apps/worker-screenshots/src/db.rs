@@ -25,6 +25,10 @@ use crate::config::{Config, dsn_schema};
 /// Project collections touched by `worker-screenshots` (global collections on shared-table pools).
 const SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS: &[&str] = &["sites", "deployments"];
 
+/// Filters of the `deployments` collection this worker registers no codec for. Its
+/// encrypted attributes are never read here, so they pass through as stored.
+const UNREGISTERED: &[&str] = &["encrypt"];
+
 /// Project context carried in the `v1-screenshots` queue message (`Appwrite\Event\Message\ProjectContext`).
 #[derive(Debug, Clone, Default)]
 pub struct ProjectContext {
@@ -495,7 +499,7 @@ async fn get_deployment_on(db: &Database, deployment_id: &str) -> Result<Option<
         return Ok(None);
     }
     let doc = db
-        .get_document("deployments", deployment_id, Vec::new(), false)
+        .skip_filters(Some(UNREGISTERED), db.get_document("deployments", deployment_id, Vec::new(), false))
         .await
         .map_err(|e| format!("get deployment: {e}"))?;
     if doc.is_empty() { Ok(None) } else { Ok(Some(deployment_from_doc(&doc))) }
@@ -623,7 +627,7 @@ async fn append_deployment_logs_on(
     log_line: &str,
 ) -> Result<Option<DeploymentRow>, String> {
     let existing = db
-        .get_document("deployments", deployment_id, Vec::new(), false)
+        .skip_filters(Some(UNREGISTERED), db.get_document("deployments", deployment_id, Vec::new(), false))
         .await
         .map_err(|e| format!("get deployment for logs: {e}"))?;
     if existing.is_empty() {
@@ -635,7 +639,7 @@ async fn append_deployment_logs_on(
     let patch = Document::from_pairs([("buildLogs", DbValue::Str(DbStr::from(build_logs)))])
         .map_err(|e| format!("build deployment log patch: {e}"))?;
     let updated = db
-        .update_document("deployments", deployment_id, patch)
+        .skip_filters(Some(UNREGISTERED), db.update_document("deployments", deployment_id, patch))
         .await
         .map_err(|e| format!("update deployment logs: {e}"))?;
     if updated.is_empty() { Ok(None) } else { Ok(Some(deployment_from_doc(&updated))) }
@@ -702,7 +706,7 @@ async fn update_deployment_screenshots_on(
     ])
     .map_err(|e| format!("build deployment screenshot patch: {e}"))?;
     let updated = db
-        .update_document("deployments", deployment_id, patch)
+        .skip_filters(Some(UNREGISTERED), db.update_document("deployments", deployment_id, patch))
         .await
         .map_err(|e| format!("update deployment screenshots: {e}"))?;
     if updated.is_empty() { Ok(None) } else { Ok(Some(deployment_from_doc(&updated))) }
@@ -888,6 +892,7 @@ mod tests {
                 Attribute::string("buildLogs", 1_000_000),
                 Attribute::string("screenshotLight", 32),
                 Attribute::string("screenshotDark", 32),
+                Attribute::string("overrides", 16_384).filters(["json", "encrypt"]),
             ],
         ))
         .await
@@ -943,19 +948,30 @@ mod tests {
         .await
         .unwrap();
 
+        let mut sealed = DbArray::new();
+        sealed.set(ArrayKey::from("data"), DbValue::from("ciphertext"));
         let dep = db
-            .create_document(
-                "deployments",
-                Document::from_pairs([
-                    ("$id", DbValue::from("dep1")),
-                    ("resourceId", DbValue::from("site1")),
-                    ("buildLogs", DbValue::from("built\n")),
-                ])
-                .unwrap(),
+            .skip_filters(
+                Some(UNREGISTERED),
+                db.create_document(
+                    "deployments",
+                    Document::from_pairs([
+                        ("$id", DbValue::from("dep1")),
+                        ("resourceId", DbValue::from("site1")),
+                        ("buildLogs", DbValue::from("built\n")),
+                        ("overrides", DbValue::Array(sealed)),
+                    ])
+                    .unwrap(),
+                ),
             )
             .await
             .unwrap();
         let dep_seq = dep.sequence().map(to_text).unwrap();
+        assert!(
+            db.get_document("deployments", "dep1", Vec::new(), false).await.is_err(),
+            "the fixture must hold a value only the encrypt filter can decode"
+        );
+        assert!(get_deployment_on(&db, "dep1").await.unwrap().is_some());
 
         db.create_document(
             "sites",
@@ -1014,6 +1030,11 @@ mod tests {
         let updated_dep = update_deployment_screenshots_on(&db, "dep1", "file1", "file2").await.unwrap().unwrap();
         assert_eq!(updated_dep.payload["screenshotLight"], "file1");
         assert_eq!(updated_dep.payload["screenshotDark"], "file2");
+        assert_eq!(
+            updated_dep.payload["overrides"],
+            serde_json::json!({"data": "ciphertext"}),
+            "sealed overrides are written back as they were stored"
+        );
 
         assert!(update_site_screenshots_on(&db, "site1", "dep1", "file1", "file2").await.unwrap());
         assert!(!update_site_screenshots_on(&db, "missing-site", "dep1", "file1", "file2").await.unwrap());
