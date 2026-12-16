@@ -16,6 +16,8 @@ use RuntimeException;
 use stdClass;
 use Throwable;
 use Utopia\Query;
+use Utopia\Query\AST;
+use Utopia\Query\Builder;
 use Utopia\Query\Builder\ClickHouse\Format;
 use Utopia\Query\StringLiteral;
 use Utopia\Query\Tokenizer\Token;
@@ -122,7 +124,52 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
             $results[$exception] = self::exceptions($exception, $internal);
         }
 
+        self::assertSame($internal, (new ReflectionClass(AST\Expression::class))->isInternal());
+        $column = new AST\Reference\Column('id');
+        $literal = new AST\Literal(42);
+        $select = new AST\Statement\Select([$column]);
+        $window = new AST\Specification\Window();
+        $builder = new Builder\MySQL();
         $records = [
+            new AST\Call\Func('COUNT', [$column]),
+            new AST\Expression\Cast($column, 'DECIMAL(10, 2)'),
+            new Query\Schema\CheckConstraint('positive', 'x > 0'),
+            $column,
+            $literal,
+            $window,
+            new AST\Definition\Cte('recent', $select),
+            new AST\Definition\Window('w', $window),
+            new AST\Expression\Aliased($column, 'a'),
+            new AST\Expression\Between($column, $literal, $literal),
+            new AST\Expression\Binary($column, '=', $literal),
+            new AST\Expression\CaseWhen($column, $literal),
+            new AST\Expression\Conditional(null, []),
+            new AST\Expression\Exists($select),
+            new AST\Expression\Subquery($select),
+            new AST\Expression\Unary('-', $literal),
+            new AST\Expression\Window($column, specification: $window),
+            new AST\Placeholder('?'),
+            new AST\Raw('1'),
+            new AST\Reference\Table('t', schema: 's'),
+            new AST\Star(),
+            new AST\SubquerySource($select, 't'),
+            new Builder\Binding(['key' => null]),
+            new Builder\Case\WhenClause(Builder\Case\Kind::Raw, null, null, 3, 'yes'),
+            new Builder\Condition('ok'),
+            new Builder\CteClause('cte', 'SELECT 1', [], false),
+            new Builder\ExistsSubquery($builder, false),
+            new Builder\LateralJoin($builder, 'j', Builder\JoinType::Left),
+            new Builder\MergeClause('insert', true),
+            new Builder\MongoDB\UpdateOperation(Builder\MongoDB\UpdateOperator::Set, ['x' => 1]),
+            new Builder\ParsedQuery(distinct: true, offset: 2),
+            new Builder\PostgreSQL\DeleteUsing('t'),
+            new Builder\PostgreSQL\MergeTarget('t'),
+            new Builder\PostgreSQL\UpdateFrom('t'),
+            new Builder\SubSelect($builder, 's'),
+            new Builder\UnionClause(Builder\UnionType::Union, 'SELECT 1', []),
+            new Builder\WhereInSubquery('id', $builder, true),
+            new Builder\WindowDefinition('a', null, []),
+            new Builder\WindowSelect('COUNT', 'n', [], null),
             new Token(position: -1, value: "\0\xff", type: TokenType::Identifier),
             new Query\Schema\RenameColumn(to: 'new', from: 'old'),
             new Query\Builder\JoinOn(operator: '=', right: 'b.id', left: 'a.id'),
@@ -132,16 +179,44 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
             $class = new ReflectionClass($record);
             self::assertSame($internal, $class->isInternal(), $class->name);
             self::assertTrue($class->isReadOnly());
-            self::assertFalse($class->isFinal());
+            $results[$class->name]['final'] = $class->isFinal();
+            $results[$class->name]['interfaces'] = $class->getInterfaceNames();
             foreach ($class->getProperties() as $property) {
                 self::assertTrue($property->isPromoted());
                 $results[$class->name]['properties'][] = [$property->name, (string) $property->getType(), $property->getModifiers()];
             }
             foreach ($class->getConstructor()->getParameters() as $parameter) {
                 self::assertTrue($parameter->isPromoted());
-                $results[$class->name]['arguments'][] = [$parameter->name, (string) $parameter->getType(), $parameter->isOptional()];
+                $results[$class->name]['arguments'][] = [
+                    $parameter->name,
+                    (string) $parameter->getType(),
+                    $parameter->isOptional(),
+                    $parameter->isDefaultValueAvailable() ? $parameter->getDefaultValue() : null,
+                ];
             }
-            $results[$class->name]['clone'] = serialize(clone $record);
+            $copy = clone $record;
+            if (isset($copy->subquery) && $copy->subquery instanceof Builder) {
+                self::assertSame($builder, $copy->subquery);
+                $fields = (array) $copy;
+                unset($fields['subquery']);
+                $results[$class->name]['clone'] = serialize($fields);
+            } else {
+                $results[$class->name]['clone'] = serialize($copy);
+            }
+        }
+        foreach (['', "a\0b", "bad\xff", '42', 'a;b'] as $bad) {
+            foreach ([
+                static fn () => new AST\Call\Func($bad),
+                static fn () => new AST\Expression\Cast($column, $bad),
+                static fn () => new Query\Schema\CheckConstraint($bad, 'x > 0'),
+            ] as $construct) {
+                try {
+                    $construct();
+                    self::fail('Invalid constructor argument was accepted');
+                } catch (Query\Exception\ValidationException $error) {
+                    $results['validation'][] = $error->getMessage();
+                }
+            }
         }
         $results[Token::class]['tokens'] = self::tokens();
 

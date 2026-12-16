@@ -84,7 +84,7 @@ utopia.libraries = "validators,dsn,domains"
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
 | `query`       | Stable query classes listed below |
-| `query-types` | `Utopia\Query\StringLiteral` and 27 other query enums plus four readonly classes and three exceptions (switchable, includes `query`) |
+| `query-types` | `Utopia\Query\StringLiteral` and 27 other enums, 43 readonly classes, the expression interface and three exceptions (switchable, includes `query`) |
 | `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
@@ -122,7 +122,7 @@ utopia.libraries = "validators,dsn,domains"
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the 28 query enums, four readonly classes and three exceptions described below.
+`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the optional types described below.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -813,8 +813,8 @@ A query's values are PHP values (any value, nested queries among them), so the b
 as PHP holds them and uses the crate only for what a method is (`utopia_query::Method`): a nested
 query stays the same object, `getValues()` returns the array that was stored, and changing a nested
 query through it changes the one the parent holds. `clone` copies nested queries. `Method`,
-`NullsPosition` and `CursorDirection` follow `query-types`. The binding constructs the PHP
-`ParsedQuery` class. The exception hierarchy follows `query-types`. `json_decode()` is PHP's own, called from the binding, so
+`NullsPosition` and `CursorDirection` follow `query-types`. `ParsedQuery` and the exception
+hierarchy use the same switch. `json_decode()` is PHP's own, called from the binding, so
 `parse()` accepts and refuses exactly what it did. `toString()` writes the JSON itself when the
 query holds only nulls, booleans, integers, UTF-8 strings and queries like it, which takes half of
 PHP's time. Anything else (a float, an array, an object, a string that is not UTF-8, a subclass with
@@ -888,10 +888,9 @@ One test in `packages/query/tests/API/HelperTest.php` read the `#[\Deprecated]` 
 ### The AST's parser and serializers
 
 `AST\Grammar`, `AST\Parser`, and `AST\Serializer` with its dialects `MySQL`, `MariaDB`,
-`PostgreSQL`, `SQLite` and `ClickHouse`. The builders are their only callers. The 25 node classes
-stay PHP. They are readonly data that PHP code builds, reads and matches with `instanceof`, and a
-native class would only make `new` slower. `AST\Walker` and the three visitors stay PHP as well,
-because a walk is nothing but calls into a PHP visitor.
+`PostgreSQL`, `SQLite` and `ClickHouse`. The builders are their only callers. With `query-types`,
+the expression interface and 21 readonly AST classes register at startup. The remaining node
+classes, `AST\Walker` and the visitors still load from PHP.
 
 The parser returns the package's own node objects and the serializers read them. Both go through
 the nodes' property slots, not their constructors and not their property tables. The constructors
@@ -936,10 +935,12 @@ written as `a = b = c`, which reads back as `(a = b) = c`. `packages/query/src/A
 is now the fixed version, with two tests in `tests/AST/SerializerTest.php` that fail on the old
 one.
 
-### Query enums
+### Query types
 
-The optional `query-types` library registers four readonly classes with promoted properties
-(`Tokenizer\Token`, `Builder\JoinOn`, `Builder\ColumnPredicate` and `Schema\RenameColumn`).
+The optional `query-types` library registers `AST\Expression` and 43 readonly classes
+with promoted properties. Function names, cast types and check constraint names are validated after assignment. These include the token, AST nodes,
+builder arguments, parsed queries and schema column renames. Each class keeps standard
+Zend property slots, so the parser and builders can use either implementation.
 It registers `Exception`, `ValidationException` and `UnsupportedException`. The query crate
 converts string codes before Zend initializes the message, code and previous throwable.
 It also registers all 28 remaining enums, including Method,
