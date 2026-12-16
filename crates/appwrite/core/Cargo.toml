@@ -42,7 +42,7 @@ utopia-cache.workspace = true
 utopia-clickhouse = { workspace = true, default-features = false }
 utopia-client = { workspace = true, default-features = false }
 utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mysql", "overlay", "pool", "postgres", "postgres-tls"] }
-utopia-domains.workspace = true
+utopia-domains = { workspace = true, features = ["validators"] }
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
 # `client`: the geo service is asked over HTTP.

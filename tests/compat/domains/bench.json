@@ -1,0 +1,124 @@
+{
+  "lib": "domains",
+  "environment": {
+    "date": "2026-12-15T23:38:30Z",
+    "commit": "277337845d",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.13",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "in a container of the dev image (bin/compat-php)",
+      "image": "domains-compat-local:bench",
+      "os": "Alpine Linux v3.24",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "public",
+      "description": "Check the host of a public URL",
+      "php": {
+        "ns": 836.60628,
+        "min": 797.39124,
+        "max": 859.4052,
+        "samples": 15,
+        "calls": 25000,
+        "cpu": 828.952,
+        "peak": 3008.0,
+        "retained": 0.0010026666666666667,
+        "rss": 80621568.0
+      },
+      "rust": {
+        "ns": 422.36105722045966,
+        "min": 417.8806518613197,
+        "max": 444.5812201857896,
+        "samples": 15,
+        "calls": 43813,
+        "cpu": 425.5267340743615,
+        "rss": 19783680.0,
+        "allocations": 2.0000167378023264,
+        "bytes": 41.00431074490828,
+        "peak": 1658.0,
+        "retained": 0.002528929769703056
+      },
+      "speedup": 1.9807846052514184,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "registrable",
+      "description": "Check a subdomain under a multi-label suffix",
+      "php": {
+        "ns": 504.01217825865456,
+        "min": 480.7219863661726,
+        "max": 521.841585599573,
+        "samples": 15,
+        "calls": 41221,
+        "cpu": 503.28554215893195,
+        "peak": 3008.0,
+        "retained": 0.0006081042834154112,
+        "rss": 80756736.0
+      },
+      "rust": {
+        "ns": 260.46653309290053,
+        "min": 251.05986776197156,
+        "max": 286.4283176384158,
+        "samples": 15,
+        "calls": 74865,
+        "cpu": 261.27279414056414,
+        "rss": 19783680.0,
+        "allocations": 2.000009795409515,
+        "bytes": 41.00252276319598,
+        "peak": 1658.0,
+        "retained": 0.0014799973285246778
+      },
+      "speedup": 1.9350362300821529,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "price_cache",
+      "description": "Read a warm premium price from the memory cache",
+      "php": {
+        "ns": 369.91567879032556,
+        "min": 364.9972474033839,
+        "max": 390.4801629537197,
+        "samples": 15,
+        "calls": 54494,
+        "cpu": 371.25310431729486,
+        "peak": 3008.0,
+        "retained": 0.00045998947896404497,
+        "rss": 80756736.0
+      },
+      "rust": {
+        "ns": 276.64771870157296,
+        "min": 269.9601612748392,
+        "max": 293.38021640450364,
+        "samples": 15,
+        "calls": 72919,
+        "cpu": 277.4185063792244,
+        "rss": 19783680.0,
+        "allocations": 5.000010056821039,
+        "bytes": 342.00259008854573,
+        "peak": 1658.0,
+        "retained": 0.0015194942333273908
+      },
+      "speedup": 1.33713619807349,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}

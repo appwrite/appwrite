@@ -69,6 +69,20 @@ The utopia PHP extension serves this crate as `Utopia\Domains\Domain`, which no 
 php crates/utopia/domains/data/export.php > crates/utopia/domains/data/public-suffix-list.txt
 ```
 
+## Optional features
+
+Enable `validators` for `validator::registrable_domain` (lowercase host under a known suffix) and `validator::public_domain` (known suffix or explicitly allowed host, including URLs). Enable `registrar` for the async registrar interface. Both are off by default.
+
+```rust
+use utopia_domains::registrar::{Mock, Registrar, Registration};
+
+let registrar = Mock::default();
+let quote = registrar.get_price("example.com", 1, Registration::New, 3600).await?;
+assert_eq!(quote.price, 12.99);
+```
+
+Treat `Error::Unconfirmed` as a change that may already have happened. Check provider records before trying again. An empty order ID in that error means the response lacked an order number. Use a separate cache per registrar. Like PHP, the mock caches by domain alone, so purge it before changing the term or registration type.
+
 ## License
 
 BSD-3-Clause. See [LICENSE](LICENSE).

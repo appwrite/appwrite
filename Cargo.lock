@@ -1144,6 +1144,7 @@ dependencies = [
  "utopia-circuit-breaker",
  "utopia-compression",
  "utopia-database",
+ "utopia-domains",
  "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",
@@ -5625,8 +5626,16 @@ dependencies = [
 name = "utopia-domains"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "indexmap",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utopia-cache",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
