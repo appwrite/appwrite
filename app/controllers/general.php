@@ -1855,5 +1855,5 @@ if (!empty(Method::getErrors())) {
 
 // Modules
 
-$platform = new Appwrite();
+$platform = $specPlatform ?? new Appwrite();
 $platform->init(Service::TYPE_HTTP);

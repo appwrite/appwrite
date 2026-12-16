@@ -322,3 +322,33 @@ async fn gateway_timeout_only_affects_the_current_attachment_copy() {
     assert_eq!(result.results[2].status, DeliveryStatus::Success);
     assert_eq!(requests.await.unwrap().len(), 3);
 }
+
+#[tokio::test]
+async fn diagnostics_hide_provider_echoes_and_recipient_addresses() {
+    let echo = r#"{"message":"private-sentinel","errors":[{"message":"private-sentinel"}]}"#;
+    let (url, requests) = server([(422, echo), (403, "private-sentinel"), (500, echo)].repeat(3)).await;
+    let transports: Vec<Box<dyn Transport>> = vec![
+        Box::new(ResendTransport::new(ResendConfig::new("test").with_base_url(&url))),
+        Box::new(SendGridTransport::new(SendGridConfig::new("test").with_base_url(&url))),
+        Box::new(MailgunTransport::new(MailgunConfig::new("test", "example.org", false).with_base_url(&url))),
+    ];
+    for transport in transports {
+        for code in [422, 403, 500] {
+            let error = transport.send(&mail()).await.unwrap_err();
+            assert!(!format!("{error} {error:?}").contains("private-sentinel"));
+            match error {
+                TransportError::Rejected(_) => assert_eq!(code, 422),
+                TransportError::Delivery(f) => {
+                    assert_eq!(f.code, code);
+                    assert_eq!(f.permanent, code == 403);
+                }
+                _ => panic!("unexpected failure class"),
+            }
+        }
+    }
+    assert_eq!(requests.await.unwrap().len(), 9);
+    let mut outcome = utopia_emails::SendOutcome::success_for(&mail());
+    outcome.results[0].error = Some("private-sentinel".into());
+    let debug = format!("{outcome:?}");
+    assert!(!debug.contains("private-sentinel") && !debug.contains("a@example.org"));
+}

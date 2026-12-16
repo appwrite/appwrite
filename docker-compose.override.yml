@@ -816,6 +816,7 @@ services:
         || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/attributes/[^/]+$$`)
         || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/indexes$$`)
         || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/indexes/[^/]+$$`)
+        || Path(`/v1/databases/transactions`)
         || Path(`/v1/tablesdb`)
         || PathRegexp(`^/v1/tablesdb/[^/]+$$`)
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables$$`)
@@ -824,6 +825,7 @@ services:
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/columns/[^/]+$$`)
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/indexes$$`)
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/indexes/[^/]+$$`)
+        || Path(`/v1/tablesdb/transactions`)
         ))
         || (Method(`PATCH`) && (
         PathRegexp(`^/v1/users/[^/]+/status$$`)
@@ -892,6 +894,8 @@ services:
         || Path(`/v1/account/verification/phone`)
         || Path(`/v1/account/recovery`)
         || Path(`/v1/account/recovery/otp`)
+        || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/documents/query$$`)
+        || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows/query$$`)
         ))
         || (Method(`PUT`) && (
         PathRegexp(`^/v1/users/[^/]+/labels$$`)
@@ -1074,6 +1078,7 @@ services:
       - _APP_CPU_NUM
       - _APP_CONNECTIONS_MAX
       - _APP_POOL_CLIENTS
+      - _APP_RUST_DB_PROJECT_SHARE_PERCENT
       - _APP_WORKER_MAX_COROUTINES
 
   # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes

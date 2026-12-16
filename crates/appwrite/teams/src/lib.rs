@@ -15,6 +15,9 @@ use utopia_http::Method;
 /// The Teams module.
 pub struct Teams;
 
+/// SDK declarations in service order, including operations still served by PHP.
+pub const SPEC: &str = include_str!("http/spec.json");
+
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
 const READ: &[&str] = &["teams.read"];
 

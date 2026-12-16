@@ -47,8 +47,17 @@ async fn send_request(request: RequestBuilder<'_>, multi: bool) -> Result<Respon
 }
 
 // The existing one-recipient worker retries Delivery but acknowledges Unconfirmed.
-fn single_error(error: utopia_client::Error) -> TransportError {
-    TransportError::Delivery(DeliveryFailure::new(error.to_string(), false, 0))
+fn single_error(_error: utopia_client::Error) -> TransportError {
+    TransportError::Delivery(DeliveryFailure::new("Email request failed", false, 0))
+}
+
+// Never include the response body. Providers can echo addresses and content.
+fn single_http_error(status: u16) -> TransportError {
+    if matches!(status, 400 | 422) {
+        return TransportError::Rejected("Email request rejected".into());
+    }
+    let permanent = matches!(status, 401 | 403 | 404 | 413);
+    TransportError::Delivery(DeliveryFailure::new("Email delivery failed", permanent, status))
 }
 
 fn batch_error(error: SendError) -> TransportError {

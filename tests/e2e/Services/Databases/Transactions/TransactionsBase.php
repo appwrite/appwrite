@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Databases\Transactions;
 use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\SchemaPolling;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Operator;
 use Utopia\Database\Permission;
@@ -190,6 +191,36 @@ trait TransactionsBase
         ]);
 
         $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    public function testListTransactionsWithCursor(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ] + $this->getHeaders();
+        $path = $this->getTransactionUrl();
+        $ids = [];
+        for ($i = 0; $i < 2; $i++) {
+            $created = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $ids[] = $created['body']['$id'];
+        }
+
+        $page = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [
+                Query::equal('$id', $ids)->toString(),
+                Query::cursorAfter(new Document(['$id' => $ids[0]]))->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame([$ids[1]], \array_column($page['body']['transactions'], '$id'));
+
+        $missing = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::cursorBefore(new Document(['$id' => Id::unique()]))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_CURSOR_NOT_FOUND, $missing['body']['type']);
     }
 
     public function testListTransactionsTotal(): void
