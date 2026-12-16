@@ -1,0 +1,124 @@
+{
+  "lib": "query",
+  "environment": {
+    "date": "2026-12-16T16:08:00Z",
+    "commit": "9c0c5f9470",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.12",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "isolated container with the query PHP adapter and tracing JIT",
+      "image": "appwrite-utopia:latest",
+      "os": "Alpine Linux v3.24",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "literal_quote",
+      "description": "Quote a PostgreSQL literal",
+      "php": {
+        "ns": 323.1795447604333,
+        "min": 237.83231230799635,
+        "max": 359.6228194671505,
+        "samples": 15,
+        "calls": 55663,
+        "cpu": 311.0947427674877,
+        "peak": 3008.0,
+        "retained": 0.00045032906359101496,
+        "rss": 64118784.0
+      },
+      "rust": {
+        "ns": 97.0984580489843,
+        "min": 80.82834404408985,
+        "max": 110.43839557509799,
+        "samples": 15,
+        "calls": 251305,
+        "cpu": 90.15748645404322,
+        "rss": 10305536.0,
+        "allocations": 2.0000029181008467,
+        "bytes": 48.00075154360903,
+        "peak": 1658.0,
+        "retained": 0.00044089850977895387
+      },
+      "speedup": 3.328369484481365,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "literal_unquote",
+      "description": "Read a PostgreSQL literal",
+      "php": {
+        "ns": 524.6786771360779,
+        "min": 453.37841540079745,
+        "max": 637.0820674641031,
+        "samples": 15,
+        "calls": 40881,
+        "cpu": 516.1566497884103,
+        "peak": 3008.0,
+        "retained": 0.0006131617784953075,
+        "rss": 64118784.0
+      },
+      "rust": {
+        "ns": 74.73677276832713,
+        "min": 42.62701996812923,
+        "max": 118.72381735863819,
+        "samples": 15,
+        "calls": 173827,
+        "cpu": 53.98256964299754,
+        "rss": 10452992.0,
+        "allocations": 1.0000042187538951,
+        "bytes": 15.001086520889544,
+        "peak": 1658.0,
+        "retained": 0.0006374153612499784
+      },
+      "speedup": 7.020355010009647,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "literal_invalid",
+      "description": "Reject a malformed literal",
+      "php": {
+        "ns": 697.8936095382127,
+        "min": 591.4835578377238,
+        "max": 745.064643196286,
+        "samples": 15,
+        "calls": 28433,
+        "cpu": 680.2776116953305,
+        "peak": 3280.0,
+        "retained": 0.0008816047081442925,
+        "rss": 64118784.0
+      },
+      "rust": {
+        "ns": 42.637366389767735,
+        "min": 39.23279323638709,
+        "max": 52.327188299000255,
+        "samples": 15,
+        "calls": 474421,
+        "cpu": 41.917172862640285,
+        "rss": 10452992.0,
+        "allocations": 1.0000015457438296,
+        "bytes": 24.00039809929718,
+        "peak": 1658.0,
+        "retained": 0.0002335478404202175
+      },
+      "speedup": 16.36812187597252,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}

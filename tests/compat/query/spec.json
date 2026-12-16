@@ -1,0 +1,11 @@
+{
+    "lib": "query",
+    "description": "String literal encoding and decoding across the four dialect rules.",
+    "complete": false,
+    "php": {"src": ["packages/query/src"], "tests": ["packages/query/tests"]},
+    "rust": {"crate": "crates/utopia/query"},
+    "ops": {
+        "literal.quote": {"covers": ["Utopia\\Query\\StringLiteral::quote"]},
+        "literal.unquote": {"covers": ["Utopia\\Query\\StringLiteral::unquote"]}
+    }
+}

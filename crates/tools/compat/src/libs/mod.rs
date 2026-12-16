@@ -14,14 +14,17 @@ use crate::bench::Bench;
 pub mod database;
 mod domains;
 mod mqtt;
+mod query;
 
 /// Library ids (the `tests/compat/<lib>` directory names) and their operations.
-pub const LIBS: &[(&str, &[&str])] = &[("database", database::OPS), ("domains", &[]), ("mqtt", &[])];
+pub const LIBS: &[(&str, &[&str])] =
+    &[("database", database::OPS), ("domains", &[]), ("mqtt", &[]), ("query", query::OPS)];
 
 /// Runs one operation of one library.
 pub async fn call(lib: &str, op: &str, args: &Value, session: &mut Session) -> OpResult {
     match lib {
         "database" => database::call(op, args, session).await,
+        "query" => query::call(op, args),
         _ => Err(Fault::new(format!("unknown library `{lib}`"))),
     }
 }
@@ -32,6 +35,7 @@ pub fn benches(lib: &str) -> &'static [(&'static str, &'static str)] {
         "database" => database::BENCHES,
         "domains" => domains::BENCHES,
         "mqtt" => mqtt::BENCHES,
+        "query" => query::BENCHES,
         _ => &[],
     }
 }
@@ -42,6 +46,7 @@ pub async fn bench(lib: &str, name: &str, session: &mut Session) -> Result<Bench
         "database" => database::bench(name, session).await,
         "domains" => domains::bench(name).await,
         "mqtt" => mqtt::bench(name),
+        "query" => query::bench(name),
         _ => Err(Fault::new(format!("{lib}: no benchmarks"))),
     }
 }

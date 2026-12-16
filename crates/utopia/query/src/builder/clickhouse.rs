@@ -257,17 +257,25 @@ fn escape_tab_separated(value: &Value) -> Result<String> {
             )));
         }
     };
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            c => out.push(c),
+    let mut out = Vec::with_capacity(text.len());
+    Format::append_tab_separated(&mut out, text.as_bytes());
+    Ok(String::from_utf8(out).expect("ASCII escapes preserve UTF-8"))
+}
+
+impl Format {
+    /// Append the escaped bytes of one non-null TabSeparated field. The PHP
+    /// extension also accepts binary strings, including invalid UTF-8.
+    pub fn append_tab_separated(out: &mut Vec<u8>, text: &[u8]) {
+        for &byte in text {
+            match byte {
+                b'\\' => out.extend_from_slice(b"\\\\"),
+                b'\t' => out.extend_from_slice(b"\\t"),
+                b'\n' => out.extend_from_slice(b"\\n"),
+                b'\r' => out.extend_from_slice(b"\\r"),
+                _ => out.push(byte),
+            }
         }
     }
-    Ok(out)
 }
 
 /// An `INSERT INTO table [(columns)] FORMAT name` envelope (no bindings),

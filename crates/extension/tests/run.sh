@@ -41,10 +41,11 @@ for library in $libraries; do
     echo "== $library" >&2
     [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
     case $library in
-        *) suite="packages/$library/tests" ;;
+        # E2E requires the five services in packages/query/docker-compose.yml.
+        query-enums) set -- --exclude-filter '\\E2E\\' packages/query/tests ;;
+        *) set -- "packages/$library/tests" ;;
     esac
-    # shellcheck disable=SC2086
-    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php $suite
+    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "$@"
     _APP_EXTENSION_LIBRARIES= php "$tests/$library.php" > "$output/$library.php.jsonl"
     _APP_EXTENSION_LIBRARIES=$library php "$tests/$library.php" > "$output/$library.rust.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.rust.jsonl"
@@ -158,7 +159,10 @@ _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=http-router "$gate" +'Utopia\H
 _APP_EXTENSION_LIBRARIES= php "$gate" +'Utopia\Http\Router' +'Utopia\DSN\DSN' > /dev/null
 _APP_EXTENSION_LIBRARIES=http-router php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\Http\Router' > /dev/null
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query "$gate" \
-    +'Utopia\Query\NativeQuery' +'Utopia\Query\Builder\MySQL' -'Utopia\Validator\Validator' > /dev/null
+    +'Utopia\Query\NativeQuery' +'Utopia\Query\Builder\MySQL' -'Utopia\Query\StringLiteral' -'Utopia\Validator\Validator' > /dev/null
+_APP_EXTENSION_LIBRARIES=query-enums php "$gate" +'Utopia\Query\StringLiteral' +'Utopia\Query\NativeQuery' > /dev/null
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query-enums "$gate" \
+    +'Utopia\Query\StringLiteral' +'Utopia\Query\NativeQuery' -'Utopia\Validator\Validator' > /dev/null
 # An unknown name: a startup warning naming it, and the rest of the list still applies.
 warnings=$(php -d utopia.libraries=validators,bogus,dsn "$gate" +'Utopia\Validator\Text' +'Utopia\DSN\DSN' -'Utopia\Locale\Locale' 2>&1)
 echo "$warnings" | grep -q 'utopia.libraries: unknown library "bogus" ignored' ||

@@ -1,11 +1,13 @@
 //! `Utopia\Query` over [`utopia_query`], one part of the package at a time. What is here
 //! so far: the statement classifiers, the tokenizers, `Query` (in `value`), the AST's parser
-//! and serializers, and the schemas. Every other class of the package is still its PHP source.
+//! and serializers, the schemas, the builders and the optional query enums.
 
 pub mod ast;
 pub mod builder;
 pub mod classifier;
+pub mod enums;
 pub mod features;
+mod format;
 pub mod schema;
 pub mod tokenizer;
 pub mod value;
@@ -107,7 +109,7 @@ pub fn exception(error: &utopia_query::Error) -> PhpException {
     }
 }
 
-/// A `Utopia\Query\StringLiteral` argument: the enum is the package's own PHP, and a case
+/// A `Utopia\Query\StringLiteral` argument: on either implementation a case
 /// object keeps its name in its first slot.
 pub struct Rules(pub StringLiteral);
 
