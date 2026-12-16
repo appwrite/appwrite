@@ -201,7 +201,7 @@ For a step-by-step version with code, read [how to migrate from Plausible to App
 
 Both tools respect your visitors' privacy. For developers who build on Appwrite, or who want to understand AI traffic and track more than one platform, Appwrite Analytics gives you more on every plan, starting free.
 
-[Start with Appwrite Analytics](https://appwrite.io/console) for free, or read more:
+[Start with Appwrite Analytics](https://cloud.appwrite.io/console/register) for free, or read more:
 
 - [Introducing Appwrite Analytics](/blog/post/introducing-appwrite-analytics)
 - [Appwrite vs Plausible](/alternative-to/plausible)
