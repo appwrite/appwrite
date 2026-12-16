@@ -21,6 +21,7 @@ use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Indexes\Cre
 use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Indexes\Delete as DeleteColumnIndex;
 use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Indexes\Get as GetColumnIndex;
 use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Indexes\XList as ListColumnIndexes;
+use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Status\Update as UpdateTableStatus;
 use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Update as UpdateTable;
 use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\XList as ListTables;
 use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Create as CreateTablesDatabase;
@@ -61,6 +62,7 @@ class DocumentsDB extends Base
         $service->addAction('createDocumentsDBCollection', CreateTable::class);
         $service->addAction('getDocumentsDBCollection', GetTable::class);
         $service->addAction('updateDocumentsDBCollection', UpdateTable::class);
+        $service->addAction('updateDocumentsDBCollectionStatus', UpdateTableStatus::class);
         $service->addAction('deleteDocumentsDBCollection', DeleteTable::class);
         $service->addAction('listDocumentsDBCollections', ListTables::class);
     }

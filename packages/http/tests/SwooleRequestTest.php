@@ -79,6 +79,17 @@ final class SwooleRequestTest extends TestCase
         $this->assertSame(['data' => 'value'], (new Request($swoole))->getParams());
     }
 
+    public function testDeleteIncludesQueryStringParams(): void
+    {
+        $request = new Request($this->swooleRequest('[]', 'application/json', 'DELETE', '/v1/databases/db/collections/col?force=true'));
+
+        $this->assertSame(['force' => 'true'], $request->getParams());
+
+        $withBody = new Request($this->swooleRequest('{"force":false,"extra":"ok"}', 'application/json', 'DELETE', '/v1/databases/db/collections/col?force=true'));
+
+        $this->assertSame(['force' => false, 'extra' => 'ok'], $withBody->getParams());
+    }
+
     public function testTrustsTheForwardedProtocolByDefault(): void
     {
         $request = new Request($this->schemeRequest(['X-Forwarded-Proto' => 'https']));
@@ -331,11 +342,11 @@ final class SwooleRequestTest extends TestCase
         return $value;
     }
 
-    private function swooleRequest(string $body, string $contentType = 'application/json'): SwooleRequest
+    private function swooleRequest(string $body, string $contentType = 'application/json', string $method = 'POST', string $uri = '/v1/documents'): SwooleRequest
     {
         $request = SwooleRequest::create(['parse_cookie' => false, 'parse_files' => false]);
         $request->parse(
-            "POST /v1/documents HTTP/1.1\r\n"
+            "{$method} {$uri} HTTP/1.1\r\n"
             . "Host: localhost\r\n"
             . 'Content-Type: ' . $contentType . "\r\n"
             . 'Content-Length: ' . \strlen($body) . "\r\n"

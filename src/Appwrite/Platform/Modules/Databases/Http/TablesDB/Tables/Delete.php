@@ -11,6 +11,7 @@ use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
+use Utopia\Validator\Boolean;
 
 class Delete extends CollectionDelete
 {
@@ -53,6 +54,7 @@ class Delete extends CollectionDelete
             ))
             ->param('databaseId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Database ID.', false, ['dbForProject'])
             ->param('tableId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Table ID.', false, ['dbForProject'])
+            ->param('force', false, new Boolean(true), 'When true, immediately purge the table instead of waiting for the soft-delete grace period.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')

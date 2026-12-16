@@ -60,6 +60,7 @@ use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Indexes\Creat
 use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Indexes\Delete as DeleteIndex;
 use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Indexes\Get as GetIndex;
 use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Indexes\XList as ListIndexes;
+use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Status\Update as UpdateCollectionStatus;
 use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Update as UpdateCollection;
 use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\XList as ListCollections;
 use Appwrite\Platform\Modules\Databases\Http\Databases\Create as CreateDatabase;
@@ -111,6 +112,7 @@ class Legacy extends Base
         $service->addAction('createCollection', CreateCollection::class);
         $service->addAction('getCollection', GetCollection::class);
         $service->addAction('updateCollection', UpdateCollection::class);
+        $service->addAction('updateCollectionStatus', UpdateCollectionStatus::class);
         $service->addAction('deleteCollection', DeleteCollection::class);
         $service->addAction('listCollections', ListCollections::class);
     }

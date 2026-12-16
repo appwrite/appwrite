@@ -112,14 +112,18 @@ class Create extends Action
             throw new Exception(Exception::GENERAL_FEATURE_UNSUPPORTED, 'Relationships are not supported by this database.');
         }
 
-        $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        $collection = $dbForDatabases->findCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence());
+        $collectionDoc = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
+        $collection = $collectionDoc->isEmpty() || $this->isCollectionDeleted($collectionDoc)
+            ? null
+            : $dbForDatabases->findCollection('database_' . $database->getSequence() . '_collection_' . $collectionDoc->getSequence());
         if ($collection === null) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
         $relatedCollectionDocument = $dbForProject->getDocument('database_' . $database->getSequence(), $relatedCollectionId);
-        $relatedCollection = $dbForDatabases->findCollection('database_' . $database->getSequence() . '_collection_' . $relatedCollectionDocument->getSequence());
+        $relatedCollection = $relatedCollectionDocument->isEmpty() || $this->isCollectionDeleted($relatedCollectionDocument)
+            ? null
+            : $dbForDatabases->findCollection('database_' . $database->getSequence() . '_collection_' . $relatedCollectionDocument->getSequence());
         if ($relatedCollection === null) {
             throw new Exception($this->getParentNotFoundException(), params: [$relatedCollectionId]);
         }

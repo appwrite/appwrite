@@ -157,8 +157,21 @@ class Create extends Action
             $collection = $collections[$database->getId()][$operation[$this->getGroupId()]] ??=
                 $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $operation[$this->getGroupId()]));
 
-            if ($collection->isEmpty() || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
+            if ($collection->isEmpty() || $this->isCollectionDeleted($collection) || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
                 throw new Exception($this->getParentNotFoundException(), params: [$operation[$this->getGroupId()]]);
+            }
+
+            if (\in_array($operation['action'], ['create', 'update', 'upsert'], true) && \is_array($operation['data'] ?? null)) {
+                $this->assertActiveRelationships(
+                    $operation['data'],
+                    $collection,
+                    function (string $relatedCollectionId) use (&$collections, $database, $dbForProject, $authorization): Document {
+                        return $collections[$database->getId()][$relatedCollectionId] ??=
+                            $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $relatedCollectionId));
+                    },
+                    static fn (string $relatedCollectionId, Document $meta): Document => $meta,
+                    $this->getParentNotFoundException(),
+                );
             }
 
             if (\in_array($operation['action'], ['bulkCreate', 'bulkUpdate', 'bulkUpsert', 'bulkDelete'])) {
