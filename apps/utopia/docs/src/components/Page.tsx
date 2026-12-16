@@ -47,9 +47,9 @@ export function Section({ id, title, children, description, number }: { id?: str
   )
 }
 
-/** A library's page, or a plain box for one still in PHP: it has no crate, so no page to open. */
+/** A library's page, or a plain box for one still in PHP: it has no crate, so no page to open, and its contents are faded as not yet moved. */
 function LibraryLink({ lib, className, children }: { lib: LibrarySummary; className: string; children: ReactNode }) {
-  if (!lib.rust) return <div className={className}>{children}</div>
+  if (!lib.rust) return <div className={`${className} [&>*]:opacity-45`}>{children}</div>
   return (
     <Link to="/$lib" params={{ lib: lib.slug }} className={`${className} transition-colors hover:bg-background`}>
       {children}
@@ -83,7 +83,7 @@ function SpeedBadge({ lib }: { lib: LibrarySummary }) {
 /** A library in a grid of cards. */
 export function LibraryCard({ lib }: { lib: LibrarySummary }) {
   return (
-    <LibraryLink lib={lib} className="pad group relative grid content-start gap-3 border-r border-b border-border bg-card p-5">
+    <LibraryLink lib={lib} className="group grid content-start gap-3 border-r border-b border-border bg-card p-5">
       <div className="flex items-start justify-between gap-2">
         <div className="grid gap-1.5">
           <span className="flex items-center gap-1.5 font-display text-[16px] font-semibold tracking-tight">
@@ -95,7 +95,7 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
         <StatusBadge status={lib.status} />
       </div>
       <p className="m-0 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{lib.description}</p>
-      <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground">
+      <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground empty:hidden">
         {lib.rust ? (
           <span className="inline-flex items-center gap-1">
             <Package className="size-3" />
