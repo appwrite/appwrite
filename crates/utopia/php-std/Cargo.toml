@@ -68,7 +68,7 @@ mimalloc.workspace = true
 cc = { workspace = true, optional = true }
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 
 [lints]
 workspace = true

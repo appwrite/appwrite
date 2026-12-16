@@ -70,7 +70,7 @@ const git = async (...args: string[]) => (await $`git -C ${root} ${args}`.quiet(
 
 /** `user-agent` → `User agent`, `http` → `HTTP`. */
 function title(slug: string) {
-  const named: Record<string, string> = { openapi: 'OpenAPI' }
+  const named: Record<string, string> = { clickhouse: 'ClickHouse', openapi: 'OpenAPI' }
   if (named[slug]) return named[slug]
   if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'di'].includes(slug)) return slug.toUpperCase()
   const words = slug.split('-').join(' ')
@@ -202,6 +202,17 @@ function blocks(doc: string): GuideBlock[] {
   }
   flush()
   return result
+}
+
+/**
+ * Crate docs split at their closing `# PHP` heading: what the crate is, and what it has to do with the PHP library
+ * it replaces (the PHP section goes to the library's vs PHP page, without its heading).
+ */
+function phpSection(doc: string): { about: string; php: string } {
+  const lines = doc.split('\n')
+  const at = lines.findIndex((l) => l.trim() === '# PHP')
+  if (at < 0) return { about: doc, php: '' }
+  return { about: lines.slice(0, at).join('\n').trim(), php: lines.slice(at + 1).join('\n').trim() }
 }
 
 /** The doc text without its examples, and the examples. */
@@ -580,9 +591,13 @@ const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), '
   categories: Omit<Category, 'libraries'>[]
   libraries: Record<string, string>
   unlisted: string[]
+  debug: string[]
 }
 // Libraries left off the site, crate or PHP package: no page, card, map node, board entry or share of the totals.
 const unlisted = new Set(taxonomy.unlisted)
+// Libraries listed only while the site's debug menu is open (typing `pink` opens it): their pages exist, but every
+// list leaves them out otherwise, and the site-wide figures never count them.
+const debugOnly = new Set(taxonomy.debug ?? [])
 
 // Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
 const docs = new Map<string, Rustdoc>()
@@ -731,6 +746,9 @@ for (const c of crates) {
   const { modules, items, reexports } = reference(doc, c.dir)
   const guide = exists(`${c.dir}/guide.md`) ? blocks(read(`${c.dir}/guide.md`)) : []
   const overview = modules.find((m) => !m.path)
+  // The crate root's page and the library's overview leave out the closing `# PHP` section.
+  const { about, php: notes } = phpSection(overview?.doc ?? '')
+  if (overview) overview.doc = about
   const remaining = php?.dir ? declared(sources(php.dir)) : []
   const dependencies = c.dependencies.map((d): RustDependency => {
     const versions = locked.get(d.name) ?? []
@@ -750,10 +768,14 @@ for (const c of crates) {
   })
   const of = (kind: RustDependency['kind']) => dependencies.filter((d) => d.kind === kind)
   const bench = benchmarks(c.slug)
+  // A crate in no category, or in one the site does not define, would drop out of every list.
+  const category = c.metadata?.utopia?.category
+  if (!category || !taxonomy.categories.some((t) => t.id === category)) throw new Error(`${c.dir}/Cargo.toml: [package.metadata.utopia] category ${category ? `"${category}" is not in` : 'is missing; pick one of'} content/categories.json`)
   const summary: LibrarySummary = {
     slug: c.slug,
     title: title(c.slug),
-    category: c.metadata?.utopia?.category ?? taxonomy.libraries[c.slug] ?? 'utilities',
+    ...(debugOnly.has(c.slug) ? { debug: true } : {}),
+    category,
     description: c.description ?? '',
     // A crate the extension does not gate has no PHP library behind it: it is Rust and nothing else. A
     // stable one is all Rust once no PHP class of its package is left, here or in Composer's vendor/.
@@ -777,7 +799,8 @@ for (const c of crates) {
   const library: Library = {
     library: summary,
     install: { cargo: `cargo add ${c.name}` },
-    overview: overview?.doc ?? '',
+    overview: about,
+    php_notes: notes,
     guide,
     dependencies: {
       rust: of('normal'),
@@ -802,7 +825,9 @@ for (const [slug, { composer, dir, version }] of packages) {
   summaries.push({
     slug,
     title: title(slug),
-    category: taxonomy.libraries[slug] ?? 'utilities',
+    ...(debugOnly.has(slug) ? { debug: true } : {}),
+    // Shown only on the vs PHP page, which does not group by category.
+    category: taxonomy.libraries[slug] ?? '',
     // Composer descriptions are plain text, but some carry Markdown emphasis (`**easy to use**`).
     description: (composer.description ?? '').replace(/\*\*(.+?)\*\*/g, '$1'),
     status: 'planned',
@@ -816,6 +841,8 @@ for (const [slug, { composer, dir, version }] of packages) {
   })
 }
 summaries.sort((a, b) => a.slug.localeCompare(b.slug))
+// What the site-wide figures count: every library but the debug-only ones.
+const counted = summaries.filter((l) => !l.debug)
 
 const index: Index = {
   categories: taxonomy.categories.map((c) => ({ ...c, libraries: summaries.filter((l) => l.category === c.id).map((l) => l.slug) })).filter((c) => c.libraries.length),
@@ -824,22 +851,22 @@ const index: Index = {
   branch: (await git('rev-parse', '--abbrev-ref', 'HEAD')) || null,
   generated_at: new Date().toISOString(),
   commit_date: (await git('log', '-1', '--format=%cI')) || null,
-  size: { rust: sum(summaries.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(summaries.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
-  classes: { rust: summaries.reduce((n, l) => n + l.classes.rust, 0), php: summaries.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
+  size: { rust: sum(counted.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(counted.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
+  classes: { rust: counted.reduce((n, l) => n + l.classes.rust, 0), php: counted.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
   bench: null,
   repos: await repositories(),
 }
 // Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
-const pooled = summaries.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
+const pooled = counted.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
 // Each library's own mean, slowest first, and their median: the typical crate against its PHP package, which
 // neither one outlying benchmark nor a library with many benchmarks can sway. An even count takes the geometric
 // mean of the middle two, as ratios average.
-const means = summaries.flatMap((l) => (l.bench ? [{ slug: l.slug, title: l.title, speedup: l.bench.speedup }] : [])).sort((a, b) => a.speedup - b.speedup)
+const means = counted.flatMap((l) => (l.bench ? [{ slug: l.slug, title: l.title, speedup: l.bench.speedup }] : [])).sort((a, b) => a.speedup - b.speedup)
 const middle = Math.floor(means.length / 2)
 const typical = means.length % 2 ? means[middle]?.speedup : Math.sqrt((means[middle - 1]?.speedup ?? 0) * (means[middle]?.speedup ?? 0))
 if (pooled.length)
   index.bench = {
-    libraries: summaries.filter((l) => l.bench).length,
+    libraries: counted.filter((l) => l.bench).length,
     benchmarks: pooled.length,
     faster: pooled.filter((x) => x > 1).length,
     speedup: geomean(pooled),
@@ -852,7 +879,7 @@ write('index.json', index)
 const kinds = (composer: Composer, name: string) => [...(composer.require?.[name] ? ['normal' as const] : []), ...(composer['require-dev']?.[name] ? ['dev' as const] : [])]
 const graph: Graph = {
   nodes: [
-    ...summaries.map((l) => ({ id: l.slug, kind: 'library' as const, title: l.title, category: l.category, status: l.status, description: l.description, rust: l.rust?.name ?? null, php: l.php?.package ?? null })),
+    ...summaries.map((l) => ({ id: l.slug, kind: 'library' as const, title: l.title, ...(l.debug ? { debug: true } : {}), category: l.category, status: l.status, description: l.description, rust: l.rust?.name ?? null, php: l.php?.package ?? null })),
     { id: 'appwrite', kind: 'app', title: 'Appwrite', category: null, status: null, description: 'The Appwrite server: its API modules, workers, schedulers, and realtime and MQTT servers.', rust: null, php: 'appwrite/appwrite', components: [...components.values()].sort((a, b) => a.name.localeCompare(b.name)) },
   ],
   edges: [
