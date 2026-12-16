@@ -146,12 +146,25 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
 #[derive(Clone)]
 struct CheckedParents(Result<Parents>);
 
+#[derive(Clone)]
+struct CheckedDeleteDatabase(Database);
+
+pub(crate) async fn delete_database(context: &mut Context, parents: &Parents) -> Result<Database> {
+    if let Some(CheckedDeleteDatabase(db)) = context.extensions.remove() {
+        return Ok(db);
+    }
+    context
+        .databases_db(&parents.database)
+        .await?
+        .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+}
+
 pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {
     if context.state.config.edition != "cloud" || context.state.is_shadow() {
         return Ok(());
     }
-    let Some(fields) = context.param("data").and_then(Json::as_object) else { return Ok(()) };
-    if fields.is_empty() {
+    let delete = context.route.method == http::Method::DELETE;
+    if !delete && context.param("data").and_then(Json::as_object).is_none_or(|fields| fields.is_empty()) {
         return Ok(());
     }
 
@@ -165,11 +178,20 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     }
     .await;
     if let Ok(parents) = &result {
-        // Key presence includes null, empty lists and plain IDs, even when there is no
-        // nested document. An update that leaves the relationship alone can run here.
-        if let Some(fields) = context.param("data").and_then(Json::as_object)
-            && relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
-        {
+        // A delete can change related rows and junctions without naming any field.
+        // On create and update, even null, an empty list or a plain ID sets the link.
+        let touches_relationship = if delete {
+            // Only the database definition includes the target of a one-way link.
+            let db = delete_database(context, parents).await?;
+            let table = db.get_collection(&parents.table).await?;
+            context.extensions.insert(CheckedDeleteDatabase(db));
+            table.attributes()?.iter().any(|attribute| attribute.relationship.is_some())
+        } else {
+            context.param("data").and_then(Json::as_object).is_some_and(|fields| {
+                relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
+            })
+        };
+        if touches_relationship {
             return Err(appwrite_core::unported::refuse(context, Unported::RelationshipWrite));
         }
         if appwrite_core::database::filters::lacks_format_options(&parents.collection) {
