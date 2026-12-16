@@ -62,6 +62,8 @@ mod textmagic;
 pub use textmagic::{TextMagic, TextMagicConfig};
 mod telesign;
 pub use telesign::{Telesign, TelesignConfig};
+mod inforu;
+pub use inforu::{Inforu, InforuConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -154,6 +156,9 @@ impl Sender {
             Provider::Telesign { customer_id, key } => {
                 Ok(Self(Box::new(Telesign::new(TelesignConfig { customer_id, key })?)))
             }
+            Provider::Inforu { sender_id, token } => {
+                Ok(Self(Box::new(Inforu::new(InforuConfig { sender_id, token })?)))
+            }
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -212,17 +217,6 @@ impl Vendor for Provider {
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Inforu { sender_id, token } => {
-                let recipients: Vec<_> = to.iter().map(|n| json!({"Phone":n.trim_start_matches('+')})).collect();
-                let mut body = json!({"Data":{"Message":text,"Recipients":null,"Settings":{"Sender":sender_id}}});
-                body["Data"]["Recipients"] = Value::Array(recipients);
-                api::json(
-                    client
-                        .post("https://capi.inforu.co.il/api/v2/SMS/SendSms")
-                        .header("authorization", format!("Basic {token}")),
-                    &body,
-                )
-            }
             Provider::Fast2Sms { key, dlt } => {
                 let numbers = to
                     .iter()
@@ -319,62 +313,71 @@ impl Vendor for Provider {
         }
     }
     fn classify(&self, status: u16, body: &Value) -> Status {
-        let ok = (200..300).contains(&status);
-        let accepted = match self {
-            Provider::Inforu { .. } => status == 200 && body["StatusId"] == 1,
-            Provider::Fast2Sms { .. } => status == 200 && body["return"] == true,
-            Provider::Msg91 { .. } | Provider::Mock { .. } => status == 200,
-            _ => ok,
-        };
-        if accepted {
-            return Status::Success;
-        }
-        let detail = match self {
-            Provider::Fast2Sms { .. } if body["message"].is_null() => &body["status_code"],
-            Provider::Fast2Sms { .. } => &body["message"],
-            Provider::Inforu { .. } => &body["StatusDescription"],
-            Provider::Bird { .. } => &body["error"],
-            _ => &Value::Null,
-        };
-        let rejected = match self {
-            Provider::Inforu { .. } => body["StatusId"].as_i64().is_some_and(|s| s != 1),
-            Provider::Fast2Sms { .. } => body["return"] == false,
-            _ => false,
-        };
-        if ok && !rejected {
-            return Status::Unconfirmed("Unknown error");
-        }
-        // Never retain an arbitrary response, including structured error details.
-        let reason = match self {
-            Provider::Bird { .. } => "Unknown error.",
-            Provider::Mock { .. } => "Unknown Error.",
-            _ => "Unknown error",
-        };
-        // Bird may echo arbitrary metadata. Match only fields PHP uses in describe().
-        if matches!(self, Provider::Bird { .. }) {
-            let mut failure = Failure::rejected(reason, "");
-            let mut check = |field: &Value| {
-                if field.is_string() || field.is_number() {
-                    failure.retryable |= Failure::rejected(reason, &field.to_string()).retryable;
+        match self {
+            Provider::Fast2Sms { .. } => {
+                let ok = (200..300).contains(&status);
+                if status == 200 && body["return"] == true {
+                    return Status::Success;
                 }
-            };
-            check(&detail["code"]);
-            check(&detail["message"]);
-            if let Some(details) = detail["details"].as_array() {
-                for item in details {
-                    if !item["param"].is_null() && !item["message"].is_null() {
-                        check(&item["param"]);
-                        check(&item["message"]);
+                if ok && !(body["return"] == false) {
+                    return Status::Unconfirmed("Unknown error");
+                }
+                let reason = "Unknown error";
+                let detail = if body["message"].is_null() { &body["status_code"] } else { &body["message"] };
+                Status::Failure(Failure::rejected(reason, &detail.to_string()))
+            }
+            Provider::Msg91 { .. } => {
+                let ok = (200..300).contains(&status);
+                if status == 200 {
+                    return Status::Success;
+                }
+                if ok {
+                    return Status::Unconfirmed("Unknown error");
+                }
+                let reason = "Unknown error";
+                Status::Failure(Failure::rejected(reason, ""))
+            }
+            Provider::Bird { .. } => {
+                let ok = (200..300).contains(&status);
+                if ok {
+                    return Status::Success;
+                }
+                let reason = "Unknown error.";
+                let detail = &body["error"];
+                let mut failure = Failure::rejected(reason, "");
+                let mut check = |field: &Value| {
+                    if field.is_string() || field.is_number() {
+                        failure.retryable |= Failure::rejected(reason, &field.to_string()).retryable;
+                    }
+                };
+                check(&detail["code"]);
+                check(&detail["message"]);
+                if let Some(details) = detail["details"].as_array() {
+                    for item in details {
+                        if !item["param"].is_null() && !item["message"].is_null() {
+                            check(&item["param"]);
+                            check(&item["message"]);
+                        }
                     }
                 }
+                Status::Failure(failure)
             }
-            return Status::Failure(failure);
+            Provider::Mock { .. } => {
+                let ok = (200..300).contains(&status);
+                if status == 200 {
+                    return Status::Success;
+                }
+                if ok {
+                    return Status::Unconfirmed("Unknown error");
+                }
+                let reason = "Unknown Error.";
+                Status::Failure(Failure::rejected(reason, ""))
+            }
+            _ => unreachable!("already converted to typed adapter"),
         }
-        Status::Failure(Failure::rejected(reason, &detail.to_string()))
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Inforu { .. } => "Inforu",
             Provider::Fast2Sms { .. } => "Fast2SMS",
             Provider::Msg91 { .. } => "Msg91",
             Provider::Bird { .. } => "Bird",
@@ -384,7 +387,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Inforu { .. } => 100,
             Provider::Fast2Sms { .. } => 1000,
             Provider::Msg91 { .. } => 100,
             Provider::Bird { .. } => 100,
