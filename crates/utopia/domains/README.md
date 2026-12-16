@@ -91,7 +91,7 @@ With `registrar`, construct `NameCom::new(username, token)`. Use `with_client` f
 
 `OpenSrs::new(key, username, password)` uses Horizon by default. It signs the complete XCP envelope. Use `with_endpoint` to select an HTTPS origin and `with_client` for a single-attempt transport. Privacy changes are unsupported. Cancellation applies to the account's pending and declined orders. PHP caches by domain alone. Rust deliberately keys each quote by domain, term and order type to prevent a renewal or multi-year lookup from reusing a one-year registration price. Purge individual quotes with keys such as `example.net_5_renewal`.
 
-The renewal request carries the PHP adapter's fixed current expiration year (2022). Verify this field before enabling renewals. A successful order requires a complete response with a positive acknowledgement and an ID.
+PHP sends 2022 for every renewal. Rust first looks up the domain and sends the year from `registry_expiredate` as `currentexpirationyear`. A failed lookup or a missing or invalid date stops the renewal before any paid request. A successful order requires a complete response with a positive acknowledgement and an ID.
 
 ## License
 

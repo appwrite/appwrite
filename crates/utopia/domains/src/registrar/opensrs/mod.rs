@@ -251,6 +251,9 @@ impl Registrar for OpenSrs {
     }
     async fn get_domain(&self, domain: &str) -> Result<Domain> {
         let v = self.send(Operation::Read, "GET", Some(domain), json!({"type":"all_info","clean_ca_subset":1})).await?;
+        if flag(&v["is_success"]) != Some(true) {
+            return Err(Kind::Domain.error(0, "OpenSRS did not confirm the domain lookup"));
+        }
         let a = &v["attributes"];
         let nameservers = a["nameserver_list"].as_array().map(|rows| {
             rows.iter()
@@ -269,8 +272,12 @@ impl Registrar for OpenSrs {
         })
     }
     async fn renew(&self, domain: &str, years: u32) -> Result<Renewal> {
-        // PHP sends this literal year. Changing the wire contract requires a coordinated fix.
-        let attrs = json!({"domain":domain,"auto_renew":0,"currentexpirationyear":"2022","periodYears":years,"handle":"process"});
+        let expiry = self
+            .get_domain(domain)
+            .await?
+            .expires_at
+            .ok_or_else(|| Kind::Domain.error(0, "Missing OpenSRS registry expiration date"))?;
+        let attrs = json!({"domain":domain,"auto_renew":0,"currentexpirationyear":expiry.year(),"periodYears":years,"handle":"process"});
         let v = self.send(Operation::Renew, "RENEW", None, attrs).await?;
         let a = &v["attributes"];
         Ok(Renewal {

@@ -45,25 +45,68 @@ async fn php_registration_fixture() {
     assert_eq!(r.headers()["x-signature"], "62d07d1ca28605f80e93e4d226e2e939");
 }
 
+const EXPIRY: &str = "<item key='registry_expiredate'>2031-06-30 23:59:59</item>";
+
+#[tokio::test]
+async fn renewal_uses_registry_expiry_before_adding_the_term() {
+    let (a, s) = fixture();
+    s.reply(200, &response(200, 1, EXPIRY));
+    s.reply(200, &response(200, 1, "<item key='order_id'>123</item>"));
+    let result = a.renew("example.net", 2).await;
+    let requests = s.take();
+    assert_eq!(requests.len(), 2);
+    let lookup = std::str::from_utf8(requests[0].body()).unwrap();
+    let renewal = std::str::from_utf8(requests[1].body()).unwrap();
+    assert!(lookup.contains("<item key='action'>GET</item>"));
+    assert!(lookup.contains("<item key='domain'>example.net</item>"));
+    assert!(renewal.contains("<item key='action'>RENEW</item>"));
+    assert!(renewal.contains("<item key='domain'>example.net</item>"));
+    assert!(renewal.contains("<item key='currentexpirationyear'>2031</item>"));
+    assert!(renewal.contains("<item key='periodYears'>2</item>"));
+    assert_eq!(result.unwrap().order_id.as_deref(), Some("123"));
+}
+
+#[tokio::test]
+async fn renewal_stops_after_an_inconclusive_lookup() {
+    let (a, s) = fixture();
+    for reply in [
+        response(200, 1, ""),
+        response(200, 1, "<item key='registry_expiredate'>2031-02-30</item>"),
+        response(200, 0, EXPIRY),
+    ] {
+        s.reply(200, &reply);
+        assert!(matches!(a.renew("example.net", 1).await, Err(Error::Failed { .. })));
+        let requests = s.take();
+        assert_eq!(requests.len(), 1);
+        assert!(std::str::from_utf8(requests[0].body()).unwrap().contains("<item key='action'>GET</item>"));
+    }
+    s.timeout();
+    assert!(matches!(a.renew("example.net", 1).await, Err(Error::Failed { .. })));
+    assert_eq!(s.take().len(), 1);
+}
+
 #[tokio::test]
 async fn changes_need_complete_confirmation() {
     let (a, s) = fixture();
     let d = "example.net";
-    for _ in 0..6 {
+    for _ in 0..5 {
         s.timeout();
     }
     let c = Contact::default();
     for e in [
         a.purchase(d, Purchase::new(&c)).await.unwrap_err(),
         a.transfer(d, "test", None).await.unwrap_err(),
-        a.renew(d, 2).await.unwrap_err(),
         a.update_domain(d, UpdateDetails { auto_renew: Some(true), privacy: None }).await.unwrap_err(),
         a.update_nameservers(d, &[]).await.unwrap_err(),
         a.cancel_purchase().await.unwrap_err(),
     ] {
         assert!(matches!(e, Error::Unconfirmed { .. }));
     }
-    assert_eq!(s.take().len(), 6);
+    assert_eq!(s.take().len(), 5);
+    s.reply(200, &response(200, 1, EXPIRY));
+    s.timeout();
+    assert!(matches!(a.renew(d, 2).await, Err(Error::Unconfirmed { operation: "renew", .. })));
+    assert_eq!(s.take().len(), 2);
     let ok = response(200, 1, "<item key='order_id'>123</item>");
     for body in [
         ok.trim_end_matches("</OPS_envelope>").to_owned(),
@@ -72,23 +115,22 @@ async fn changes_need_complete_confirmation() {
         response(200, 1, "<item key='order_id'>123</item><item key='order_id'>456</item>"),
         response(200, 1, "<item key='order_id'>123</item><item key='registration expiration date'>bad</item>"),
     ] {
+        s.reply(200, &response(200, 1, EXPIRY));
         s.reply(200, &body);
         assert!(matches!(a.renew(d, 1).await, Err(Error::Unconfirmed { .. })));
-        assert_eq!(s.take().len(), 1);
+        assert_eq!(s.take().len(), 2);
     }
     let incomplete = response(485, 0, "").replace(r#"<item key="is_success">0</item>"#, "");
     s.reply(200, &incomplete);
     assert!(matches!(a.transfer(d, "test", None).await, Err(Error::Unconfirmed { code: 485, .. })));
     assert_eq!(s.take().len(), 1);
-    s.reply(200, &ok);
-    assert_eq!(a.renew(d, 1).await.unwrap().order_id.as_deref(), Some("123"));
     s.reply(200, &response(485, 0, ""));
     assert!(matches!(
         a.transfer(d, "abc<&", None).await,
         Err(Error::Failed { kind: Kind::DomainTaken, code: 485, .. })
     ));
     let r = s.take();
-    assert!(std::str::from_utf8(r[1].body()).unwrap().contains("<item key='auth_info'>abc&lt;&amp;</item>"));
+    assert!(std::str::from_utf8(r[0].body()).unwrap().contains("<item key='auth_info'>abc&lt;&amp;</item>"));
 }
 #[tokio::test]
 async fn update_and_read() {
