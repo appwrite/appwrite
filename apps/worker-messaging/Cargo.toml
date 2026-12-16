@@ -1,0 +1,48 @@
+[package]
+name = "worker-messaging"
+description = "Delivers queued email, SMS and push messages."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+# An app, not a library: nothing publishes it to crates.io.
+publish = false
+
+# A workspace of its own, with its own Cargo.lock: the server's image builds the root workspace
+# from crates/ alone (apps/ is outside its build context), so this cannot be a member of it.
+[workspace]
+
+[dependencies]
+appwrite-core = { path = "../../crates/appwrite/core" }
+appwrite-storage = { path = "../../crates/appwrite/storage" }
+utopia-database = { path = "../../crates/utopia/database", default-features = false }
+utopia-messaging = { path = "../../crates/utopia/messaging", features = ["push"] }
+futures-util = "0.3"
+indexmap = "2"
+serde = { version = "1", features = ["derive"] }
+rand = "0.9"
+appwrite-worker = { path = "../../crates/appwrite/worker" }
+base64 = "0.22"
+md-5 = "0.10"
+php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std" }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "sync"] }
+utopia-client = { path = "../../crates/utopia/client" }
+utopia-config = { path = "../../crates/utopia/config" }
+utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-emails = { path = "../../crates/utopia/emails", default-features = false, features = ["mail", "telemetry"] }
+utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
+utopia-smtp = { path = "../../crates/utopia/smtp" }
+utopia-span = { path = "../../crates/utopia/span" }
+utopia-validators = { path = "../../crates/utopia/validators" }
+
+[dev-dependencies]
+utopia-database = { path = "../../crates/utopia/database", features = ["sqlite"] }
+utopia-cache = { path = "../../crates/utopia/cache" }
+
+tokio = { version = "1", features = ["io-util", "macros", "net"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
