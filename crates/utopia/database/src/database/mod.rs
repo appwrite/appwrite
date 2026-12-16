@@ -54,6 +54,7 @@ mod keys;
 mod memo;
 mod queries;
 mod raw;
+pub mod readback;
 mod relationships;
 mod retry;
 mod scopes;
