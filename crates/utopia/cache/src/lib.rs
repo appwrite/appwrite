@@ -109,6 +109,7 @@ pub use adapter::{Adapter, BoxFuture, DynAdapter, Fields, Retry, Snapshot};
 pub use breaker::CircuitBreaker;
 pub use cache::{Cache, Purges};
 pub use codec::{AnyCodec, Codec, Compat, Igbinary, Json, MessagePack};
+pub use decoded::set_enabled as set_decoded_cache_enabled;
 pub use envelope::Envelope;
 pub use error::{Error, Result};
 #[cfg(feature = "filesystem")]

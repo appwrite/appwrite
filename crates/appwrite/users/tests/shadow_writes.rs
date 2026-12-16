@@ -577,7 +577,7 @@ fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
 /// The build both platforms run as (`_APP_VERSION`), unlike the server version they share.
 const BUILD: &str = "1.53.250";
 
-/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+/// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
 
 /// The headers of a replay: the mark, the content type and the key.
@@ -1553,7 +1553,7 @@ const NONE: [&str; 0] = [];
 
 cases! {
     create: "POST" "/v1/users" as "/v1/users",
-        r#"{"userId":"unique()","email":"new@example.com","phone":"+14155550111","password":"correct-horse-battery","name":"New"}"#,
+        r#"{"userId":"unique()","email":"new@example.com","phone":"+262692000000","password":"correct-horse-battery","name":"New"}"#,
         201, CREATED;
     create_argon2: "POST" "/v1/users/argon2" as "/v1/users/argon2",
         r#"{"userId":"imported","email":"new@example.com","password":"$argon2i$v=19$m=20,t=3,p=2$YXBwd3JpdGU$A/54i238ed09ZR4NwlACU5XnkjNBZU9QeOEuhjLiexI","name":"New"}"#,
