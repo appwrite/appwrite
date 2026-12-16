@@ -19,10 +19,10 @@ use hyper_util::client::legacy::Client as LegacyClient;
 use utopia_async::hyper::{Executor, Io, Timer};
 use utopia_async::net::TcpStream;
 
-use crate::Error;
 use crate::adapter::{Adapter, BoxFuture, ChunkSink, ResponseHook, TransportConfig};
 use crate::destinations::Destinations;
 use crate::redirect;
+use crate::{Error, SendError};
 
 type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 
@@ -38,6 +38,8 @@ type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 ///   timer and executor when `reuse_connections` is enabled.
 #[derive(Clone)]
 pub struct HyperAdapter {
+    #[cfg(feature = "http2")]
+    http2_only: bool,
     config: TransportConfig,
     /// Shared across clones that keep the same `TransportConfig` so cloned
     /// clients reuse the same connection pool; re-allocated on `with_config`.
@@ -64,7 +66,18 @@ impl HyperAdapter {
 
     /// Creates a new adapter with an explicit [`TransportConfig`].
     pub fn from_config(config: TransportConfig) -> Self {
-        Self { config, inner: Arc::new(OnceLock::new()) }
+        Self {
+            #[cfg(feature = "http2")]
+            http2_only: false,
+            config,
+            inner: Arc::new(OnceLock::new()),
+        }
+    }
+
+    /// Create a dedicated HTTP/2 pool for services that require it, such as APNS.
+    #[cfg(feature = "http2")]
+    pub fn http2() -> Self {
+        Self { http2_only: true, ..Self::new() }
     }
 
     fn client(&self) -> Result<&InnerClient, Error> {
@@ -83,14 +96,22 @@ impl HyperAdapter {
             nodelay: true,
             keepalive: if self.config.reuse_connections { Some(Duration::from_secs(60)) } else { None },
         };
-        let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_tls_config(tls_config)
-            .https_or_http()
-            .enable_http1()
-            .wrap_connector(connector);
+        let https = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls_config).https_or_http();
+        #[cfg(feature = "http2")]
+        let https = if self.http2_only {
+            https.enable_http2().wrap_connector(connector)
+        } else {
+            https.enable_http1().wrap_connector(connector)
+        };
+        #[cfg(not(feature = "http2"))]
+        let https = https.enable_http1().wrap_connector(connector);
 
         let mut builder = LegacyClient::builder(Executor);
         builder.timer(Timer);
+        #[cfg(feature = "http2")]
+        if self.http2_only {
+            builder.http2_only(true);
+        }
         if self.config.reuse_connections {
             builder.pool_idle_timeout(self.config.pool_idle_timeout);
         } else {
@@ -103,27 +124,29 @@ impl HyperAdapter {
         &self,
         request: Request<Bytes>,
         timeout: Option<Duration>,
-    ) -> Result<Response<Bytes>, Error> {
+    ) -> Result<Response<Bytes>, SendError> {
         let deadline = timeout.unwrap_or(self.config.timeout);
         utopia_async::timeout(deadline, self.perform_buffered(request))
             .await
             .map_err(|_| Error::Timeout(format!("Operation timed out after {} ms.", deadline.as_millis())))?
     }
 
-    async fn perform_buffered(&self, request: Request<Bytes>) -> Result<Response<Bytes>, Error> {
-        let client = self.client()?;
+    async fn perform_buffered(&self, request: Request<Bytes>) -> Result<Response<Bytes>, SendError> {
+        let client = self.client().map_err(SendError::NotSent)?;
         let mut current = request;
         let max_hops = if self.config.follow_redirects { self.config.max_redirects } else { 0 };
 
         for hops in 0..=max_hops {
-            validate_uri(current.uri())?;
-            let response = send_once(client, &current).await?;
+            let response = send_once(client, &current).await.map_err(|error| {
+                // A failed connector after a redirect says nothing about the initial send.
+                if hops == 0 { error } else { SendError::Unconfirmed(error.into_error()) }
+            })?;
             let (parts, body) = response.into_parts();
 
             if self.config.follow_redirects && redirect::is_redirect(parts.status, &parts.headers) {
                 drop(body);
                 if hops == max_hops {
-                    return Err(Error::Protocol("Too many redirects.".to_owned()));
+                    return Err(Error::Protocol("Too many redirects.".to_owned()).into());
                 }
                 current = redirect::follow(&current, parts.status, &parts.headers)?;
                 continue;
@@ -133,7 +156,7 @@ impl HyperAdapter {
             return Ok(Response::from_parts(parts, bytes));
         }
 
-        Err(Error::Protocol("Too many redirects.".to_owned()))
+        Err(Error::Protocol("Too many redirects.".to_owned()).into())
     }
 
     async fn execute_stream<'a, 'b>(
@@ -166,8 +189,7 @@ impl HyperAdapter {
         let max_hops = if self.config.follow_redirects { self.config.max_redirects } else { 0 };
 
         for hops in 0..=max_hops {
-            validate_uri(current.uri())?;
-            let response = send_once(client, &current).await?;
+            let response = send_once(client, &current).await.map_err(SendError::into_error)?;
             let (parts, mut body) = response.into_parts();
 
             if self.config.follow_redirects && redirect::is_redirect(parts.status, &parts.headers) {
@@ -205,6 +227,14 @@ impl Adapter for HyperAdapter {
         request: Request<Bytes>,
         timeout: Option<Duration>,
     ) -> BoxFuture<'_, Result<Response<Bytes>, Error>> {
+        Box::pin(async move { self.execute_buffered(request, timeout).await.map_err(SendError::into_error) })
+    }
+
+    fn send_tracked(
+        &self,
+        request: Request<Bytes>,
+        timeout: Option<Duration>,
+    ) -> BoxFuture<'_, Result<Response<Bytes>, SendError>> {
         Box::pin(self.execute_buffered(request, timeout))
     }
 
@@ -226,7 +256,12 @@ impl Adapter for HyperAdapter {
     }
 
     fn with_config(&self, config: TransportConfig) -> Arc<dyn Adapter> {
-        Arc::new(Self::from_config(config))
+        Arc::new(Self {
+            #[cfg(feature = "http2")]
+            http2_only: self.http2_only,
+            config,
+            inner: Arc::new(OnceLock::new()),
+        })
     }
 }
 
@@ -241,15 +276,25 @@ fn validate_uri(uri: &Uri) -> Result<(), Error> {
     Ok(())
 }
 
-async fn send_once(client: &InnerClient, request: &Request<Bytes>) -> Result<Response<hyper::body::Incoming>, Error> {
+async fn send_once(
+    client: &InnerClient,
+    request: &Request<Bytes>,
+) -> Result<Response<hyper::body::Incoming>, SendError> {
+    validate_uri(request.uri()).map_err(SendError::NotSent)?;
     let mut builder = Request::builder().method(request.method().clone()).uri(request.uri().clone());
     if let Some(headers) = builder.headers_mut() {
         *headers = request.headers().clone();
     }
-    let hyper_req =
-        builder.body(Full::new(request.body().clone())).map_err(|e| Error::InvalidRequest(e.to_string()))?;
+    let hyper_req = builder
+        .body(Full::new(request.body().clone()))
+        .map_err(|e| SendError::NotSent(Error::InvalidRequest(e.to_string())))?;
 
-    client.request(hyper_req).await.map_err(|e| classify_legacy_error(&e))
+    client.request(hyper_req).await.map_err(|e| {
+        // Hyper marks connector failures (including TLS negotiation) before
+        // handing a connection to the HTTP sender. Preserve that distinction.
+        let error = classify_legacy_error(&e);
+        if e.is_connect() { SendError::NotSent(error) } else { SendError::Unconfirmed(error) }
+    })
 }
 
 /// TCP connector for `hyper` that validates every resolved [`IpAddr`] against

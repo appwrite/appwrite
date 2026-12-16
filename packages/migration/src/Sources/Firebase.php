@@ -108,11 +108,11 @@ class Firebase extends Source
         }
     }
 
-    protected function call(string $method, string $path = '', array $headers = [], array $params = [], array &$responseHeaders = []): array|string
+    protected function call(string $method, string $path = '', array $headers = [], array $params = [], array &$responseHeaders = [], bool $raw = false): array|string
     {
         $this->authenticate();
 
-        return parent::call($method, $path, $headers, $params, $responseHeaders);
+        return parent::call($method, $path, $headers, $params, $responseHeaders, $raw);
     }
 
     /**
@@ -782,9 +782,9 @@ class Firebase extends Source
         while (true) {
             $result = $this->call('GET', $endpoint, [
                 'Range' => 'bytes='.$start.'-'.$end,
-            ]);
+            ], raw: true);
 
-            if (empty($result)) {
+            if ($result === '') {
                 break;
             }
 

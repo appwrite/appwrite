@@ -43,4 +43,12 @@ final class RequestTarget extends Target
     {
         return $this->call($method, $path, [], $params);
     }
+
+    public function download(string $path): string
+    {
+        $response = $this->call('GET', $path, raw: true);
+        \assert(\is_string($response));
+
+        return $response;
+    }
 }

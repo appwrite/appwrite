@@ -39,7 +39,9 @@ final class LocaleCustomServerTest extends Scope
         $phones = $list('/locale/countries/phones', [Query::equal('code', ['+1'])]);
         $this->assertSame(200, $phones['headers']['status-code']);
         $this->assertContains('US', \array_column($phones['body']['phones'], 'countryCode'));
+        $this->assertSame(['+1'], \array_values(\array_unique(\array_column($phones['body']['phones'], 'code'))));
         $this->assertSame(\count($phones['body']['phones']), $phones['body']['total']);
+        $this->assertLessThan($list('/locale/countries/phones', [])['body']['total'], $phones['body']['total']);
 
         $currencies = $list('/locale/currencies', [Query::greaterThan('rounding', 0), Query::orderAsc('code')]);
         $this->assertSame(200, $currencies['headers']['status-code']);
@@ -50,6 +52,17 @@ final class LocaleCustomServerTest extends Scope
 
         $languages = $list('/locale/languages', [Query::equal('code', ['fr'])]);
         $this->assertSame('French', $languages['body']['languages'][0]['name']);
+
+        $codes = $list('/locale/codes', [Query::startsWith('code', 'en-')]);
+        $this->assertContains('en-us', \array_column($codes['body']['localeCodes'], 'code'));
+        $this->assertNotContains('en', \array_column($codes['body']['localeCodes'], 'code'));
+        foreach ($codes['body']['localeCodes'] as $code) {
+            $this->assertStringStartsWith('en-', $code['code']);
+        }
+
+        $continents = $list('/locale/continents', [Query::equal('code', ['EU'])]);
+        $this->assertSame(['EU'], \array_column($continents['body']['continents'], 'code'));
+        $this->assertSame(1, $continents['body']['total']);
 
         // Paging keeps the full total
         $all = $list('/locale/codes', []);

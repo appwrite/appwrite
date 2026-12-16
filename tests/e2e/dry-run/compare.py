@@ -42,7 +42,7 @@ import re
 import sys
 import xml.etree.ElementTree as ElementTree
 
-# The writes of the Users and Account modules that a shadow process dry-runs, and the legacy paths
+# All writes that a shadow process dry-runs, and the legacy paths
 # (`aliases`) that reach them: crates/appwrite/server/tests/dry_runs.rs fails when they differ.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'routes.json'), encoding='utf-8') as file:
     _routes = json.load(file)
