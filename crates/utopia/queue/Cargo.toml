@@ -30,7 +30,7 @@ opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [package.metadata.utopia]
-category = "messaging"
+category = "transport"
 
 [lints]
 workspace = true

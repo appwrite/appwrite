@@ -28,7 +28,7 @@ utopia-client = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
 
 [package.metadata.utopia]
-category = "messaging"
+category = "transport"
 
 [lints]
 workspace = true

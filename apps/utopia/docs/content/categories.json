@@ -3,27 +3,32 @@
     {
       "id": "servers",
       "title": "Servers",
-      "description": "Serving and reaching services: the HTTP framework and client, DNS and MQTT servers, and CDN purges and TLS certificates for custom domains."
+      "description": "Serving requests: the HTTP framework, and DNS and MQTT servers."
+    },
+    {
+      "id": "transport",
+      "title": "Transport",
+      "description": "Reaching other services: HTTP and SMTP clients, queues and event feeds, SMS and push delivery, CDN purges, and connection strings."
     },
     {
       "id": "data",
       "title": "Data",
-      "description": "Storing and querying data: databases and their queries, caches, connection strings, files on disk and in S3, image previews and compression."
+      "description": "Storing and querying data: databases and their queries, caches, and files on disk and in S3."
     },
     {
-      "id": "messaging",
-      "title": "Messaging",
-      "description": "Messages between services and to people: queues, event feeds, email over SMTP, SMS and push delivery, email addresses and translations."
+      "id": "processing",
+      "title": "Processing",
+      "description": "Working on what an app takes in and sends out: image previews, compression and translations, and reading user agents, IP locations, domain names, email addresses and project frameworks."
     },
     {
       "id": "runtime",
       "title": "Runtime",
-      "description": "Running work reliably: async tasks and timers, schedules, locks, pools, circuit breakers, load balancing, typed configuration, and detecting a project's runtime and framework."
+      "description": "Running work reliably: async tasks and timers, schedules, locks, pools, circuit breakers, load balancing and typed configuration."
     },
     {
       "id": "security",
       "title": "Security",
-      "description": "Who is calling and what they send: password hashing, rate limits, input validation, domain names, user agents and IP locations."
+      "description": "Password hashing, rate limits and input validation."
     },
     {
       "id": "observability",
@@ -32,24 +37,24 @@
     }
   ],
   "libraries": {
-    "agents": "servers",
+    "agents": "transport",
     "analytics": "observability",
     "audit": "observability",
-    "bus": "messaging",
+    "bus": "runtime",
     "cli": "runtime",
     "console": "runtime",
     "di": "runtime",
-    "fetch": "servers",
+    "fetch": "transport",
     "migration": "data",
-    "nats": "messaging",
+    "nats": "transport",
     "openapi": "servers",
     "orchestration": "runtime",
     "platform": "runtime",
     "registry": "runtime",
-    "servers": "runtime",
+    "servers": "servers",
     "usage": "observability",
-    "vcs": "servers",
-    "video": "data",
+    "vcs": "transport",
+    "video": "processing",
     "websocket": "servers"
   },
   "unlisted": [
