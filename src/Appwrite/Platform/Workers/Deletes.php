@@ -53,8 +53,6 @@ use Utopia\System\System;
 use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Usage\Tenant as UsageTenant;
 
-use function Swoole\Coroutine\batch;
-
 class Deletes extends Action
 {
     protected array $selects = ['$sequence', '$id', '$collection', '$permissions', '$updatedAt'];
@@ -480,6 +478,11 @@ class Deletes extends Action
             throw new \RuntimeException('Project deletion requires the project tenant');
         }
 
+        // A previous attempt may already have finished this dedicated database.
+        if (!$database->collectionExists(Database::METADATA)) {
+            return;
+        }
+
         $globals = [...$database->getGlobalCollections(), AbuseDatabase::COLLECTION];
         foreach ($database->cursor(Database::METADATA, batchSize: 25) as $collection) {
             $id = $collection->getId();
@@ -489,18 +492,13 @@ class Deletes extends Action
                 continue;
             }
 
-            try {
-                // Global metadata can precede this worker's config during a rollout.
-                if ($shared && ($owner === null || \in_array($id, $globals, true))) {
-                    $this->deleteByGroup($id, [Query::orderAsc()], $database);
-                    continue;
-                }
-
-                // deleteCollection removes the owned metadata along with the table.
-                $database->deleteCollection($id);
-            } catch (Throwable $e) {
-                Console::error('Error deleting ' . $id . ' ' . $e->getMessage());
+            // Global metadata can precede this worker's config during a rollout.
+            if ($shared && ($owner === null || \in_array($id, $globals, true))) {
+                $database->deleteDocuments($id, [Query::orderAsc()]);
+                continue;
             }
+
+            $database->deleteCollection($id);
         }
 
         if (!$shared) {
@@ -1516,32 +1514,29 @@ class Deletes extends Action
 
         $dbForProject->setValidation(false);
         try {
-            // On redelivery a dedicated database may already have lost its metadata.
-            if ($dbForProject->hasSharedTables() || $dbForProject->collectionExists(Database::METADATA)) {
-                $dsn = $document->getAttribute('database');
-                $databases = [$dsn => new Document(['database' => $dsn])];
-                if ($dbForProject->findCollection('databases') !== null) {
-                    foreach ($dbForProject->cursor('databases', [
-                        Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
-                    ]) as $database) {
-                        $key = $database->getAttribute('database');
-                        if ($key) {
-                            $databases[$key] ??= $database;
-                        }
+            // The primary catalog is the only record of secondary pools. Keep it until every
+            // secondary finishes, and let failures reach the queue so a retry can rediscover them.
+            if ($dbForProject->collectionExists('databases')) {
+                $seen = [$document->getAttribute('database') => true];
+                foreach ($dbForProject->cursor('databases', [
+                    Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
+                ]) as $database) {
+                    $dsn = $database->getAttribute('database');
+                    if (!$dsn || isset($seen[$dsn])) {
+                        continue;
                     }
-                }
+                    $seen[$dsn] = true;
 
-                batch(array_map(
-                    fn (Document $database) => function () use ($database, $getDatabasesDB, $document, $projectInternalId) {
-                        try {
-                            $this->cleanDatabaseCollections($getDatabasesDB($database, $document), $projectInternalId);
-                        } catch (Throwable $th) {
-                            Console::error('Failed to delete database ' . $database->getAttribute('database') . ': ' . $th->getMessage());
-                        }
-                    },
-                    \array_values($databases)
-                ));
+                    $secondary = $getDatabasesDB($database, $document);
+                    // Two pools can point to the same physical namespace, e.g. VectorsDB on PostgreSQL.
+                    if ($secondary->collectionExists('databases') && !$secondary->findOne('databases', [Query::equal('$id', [$database->getId()])])->isEmpty()) {
+                        continue;
+                    }
+
+                    $this->cleanDatabaseCollections($secondary, $projectInternalId);
+                }
             }
+            $this->cleanDatabaseCollections($dbForProject, $projectInternalId);
 
             // Delete all storage directories
             try {
