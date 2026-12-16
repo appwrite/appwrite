@@ -110,7 +110,7 @@ impl HyperAdapter {
         builder.timer(Timer);
         #[cfg(feature = "http2")]
         if self.http2_only {
-            builder.http2_only(true).retry_canceled_requests(false);
+            builder.http2_only(true);
         }
         if self.config.reuse_connections {
             builder.pool_idle_timeout(self.config.pool_idle_timeout);
