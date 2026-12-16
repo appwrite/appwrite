@@ -963,7 +963,7 @@ class Gitea extends Git
             throw new RepositoryNotFound('Commit not found.');
         }
         if ($responseHeadersStatusCode >= 400) {
-            throw new Exception('Commit not found or inaccessible.', $responseHeadersStatusCode);
+            throw new Exception('Commit not found or inaccessible.', (int) $responseHeadersStatusCode);
         }
 
         $responseBody = $response['body'] ?? [];
