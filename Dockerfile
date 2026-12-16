@@ -61,13 +61,13 @@ FROM extension-toolchain AS spec-exporter
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
-RUN --mount=type=cache,target=/usr/local/src/target \
+# Use a dedicated cache so Cargo can build alongside the PHP extension.
+# Only spec-routes runs here. Skip debug data and server optimizations.
+RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
     --mount=type=cache,target=/root/.cargo/registry,sharing=private \
     apk add --no-cache openssl-dev && . "$HOME/.cargo/env" \
-    && cargo build --release --locked -p appwrite-server \
-    && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
+    && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
+    && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
 
 FROM extension-toolchain AS extension-build
 
@@ -214,9 +214,10 @@ RUN chmod +x /usr/local/bin/doctor && \
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
 
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
+
 # Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
 # build it tested with --build-context extension=<dir holding utopia.so>.
-COPY --from=spec-exporter /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
 COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
