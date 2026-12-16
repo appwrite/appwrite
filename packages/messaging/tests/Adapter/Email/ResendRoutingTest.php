@@ -69,6 +69,33 @@ final class ResendRoutingTest extends TestCase
         }
     }
 
+    public function testOnlyIndexedRefusalsCarryRetryHints(): void
+    {
+        $stub = new ResendStub('test-key');
+        $stub->stubResponses[] = ['statusCode' => 200, 'response' => [
+            'errors' => [
+                ['index' => 0, 'message' => 'Rate limit for private account'],
+                ['index' => 1, 'message' => 'Invalid private address'],
+            ],
+            'message' => 'Timeout',
+        ]];
+        $response = $stub->send(new Email(
+            to: ['a@example.com', 'b@example.com', 'c@example.com'],
+            subject: 'Subject',
+            content: 'Body',
+            fromName: 'Sender',
+            fromEmail: 'from@example.com',
+        ));
+
+        $this->assertCount(1, $stub->capturedRequests);
+        $this->assertSame(0, $response['deliveredTo']);
+        $this->assertSame([
+            'Resend temporarily refused recipient',
+            'Resend rejected recipient',
+            'Resend delivery unconfirmed',
+        ], array_column($response['results'], 'error'));
+    }
+
     public function testWithAttachmentsUsesSingleEndpointPerRecipient(): void
     {
         $stub = new ResendStub('test-key');

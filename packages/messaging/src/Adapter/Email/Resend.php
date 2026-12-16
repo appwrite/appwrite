@@ -174,7 +174,14 @@ class Resend extends EmailAdapter
                         $valid = false;
                         break;
                     }
-                    $failed[$index] = true;
+                    // Only an indexed refusal proves this recipient was not accepted.
+                    // Preserve transient refusals without returning provider text.
+                    $reason = $error['message'] ?? null;
+                    $temporary = \is_string($reason) && preg_match(
+                        '/throttl|rate exceeded|rate limit|too many requests|429|quota|service unavailable|503|timed out|timeout|temporarily/i',
+                        $reason,
+                    );
+                    $failed[$index] = $temporary ? 'Resend temporarily refused recipient' : 'Resend rejected recipient';
                 }
             }
 
@@ -186,7 +193,7 @@ class Resend extends EmailAdapter
             $position = 0;
             foreach ($recipients as $index => $to) {
                 if (isset($failed[$index])) {
-                    $response->addResult($to['email'], 'Resend rejected recipient');
+                    $response->addResult($to['email'], $failed[$index]);
                     continue;
                 }
 
