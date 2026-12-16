@@ -371,6 +371,8 @@ pub trait Registrar: Send + Sync {
 
 mod namecom;
 pub use namecom::NameCom;
+mod opensrs;
+pub use opensrs::OpenSrs;
 
 use std::time::Duration;
 use utopia_client::{Adapter, Bytes, HyperAdapter, Request, Response};
@@ -408,6 +410,7 @@ enum Operation {
     Update,
     Nameservers,
     Resend,
+    Cancel,
 }
 impl Operation {
     fn unclear(self, code: u16, message: &str) -> Error {
@@ -419,6 +422,7 @@ impl Operation {
             Self::Update => "updateDomain",
             Self::Nameservers => "updateNameservers",
             Self::Resend => "resendVerification",
+            Self::Cancel => "cancelPurchase",
         };
         Error::Unconfirmed { operation, code, message: message.into(), order_id: None }
     }
