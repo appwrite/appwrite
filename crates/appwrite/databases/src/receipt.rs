@@ -1,0 +1,135 @@
+//! Temporary recovery evidence for single document and row mutations. Never put a
+//! public identifier, request path, payload, or error in this log or its counter.
+//! DELETE identifies the direct target only. Cascades and other onDelete changes
+//! to related rows are outside this receipt.
+
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use appwrite_core::database::documents::sequence_text;
+use appwrite_core::platform::Context;
+use utopia_database::database::CommitOutcome;
+use utopia_database::value::to_text;
+use utopia_database::{Database, Document, Result, Value};
+
+use crate::api::Parents;
+
+const COMMITTED: &str = "databases.writes.committed";
+
+struct Receipt {
+    build: String,
+    counter: utopia_telemetry::Counter,
+    operation: &'static str,
+    project: Option<u64>,
+    database: Option<u64>,
+    table: Option<u64>,
+    pending: Mutex<Option<u128>>,
+}
+
+impl Receipt {
+    fn observe(&self, outcome: CommitOutcome, sequence: &Value) {
+        let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+        let row = to_text(sequence).parse().ok();
+        if outcome == CommitOutcome::Uncertain {
+            self.log(time, "uncertain", row);
+            return;
+        }
+
+        self.counter.add(1, &[("operation", self.operation.into())]);
+        if row.is_some() {
+            self.log(time, "committed", row);
+        } else {
+            // Batch INSERT and PUT can return their sequence only on the existing
+            // readback. Keep the commit time even if that read fails or is cancelled.
+            *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(time);
+        }
+    }
+
+    fn finish(&self, document: Option<&Document>) {
+        let time = self.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(time) = time {
+            let row = document.and_then(|d| sequence_text(d).parse().ok());
+            self.log(time, "committed", row);
+        }
+    }
+
+    fn log(&self, time: u128, outcome: &str, row: Option<u64>) {
+        tracing::info!(
+            time_ms = time,
+            build = %self.build,
+            operation = self.operation,
+            project_sequence = self.project,
+            database_sequence = self.database,
+            table_sequence = self.table,
+            row_sequence = row,
+            sequence_missing = self.project.is_none() || self.database.is_none() || self.table.is_none() || row.is_none(),
+            outcome,
+            "database write receipt"
+        );
+    }
+}
+
+impl Drop for Receipt {
+    fn drop(&mut self) {
+        self.finish(None);
+    }
+}
+
+pub(crate) async fn record<T>(
+    context: &Context,
+    parents: &Parents,
+    db: &Database,
+    write: impl Future<Output = Result<T>>,
+    readback: fn(&T) -> Option<&Document>,
+) -> Result<T> {
+    if context.state.config.edition != "cloud"
+        || context.state.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
+        return write.await;
+    }
+    let receipt = Arc::new(Receipt {
+        build: context.state.config.version.clone(),
+        counter: context.state.telemetry.counter(COMMITTED, Some("{write}"), None),
+        operation: context.route.name,
+        project: context.project.sequence.parse().ok(),
+        database: parents.database_sequence().parse().ok(),
+        table: sequence_text(&parents.collection).parse().ok(),
+        pending: Mutex::new(None),
+    });
+    let observer = receipt.clone();
+    let result = db
+        .observe_document_commit(&parents.table, move |outcome, sequence| observer.observe(outcome, sequence), write)
+        .await;
+    receipt.finish(result.as_ref().ok().and_then(readback));
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
+
+    use super::*;
+
+    #[test]
+    fn only_a_confirmed_commit_counts_even_when_readback_fails() {
+        let telemetry = MemoryTelemetry::new();
+        let receipt = Receipt {
+            build: "test".into(),
+            counter: telemetry.counter(COMMITTED, Some("{write}"), None),
+            operation: "createRow",
+            project: Some(1),
+            database: Some(2),
+            table: Some(3),
+            pending: Mutex::new(None),
+        };
+        receipt.observe(CommitOutcome::Uncertain, &Value::Null);
+        assert!(telemetry.values(Kind::Counter, COMMITTED).unwrap_or_default().is_empty());
+        receipt.observe(CommitOutcome::Committed, &Value::Null);
+        drop(receipt);
+        let points = telemetry.points(Kind::Counter, COMMITTED).unwrap();
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].attributes, vec![("operation".into(), "createRow".into())]);
+    }
+}

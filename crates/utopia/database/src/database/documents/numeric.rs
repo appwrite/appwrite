@@ -381,6 +381,7 @@ impl Database {
                     self.queue_document_purge(collection.id(), id).await?;
 
                     document.put(attribute, result);
+                    self.observe_written(collection.id(), &document);
                     self.join(event, || {
                         let (collection, document, attribute) =
                             (collection.id().to_owned(), document.clone(), attribute.to_owned());

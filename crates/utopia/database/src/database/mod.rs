@@ -103,7 +103,7 @@ pub use futures_util::stream::BoxStream;
 pub use consts::*;
 pub use filters::Filter;
 pub use hooks::Hook;
-pub use transactions::Context;
+pub use transactions::{CommitOutcome, Context};
 
 use crate::adapter::{Adapter, Profile};
 use crate::cache::{Invalidator, Query as QueryCache};
@@ -207,6 +207,8 @@ pub(crate) struct Inner {
     /// id; a scope is open from the outermost `withInvalidationScope()` to
     /// its end).
     pub(crate) context: Scoped<Option<Arc<Context>>>,
+    /// An opt-in observer scoped to a single document mutation.
+    write_observer: Scoped<Option<Arc<transactions::WriteObserver>>>,
     /// The source, destination, write filters and error callbacks of a
     /// database that is a [`crate::mirror::Mirror`], set once by
     /// [`crate::mirror::Mirror::new`].
@@ -381,6 +383,7 @@ impl Database {
                 toggles: Toggles::default(),
                 replays_reads: AtomicBool::new(false),
                 context: Scoped::new(None),
+                write_observer: Scoped::new(None),
                 mirror: OnceLock::new(),
             }),
         }

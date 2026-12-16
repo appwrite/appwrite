@@ -169,31 +169,35 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     if let Some(lists) = &lists {
         write::purge_before(lists).await?;
     }
-    let updated = match operation {
-        Operation::Update => {
-            databases_db
-                .with_request_timestamp(
-                    timestamp,
-                    databases_db.with_preserve_dates(
-                        true,
-                        databases_db.update_document(&parents.table, document.id(), new_document),
-                    ),
-                )
-                .await
-        }
-        Operation::Upsert => {
-            let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
-            databases_db
-                .with_preserve_dates(true, async {
-                    if parents.has_relationships() {
-                        databases_db.with_transaction(write_one).await
-                    } else {
-                        write_one().await
-                    }
-                })
-                .await
+    let mutation = async {
+        match operation {
+            Operation::Update => {
+                databases_db
+                    .with_request_timestamp(
+                        timestamp,
+                        databases_db.with_preserve_dates(
+                            true,
+                            databases_db.update_document(&parents.table, document.id(), new_document),
+                        ),
+                    )
+                    .await
+            }
+            Operation::Upsert => {
+                let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
+                databases_db
+                    .with_preserve_dates(true, async {
+                        if parents.has_relationships() {
+                            databases_db.with_transaction(write_one).await
+                        } else {
+                            write_one().await
+                        }
+                    })
+                    .await
+            }
         }
     };
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let updated = crate::receipt::record(context, &parents, &databases_db, Box::pin(mutation), |doc| Some(doc)).await;
     if let Some(lists) = &lists {
         write::purge_after(lists).await;
     }

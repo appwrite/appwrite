@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use super::none_cache;
 use crate::database::cache_fixtures::{collection, doc, run, unique};
 use crate::database::observed::{Observed, Op};
-use crate::database::{Database, Hook};
+use crate::database::{CommitOutcome, Database, Hook};
 use crate::document::Document;
 use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event};
@@ -255,6 +255,63 @@ fn lose_next_commit(adapter: &Observed) {
             Box::pin(async { Err(Error::transaction("Failed to commit transaction: commit lost")) })
                 as BoxFuture<'static, Result<()>>
         })
+    });
+}
+
+#[test]
+fn commit_observation_survives_a_lost_ack_and_ignores_outer_rollback() {
+    run(|| async {
+        let adapter = Observed::memory();
+        let (db, _) = seeded(adapter.clone(), &["first"]).await;
+        let receipts = Arc::new(Mutex::new(Vec::new()));
+        let log = receipts.clone();
+        let observer = move |outcome, sequence: &Value| log.lock().unwrap().push((outcome, sequence.clone()));
+        let aborted: Result<()> = db
+            .observe_document_commit(
+                COLLECTION,
+                observer.clone(),
+                db.with_transaction(|| async {
+                    db.update_document(COLLECTION, "first", titled("abandoned")).await?;
+                    assert!(receipts.lock().unwrap().is_empty());
+                    Err(Error::new(Kind::Runtime, "abandoned"))
+                }),
+            )
+            .await;
+        assert!(aborted.is_err());
+        assert!(receipts.lock().unwrap().is_empty());
+
+        for (code, state, message, uncertain) in [
+            (2013, "HY000", "Lost connection to MySQL server during query", true),
+            (1927, "70100", "Connection was killed", true),
+            (1180, "HY000", "Got error during COMMIT", true),
+            (1205, "HY000", "Lock wait timeout exceeded", true),
+            (1213, "40001", "Deadlock detected", false),
+        ] {
+            adapter.once(move |op| {
+                (*op == Op::Commit).then(|| {
+                    Box::pin(async move {
+                        let driver =
+                            Error::new(Kind::Driver, message).with_string_code(state.as_bytes()).with_driver_code(code);
+                        Err(Error::transaction("Failed to commit transaction").with_previous(driver))
+                    }) as BoxFuture<'static, Result<()>>
+                })
+            });
+            let saved = db
+                .observe_document_commit(
+                    COLLECTION,
+                    observer.clone(),
+                    db.update_document(COLLECTION, "first", titled(&code.to_string())),
+                )
+                .await
+                .unwrap();
+            let sequence = saved.sequence().unwrap().clone();
+            let mut expected = Vec::new();
+            if uncertain {
+                expected.push((CommitOutcome::Uncertain, sequence.clone()));
+            }
+            expected.push((CommitOutcome::Committed, sequence));
+            assert_eq!(std::mem::take(&mut *receipts.lock().unwrap()), expected, "{message}");
+        }
     });
 }
 
