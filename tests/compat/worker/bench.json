@@ -1,0 +1,310 @@
+{
+  "lib": "worker",
+  "environment": {
+    "date": "2026-12-16T10:04:05Z",
+    "commit": "538f616ec2",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.13",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "Appwrite base, network disabled, OPcache tracing JIT",
+      "image": null,
+      "os": "Alpine Linux v3.24",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "glibc in the same isolated container as PHP",
+      "image": null,
+      "os": "Alpine Linux v3.24",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "draft",
+      "description": "Skip a draft",
+      "php": {
+        "ns": 348521.28571428574,
+        "min": 323202.7380952381,
+        "max": 457467.8333333333,
+        "samples": 15,
+        "calls": 42,
+        "cpu": 355284.126984127,
+        "peak": 284552.0,
+        "retained": 0.5968253968253968,
+        "rss": 85594112.0
+      },
+      "rust": {
+        "ns": 238776.0,
+        "min": 227248.2105263158,
+        "max": 278040.5263157895,
+        "samples": 15,
+        "calls": 76,
+        "cpu": 244799.28157894738,
+        "rss": 34689024.0,
+        "allocations": 1508.0228070175438,
+        "bytes": 386785.53771929827,
+        "peak": 61133.0,
+        "retained": 1.4578947368421054
+      },
+      "speedup": 1.4596160657448225,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "immediate",
+      "description": "One SMS",
+      "php": {
+        "ns": 1984470.111111111,
+        "min": 1741982.7777777778,
+        "max": 2221874.777777778,
+        "samples": 15,
+        "calls": 9,
+        "cpu": 1899977.7777777778,
+        "peak": 100512.0,
+        "retained": 2.785185185185185,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 971189.619047619,
+        "min": 900874.0,
+        "max": 1066579.142857143,
+        "samples": 15,
+        "calls": 21,
+        "cpu": 924928.7904761905,
+        "rss": 36241408.0,
+        "allocations": 3941.320634920635,
+        "bytes": 950290.1238095238,
+        "peak": 79290.0,
+        "retained": 5.276190476190476
+      },
+      "speedup": 2.043339500536619,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "full-sms",
+      "description": "1,000 SMS targets",
+      "php": {
+        "ns": 18545289.0,
+        "min": 17361009.0,
+        "max": 22470273.0,
+        "samples": 15,
+        "calls": 1,
+        "cpu": 19070533.333333332,
+        "peak": 1096536.0,
+        "retained": 25.066666666666666,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 22572619.0,
+        "min": 22069394.0,
+        "max": 24262541.0,
+        "samples": 15,
+        "calls": 1,
+        "cpu": 22783772.466666665,
+        "rss": 40337408.0,
+        "allocations": 42943.0,
+        "bytes": 47803604.86666667,
+        "peak": 2161107.0,
+        "retained": 110.8
+      },
+      "speedup": 0.8215833971237454,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "single-email",
+      "description": "One email",
+      "php": {
+        "ns": 1648511.75,
+        "min": 1574347.75,
+        "max": 1830238.5833333333,
+        "samples": 15,
+        "calls": 12,
+        "cpu": 1599033.3333333333,
+        "peak": 50808.0,
+        "retained": 2.088888888888889,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 1035744.9,
+        "min": 915171.0,
+        "max": 1237051.55,
+        "samples": 15,
+        "calls": 20,
+        "cpu": 956644.6466666666,
+        "rss": 40337408.0,
+        "allocations": 4017.036666666667,
+        "bytes": 957020.11,
+        "peak": 79606.0,
+        "retained": 5.54
+      },
+      "speedup": 1.5916194711651488,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "full-email",
+      "description": "100 email targets",
+      "php": {
+        "ns": 2945934.3333333335,
+        "min": 2724480.3333333335,
+        "max": 3357153.6666666665,
+        "samples": 15,
+        "calls": 6,
+        "cpu": 2724355.5555555555,
+        "peak": 229456.0,
+        "retained": 4.177777777777778,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 2045540.2857142857,
+        "min": 1925570.142857143,
+        "max": 2396518.4285714286,
+        "samples": 15,
+        "calls": 7,
+        "cpu": 1869411.7047619047,
+        "rss": 40337408.0,
+        "allocations": 8591.171428571428,
+        "bytes": 2111945.904761905,
+        "peak": 212020.0,
+        "retained": 15.82857142857143
+      },
+      "speedup": 1.4401741945183142,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "partial",
+      "description": "Email partial refusal",
+      "php": {
+        "ns": 1683287.3333333333,
+        "min": 1633027.5833333333,
+        "max": 1778308.5,
+        "samples": 15,
+        "calls": 12,
+        "cpu": 1615933.3333333333,
+        "peak": 51336.0,
+        "retained": 2.088888888888889,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 995455.05,
+        "min": 965229.55,
+        "max": 1203437.0,
+        "samples": 15,
+        "calls": 20,
+        "cpu": 963324.42,
+        "rss": 40337408.0,
+        "allocations": 4102.07,
+        "bytes": 968124.3766666667,
+        "peak": 79855.0,
+        "retained": 5.54
+      },
+      "speedup": 1.6909727197961708,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "oversize",
+      "description": "APNs payload refused",
+      "php": {
+        "ns": 2498578.4285714286,
+        "min": 2307830.714285714,
+        "max": 2977485.5714285714,
+        "samples": 15,
+        "calls": 7,
+        "cpu": 2405038.095238095,
+        "peak": 68048.0,
+        "retained": 3.580952380952381,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 1162276.4615384615,
+        "min": 1078052.4615384615,
+        "max": 1419803.6923076923,
+        "samples": 15,
+        "calls": 13,
+        "cpu": 1090817.646153846,
+        "rss": 40337408.0,
+        "allocations": 4376.117948717949,
+        "bytes": 1171503.8205128205,
+        "peak": 99179.0,
+        "retained": 8.523076923076923
+      },
+      "speedup": 2.149728150963459,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "token",
+      "description": "APNs authorization refused",
+      "php": {
+        "ns": 2207899.285714286,
+        "min": 2126799.285714286,
+        "max": 2583360.1428571427,
+        "samples": 15,
+        "calls": 7,
+        "cpu": 2170304.761904762,
+        "peak": 51792.0,
+        "retained": 3.580952380952381,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 1312272.0,
+        "min": 1239889.857142857,
+        "max": 1563502.142857143,
+        "samples": 15,
+        "calls": 14,
+        "cpu": 1216444.480952381,
+        "rss": 40337408.0,
+        "allocations": 4526.57619047619,
+        "bytes": 1126961.4904761906,
+        "peak": 78997.0,
+        "retained": 7.914285714285715
+      },
+      "speedup": 1.6825012540954054,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "mixed",
+      "description": "One active and one expired push target",
+      "php": {
+        "ns": 2467211.285714286,
+        "min": 2325661.285714286,
+        "max": 3155511.4285714286,
+        "samples": 15,
+        "calls": 7,
+        "cpu": 2461447.619047619,
+        "peak": 94200.0,
+        "retained": 3.580952380952381,
+        "rss": 88543232.0
+      },
+      "rust": {
+        "ns": 1352574.9333333333,
+        "min": 1254768.8666666667,
+        "max": 1502004.9333333333,
+        "samples": 15,
+        "calls": 15,
+        "cpu": 1301620.9955555554,
+        "rss": 40337408.0,
+        "allocations": 5807.404444444444,
+        "bytes": 1346559.328888889,
+        "peak": 80060.0,
+        "retained": 7.386666666666667
+      },
+      "speedup": 1.8240847326912997,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}
