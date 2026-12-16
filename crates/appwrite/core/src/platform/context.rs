@@ -89,6 +89,7 @@ pub struct Context {
     pub state: Arc<State>,
     pub request: Request,
     pub route: Arc<Route>,
+    pub(super) in_action: bool,
     pub path_params: Vec<(String, Value)>,
 
     pub project: Arc<Project>,
@@ -199,6 +200,7 @@ impl Context {
         let hostname = request.hostname();
         let locale = state.config.locale.clone();
         Self {
+            in_action: false,
             path_params: path_params.into_iter().map(|(k, v)| (k, Value::String(v))).collect(),
             state,
             request,
@@ -358,6 +360,15 @@ impl Context {
 
     /// Raw parameter: path params override request params.
     pub fn param(&self, key: &str) -> Option<&Value> {
+        debug_assert!(
+            !self.in_action
+                || self
+                    .route
+                    .labels
+                    .contract
+                    .is_none_or(|contract| contract.params.iter().any(|field| field.name == key)),
+            "action read an undeclared parameter"
+        );
         if let Some((_, v)) = self.path_params.iter().find(|(k, _)| *k == key) {
             return Some(v);
         }
@@ -412,7 +423,15 @@ impl Context {
         &self,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
-        let Some(value) = self.param("queries") else {
+        self.named_queries("queries", validator)
+    }
+
+    pub(super) fn named_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
+        let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
@@ -420,7 +439,7 @@ impl Context {
         }
         let value = utopia_database::Value::from_json(value);
         if !validator.is_valid(&value) {
-            return Err(Error::invalid_param("queries", &validator.description()));
+            return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
             return Ok(Vec::new());

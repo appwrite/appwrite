@@ -1,6 +1,5 @@
 //! SDK metadata in service order. A PHP-only declaration never registers a handler.
 
-use appwrite_core::platform::Route;
 use serde_json::{Value, json};
 
 use crate::{MODULES, Routing};
@@ -21,7 +20,13 @@ pub(crate) fn routes() -> Value {
             let metadata = match routes.iter().position(|route| route.name == name) {
                 Some(index) => {
                     assert!(!fields.contains_key("php"), "remove PHP metadata for ported action {name}");
-                    runtime(&routes.swap_remove(index))
+                    let route = routes.swap_remove(index);
+                    if let Some(spec) = route.spec() {
+                        assert_eq!(fields.len(), 1, "remove duplicate SDK metadata for {name}");
+                        spec
+                    } else {
+                        route.runtime_metadata()
+                    }
                 }
                 None => fields.remove("php").expect("SDK declaration has no matching route"),
             };
@@ -31,30 +36,4 @@ pub(crate) fn routes() -> Value {
         output[module.name()] = Value::Array(declarations);
     }
     output
-}
-
-fn runtime(route: &Route) -> Value {
-    let limits: Vec<_> = route
-        .labels
-        .abuse
-        .iter()
-        .map(|limit| {
-            json!({
-                "by": limit.by.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                "limit": limit.limit,
-                "seconds": limit.seconds,
-                "failures": limit.failures,
-                "everyone": limit.everyone,
-            })
-        })
-        .collect();
-    json!({
-        "method": route.method.as_str(),
-        "path": route.path,
-        "aliases": route.aliases,
-        "namespace": route.namespace,
-        "sdk": route.sdk_method,
-        "scopes": route.scopes,
-        "limits": limits,
-    })
 }

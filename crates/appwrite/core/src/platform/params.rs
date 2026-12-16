@@ -1,0 +1,232 @@
+//! Route parameters share their validation rules and SDK metadata.
+
+use serde_json::{Value, json};
+use utopia_database::{Database, Document, Query};
+
+use super::{Context, Route};
+use crate::Result;
+use crate::database::{collections::Schema, cursor};
+
+pub trait Input {
+    type Output;
+    fn read(&self, context: &Context, name: &str) -> Result<Self::Output>;
+    fn metadata(&self) -> Value;
+}
+
+pub struct Uid;
+impl Input for Uid {
+    type Output = String;
+    fn read(&self, context: &Context, name: &str) -> Result<String> {
+        context.required_str(name, &crate::validators::uid())
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID"})
+    }
+}
+
+pub struct Bool(pub bool);
+impl Input for Bool {
+    type Output = bool;
+    fn read(&self, context: &Context, name: &str) -> Result<bool> {
+        context.optional_bool(name, self.0)
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": self.0, "validator": "Boolean", "optional": true})
+    }
+}
+
+pub struct Text(pub usize, pub &'static str);
+impl Input for Text {
+    type Output = String;
+    fn read(&self, context: &Context, name: &str) -> Result<String> {
+        let validator = utopia_validators::object::Text::new(self.0);
+        Ok(context.optional_str(name, self.1, &validator)?.unwrap_or_default())
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": self.1, "validator": "Text", "max": self.0, "optional": true})
+    }
+}
+
+pub struct QueryList(pub &'static Schema, pub &'static str);
+impl Input for QueryList {
+    type Output = Queries;
+    fn read(&self, context: &Context, name: &str) -> Result<Queries> {
+        context.named_queries(name, &self.0.validator()).map(Queries)
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": [], "validator": self.1, "optional": true})
+    }
+}
+
+pub struct Queries(Vec<Query>);
+
+impl Queries {
+    pub fn push(&mut self, query: Query) {
+        self.0.push(query);
+    }
+
+    pub fn into_inner(self) -> Vec<Query> {
+        self.0
+    }
+
+    /// Missing and invisible cursors have the same public error.
+    pub async fn resolve_cursor<T: for<'a> From<&'a Document>>(
+        &mut self,
+        db: &Database,
+        collection: &str,
+        label: &str,
+        visible: impl FnOnce(&T) -> bool,
+    ) -> Result<()> {
+        cursor::resolve_visible_cursor(db, collection, &mut self.0, label, |doc| visible(&T::from(doc))).await
+    }
+}
+
+pub struct Param<K> {
+    pub name: &'static str,
+    pub input: K,
+    pub description: &'static str,
+}
+
+impl<K: Input> Param<K> {
+    pub fn read(&self, context: &Context) -> Result<K::Output> {
+        self.input.read(context, self.name)
+    }
+
+    pub fn metadata(&self) -> Value {
+        let mut value = self.input.metadata();
+        value["name"] = self.name.into();
+        value["description"] = self.description.into();
+        value
+    }
+}
+
+#[macro_export]
+macro_rules! param {
+    ($name:literal, $input:expr, $description:literal) => {
+        $crate::platform::params::Param { name: $name, input: $input, description: $description }
+    };
+}
+
+/// Generate the action's input type and the route's ordered parameter list together.
+///
+/// ```
+/// use appwrite_core::{Result, params, route, ok};
+/// use appwrite_core::platform::{Context, Labels, Reply, Route, params::{Bool, Uid, Text, QueryList}};
+/// use appwrite_core::database::collections;
+/// use utopia_http::Method;
+///
+/// params! { Params {
+///     team_id: param!("teamId", Uid, "Team ID."),
+///     queries: param!("queries", QueryList(&collections::MEMBERSHIPS, "Memberships"), "Filters."),
+///     search: param!("search", Text(256, ""), "Search term."),
+///     total: param!("total", Bool(true), "Count results."),
+/// } }
+/// async fn action(_: &mut Context, params: Params) -> Result<Reply> {
+///     let _: bool = params.total;
+///     Ok(Reply::new())
+/// }
+/// const ROUTE: Route = route!(
+///     Method::GET, "/v1/teams/:teamId/memberships", namespace: "teams",
+///     name: "listTeamMemberships", sdk: "listMemberships", scopes: &["teams.read"],
+///     groups: &[], labels: Labels::NONE,
+///     summary: "List memberships", description: "List team members.",
+///     group: "teams", auth: &["Key"], params: Params, responses: &[ok!("membershipList")],
+///     action: action,
+/// );
+/// let spec = ROUTE.spec().unwrap();
+/// assert_eq!(spec["params"][0]["name"], "teamId");
+/// assert_eq!(spec["params"][2]["max"], 256);
+/// assert_eq!(spec["params"][3]["default"], true);
+/// assert_eq!(spec["responses"][0]["model"], "membershipList");
+/// ```
+///
+/// ```compile_fail,E0609
+/// use appwrite_core::{params, platform::params::Bool};
+/// params! { Params { total: param!("total", Bool(true), "Count results.") } }
+/// fn action(params: Params) { let _ = params.undeclared; }
+/// ```
+#[macro_export]
+macro_rules! params {
+    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal)),* $(,)? }) => {
+        pub struct $params {
+            $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
+        }
+        impl $params {
+            pub fn read(context: &$crate::platform::Context) -> $crate::Result<Self> {
+                Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
+            }
+            pub const FIELDS: &'static [$crate::platform::params::Field] = &[
+                $($crate::platform::params::Field {
+                    name: $name,
+                    metadata: || $crate::param!($name, $kind $(($($arg),*))?, $doc).metadata(),
+                },)*
+            ];
+        }
+    };
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Field {
+    pub name: &'static str,
+    pub metadata: fn() -> Value,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Contract {
+    pub summary: &'static str,
+    pub description: &'static str,
+    pub group: &'static str,
+    pub auth: &'static [&'static str],
+    pub params: &'static [Field],
+    pub responses: &'static [(u16, &'static str)],
+}
+
+#[macro_export]
+macro_rules! ok {
+    ($model:literal) => {
+        (200u16, $model)
+    };
+}
+
+impl Route {
+    /// SDK fields shared by typed routes and modules still migrating their declarations.
+    pub fn runtime_metadata(&self) -> Value {
+        let limits: Vec<_> = self
+            .labels
+            .abuse
+            .iter()
+            .map(|limit| {
+                json!({
+                    "by": limit.by.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                    "limit": limit.limit,
+                    "seconds": limit.seconds,
+                    "failures": limit.failures,
+                    "everyone": limit.everyone,
+                })
+            })
+            .collect();
+        json!({
+            "method": self.method.as_str(),
+            "path": self.path,
+            "aliases": self.aliases,
+            "namespace": self.namespace,
+            "sdk": self.sdk_method,
+            "scopes": self.scopes,
+            "limits": limits,
+        })
+    }
+
+    pub fn spec(&self) -> Option<Value> {
+        let contract = self.labels.contract?;
+        let mut spec = self.runtime_metadata();
+        spec["name"] = self.name.into();
+        spec["summary"] = contract.summary.into();
+        spec["description"] = contract.description.into();
+        spec["group"] = contract.group.into();
+        spec["auth"] = json!(contract.auth);
+        spec["params"] = contract.params.iter().map(|field| (field.metadata)()).collect();
+        spec["responses"] =
+            contract.responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect();
+        Some(spec)
+    }
+}
