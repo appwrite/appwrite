@@ -788,8 +788,8 @@ class Firebase extends Source
     private function exportFile(File $file): void
     {
         $endpoint = 'https://storage.googleapis.com/storage/v1/b/'.$file->getBucket()->getOriginalId().'/o/'.$file->getId().'?alt=media';
-        foreach ($file->ranges() as $start => $end) {
-            $this->exportFileChunk($file, $endpoint, $start, $end);
+        foreach ($this->ranges($file->getSize()) as $start => $end) {
+            $this->exportChunk($file, $endpoint, $start, $end);
         }
     }
 

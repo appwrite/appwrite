@@ -555,8 +555,8 @@ class Supabase extends NHost
     {
         $path = '/storage/v1/object/'.
             rawurlencode($file->getBucket()->getOriginalId()).'/'.rawurlencode($file->getFileName());
-        foreach ($file->ranges() as $start => $end) {
-            $this->exportFileChunk($file, $path, $start, $end);
+        foreach ($this->ranges($file->getSize()) as $start => $end) {
+            $this->exportChunk($file, $path, $start, $end);
         }
     }
 }

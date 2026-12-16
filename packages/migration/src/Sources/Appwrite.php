@@ -1731,8 +1731,8 @@ class Appwrite extends Source
     private function exportFileData(File $file): void
     {
         $path = "/storage/buckets/{$file->getBucket()->getId()}/files/{$file->getId()}/download";
-        foreach ($file->ranges() as $start => $end) {
-            $this->exportFileChunk($file, $path, $start, $end);
+        foreach ($this->ranges($file->getSize()) as $start => $end) {
+            $this->exportChunk($file, $path, $start, $end);
         }
     }
 
@@ -2478,106 +2478,39 @@ class Appwrite extends Source
     /**
      * @throws \Exception
      */
-    private function exportDeploymentData(Func $func, \Appwrite\Models\Deployment $deployment): void
+    private function exportDeploymentData(Func|Site $owner, \Appwrite\Models\Deployment $deployment): void
     {
-        // Set the chunk size (5MB)
-        $start = 0;
-        $end = Transfer::STORAGE_MAX_CHUNK_SIZE - 1;
+        $path = "/{$owner->getGroup()}/{$owner->getId()}/deployments/{$deployment->id}/download";
+        $headers = [];
+        $this->call('HEAD', $path, [], [], $headers);
 
-        // Get the file size
-        $responseHeaders = [];
-
-        $this->call(
-            'HEAD',
-            "/functions/{$func->getId()}/deployments/{$deployment->id}/download",
-            [],
-            [],
-            $responseHeaders
-        );
-
-        // Archives past the server's read buffer stream without content-length
-        $fileSize = (int) ($responseHeaders['content-length'] ?? $deployment->sourceSize);
-
-        // Deployments that recorded no size report it in a ranged response
-        if (!array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
+        // Large archives may stream without Content-Length. Older deployments also lack sourceSize.
+        $size = (int) ($headers['content-length'] ?? $deployment->sourceSize);
+        $body = null;
+        if (!isset($headers['content-length']) && $size === 0) {
             $rangeHeaders = [];
-
-            $this->download(
-                "/functions/{$func->getId()}/deployments/{$deployment->id}/download",
-                ['range' => 'bytes=0-0'],
-                $rangeHeaders
-            );
-
-            $fileSize = (int) (\explode('/', $rangeHeaders['content-range'] ?? '', 2)[1] ?? 0);
+            $this->download($path, ['range' => 'bytes=0-0'], $rangeHeaders);
+            $size = (int) (\explode('/', $rangeHeaders['content-range'] ?? '', 2)[1] ?? 0);
+            if ($size === 0) {
+                $body = $this->download($path);
+                $size = \strlen($body);
+            }
         }
 
-        if (!array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
-            $file = $this->download(
-                "/functions/{$func->getId()}/deployments/{$deployment->id}/download",
-            );
+        $resource = $owner instanceof Func
+            ? new Deployment($deployment->id, $owner, $size, $deployment->entrypoint, activated: $deployment->activate)
+            : new SiteDeployment($deployment->id, $owner, $size, activated: $deployment->id === $owner->getActiveDeployment());
+        $resource->setSequence($deployment->id);
 
-            $size = strlen($file);
-
-            if ($end > $size) {
-                $end = $size - 1;
-            }
-
-            $deployment = new Deployment(
-                $deployment->id,
-                $func,
-                $size,
-                $deployment->entrypoint,
-                $start,
-                $end,
-                $file,
-                $deployment->activate
-            );
-            $deployment->setSequence($deployment->getId());
-
-            $this->callback([$deployment]);
+        if ($body !== null) {
+            $resource->setData($body)->setEnd($size - 1);
+            $this->callback([$resource]);
 
             return;
         }
 
-        if ($end >= $fileSize) {
-            $end = $fileSize - 1;
-        }
-
-        $deployment = new Deployment(
-            $deployment->id,
-            $func,
-            $fileSize,
-            $deployment->entrypoint,
-            $start,
-            $end,
-            '',
-            $deployment->activate
-        );
-
-        $deployment->setSequence($deployment->getId());
-
-        // Loop until the entire file is downloaded
-        while ($start < $fileSize) {
-            $chunkData = $this->download(
-                "/functions/{$func->getId()}/deployments/{$deployment->getSequence()}/download",
-                ['range' => "bytes=$start-$end"],
-            );
-
-            // Send the chunk to the callback function
-            $deployment
-                ->setData($chunkData)
-                ->setStart($start)
-                ->setEnd($end);
-
-            $this->callback([$deployment]);
-
-            // Update the range
-            $start += Transfer::STORAGE_MAX_CHUNK_SIZE;
-            $end += Transfer::STORAGE_MAX_CHUNK_SIZE;
-
-            if ($end >= $fileSize) {
-                $end = $fileSize - 1;
-            }
+        foreach ($this->ranges($size) as $start => $end) {
+            $this->exportChunk($resource, $path, $start, $end);
         }
     }
 
@@ -3038,7 +2971,7 @@ class Appwrite extends Source
                 $deployment = $this->sites->getDeployment($site->getId(), $activeDeploymentId);
 
                 try {
-                    $this->exportSiteDeploymentData($site, $deployment);
+                    $this->exportDeploymentData($site, $deployment);
                 } catch (\Throwable $e) {
                     $site->setStatus(Resource::STATUS_ERROR, $e->getMessage());
                 }
@@ -3060,7 +2993,7 @@ class Appwrite extends Source
 
                 foreach ($response->deployments as $deployment) {
                     try {
-                        $this->exportSiteDeploymentData($site, $deployment);
+                        $this->exportDeploymentData($site, $deployment);
                     } catch (\Throwable $e) {
                         $site->setStatus(Resource::STATUS_ERROR, $e->getMessage());
                     }
@@ -3071,105 +3004,6 @@ class Appwrite extends Source
                 if (count($response->deployments) < $batchSize) {
                     break;
                 }
-            }
-        }
-    }
-
-    /**
-     * @throws \Exception
-     */
-    private function exportSiteDeploymentData(Site $site, \Appwrite\Models\Deployment $deployment): void
-    {
-        $start = 0;
-        $end = Transfer::STORAGE_MAX_CHUNK_SIZE - 1;
-
-        $responseHeaders = [];
-
-        $this->call(
-            'HEAD',
-            "/sites/{$site->getId()}/deployments/{$deployment->id}/download",
-            [],
-            [],
-            $responseHeaders
-        );
-
-        // Archives past the server's read buffer stream without content-length
-        $fileSize = (int) ($responseHeaders['content-length'] ?? $deployment->sourceSize);
-
-        // Deployments that recorded no size report it in a ranged response
-        if (!\array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
-            $rangeHeaders = [];
-
-            $this->download(
-                "/sites/{$site->getId()}/deployments/{$deployment->id}/download",
-                ['range' => 'bytes=0-0'],
-                $rangeHeaders
-            );
-
-            $fileSize = (int) (\explode('/', $rangeHeaders['content-range'] ?? '', 2)[1] ?? 0);
-        }
-
-        if (!\array_key_exists('content-length', $responseHeaders) && $fileSize === 0) {
-            $file = $this->download(
-                "/sites/{$site->getId()}/deployments/{$deployment->id}/download",
-            );
-
-            $size = strlen($file);
-
-            if ($end > $size) {
-                $end = $size - 1;
-            }
-
-            $siteDeployment = new SiteDeployment(
-                $deployment->id,
-                $site,
-                $size,
-                $start,
-                $end,
-                $file,
-                $deployment->id === $site->getActiveDeployment()
-            );
-            $siteDeployment->setSequence($siteDeployment->getId());
-
-            $this->callback([$siteDeployment]);
-
-            return;
-        }
-
-        if ($end >= $fileSize) {
-            $end = $fileSize - 1;
-        }
-
-        $siteDeployment = new SiteDeployment(
-            $deployment->id,
-            $site,
-            $fileSize,
-            $start,
-            $end,
-            '',
-            $deployment->id === $site->getActiveDeployment()
-        );
-
-        $siteDeployment->setSequence($siteDeployment->getId());
-
-        while ($start < $fileSize) {
-            $chunkData = $this->download(
-                "/sites/{$site->getId()}/deployments/{$siteDeployment->getSequence()}/download",
-                ['range' => "bytes=$start-$end"],
-            );
-
-            $siteDeployment
-                ->setData($chunkData)
-                ->setStart($start)
-                ->setEnd($end);
-
-            $this->callback([$siteDeployment]);
-
-            $start += Transfer::STORAGE_MAX_CHUNK_SIZE;
-            $end += Transfer::STORAGE_MAX_CHUNK_SIZE;
-
-            if ($end >= $fileSize) {
-                $end = $fileSize - 1;
             }
         }
     }

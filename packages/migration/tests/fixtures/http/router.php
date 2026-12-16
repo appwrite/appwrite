@@ -57,6 +57,21 @@ if ($path === '/v1/files/file/presignedurl') {
     return;
 }
 
+if ($path === '/v1/functions/app/deployments' || $path === '/v1/sites/app/deployments') {
+    // Older site deployments require a range probe for the size and the site's active ID for activation.
+    $function = $path === '/v1/functions/app/deployments';
+    \header('Content-Type: application/json');
+    echo \json_encode(['total' => 1, 'deployments' => [[
+        '$id' => 'build',
+        'status' => 'ready',
+        'sourceSize' => $function ? \strlen($bytes) : 0,
+        'activate' => $function,
+        'entrypoint' => 'index.js',
+    ]]]);
+
+    return;
+}
+
 if ($path === '/v1/storage/buckets') {
     \header('Content-Type: application/json');
     echo \json_encode(['total' => 1, 'buckets' => [['$id' => 'bucket', 'name' => 'Bucket']]]);
@@ -79,6 +94,8 @@ if ($path === '/v1/storage/buckets/bucket/files') {
 
 if (\in_array($path, [
     '/storage/buckets/b/files/f/download',
+    '/v1/functions/app/deployments/build/download',
+    '/v1/sites/app/deployments/build/download',
     '/v1/storage/buckets/bucket/files/file/download',
     '/storage/v1/b/bucket/o/data.json',
     '/signed/data.json',

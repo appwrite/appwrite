@@ -2,6 +2,8 @@
 
 namespace Utopia\Migration;
 
+use Utopia\Migration\Resources\Functions\Deployment;
+use Utopia\Migration\Resources\Sites\Deployment as SiteDeployment;
 use Utopia\Migration\Resources\Storage\File;
 
 abstract class Source extends Target
@@ -82,7 +84,19 @@ abstract class Source extends Target
         ($this->transferCallback)($resources);
     }
 
-    protected function exportFileChunk(File $file, string $url, int $start, int $end): void
+    /**
+     * Inclusive HTTP byte ranges for a file of known size.
+     *
+     * @return \Generator<int, int> start => end
+     */
+    protected function ranges(int $size): \Generator
+    {
+        for ($start = 0; $start < $size; $start += Transfer::STORAGE_MAX_CHUNK_SIZE) {
+            yield $start => \min($start + Transfer::STORAGE_MAX_CHUNK_SIZE, $size) - 1;
+        }
+    }
+
+    protected function exportChunk(File|Deployment|SiteDeployment $file, string $url, int $start, int $end): void
     {
         $bytes = $this->download($url, ['range' => "bytes=$start-$end"]);
         $expected = $end - $start + 1;

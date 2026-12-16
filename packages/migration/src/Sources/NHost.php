@@ -938,12 +938,12 @@ class NHost extends Source
     {
         [$fileUrl, $refreshTime] = $this->presign($file);
 
-        foreach ($file->ranges() as $start => $end) {
+        foreach ($this->ranges($file->getSize()) as $start => $end) {
             if (\time() > $refreshTime) {
                 [$fileUrl, $refreshTime] = $this->presign($file);
             }
 
-            $this->exportFileChunk($file, $fileUrl, $start, $end);
+            $this->exportChunk($file, $fileUrl, $start, $end);
         }
     }
 
