@@ -119,6 +119,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'יש להוסיף לפחות פרויקט אחד כדי להעניק גישה.',
   'Remove project': 'הסרת פרויקט',
   'Specific projects': 'פרויקטים מסוימים',
+  'All resources except team management.':
+    'כל המשאבים מלבד ניהול הצוות.',
+  'Full control over all aspects including team management.':
+    'שליטה מלאה בכל ההיבטים כולל ניהול הצוות.',
   'All resources except team management and billing writes.':
     'כל המשאבים מלבד ניהול הצוות ופעולות כתיבה בחיוב.',
   'Allow OAuth2 Device Authorization Grant (RFC 8628).':
