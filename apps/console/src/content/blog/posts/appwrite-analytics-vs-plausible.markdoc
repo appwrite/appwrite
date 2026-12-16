@@ -181,15 +181,6 @@ Choose Appwrite Analytics when:
 - Your site runs on **Appwrite Sites**, so analytics needs no code
 - You want analytics, hosting, backend, and **Firewall in one project**
 
-# When Plausible can still make sense
-
-Plausible may be the better fit when:
-
-- You need **years of history** rather than months
-- You rely on **funnels, ecommerce revenue, or Search Console** data
-- Your policy requires **EU-only hosting** on European-owned infrastructure
-- You want to **self-host** your analytics with Community Edition
-
 # How to switch from Plausible to Appwrite Analytics
 
 1. **Create an analytics property** in your Appwrite project ([quick start](/docs/products/analytics/quick-start)).
