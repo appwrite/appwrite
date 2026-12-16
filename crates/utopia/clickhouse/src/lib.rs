@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use utopia_client::{Client as HttpClient, Error as HttpError};
+use utopia_client::{Client as HttpClient, Error as HttpError, HyperAdapter};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format, FormattedInsertStatement};
@@ -145,7 +145,16 @@ impl Client {
         let password = text(parsed.password());
 
         let base_url = format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" });
-        let http = HttpClient::new()
+        // Only buffered SELECTs are replayable. Inserts use the streaming path.
+        let adapter = HyperAdapter::retry_reused_reset(|request| {
+            request
+                .body()
+                .trim_ascii_start()
+                .split(|b| b.is_ascii_whitespace())
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case(b"SELECT"))
+        });
+        let http = HttpClient::with_adapter(adapter)
             .with_base_uri(&base_url)
             .map_err(|error| Error::Dsn(error.to_string()))?
             .with_timeout(DEFAULT_TIMEOUT)
@@ -261,7 +270,7 @@ impl Client {
 
     /// Runs a read query and returns ClickHouse's response body. `sql` is sent as the request
     /// body; each `(name, value)` of `params` fills the query parameter `{name:Type}`
-    /// (`param_<name>=<value>`). Reads are never retried.
+    /// (`param_<name>=<value>`). A SELECT retries once on a reused connection reset before headers.
     pub async fn select(&self, sql: &str, params: &[(String, String)]) -> Result<Bytes> {
         let mut query: Vec<(String, &str)> = Vec::with_capacity(params.len() + self.settings.len());
         for (name, value) in params {
@@ -489,6 +498,40 @@ mod tests {
         let invalid = Client::from_dsn("clickhouse://localhost:8123/123bad").unwrap_err();
         assert!(matches!(invalid, Error::Dsn(_)));
         assert!(matches!(client.with_database("123bad"), Err(Error::Dsn(_))));
+    }
+
+    #[tokio::test]
+    async fn only_a_read_reset_on_a_reused_socket_is_replayed() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            read_request(&mut first).await;
+            first.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let read = read_request(&mut first).await;
+            assert!(read.ends_with("SELECT {p0:String}"));
+            first.set_zero_linger().unwrap();
+            drop(first);
+
+            let (mut fresh, _) = listener.accept().await.unwrap();
+            assert_eq!(read_request(&mut fresh).await, read);
+            fresh.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
+            assert!(read_request(&mut fresh).await.contains("INSERT"));
+            fresh.set_zero_linger().unwrap();
+            drop(fresh);
+
+            let (mut last, _) = listener.accept().await.unwrap();
+            assert!(read_request(&mut last).await.ends_with("SELECT 3"));
+            last.set_zero_linger().unwrap();
+            drop(last);
+            assert!(tokio::time::timeout(Duration::from_millis(200), listener.accept()).await.is_err());
+        });
+        client.select("SELECT 1", &[]).await.unwrap();
+        let body = client.select("SELECT {p0:String}", &[("p0".into(), "a b".into())]).await.unwrap();
+        assert_eq!(body, "ok");
+        assert!(client.insert_json_each_row("events", "{}").await.is_err());
+        assert!(client.select("SELECT 3", &[]).await.is_err());
+        server.await.unwrap();
     }
 
     #[tokio::test]
