@@ -7,10 +7,10 @@ use utopia_database::{Database, Document, Query};
 use super::{Context, Route};
 use crate::Result;
 use crate::database::{
-    Project,
+    LIMIT_COUNT, Project,
     collections::Schema,
     cursor,
-    documents::{Team, User},
+    documents::{self, Team, User},
 };
 use crate::response::{Extension, ModelAttribute, Render};
 
@@ -150,6 +150,25 @@ pub struct Queries(Vec<Query>);
 impl Queries {
     pub fn push(&mut self, query: Query) {
         self.0.push(query);
+    }
+
+    pub fn search(&mut self, term: &str) {
+        if !term.is_empty() {
+            self.push(Query::search("search", term));
+        }
+    }
+
+    /// Count matching rows without pagination, and skip the count entirely when disabled.
+    pub async fn find_page<T: for<'a> From<&'a Document>>(
+        self,
+        db: &Database,
+        collection: &str,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        let filters = Query::group_by_type(&self.0)?.filters;
+        let items = documents::find(db, collection, self.0).await?;
+        let count = if total { db.count(collection, filters, Some(LIMIT_COUNT)).await? } else { 0 };
+        Ok((items, count))
     }
 
     pub fn into_inner(self) -> Vec<Query> {

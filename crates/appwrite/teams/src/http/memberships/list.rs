@@ -1,11 +1,10 @@
 //! `GET /v1/teams/:teamId/memberships`: `Modules/Teams/Http/Memberships/XList.php`.
 
-use utopia_database::Query;
 use utopia_http::Response;
 
 use appwrite_core::Result;
-use appwrite_core::database::documents::{self, Membership};
-use appwrite_core::database::{LIMIT_COUNT, collections};
+use appwrite_core::database::collections;
+use appwrite_core::database::documents::Membership;
 use appwrite_core::platform::params::{Bool, QueryList, Text, Uid};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::{MembershipListModel, MembershipModel};
@@ -42,16 +41,11 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut queries = params.queries;
     let team = team_or_404(context, &params.team_id).await?;
 
-    if !params.search.is_empty() {
-        queries.push(Query::search("search", &params.search));
-    }
+    queries.search(&params.search);
     queries.push(Membership::for_team(&team));
     let db = context.db()?;
     queries.resolve_cursor::<Membership>(&db, "memberships", "Membership", |_| true).await?;
-    let queries = queries.into_inner();
-    let filters = Query::group_by_type(&queries)?.filters;
-    let memberships: Vec<Membership> = documents::find(&db, "memberships", queries).await?;
-    let total = if params.total { db.count("memberships", filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    let (memberships, total) = queries.find_page::<Membership>(&db, "memberships", params.total).await?;
     let memberships: Vec<Membership> = memberships.into_iter().filter(Membership::names_user).collect();
 
     let privacy = Privacy::of(context);

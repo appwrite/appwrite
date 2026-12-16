@@ -5,7 +5,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Route};
-use appwrite_core::response::prefs_value;
+use appwrite_core::response::PreferencesModel;
 use appwrite_core::{ok, params};
 
 use crate::READ;
@@ -32,5 +32,5 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/teams/:teamId/prefs`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let team = team_or_404(context, &params.team_id).await?;
-    Ok(context.ok(&prefs_value(&team.prefs)))
+    Ok(context.ok(&PreferencesModel::from(&team.prefs)))
 }

@@ -1,11 +1,10 @@
 //! `GET /v1/teams`: `Modules/Teams/Http/Teams/XList.php`.
 
-use utopia_database::Query;
 use utopia_http::Response;
 
 use appwrite_core::Result;
-use appwrite_core::database::documents::{self, Team};
-use appwrite_core::database::{LIMIT_COUNT, collections};
+use appwrite_core::database::collections;
+use appwrite_core::database::documents::Team;
 use appwrite_core::platform::params::{Bool, QueryList, Text};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::TeamListModel;
@@ -37,15 +36,10 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let mut queries = params.queries;
 
-    if !params.search.is_empty() {
-        queries.push(Query::search("search", &params.search));
-    }
+    queries.search(&params.search);
     let db = context.db()?;
     queries.resolve_cursor::<Team>(&db, "teams", "Team", |_| true).await?;
-    let queries = queries.into_inner();
-    let filters = Query::group_by_type(&queries)?.filters;
-    let teams: Vec<Team> = documents::find(&db, "teams", queries).await?;
-    let total = if params.total { db.count("teams", filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    let (teams, total) = queries.find_page::<Team>(&db, "teams", params.total).await?;
     let attributes = context.team_attributes();
     let extensions: Vec<_> = teams.iter().map(|team| context.team_model(team)).collect();
     Ok(context.ok(&TeamListModel { total, teams: &teams, attributes, extensions: &extensions }))
