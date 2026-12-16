@@ -150,10 +150,11 @@ dsn => stable => yes
 ```
 
 CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
-from `php --ri utopia` and requires a parity corpus at `tests/<name>.php` for each. For every one it
-runs `packages/<name>/tests` on the extension and diffs the corpus on both implementations, first
-one library at a time, then with all of them on. A new library needs only its `Library` (with
-`switchable: true`) in `LIBRARIES`, its corpus and its package tests; there is no CI step to add.
+from `php --ri utopia`. For `query-enums`, PHPUnit runs the query package with the switch on.
+`EnumIntegrationTest` starts a separate PHP process with the opposite selection and compares both
+implementations. The extension job fails on skips and excludes the other query E2E tests, which
+require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
+before enabling the library. Older switchable libraries use `tests/<name>.php` alongside their package tests.
 
 `tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register
 exactly the classes listed in `tests/libraries.expected` (a class added to a default library adds
@@ -941,7 +942,7 @@ The optional `query-enums` library registers all 28 remaining enums, including M
 TokenType, Placement, StringLiteral, and the builder and schema enums.
 The crate supplies the case names, backing values and methods. Zend supplies enum
 lookup and serialization. The PHP sources stay available when the switch is off.
-The extension corpus compares declaration order, values, lookup identity, serialization
+The PHPUnit E2E test compares declaration order, values, lookup identity, serialization
 and each public method's result. The ClickHouse formatter reads generators in order,
 including rows with repeated keys. It writes scalar JSON rows directly and uses PHP's
 encoder for nested data, floats, callbacks and invalid UTF-8. TabSeparated escapes

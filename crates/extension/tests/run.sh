@@ -39,13 +39,16 @@ php -d opcache.enable_cli=1 "$tests/geo.php" > /dev/null
 
 for library in $libraries; do
     echo "== $library" >&2
-    [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
     case $library in
-        # E2E requires the five services in packages/query/docker-compose.yml.
-        query-enums) set -- --exclude-filter '\\E2E\\' packages/query/tests ;;
-        *) set -- "packages/$library/tests" ;;
+        # The enum test runs both backends in PHPUnit. Other E2E tests need the database stack.
+        query-enums)
+            _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
+                --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!EnumIntegrationTest)' packages/query/tests
+            continue
+            ;;
     esac
-    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "$@"
+    [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
+    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$library/tests"
     _APP_EXTENSION_LIBRARIES= php "$tests/$library.php" > "$output/$library.php.jsonl"
     _APP_EXTENSION_LIBRARIES=$library php "$tests/$library.php" > "$output/$library.rust.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.rust.jsonl"
@@ -54,6 +57,7 @@ done
 
 [ -z "$libraries" ] || echo "== $all" >&2
 for library in $libraries; do
+    [ "$library" != query-enums ] || continue
     _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
 done

@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Utopia\Query\Tests\E2E;
+
+use ArrayIterator;
+use BackedEnum;
+use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use ReflectionClass;
+use ReflectionEnum;
+use ReflectionMethod;
+use RuntimeException;
+use stdClass;
+use Throwable;
+use Utopia\Query;
+use Utopia\Query\Builder\ClickHouse\Format;
+use Utopia\Query\StringLiteral;
+
+final class EnumIntegrationTest extends IntegrationTestCase
+{
+    private static string|false $original;
+
+    public static function setUpBeforeClass(): void
+    {
+        // PHP registers the enums at module startup. Give PHPUnit's isolated
+        // process the opposite selection without changing the parent's classes.
+        self::$original = getenv('_APP_EXTENSION_LIBRARIES');
+        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'query-enums']);
+        if (!(new ReflectionEnum(StringLiteral::class))->isInternal()) {
+            $libraries[] = 'query-enums';
+        }
+        self::assertTrue(putenv('_APP_EXTENSION_LIBRARIES=' . implode(',', $libraries)));
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        putenv(self::$original === false ? '_APP_EXTENSION_LIBRARIES' : '_APP_EXTENSION_LIBRARIES=' . self::$original);
+    }
+
+    /** @return array{bool, array<mixed>, array<mixed>, array<mixed>} */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testIsolatedEnums(): array
+    {
+        self::assertTrue((new ReflectionClass(Query\NativeQuery::class))->isInternal());
+        $internal = (new ReflectionEnum(StringLiteral::class))->isInternal();
+        return [$internal, self::enumCases($internal), self::literals(), self::formats()];
+    }
+
+    /** @param array{bool, array<mixed>, array<mixed>, array<mixed>} $other */
+    #[Depends('testIsolatedEnums')]
+    public function testPhpAndExtensionAgree(array $other): void
+    {
+        [$isolated, $cases, $literals, $formats] = $other;
+        self::assertTrue((new ReflectionClass(Query\NativeQuery::class))->isInternal());
+        $internal = (new ReflectionEnum(StringLiteral::class))->isInternal();
+        self::assertNotSame($isolated, $internal, 'Expected one native and one PHP implementation');
+        self::assertSame($cases, self::enumCases($internal));
+        self::assertSame($literals, self::literals());
+        self::assertSame($formats, self::formats());
+    }
+
+    /** @return array<mixed> */
+    private static function enumCases(bool $internal): array
+    {
+        $results = [];
+        $methods = [
+            Query\Method::class => ['isFilter', 'isSpatial', 'isVector', 'isJson', 'isNested', 'isAggregate', 'isJoinCondition', 'isJoin', 'sqlFunction'],
+            Query\Builder\Case\Operator::class => ['sqlOperator'],
+            Query\Builder\LockMode::class => ['toSql'],
+            Query\Builder\VectorMetric::class => ['toOperator'],
+            Query\Schema\ClickHouse\Engine::class => ['requiresOrderBy'],
+            Query\Schema\ForeignKeyAction::class => ['toSql'],
+        ];
+        $enums = [
+            ...array_keys($methods),
+            Format::class,
+            Query\Builder\Case\Kind::class,
+            Query\Builder\ClickHouse\AsofOperator::class,
+            Query\Builder\JoinType::class,
+            Query\Builder\MongoDB\Operation::class,
+            Query\Builder\MongoDB\PipelineStage::class,
+            Query\Builder\MongoDB\UpdateOperator::class,
+            Query\Builder\UnionType::class,
+            Query\CursorDirection::class,
+            Query\Hook\Join\Placement::class,
+            Query\NullsPosition::class,
+            Query\OrderDirection::class,
+            Query\Schema\ClickHouse\IndexAlgorithm::class,
+            Query\Schema\ColumnType::class,
+            Query\Schema\IndexType::class,
+            Query\Schema\Order::class,
+            Query\Schema\ParameterDirection::class,
+            Query\Schema\PartitionType::class,
+            Query\Schema\TriggerEvent::class,
+            Query\Schema\TriggerTiming::class,
+            Query\Tokenizer\TokenType::class,
+        ];
+        foreach ($enums as $enum) {
+            self::assertSame($internal, (new ReflectionEnum($enum))->isInternal(), $enum);
+            foreach ($enum::cases() as $case) {
+                $value = $case instanceof BackedEnum ? $case->value : null;
+                if ($value !== null) {
+                    self::assertSame($case, $enum::from($value));
+                    self::assertSame($case, $enum::tryFrom($value));
+                }
+                $answers = [];
+                foreach ($methods[$enum] ?? [] as $method) {
+                    $answers[$method] = $case->$method();
+                }
+                $results[$enum][$case->name] = [$value, serialize($case), $answers];
+            }
+        }
+
+        return $results;
+    }
+
+    /** @return array<mixed> */
+    private static function literals(): array
+    {
+        $results = [];
+        foreach (StringLiteral::cases() as $rules) {
+            $results[$rules->name]['properties'] = [$rules->escapePrefix(), $rules->escapesInPlainLiteral(), serialize($rules)];
+            $inputs = ['', "a'b", "\\", "a\\b", "é", "é\\", "\0", "\xff", "''", "'a''b'", "E'\\u00e9'", "e'\\U0001F642'", "E'\\uD800'", "E'\\400'", "'\\x41'", "'\\'"];
+            for ($i = 0; $i <= 255; ++$i) {
+                $inputs[] = chr($i) . "\\";
+                $inputs[] = "'\\" . chr($i) . "'";
+            }
+            foreach ($inputs as $input) {
+                foreach (['quote', 'unquote'] as $method) {
+                    try {
+                        $output = $rules->$method($input);
+                        $result = ['ok', bin2hex($output)];
+                    } catch (Throwable $e) {
+                        $result = [$e::class, $e->getMessage()];
+                    }
+                    $results[$rules->name][$method][] = [bin2hex($input), $result];
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    /** @return array<mixed> */
+    private static function formats(): array
+    {
+        $results = [];
+        $serialize = new ReflectionMethod(Format::class, 'serialize');
+        foreach ($serialize->getParameters() as $parameter) {
+            $results['parameters'][] = [$parameter->name, (string) $parameter->getType(), $parameter->isOptional()];
+        }
+        foreach (Format::cases() as $format) {
+            $rows = [['a' => "é\t\\\n", 'b' => 3], ['b' => null, 'a' => false], ['a' => 2.5]];
+            foreach ([null, ['b', 'a', 'missing'], ['a', 'a'], []] as $columns) {
+                $generator = static function () use ($rows) {
+                    foreach ($rows as $row) {
+                        yield 0 => $row;
+                    }
+                };
+                foreach ([$rows, $generator(), new ArrayIterator($rows), []] as $input) {
+                    $results[$format->name][] = bin2hex($format->serialize(rows: $input, columns: $columns));
+                }
+            }
+            foreach ([['a' => "\xff"], ['a' => "À/\u{2028}\n\t"], ['a' => 1, 'b' => [1]], [new stdClass()], [new class () {
+                public function __toString(): string
+                {
+                    return "a\tb";
+                }
+            }]] as $row) {
+                try {
+                    $results[$format->name][] = bin2hex($format->serialize([$row]));
+                } catch (Throwable $e) {
+                    $results[$format->name][] = [$e::class, $e->getMessage(), $e->getCode()];
+                }
+            }
+            $throwing = static function () {
+                yield ['a' => 1];
+                throw new RuntimeException('iteration stopped');
+            };
+            try {
+                $format->serialize($throwing());
+            } catch (Throwable $e) {
+                $results[$format->name][] = [$e::class, $e->getMessage()];
+            }
+        }
+
+        return $results;
+    }
+}
