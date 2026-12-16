@@ -200,17 +200,6 @@ Choose Appwrite Videos when:
 - You prefer an **open-source backend** you can audit and self-host
 - You want **one platform** for video and backend
 
-# When Mux can still make sense
-
-Mux is a mature, dedicated video API, and it may be the better fit when:
-
-- You need **live streaming** with RTMP or SRT ingest, simulcast, or low-latency modes ([Mux live streaming](https://www.mux.com/docs/guides/start-live-streaming))
-- You need **DRM** with Widevine, FairPlay, and PlayReady
-- You want **captions generated automatically** from speech, or AI chapters and summaries
-- You already run **Mux Data** across many players
-
-Many teams use Appwrite for the whole app and on-demand video, and add a live streaming service only if they need it.
-
 # How to move from Mux to Appwrite Videos
 
 1. **Create a Storage bucket** and upload your source video files.
@@ -221,7 +210,7 @@ Many teams use Appwrite for the whole app and on-demand video, and add a live st
 6. **Swap playback URLs** from Mux to Appwrite master manifest URLs, or embed the Appwrite player.
 7. **Automate new uploads** with [Functions](/docs/products/videos/videos#automate-with-functions), so every new file becomes a stream.
 
-# Appwrite Videos vs Mux: the verdict
+# The verdict
 
 | Choose | If you need |
 | --- | --- |
@@ -230,8 +219,7 @@ Many teams use Appwrite for the whole app and on-demand video, and add a live st
 
 For apps where video is a feature rather than the whole product, Appwrite Videos is the simpler choice. You get adaptive streaming, full encoding control, and permissions that already know your users, without running a second vendor next to your backend.
 
-[Start building with Appwrite Videos](https://cloud.appwrite.io) for free, or read more:
-
+- [Start building with Appwrite Videos](https://cloud.appwrite.io)
 - [Introducing Appwrite Videos](/blog/post/introducing-appwrite-videos)
 - [Appwrite vs Mux](/alternative-to/mux)
 - [Appwrite vs Cloudinary: storage and image handling compared](/blog/post/appwrite-vs-cloudinary)
