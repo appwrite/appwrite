@@ -52,7 +52,9 @@ its signed token for up to 59 minutes. Both accept up to 5000 devices and send a
 An expired device gets `Status::Expired`. A proven connection failure before sending, HTTP 429 or HTTP 503
 allows retry. Lost replies, HTTP 408, other 5xx responses and unexpected non-error statuses get
 `Status::Unconfirmed` and are never replayed. FCM 401 and the APNS reasons `ExpiredProviderToken` and
-`InvalidProviderToken` clear the rejected credential for the next send without repeating the current push.
+`InvalidProviderToken` trigger one credential refresh and one retry for just the devices refused for that
+reason. A second token refusal is final. FCM exchanges the credential once for the retry batch.
+APNS signs a new token locally.
 
 Run `cargo test -p utopia-messaging --features push` to exercise local
 HTTP/2 negotiation, generated signing keys and recorded requests.
