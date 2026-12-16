@@ -285,6 +285,16 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 * `rust-1.83`
 * x86 / arm64
 ---
+* {% icon icon="kotlin" size="l" /%}
+* [Kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags)
+* `kotlin-2.3`
+* x86 / arm64 / armv7 / armv8
+---
+* {% icon icon="kotlin" size="l" /%}
+* [Kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags)
+* `kotlin-2.5`
+* x86 / arm64
+---
 {% /table %}
 {% /tabsitem %}
 {% /tabs %}

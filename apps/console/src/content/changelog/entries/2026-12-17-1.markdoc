@@ -1,0 +1,15 @@
+---
+layout: changelog
+title: "Run Kotlin functions on Appwrite Cloud"
+date: 2026-12-17
+cover: /images/blog/announcing-kotlin-runtime/cover.avif
+tags: functions, cli
+---
+
+Kotlin runtimes are now available for [Appwrite Functions](/docs/products/functions/runtimes) on Cloud. Pick `kotlin-2.3` or `kotlin-2.5` to write functions in Kotlin, add Gradle dependencies through `deps.gradle`, and call Appwrite from your function with the Kotlin SDK and the ephemeral API key each execution receives.
+
+Scaffold a Kotlin function with `appwrite init functions` in the Appwrite CLI, then deploy it with `appwrite push functions` or from a connected Git repository.
+
+{% arrow_link href="/blog/post/announcing-kotlin-runtime" %}
+Read the announcement
+{% /arrow_link %}
