@@ -1454,6 +1454,11 @@ return [
         'description' => 'No integrity provider is set up for the platform this request comes from. Set one up in the platform\'s integrity settings.',
         'code' => 400,
     ],
+    Exception::INTEGRITY_PROVIDER_UNAVAILABLE => [
+        'name' => Exception::INTEGRITY_PROVIDER_UNAVAILABLE,
+        'description' => 'The integrity provider could not be reached, so the token could not be verified. Please try again later.',
+        'code' => 503,
+    ],
     Exception::VARIABLE_NOT_FOUND => [
         'name' => Exception::VARIABLE_NOT_FOUND,
         'description' => 'Variable with the requested ID could not be found.',

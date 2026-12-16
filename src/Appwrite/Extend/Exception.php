@@ -399,6 +399,7 @@ class Exception extends \Exception
     public const string INTEGRITY_TOKEN_INVALID = 'integrity_token_invalid';
     public const string INTEGRITY_VERIFICATION_FAILED = 'integrity_verification_failed';
     public const string INTEGRITY_PLATFORM_UNSUPPORTED = 'integrity_platform_unsupported';
+    public const string INTEGRITY_PROVIDER_UNAVAILABLE = 'integrity_provider_unavailable';
 
     /** Video */
     public const string VIDEO_NOT_FOUND = 'video_not_found';
