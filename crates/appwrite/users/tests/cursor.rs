@@ -1,6 +1,6 @@
 //! `GET /v1/users` end to end: the user its cursor names is read to order the list, so none of the
 //! user sub-queries runs for it, and the list after it is what the cursor selects; the page and its
-//! total are read at once; a project's lists hold a quarter of its pool.
+//! total are read at once; a project's lists share a configurable fraction of its pool.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -252,7 +252,7 @@ async fn platform<T: utopia_database::hook::Lifecycle + 'static>(
     pools: &HashMap<String, Connections>,
     hook: Arc<T>,
 ) -> Platform {
-    platform_with(pools, Arc::new(Watching(hook)), Arc::new(MemoryTelemetry::new())).await
+    platform_with(pools, Arc::new(Watching(hook)), Arc::new(MemoryTelemetry::new()), Config::from_env()).await
 }
 
 /// The Users service over `pools` with the edition's `hooks`, recording into `telemetry`.
@@ -260,8 +260,8 @@ async fn platform_with(
     pools: &HashMap<String, Connections>,
     hooks: Arc<dyn Hooks>,
     telemetry: Arc<MemoryTelemetry>,
+    mut config: Config,
 ) -> Platform {
-    let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = Duration::ZERO;
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
@@ -420,14 +420,21 @@ fn waits(telemetry: &MemoryTelemetry) -> (f64, f64) {
     (of("waited"), of("timeout"))
 }
 
-/// Six slow lists of one project at once, on a pool of four: one reads, the others wait without
-/// a connection and are refused as by an exhausted pool, and another project's list is served.
+/// Six slow lists share four connections. Raising the percentage admits a second
+/// list without growing the pool or blocking a different project.
 #[utopia_async::test]
 async fn a_project_with_slow_lists_leaves_the_pool_to_the_others() {
-    let pools = pools_of("share", 4).await;
+    let mut config = Config::from_env();
+    check_share("share", config.clone(), 1).await;
+    config.db_project_share_percent = 50;
+    check_share("half", config, 2).await;
+}
+
+async fn check_share(name: &str, config: Config, admitted: usize) {
+    let pools = pools_of(name, 4).await;
     let slow = Slow::new(&pools);
     let telemetry = Arc::new(MemoryTelemetry::new());
-    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone()).await;
+    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone(), config).await;
 
     let lists: Vec<_> = (0..6)
         .map(|_| {
@@ -435,23 +442,25 @@ async fn a_project_with_slow_lists_leaves_the_pool_to_the_others() {
             utopia_async::spawn(async move { list(&platform, "total=false").await.0 })
         })
         .collect();
-    until("five lists wait", || slow.reached() == 1 && waits(&telemetry).0 == 5.0).await;
+    let waiting = (6 - admitted) as f64;
+    until("excess lists wait", || slow.reached() == admitted && waits(&telemetry).0 == waiting).await;
 
     let (status, body) = list_of(&platform, "p2", "").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["total"], 3, "{body}");
-    assert_eq!(slow.reached(), 1, "a list past the project's share read");
+    assert_eq!(slow.reached(), admitted, "a list past the project's share read");
 
-    until("five lists time out", || waits(&telemetry) == (5.0, 5.0)).await;
-    slow.go.add_permits(1);
+    until("excess lists time out", || waits(&telemetry) == (waiting, waiting)).await;
+    slow.go.add_permits(admitted);
     let mut statuses = Vec::new();
     for list in lists {
         statuses.push(list.await.unwrap());
     }
     statuses.sort_unstable();
-    assert_eq!(statuses, [200, 500, 500, 500, 500, 500]);
+    assert_eq!(&statuses[..admitted], vec![200; admitted]);
+    assert_eq!(&statuses[admitted..], vec![500; 6 - admitted]);
 
-    remove_databases("share");
+    remove_databases(name);
 }
 
 /// A list whose client leaves while its statement runs keeps its share until the statement ends;
@@ -461,7 +470,8 @@ async fn a_list_left_by_its_client_keeps_its_share_until_its_statement_ends() {
     let pools = pools_of("left", 4).await;
     let slow = Slow::new(&pools);
     let telemetry = Arc::new(MemoryTelemetry::new());
-    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone()).await;
+    let platform =
+        platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone(), Config::from_env()).await;
     let reading = || {
         let platform = platform.clone();
         utopia_async::spawn(async move { list(&platform, "total=false").await.0 })

@@ -291,6 +291,9 @@ pub struct Config {
     pub storage_cache: PathBuf,
     pub port: u16,
     pub db_pool_size: usize,
+    /// `_APP_RUST_DB_PROJECT_SHARE_PERCENT` limits one project's concurrent list
+    /// reads per pool. Whole percentages 1–99, default 25. At least one permit.
+    pub db_project_share_percent: usize,
     /// `_APP_RUST_REDIS_CONNECTIONS`: the cache's connections, each command on the next. One by
     /// default: at 16 to 64 commands in flight, more connections cost more CPU per command than
     /// they save in latency.
@@ -533,6 +536,10 @@ impl Config {
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
+            db_project_share_percent: match env_int("_APP_RUST_DB_PROJECT_SHARE_PERCENT", 0) {
+                percent @ 1..=99 => percent as usize,
+                _ => crate::share::DEFAULT_PERCENT,
+            },
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", 1).max(1) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
