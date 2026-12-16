@@ -142,28 +142,11 @@ class SES extends EmailAdapter
     {
         $templateName = $this->templateName($message);
 
-        $cc = array_map(
-            fn (array $recipient): string => $this->formatAddress($recipient['email'], $recipient['name'] ?? null),
-            $message->getCC() ?? [],
-        );
-        $bcc = array_map(
-            fn (array $recipient): string => $this->formatAddress($recipient['email'], $recipient['name'] ?? null),
-            $message->getBCC() ?? [],
-        );
-
+        $copies = $this->copyDestinations($message);
         $entries = array_map(
-            function (array $to) use ($cc, $bcc): array {
-                $destination = ['ToAddresses' => [$to['email']]];
-
-                if ($cc !== []) {
-                    $destination['CcAddresses'] = $cc;
-                }
-                if ($bcc !== []) {
-                    $destination['BccAddresses'] = $bcc;
-                }
-
+            function (array $to) use ($copies): array {
                 return [
-                    'Destination' => $destination,
+                    'Destination' => ['ToAddresses' => [$to['email']], ...$copies],
                     'ReplacementEmailContent' => [
                         'ReplacementTemplate' => [
                             'ReplacementTemplateData' => '{}',
@@ -211,6 +194,21 @@ class SES extends EmailAdapter
     }
 
     /**
+     * @return array{CcAddresses?: list<string>, BccAddresses?: list<string>}
+     */
+    private function copyDestinations(EmailMessage $message): array
+    {
+        $copies = [];
+        foreach (['CcAddresses' => $message->getCC(), 'BccAddresses' => $message->getBCC()] as $field => $recipients) {
+            foreach ($recipients ?? [] as $recipient) {
+                $copies[$field][] = $this->formatAddress($recipient['email'], $recipient['name'] ?? null);
+            }
+        }
+
+        return $copies;
+    }
+
+    /**
      * Fallback path: one SES SendEmail (Content.Raw) request per recipient.
      * Used when the message carries attachments, which SES templates cannot
      * represent.
@@ -222,6 +220,7 @@ class SES extends EmailAdapter
     private function sendRaw(EmailMessage $message, Response $response): array
     {
         $this->assertAttachmentSize($message);
+        $copies = $this->copyDestinations($message);
 
         $deliveredTo = 0;
 
@@ -234,9 +233,7 @@ class SES extends EmailAdapter
 
             $body = [
                 'FromEmailAddress' => $this->formatAddress($message->getFromEmail(), $message->getFromName()),
-                'Destination' => [
-                    'ToAddresses' => [$to['email']],
-                ],
+                'Destination' => ['ToAddresses' => [$to['email']], ...$copies],
                 'Content' => [
                     'Raw' => [
                         'Data' => base64_encode($mime),

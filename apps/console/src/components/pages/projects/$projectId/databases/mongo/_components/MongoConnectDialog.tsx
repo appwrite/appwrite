@@ -18,7 +18,9 @@ import {
   buildMongoConnectSnippet,
   buildMongoCopyAllText,
   buildMongoEnv,
+  getMongoAuthDatabase,
   getMongoConnectionString,
+  getMongoTlsEnabled,
   maskMongoConnectionStringPassword,
   type MongoConnectSnippetContext,
   type MongoConnectTab,
@@ -55,20 +57,6 @@ import { useT } from '@/lib/i18n/translate'
 const MONGO_DOCS_URL = '/docs/products/databases'
 const CONNECT_TAB_CONTENT_HEIGHT = 'h-[400px]'
 
-/** TLS is on when the URI asks for it (`tls=true` or the older `ssl=true`). */
-function mongoTlsEnabled(credentials: DedicatedDatabaseCredentials): boolean {
-  if (credentials.ssl) return true
-  try {
-    const url = new URL(getMongoConnectionString(credentials))
-    return (
-      url.searchParams.get('tls') === 'true' ||
-      url.searchParams.get('ssl') === 'true'
-    )
-  } catch {
-    return false
-  }
-}
-
 async function copyText(
   successMessage: string,
   value: string,
@@ -98,17 +86,21 @@ function ConnectDetails({
   onResetPassword: () => void
 }) {
   const t = useT()
-  const tls = mongoTlsEnabled(credentials)
+  const tls = getMongoTlsEnabled(credentials)
 
   return (
     <div className="-m-1 flex h-full flex-col gap-4 overflow-y-auto p-1">
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
+      {credentials.port ? (
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
+          <MongoCopyableField label={t('Host')} value={credentials.host} />
+          <MongoCopyableField
+            label={t('Port')}
+            value={String(credentials.port)}
+          />
+        </div>
+      ) : (
         <MongoCopyableField label={t('Host')} value={credentials.host} />
-        <MongoCopyableField
-          label={t('Port')}
-          value={credentials.port ? String(credentials.port) : ''}
-        />
-      </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <MongoCopyableField
           label={t('Username')}
@@ -138,7 +130,7 @@ function ConnectDetails({
         />
         <MongoCopyableField
           label={t('Authentication database')}
-          value={credentials.database}
+          value={getMongoAuthDatabase(credentials)}
         />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -213,7 +205,7 @@ function ConnectUri({
           <CodeSnippetCopyButton content={uri} />
         </div>
         <ConnectCodePanel
-          code={maskMongoConnectionStringPassword(uri, credentials.password)}
+          code={maskMongoConnectionStringPassword(uri)}
           language="plaintext"
           headless
           fixedHeight="100%"
@@ -411,7 +403,10 @@ export function MongoConnectDialog({
                           <span className="text-[12px] font-medium text-muted-foreground">
                             {id === 'mongosh'
                               ? label
-                              : `${t(label)} ${t('example')}`}
+                              : t('{language} example').replace(
+                                  '{language}',
+                                  t(label),
+                                )}
                           </span>
                           <CodeSnippetCopyButton
                             content={buildMongoConnectSnippet(
@@ -467,7 +462,7 @@ export function MongoConnectDialog({
 
       <AlertDialog open={resetPasswordOpen} onOpenChange={setResetPasswordOpen}>
         <AlertDialogContent className="p-0 sm:max-w-md">
-          <AlertDialogHeader className="px-6 pt-6 pb-4 text-left">
+          <AlertDialogHeader className="px-6 pt-6 pb-4 text-start">
             <AlertDialogTitle>{t('Reset database password?')}</AlertDialogTitle>
             <AlertDialogDescription className="mt-2 text-[13px]">
               {t(

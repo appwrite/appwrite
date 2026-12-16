@@ -111,8 +111,11 @@ export function MongoBulkWriteDialog({
     () => tryParseFilter(debouncedFilterText),
     [debouncedFilterText],
   )
-  const filterValid = tryParseFilter(filterText) !== null
-  const matchesAll = filter !== null && Object.keys(filter).length === 0
+  // The confirmation and the submit both read the live text, so clearing the
+  // filter and submitting before the debounce settles still asks for the name.
+  const liveFilter = tryParseFilter(filterText)
+  const filterValid = liveFilter !== null
+  const matchesAll = liveFilter !== null && Object.keys(liveFilter).length === 0
 
   const count = useMongoDocumentsCount(
     open ? projectId : null,
@@ -140,13 +143,12 @@ export function MongoBulkWriteDialog({
   }
 
   const matched = count.data?.count ?? null
-  const needsName = kind === 'delete' && matchesAll
+  const needsName = matchesAll
   const canSubmit =
     filterValid &&
     !bulkWrite.isPending &&
-    (kind === 'delete'
-      ? !needsName || confirmName === collection
-      : updateError === null)
+    (!needsName || confirmName === collection) &&
+    (kind === 'delete' || updateError === null)
 
   const handleSubmit = async () => {
     if (!canSubmit) return
@@ -159,12 +161,18 @@ export function MongoBulkWriteDialog({
           update: parseUpdate(updateText, t),
           upsert,
         })
+        // `n` counts upserted documents too, so matched is what was left.
+        const matchedCount = (result.n - result.upserted).toLocaleString()
+        const modifiedCount = result.nModified.toLocaleString()
         toast.success(
-          `${t('Matched')} ${result.n.toLocaleString()}, ${t('updated')} ${result.nModified.toLocaleString()}${
-            result.upserted
-              ? `, ${t('inserted')} ${result.upserted.toLocaleString()}`
-              : ''
-          }`,
+          result.upserted
+            ? t('Matched {matched}, updated {modified}, inserted {inserted}')
+                .replace('{matched}', matchedCount)
+                .replace('{modified}', modifiedCount)
+                .replace('{inserted}', result.upserted.toLocaleString())
+            : t('Matched {matched}, updated {modified}')
+                .replace('{matched}', matchedCount)
+                .replace('{modified}', modifiedCount),
         )
       } else {
         const result = await bulkWrite.mutateAsync({
@@ -174,7 +182,10 @@ export function MongoBulkWriteDialog({
         toast.success(
           result.n === 1
             ? t('1 document deleted')
-            : `${result.n.toLocaleString()} ${t('documents deleted')}`,
+            : t('{count} documents deleted').replace(
+                '{count}',
+                result.n.toLocaleString(),
+              ),
         )
       }
       onOpenChange(false)
@@ -197,7 +208,10 @@ export function MongoBulkWriteDialog({
         : t('The number of matching documents is unknown.')
       : matched === 1
         ? t('1 document matches this filter.')
-        : `${matched.toLocaleString()} ${t('documents match this filter.')}`
+        : t('{count} documents match this filter.').replace(
+            '{count}',
+            matched.toLocaleString(),
+          )
 
   return (
     <Dialog
@@ -205,7 +219,7 @@ export function MongoBulkWriteDialog({
       onOpenChange={(next) => !bulkWrite.isPending && onOpenChange(next)}
     >
       <DialogContent className="p-0 sm:max-w-2xl">
-        <DialogHeader className="px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>
             {kind === 'update' ? t('Update documents') : t('Delete documents')}
           </DialogTitle>
@@ -318,9 +332,13 @@ export function MongoBulkWriteDialog({
                 htmlFor="mongo-bulk-confirm"
                 className="text-[12px] font-medium"
               >
-                {t(
-                  'The filter is empty, so every document is deleted. Type the collection name to confirm.',
-                )}
+                {kind === 'update'
+                  ? t(
+                      'The filter is empty, so every document is updated. Type the collection name to confirm.',
+                    )
+                  : t(
+                      'The filter is empty, so every document is deleted. Type the collection name to confirm.',
+                    )}
               </Label>
               <Input
                 id="mongo-bulk-confirm"

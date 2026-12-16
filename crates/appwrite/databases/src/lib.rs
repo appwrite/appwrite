@@ -62,6 +62,7 @@ macro_rules! route {
         event: $event:expr,
         audit: ($audit_event:literal, $audit_resource:literal),
         abuse: $abuse:expr,
+        $(check_relationships: $api:expr,)?
         usage: $usage:literal,
         action: $action:path
     ) => {
@@ -74,7 +75,14 @@ macro_rules! route {
             event: $event,
             audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
             groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, abuse: $abuse, dry_run: true, ..$crate::LABELS },
+            labels: $crate::Labels {
+                usage_resource: $usage,
+                abuse: $abuse,
+                dry_run: true,
+                before_auth: Some($crate::write::before_auth),
+                $(before_abuse: Some(|context| Box::pin($crate::write::check_relationships(context, $api))),)?
+                ..$crate::LABELS
+            },
             action: $action,
         }
     };
@@ -86,6 +94,7 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod receipt;
 mod staging;
 mod transaction;
 pub mod unported;

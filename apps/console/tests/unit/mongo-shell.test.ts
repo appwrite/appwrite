@@ -339,6 +339,216 @@ describe('planStatement', () => {
   })
 })
 
+describe('mongosh options', () => {
+  test('aggregate() passes hint, let, comment and bypassDocumentValidation', () => {
+    const { command } = step(
+      "db.orders.aggregate([{ $match: {} }], { hint: 'status_1', let: { min: 2 }, comment: 'audit', bypassDocumentValidation: true, batchSize: 5 })",
+    )
+    expect(command).toMatchObject({
+      aggregate: 'orders',
+      hint: 'status_1',
+      let: { min: int(2) },
+      comment: 'audit',
+      bypassDocumentValidation: true,
+    })
+    // The shell reads a page per batch, so its own batch size stays.
+    expect(command.cursor).toEqual({ batchSize: MONGO_SHELL_PAGE_SIZE + 1 })
+  })
+
+  test('countDocuments() and distinct() pass a hint', () => {
+    expect(
+      step('db.orders.countDocuments({ a: 1 }, { hint: { a: 1 } })').command,
+    ).toMatchObject({ aggregate: 'orders', hint: { a: int(1) } })
+    expect(
+      step(
+        "db.orders.distinct('status', {}, { hint: 'status_1', maxTimeMS: 500 })",
+      ).command,
+    ).toEqual({
+      distinct: 'orders',
+      key: 'status',
+      hint: 'status_1',
+      maxTimeMS: 500,
+    })
+  })
+
+  test('findOneAndUpdate() passes maxTimeMS, let, comment and bypassDocumentValidation', () => {
+    expect(
+      step(
+        "db.orders.findOneAndUpdate({ $expr: { $eq: ['$n', '$$v'] } }, { $set: { a: 1 } }, { maxTimeMS: 500, let: { v: 2 }, comment: 'c', bypassDocumentValidation: true })",
+      ).command,
+    ).toMatchObject({
+      findAndModify: 'orders',
+      maxTimeMS: 500,
+      let: { v: int(2) },
+      comment: 'c',
+      bypassDocumentValidation: true,
+    })
+    expect(
+      step('db.orders.findOneAndDelete({}, { bypassDocumentValidation: true })')
+        .command,
+    ).not.toHaveProperty('bypassDocumentValidation')
+  })
+
+  test('updates pass let and bypassDocumentValidation', () => {
+    expect(
+      step(
+        "db.orders.updateMany({}, [{ $set: { w: '$$x' } }], { let: { x: 7 }, bypassDocumentValidation: true })",
+      ).command,
+    ).toMatchObject({
+      update: 'orders',
+      let: { x: int(7) },
+      bypassDocumentValidation: true,
+    })
+  })
+})
+
+describe('db.currentOp', () => {
+  const stage = (text: string) => {
+    const { command } = step(text)
+    return command.pipeline as Record<string, unknown>[]
+  }
+
+  test('leaves idle connections out by default', () => {
+    expect(stage('db.currentOp()')).toEqual([
+      {
+        $currentOp: {
+          allUsers: false,
+          idleConnections: false,
+          idleSessions: false,
+          localOps: false,
+        },
+      },
+    ])
+  })
+
+  test('takes true or $all for idle connections and sessions', () => {
+    for (const text of ['db.currentOp(true)', 'db.currentOp({ $all: true })']) {
+      expect(stage(text)[0]).toMatchObject({
+        $currentOp: { idleConnections: true, idleSessions: true },
+      })
+    }
+  })
+
+  test('filters on the other fields and drops $ownOps', () => {
+    const pipeline = stage('db.currentOp({ $ownOps: true, active: true })')
+    expect(pipeline[1]).toEqual({ $match: { active: true } })
+    expect(pipeline[0]).toMatchObject({ $currentOp: { allUsers: false } })
+    const { read, command } = step('db.currentOp()')
+    expect(command.$db).toBe('admin')
+    expect(read([{ opid: int(1) }])).toEqual({
+      type: 'value',
+      value: { inprog: [{ opid: int(1) }], ok: 1 },
+    })
+  })
+})
+
+describe('db.collection.stats', () => {
+  const storageStats = {
+    size: int(116),
+    count: int(3),
+    avgObjSize: int(38),
+    storageSize: int(4096),
+    freeStorageSize: int(0),
+    capped: false,
+    wiredTiger: { uri: 'statistics:table:x' },
+    nindexes: int(1),
+    indexBuilds: [],
+    totalIndexSize: int(4096),
+    totalSize: int(8192),
+    indexSizes: { _id_: int(4096) },
+    scaleFactor: int(1),
+  }
+
+  test('flattens the storage statistics like mongosh', () => {
+    const { command, read } = step('db.orders.stats()')
+    expect(command.pipeline).toEqual([{ $collStats: { storageStats: {} } }])
+    const output = read([{ ns: 'shop.orders', storageStats }])
+    if (output.type !== 'value') throw new Error('Expected a value')
+    expect(Object.keys(output.value as object)).toEqual([
+      'ns',
+      'size',
+      'count',
+      'avgObjSize',
+      'storageSize',
+      'freeStorageSize',
+      'capped',
+      'nindexes',
+      'indexBuilds',
+      'totalIndexSize',
+      'totalSize',
+      'indexSizes',
+      'scaleFactor',
+      'ok',
+    ])
+    expect(output.value).toMatchObject({
+      ns: 'shop.orders',
+      size: int(116),
+      ok: 1,
+    })
+  })
+
+  test('passes a scale as a number or an option', () => {
+    for (const text of [
+      'db.orders.stats(1024)',
+      'db.orders.stats({ scale: 1024 })',
+    ]) {
+      expect(step(text).command.pipeline).toEqual([
+        { $collStats: { storageStats: { scale: 1024 } } },
+      ])
+    }
+    expect(() => plan('db.orders.stats(0)')).toThrow(MongoShellError)
+  })
+})
+
+describe('insertMany failures', () => {
+  test('say how many documents went in, like MongoBulkWriteError', () => {
+    const { read, command } = step(
+      'db.orders.insertMany([{ _id: 1 }, { _id: 2 }, { _id: 3 }], { ordered: false })',
+    )
+    expect(command.ordered).toBe(false)
+    expect(() =>
+      read([
+        {
+          n: int(2),
+          writeErrors: [
+            { index: int(1), code: int(11000), errmsg: 'E11000 duplicate key' },
+          ],
+        },
+      ]),
+    ).toThrow('E11000 duplicate key\nInserted 2 of 3 documents.')
+  })
+
+  test('a single insertOne keeps the plain error', () => {
+    const { read } = step('db.orders.insertOne({ _id: 1 })')
+    expect(() =>
+      read([
+        {
+          n: int(0),
+          writeErrors: [
+            { index: int(0), code: int(11000), errmsg: 'E11000 duplicate key' },
+          ],
+        },
+      ]),
+    ).toThrow(/^E11000 duplicate key$/)
+  })
+})
+
+describe('validate', () => {
+  test('sends what was asked, like mongosh', () => {
+    expect(step('db.orders.validate()').command).toEqual({
+      validate: 'orders',
+      full: false,
+    })
+    expect(step('db.orders.validate(true)').command).toEqual({
+      validate: 'orders',
+      full: true,
+    })
+    expect(
+      Object.keys(step('db.orders.validate({ background: true })').command),
+    ).toEqual(['validate', 'full', 'background'])
+  })
+})
+
 describe('isWriteCommand', () => {
   test('tells writes from reads', () => {
     expect(isWriteCommand(step('db.orders.insertOne({})').command)).toBe(true)

@@ -58,24 +58,39 @@ function csvScalar(value: EJson): string {
     }
     case 'int':
     case 'long':
-    case 'double':
-    case 'decimal': {
+    case 'double': {
       const object = value as EJsonObject
       const raw =
-        object.$numberInt ??
-        object.$numberLong ??
-        object.$numberDouble ??
-        object.$numberDecimal
+        object.$numberInt ?? object.$numberLong ?? object.$numberDouble
       return String(raw)
     }
+    // A plain number would read back as a Double, so Decimal128 keeps its
+    // Extended JSON form (`{"$numberDecimal":"0.1"}`), which import reads.
+    case 'decimal':
+      return JSON.stringify(value)
     default:
       return JSON.stringify(toRelaxed(value))
   }
 }
 
+/** First characters a spreadsheet reads as the start of a formula. */
+const FORMULA_START = ['=', '+', '-', '@', '\t', '\r']
+
+/**
+ * Whether text needs a leading `'` so spreadsheets do not read it as a
+ * formula. Text that already starts with quotes before a formula character
+ * gets one too, so import can always take exactly one off.
+ */
+function needsFormulaGuard(text: string): boolean {
+  let start = 0
+  while (text[start] === "'") start += 1
+  return FORMULA_START.includes(text[start])
+}
+
 function csvCell(text: string, guardFormula: boolean): string {
-  // Neutralise spreadsheet formula injection for text cells.
-  const guarded = guardFormula && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
+  // Neutralise spreadsheet formula injection for text cells: a leading `'`
+  // makes spreadsheets show the text as is, and import takes it off again.
+  const guarded = guardFormula && needsFormulaGuard(text) ? `'${text}` : text
   return /[",\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded
 }
 
@@ -321,6 +336,12 @@ export function parseCsvDocuments(
     cells.forEach((cell, column) => {
       if (cell === '') return
       const path = paths[column]
+      // A text cell export guarded against formulas (`'=x`, `'-5`) is that
+      // text without the quote, and stays text.
+      if (cell.startsWith("'") && needsFormulaGuard(cell.slice(1))) {
+        setPath(document, path, cell.slice(1))
+        return
+      }
       setPath(
         document,
         path,

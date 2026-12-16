@@ -51,6 +51,9 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// An HTTP action.
 pub type Action = for<'a> fn(&'a mut Context) -> BoxFuture<'a, Result<Response>>;
 
+/// A route's authenticated check before rate limiting.
+pub type BeforeAbuse = for<'a> fn(&'a mut Context) -> BoxFuture<'a, Result<()>>;
+
 /// A route's [`Labels::read_ahead`]: starts the cache loads its action will make, as far as
 /// they can be told before the request is authenticated, with
 /// [`Database::read_ahead_document`]. A guess that turns out wrong costs a load run alongside,
@@ -223,6 +226,8 @@ pub struct Labels {
     pub read_ahead: Option<ReadAheadFn>,
     /// Decline a path PHP owns before applying this route's authentication and scopes.
     pub before_auth: Option<fn(&mut Context) -> Result<()>>,
+    /// Decline requests that need the resolved project and caller before taking a rate-limit hit.
+    pub before_abuse: Option<BeforeAbuse>,
 }
 
 impl Labels {
@@ -244,6 +249,7 @@ impl Labels {
         usage_resource: "",
         read_ahead: None,
         before_auth: None,
+        before_abuse: None,
     };
 }
 
@@ -632,8 +638,15 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Runs on the request's project database when it is first opened, after CE's listeners:
-    /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
+    /// Runs once per handle opened by [`crate::database::Databases::project`], including
+    /// background work and tenants on the project's server. The handle is configured and
+    /// ready for listeners. Platform and dedicated databases have separate factories.
+    fn project_handle(&self, _project: &Project, _db: &Database) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs on the request's project database when it is first opened, after CE's listeners.
+    /// Use [`Hooks::project_handle`] for listeners that also need to run outside a request.
     /// Not called for the console, whose database is the platform's.
     fn database(&self, _context: &Context, _db: &Database) -> Result<()> {
         Ok(())

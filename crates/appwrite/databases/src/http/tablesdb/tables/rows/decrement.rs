@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].tables.[tableId].rows.[rowId].update"),
     audit: ("rows.update", "database/{request.databaseId}/table/{request.tableId}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Tables,
     usage: "database/{request.databaseId}/table/{request.tableId}",
     action: action
 );
