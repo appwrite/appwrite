@@ -248,6 +248,36 @@ if (interface_exists(\Utopia\Query\AST\Expression::class)) {
     {
     }
 }
+if (interface_exists(\Utopia\Query\AST\Visitor::class)) {
+    interface ExtendsUtopiaQueryASTVisitor extends \Utopia\Query\AST\Visitor
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook::class)) {
+    interface ExtendsUtopiaQueryHook extends \Utopia\Query\Hook
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Attribute::class)) {
+    interface ExtendsUtopiaQueryHookAttribute extends \Utopia\Query\Hook\Attribute
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Filter::class)) {
+    interface ExtendsUtopiaQueryHookFilter extends \Utopia\Query\Hook\Filter
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Join\Filter::class)) {
+    interface ExtendsUtopiaQueryHookJoinFilter extends \Utopia\Query\Hook\Join\Filter
+    {
+    }
+}
+if (interface_exists(\Utopia\Query\Hook\Write::class)) {
+    interface ExtendsUtopiaQueryHookWrite extends \Utopia\Query\Hook\Write
+    {
+    }
+}
 if (class_exists(\Utopia\Query\AST\Call\Func::class)) {
     readonly class ExtendsUtopiaQueryASTCallFunc extends \Utopia\Query\AST\Call\Func
     {
