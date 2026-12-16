@@ -312,7 +312,8 @@ export function RepositoryConfigView({
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {
-    const selectedRuntime = Object.values(Runtime).find((id) => id === runtime)
+    // The SDK's Runtime enum lags new runtimes; the server validates the ID.
+    const selectedRuntime = runtime ? (runtime as Runtime) : undefined
     if (!projectId || !functionName || !selectedRuntime) {
       toast.error(t('Please fill in function name and runtime'))
       return
