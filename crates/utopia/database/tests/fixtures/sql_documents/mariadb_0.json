@@ -2077,7 +2077,7 @@
                 "date": null,
                 "loc": null,
                 "$id": "doc6",
-                "$sequence": "9",
+                "$sequence": "10",
                 "$createdAt": "2024-05-05 05:05:05.000",
                 "$updatedAt": "2024-05-05 05:05:05.000",
                 "$permissions": [
@@ -2140,7 +2140,7 @@
                 "q": "DELETE FROM `bdocs_mariadb`.`ns_docs` WHERE `_id` IN (?, ?)",
                 "b": [
                     "6",
-                    "9"
+                    "10"
                 ]
             }
         ],

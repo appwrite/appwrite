@@ -2163,7 +2163,7 @@
                 "date": null,
                 "loc": null,
                 "$id": "doc6",
-                "$sequence": "8",
+                "$sequence": "9",
                 "$tenant": "7",
                 "$createdAt": "2024-05-05 05:05:05.000",
                 "$updatedAt": "2024-05-05 05:05:05.000",
@@ -2230,7 +2230,7 @@
                 "q": "DELETE FROM `bdocs_mysql_shared`.`ns_docs` WHERE `_id` IN (?, ?) AND _tenant IN (?)",
                 "b": [
                     "5",
-                    "8",
+                    "9",
                     7
                 ]
             }

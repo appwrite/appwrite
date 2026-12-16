@@ -2075,7 +2075,7 @@
                 "date": null,
                 "loc": null,
                 "$id": "doc6",
-                "$sequence": "8",
+                "$sequence": "9",
                 "$createdAt": "2024-05-05 05:05:05.000",
                 "$updatedAt": "2024-05-05 05:05:05.000",
                 "$permissions": [
@@ -2138,7 +2138,7 @@
                 "q": "DELETE FROM `bdocs_mysql`.`ns_docs` WHERE `_id` IN (?, ?)",
                 "b": [
                     "5",
-                    "8"
+                    "9"
                 ]
             }
         ],
