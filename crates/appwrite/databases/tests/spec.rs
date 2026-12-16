@@ -139,8 +139,14 @@ fn every_route_is_its_php_action() {
         assert_eq!(action.usage_resource, route.labels.usage_resource, "{at}");
         let api = if route.namespace == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
+        let spec = route.spec();
         let params: Vec<&str> = match route.method.as_str() {
-            "GET" if sdk == "listTransactions" => vec!["queries", "total"],
+            "GET" if sdk == "listTransactions" => {
+                let spec = spec.as_ref().expect("transaction lists declare their SDK contract");
+                assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                assert_eq!(spec["responses"][0]["model"], "transactionList", "{at}");
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
             "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
             "POST" if route.path.ends_with("/operations") => vec!["transactionId", "operations"],
             _ if route.path.ends_with("/transactions/:transactionId") => vec!["transactionId"],

@@ -55,6 +55,7 @@ final class ReadsRustCustomServerTest extends Scope
         $second = $this->startTransaction($owner);
         $filters = [Query::equal('$id', [$first, $second])->toString(), Query::equal('status', ['pending'])->toString()];
         $after = Query::cursorAfter(new Document(['$id' => $first]))->toString();
+        $before = Query::cursorBefore(new Document(['$id' => $second]))->toString();
         $denied = $this->headers + ['x-appwrite-key' => $this->getNewKey(['databases.read'])];
 
         foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
@@ -62,6 +63,8 @@ final class ReadsRustCustomServerTest extends Scope
                 [$owner, ['queries' => $filters], 200, 2, [$first, $second]],
                 [$owner, ['queries' => [...$filters, Query::limit(1)->toString()]], 200, 2, [$first]],
                 [$owner, ['queries' => [...$filters, $after], 'total' => false], 200, 0, [$second]],
+                [$owner, ['queries' => [...$filters, $before], 'total' => true], 200, 2, [$first]],
+                [$owner, ['queries' => $filters, 'total' => 'invalid'], 400, null, null],
                 [$other, ['queries' => $filters], 200, 0, []],
                 [$other, ['queries' => [$after]], 400, null, null],
                 [$denied, [], 401, null, null],
