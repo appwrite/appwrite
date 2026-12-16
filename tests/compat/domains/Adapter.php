@@ -23,7 +23,9 @@ final class Adapter implements \Tests\Compat\Adapter, Benchmarks
         foreach ($cases as $name => $case) {
             $benches[$name] = [$name, static fn () => self::replay($name, $case)];
         }
+        $body = $cases['opensrs_one']['body'];
         return $benches + [
+            'opensrs_sign' => ['Sign one lookup envelope', static fn () => static fn () => md5(md5($body . 'key') . 'key')],
             'public' => ['Check the host of a public URL', static function () {
                 $validator = new PublicDomain();
                 return self::checked(static fn () => $validator->isValid('https://shop.example.co.uk/path'));
@@ -49,7 +51,9 @@ final class Adapter implements \Tests\Compat\Adapter, Benchmarks
     private static function replay(string $name, array $case): callable
     {
         $client = new Replay($name, $case);
-        $provider = new \Utopia\Domains\Registrar\Adapter\NameCom('user', 'test', client: $client);
+        $provider = str_starts_with($name, 'opensrs_')
+            ? new \Utopia\Domains\Registrar\Adapter\OpenSRS('key', 'user', 'pass', client: $client)
+            : new \Utopia\Domains\Registrar\Adapter\NameCom('user', 'test', client: $client);
         $domains = array_map(static fn ($i) => "d$i.example.org", range(1, $case['count']));
         $call = static function () use ($provider, $domains) {
             try {
@@ -89,13 +93,19 @@ final class Replay implements \Psr\Http\Client\ClientInterface
     public function sendRequest(\Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\ResponseInterface
     {
         $body = (string) $request->getBody();
-        if ($this->check && hash('sha256', $body) !== $this->case['hash']) {
-            throw new \LogicException('Unexpected request bytes');
+        if ($this->check) {
+            $hash = hash('sha256', $body);
+            if (isset($this->case['requests'])
+                ? ($this->case['requests'][$hash] ?? null) !== $request->getHeaderLine('X-Signature')
+                : $hash !== $this->case['hash']) {
+                throw new \LogicException('Unexpected request or signature');
+            }
         }
         if ($this->client) {
             $local = (new \Utopia\Psr7\Request\Factory())->createRequest('POST', "http://127.0.0.1:18996/$this->name");
             return $this->client->sendRequest($local->withBody($request->getBody()));
         }
-        return new \Utopia\Psr7\Response($this->case['status'], body: new \Utopia\Psr7\Stream($this->case['reply']));
+        $reply = isset($this->case['other']) && str_contains($body, 'd2.example.org') ? $this->case['other'] : $this->case['reply'];
+        return new \Utopia\Psr7\Response($this->case['status'], body: new \Utopia\Psr7\Stream($reply));
     }
 }
