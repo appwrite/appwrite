@@ -261,7 +261,11 @@ async fn excluded_writes_reach_php_before_effects() {
 
     let test = "write-fallback";
     let pools = support::pools(test).await;
-    let Seeded { db, legacy, .. } = support::seed(&pools).await;
+    let Seeded { db, legacy, platform, .. } = support::seed(&pools).await;
+    let mut enabled = Document::default();
+    enabled.put("services", Value::from("{}"));
+    platform.update_document("projects", "p1", enabled).await.unwrap();
+    drop(platform);
     // Only the declaring side has a relationship in Appwrite's catalog.
     let name = column(Attribute::string("name", 128), "string");
     let teams = collection_of(&db, &legacy, "legacy", "teams", &[], false, true, vec![name]).await;
@@ -298,7 +302,23 @@ async fn excluded_writes_reach_php_before_effects() {
         let update = json!({"data":{field:"Changed"}});
         let mut mixed = create.clone();
         mixed[plural] = json!([]);
+        let remote = if base == BOOKS {
+            "/v1/databases/remote/collections/books/documents"
+        } else {
+            "/v1/tablesdb/remote/tables/books/rows"
+        };
+        for body in [create.clone(), json!({singular:"new","data":{}}), json!({singular:"new"})] {
+            let answer = send_json(&platform, "POST", remote, &[ADA], Some(&body)).await;
+            assert_eq!(answer.body, json!({"php":true}), "{}", answer.raw);
+            assert!(sent.lock().unwrap().pop().unwrap().ends_with(&format!("\r\n\r\n{body}")));
+        }
         let mut cases = vec![
+            ("POST", remote.to_owned(), create.clone(), "dedicatedDatabase"),
+            ("POST", remote.to_owned(), json!({singular:"new","data":{}}), "dedicatedDatabase"),
+            ("POST", remote.to_owned(), json!({singular:"new"}), "dedicatedDatabase"),
+            ("DELETE", format!("{remote}/{id}"), json!({}), "dedicatedDatabase"),
+            ("POST", base.to_owned(), json!({singular:"new","data":{}}), "writeShape"),
+            ("POST", base.to_owned(), json!({singular:"new"}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{"pages":operator.to_string()}}), "operator"),
             ("PATCH", item.clone(), json!({"data":{"pages":operator}}), "operator"),
             ("PATCH", item.clone(), json!({"data":{"nested":[{"pages":operator}]}}), "operator"),
