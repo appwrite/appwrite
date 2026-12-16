@@ -617,6 +617,12 @@ class Client implements Adapter, ResponseStreamingClientInterface
         } elseif (!\extension_loaded('sockets')) {
             throw new AdapterPreconditionException($request, 'The sockets extension is required to resolve hosts for these destinations.');
         } else {
+            // Outside a coroutine PHP gives getaddrinfo() no timeout, so the system resolver's own
+            // limits (resolv.conf timeout and attempts) bound this lookup, not the connect timeout.
+            // Accepted: requests that serve users (the API, webhooks, OAuth2, avatars) run in
+            // coroutines and take the bounded branch above; this path is CLI tasks and tests.
+            // A lookup that ends past the redirect-chain deadline still fails with a timeout
+            // before connecting, in exchange().
             foreach (\socket_addrinfo_lookup($host, null, ['ai_socktype' => SOCK_STREAM]) ?: [] as $info) {
                 $address = \socket_addrinfo_explain($info)['ai_addr'];
                 $found[] = \is_array($address) ? $address['sin_addr'] ?? $address['sin6_addr'] ?? null : null;
