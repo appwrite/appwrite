@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use utopia_client::Client as HttpClient;
 
 use crate::mail::{Mail, Recipient};
-use crate::mailer::{DeliveryFailure, SendOutcome, Transport, TransportError};
+use crate::mailer::{SendOutcome, Transport, TransportError};
 
 /// Maximum total Base64-encoded attachment payload size allowed by SendGrid (25 MiB).
 const MAX_ATTACHMENT_ENCODED_BYTES: usize = 25 * 1024 * 1024;
@@ -41,8 +41,8 @@ impl fmt::Debug for SendGridConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SendGridConfig")
             .field("api_key", &"<redacted>")
-            .field("base_url", &self.base_url)
-            .field("user_agent", &self.user_agent)
+            .field("base_url", &"<redacted>")
+            .field("user_agent", &"<redacted>")
             .field("timeout", &self.timeout)
             .field("connect_timeout", &self.connect_timeout)
             .finish()
@@ -165,7 +165,7 @@ impl Transport for SendGridTransport {
                 attachments,
             })
         }
-        .map_err(|e| TransportError::Rejected(format!("Failed to serialize SendGrid payload: {e}")))?;
+        .map_err(|_| TransportError::Rejected("Invalid email payload".into()))?;
 
         let base = self.config.base_url.trim_end_matches('/');
         let url = format!("{base}/v3/mail/send");
@@ -200,26 +200,7 @@ impl Transport for SendGridTransport {
             return Ok(SendOutcome::success_for(mail));
         }
 
-        let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
-        let message = parsed
-            .as_ref()
-            .and_then(|v| v.get("errors"))
-            .and_then(Value::as_array)
-            .and_then(|arr| arr.first())
-            .and_then(|e| e.get("message"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                let raw = String::from_utf8_lossy(response.body());
-                if raw.is_empty() { format!("SendGrid HTTP {status}") } else { raw.into_owned() }
-            });
-
-        if status == 400 || status == 422 {
-            return Err(TransportError::Rejected(message));
-        }
-
-        let permanent = matches!(status, 401 | 403 | 404 | 413);
-        Err(TransportError::Delivery(DeliveryFailure::new(message, permanent, status)))
+        Err(super::single_http_error(status))
     }
 }
 
