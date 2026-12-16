@@ -15,6 +15,7 @@ pub(crate) fn routes() -> Value {
             "teams" => appwrite_teams::SPEC,
             "users" => appwrite_users::SPEC,
             "account" => appwrite_account::SPEC,
+            "storage" => appwrite_storage::SPEC,
             _ => continue,
         };
         let mut routes = module.routes();

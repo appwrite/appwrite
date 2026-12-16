@@ -13,6 +13,7 @@ use Appwrite\Auth\Validator\PasswordStrength;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
+use Appwrite\Platform\Modules\Storage\Services\Http as StorageService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
@@ -22,27 +23,39 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
+use Appwrite\Storage\Bytes;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\Filename;
+use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
+use Appwrite\Utopia\Database\Validator\Queries\Buckets;
+use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Appwrite\Utopia\Request;
+use Appwrite\Utopia\Request\Validator\File;
+use Utopia\Compression\Compression;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Http\Http;
+use Utopia\Image\Gravity;
 use Utopia\Platform\Enum;
 use Utopia\System\System;
 use Utopia\Validator\AllOf;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\HexColor;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -63,6 +76,7 @@ final class SpecPlatform extends Appwrite
         foreach ($services as $service) {
             $module = match ($service::class) {
                 AccountService::class => 'account',
+                StorageService::class => 'storage',
                 TeamsService::class => 'teams',
                 UsersService::class => 'users',
                 default => null,
@@ -137,6 +151,14 @@ final class SpecPlatform extends Appwrite
         foreach ($definition['params'] as $param) {
             $default = $param['default'];
             $description = $param['description'];
+            if (in_array($param['validator'], ['FileSize', 'NullableFileSize'], true)) {
+                $limit = (int) System::getEnv('_APP_STORAGE_LIMIT', 0);
+                $description = str_replace('{storageLimit}', Bytes::human($limit, 0), $description);
+                if ($param['storageDefault'] ?? false) {
+                    $default = fn (array $plan) => empty($plan['fileSize']) ? $limit : $plan['fileSize'] * 1000 * 1000;
+                }
+            }
+
             $route->param(
                 $param['name'],
                 $default,
@@ -170,23 +192,42 @@ final class SpecPlatform extends Appwrite
             'AuthenticatorTypes' => new WhiteList([Type::TOTP]),
             'Bcrypt' => new Bcrypt(),
             'Boolean' => new Boolean(),
+            'BucketPermissions' => new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE)),
+            'Buckets' => new Buckets(),
+            'Compression' => new WhiteList([Compression::NONE, Compression::GZIP, Compression::ZSTD], true),
             'EmptyEmail' => new Email(allowEmpty: true),
             'EmptyPhone' => new Phone(allowEmpty: true),
             'Environments' => new WhiteList(['sandbox', 'production'], true),
+            'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),
             'Factors' => new WhiteList([Type::EMAIL, Type::PHONE, Type::TOTP, Type::RECOVERY_CODE, Type::CUSTOM]),
+            'File' => new File(),
+            'FilePermissions' => new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write])),
+            'FileSize' => fn (array $plan) => new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000),
+            'Filename' => new Filename(128),
+            'Files' => new Files(),
+            'Folder' => new Folder(),
+            'Gravity' => new WhiteList(['auto', ...\array_column(Gravity::cases(), 'value')]),
             'HashVersions' => new WhiteList(['sha1', 'sha224', 'sha256', 'sha384', 'sha512/224', 'sha512/256', 'sha512', 'sha3-224', 'sha3-256', 'sha3-384', 'sha3-512']),
+            'HexColor' => new HexColor(),
             'IdTokenProviders' => new WhiteList(array_keys(array_filter(Config::getParam('oAuthProviders', []), fn ($provider) => !empty($provider['idToken']))), true),
             'Identities' => new Identities(),
             'KeyText' => new Text(Database::LENGTH_KEY),
             'Labels' => new ArrayList(new Text(36, allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), APP_LIMIT_ARRAY_LABELS_SIZE),
             'LoginLifetime' => new Range(60, TOKEN_EXPIRATION_LOGIN_LONG),
             'LooseBoolean' => new Boolean(true),
+            'NullableCompression' => new Nullable(new WhiteList([Compression::NONE, Compression::GZIP, Compression::ZSTD], true)),
             'NullableEmail' => new Nullable(new Email()),
+            'NullableExtensions' => new Nullable(new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE)),
+            'NullableFileSize' => fn (array $plan) => new Nullable(new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000)),
             'NullableLoginLifetime' => new Nullable(new Range(60, TOKEN_EXPIRATION_LOGIN_LONG)),
+            'NullableLooseBoolean' => new Nullable(new Boolean(true)),
             'NullablePasswordFormat' => fn ($project, $passwordsDictionary) => new Nullable($this->password($project, $passwordsDictionary)),
             'NullablePhone' => new Nullable(new Phone()),
+            'NullableText' => new Nullable(new Text($param['max'], $param['min'] ?? 1)),
             'OAuthProviders' => new WhiteList(\array_keys(Config::getParam('oAuthProviders')), true),
+            'Opacity' => new Range(0, 1, Range::TYPE_FLOAT),
             'OptionalPasswordFormat' => fn ($project, $passwordsDictionary) => $this->password($project, $passwordsDictionary, true),
+            'Output' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'PHPass' => new PHPass(),
             'Passkeys' => new Passkeys(),
             'Password' => new Password(),

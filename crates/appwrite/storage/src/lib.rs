@@ -18,6 +18,9 @@ use utopia_http::Method;
 /// The Storage module.
 pub struct Storage;
 
+/// SDK declarations in service order.
+pub const SPEC: &str = include_str!("http/spec.json");
+
 const GROUPS: &[Group] = &[Group::Api, Group::Storage];
 const BUCKETS_READ: &[&str] = &["buckets.read"];
 const FILES_READ: &[&str] = &["files.read"];
