@@ -7,7 +7,11 @@ import type { ConsoleProfileFeatures } from '@/lib/console-profiles'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { postgresDatabaseHome } from '@/lib/postgres-database-routes'
 import { mysqlDatabaseHome } from '@/lib/mysql-database-routes'
-import { isMysqlEngine } from '@/lib/databases/native-database-engines'
+import { mongoDatabaseHome } from '@/lib/mongo-database-routes'
+import {
+  isMongoEngine,
+  isMysqlEngine,
+} from '@/lib/databases/native-database-engines'
 
 /**
  * URL / route-file segment for the three database products.
@@ -384,6 +388,10 @@ export function dedicatedDatabaseHomeLink(
       databaseId: db.$id,
       tableId: '-',
     })
+  }
+
+  if (isMongoEngine(db.engine)) {
+    return mongoDatabaseHome({ projectId, databaseId: db.$id })
   }
 
   return null

@@ -70,6 +70,8 @@ pub struct State {
     pub profiler: Option<crate::profiling::Profiler>,
     /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
+    /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
+    pub cache_connections: Option<crate::telemetry::CacheConnections>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -100,6 +102,12 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
+        let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
+            (Some(cache), Some(dsn)) if config.telemetry_endpoint.is_some() => {
+                Some((cache.connections()[0].clone(), redis_client(&dsn.url())?))
+            }
+            _ => None,
+        };
         let shadow = Shadow::from_env();
 
         // Database pools, de-duplicated by server so that `console` and
@@ -134,9 +142,16 @@ impl State {
         let console = console.ok_or("no database configured")?;
         pools.insert("console".to_owned(), console);
 
+        let mut dedicated = None;
         let backends = Backends {
             cache: match redis.cache {
-                Some(connection) => redis_cache(connection, utopia_cache::AnyCodec::named(&config.cache_codec)?),
+                Some(connection) => {
+                    let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
+                    if shadow.is_none() {
+                        dedicated = dedicated_cache(connection.clone(), writer, &config);
+                    }
+                    redis_cache(connection, writer, 0)
+                }
                 None => Arc::new(utopia_cache::None),
             },
             abuse: redis.abuse,
@@ -145,9 +160,13 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
+        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
+        state.databases.dedicated_cache = dedicated;
+        let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
+        state.cache_connections = timed
+            .map(|(serving, client)| crate::telemetry::CacheConnections::start(&*state.telemetry, serving, client));
         Ok(state)
     }
 
@@ -155,6 +174,9 @@ impl State {
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
+        if let Some(cache) = &self.databases.dedicated_cache {
+            cache.set_telemetry(telemetry.clone());
+        }
         self.http = HttpInstruments::new(&*telemetry);
         if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
             self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
@@ -239,6 +261,7 @@ impl State {
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
+        let edition = hooks.clone();
         Ok(Self {
             databases: Databases::new(
                 pools,
@@ -254,6 +277,7 @@ impl State {
             .with_platform_hooks(hooks.platform_hooks(&config, &publisher))
             .with_platform_cache_writer_timeout(hooks.platform_cache_writer_timeout())
             .with_project_hooks(hooks.project_hooks(&config))
+            .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
             projects: ProjectStore::new(&config.region),
             cache,
@@ -280,6 +304,7 @@ impl State {
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
+            cache_connections: None,
             executions,
         })
     }
@@ -350,11 +375,24 @@ fn fallback(telemetry: &dyn Telemetry) -> Counter {
 /// so the two runtimes can change writer one after the other; one that does
 /// not decode is a miss. Rust-only entries use the native codec
 /// (`Cache::save_native`).
-fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec) -> Arc<dyn utopia_cache::DynAdapter>
+fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) -> Arc<dyn utopia_cache::DynAdapter>
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer)))
+    Arc::new(
+        utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
+            .with_lease_grace_window(grace_ms),
+    )
+}
+
+/// Dedicated databases can serve point reads from replicas. Reuse the cache
+/// connection pool without delaying refills on the shared database servers.
+fn dedicated_cache<C>(connection: C, writer: utopia_cache::AnyCodec, config: &Config) -> Option<Arc<Cache>>
+where
+    C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
+{
+    let ms = config.dedicated_cache_lease_grace_ms;
+    (ms > 0).then(|| Arc::new(shared_cache(redis_cache(connection, writer, ms), &config.cache_namespace)))
 }
 
 /// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
@@ -711,6 +749,80 @@ mod tests {
         }
     }
 
+    /// UTOPIA_CACHE_REDIS names an isolated test Redis. The peer runs PHP's
+    /// versioned scripts with a one-second window, independently of our builder.
+    #[utopia_async::test]
+    async fn lease_grace_applies_to_both_purge_and_refill() {
+        use php_std::Value;
+        use utopia_cache::{AnyCodec, Redis, redis};
+
+        let Ok(url) = std::env::var("UTOPIA_CACHE_REDIS") else { return };
+        let mut connection = redis::Client::open(url).unwrap().get_connection_manager().await.unwrap();
+        let mut config = Config::from_env();
+        config.cache_namespace = "v2:".into();
+        let peer = shared_cache(
+            Arc::new(Redis::with_codec(connection.clone(), utopia_cache::Igbinary).with_lease_grace_window(1000)),
+            &config.cache_namespace,
+        );
+        assert_eq!(config.dedicated_cache_lease_grace_ms, 0);
+        assert!(dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).is_none());
+        config.dedicated_cache_lease_grace_ms = 1000;
+        let guarded = dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).unwrap();
+        let default = shared_cache(redis_cache(connection.clone(), AnyCodec::Igbinary, 0), &config.cache_namespace);
+        let mut pending = Vec::new();
+        for (api, accepts_old) in [(&default, true), (guarded.as_ref(), false)] {
+            for (clear, refill, php_purge) in [(&peer, api, true), (api, &peer, false)] {
+                for slot in ["movies:m1", "_metadata:movies"] {
+                    let key = format!("grace:{}:collection:{slot}", utopia_cache::versioned::fresh());
+                    assert!(clear.save(&key, &Value::from("before"), "row", 60).await.unwrap());
+                    if php_purge {
+                        // PHP stamps the same deadline but leaves the hash without a TTL.
+                        let removed = redis::cmd("EVAL")
+                            .arg(utopia_cache::versioned::LUA_PURGE)
+                            .arg(1)
+                            .arg(format!("v2:{key}"))
+                            .arg("")
+                            .arg(1000)
+                            .query_async::<i64>(&mut connection)
+                            .await
+                            .unwrap();
+                        assert_eq!(removed, 1);
+                    } else {
+                        assert!(clear.purge(&key, "").await.unwrap());
+                    }
+                    let ttl =
+                        redis::cmd("PTTL").arg(format!("v2:{key}")).query_async::<i64>(&mut connection).await.unwrap();
+                    if php_purge {
+                        assert_eq!(ttl, -1);
+                    } else if accepts_old {
+                        assert_eq!(ttl, -2);
+                    } else {
+                        assert!((1..=1000).contains(&ttl));
+                    }
+                    assert_eq!(refill.refill_blocked(&key).await.unwrap(), !accepts_old);
+                    let lease = refill.lease(&key).await.unwrap();
+                    let old = Value::from("old");
+                    assert_eq!(refill.save_with_lease(&key, &old, "row", &lease).await.unwrap(), accepts_old);
+                    assert_eq!(clear.load(&key, 60, "row").await.unwrap(), accepts_old.then_some(old));
+                    if accepts_old {
+                        redis::cmd("DEL").arg(format!("v2:{key}")).query_async::<()>(&mut connection).await.unwrap();
+                    } else {
+                        pending.push((key, refill));
+                    }
+                }
+            }
+        }
+        utopia_async::sleep(Duration::from_millis(1050)).await;
+        for (key, refill) in pending {
+            assert!(!refill.refill_blocked(&key).await.unwrap());
+            let lease = refill.lease(&key).await.unwrap();
+            let fresh = Value::from("fresh");
+            assert!(refill.save_with_lease(&key, &fresh, "row", &lease).await.unwrap());
+            assert_eq!(refill.load(&key, 60, "row").await.unwrap(), Some(fresh));
+            redis::cmd("DEL").arg(format!("v2:{key}")).query_async::<()>(&mut connection).await.unwrap();
+        }
+    }
+
     /// Entries in every shared format (JSON, written before the cache moved
     /// to igbinary, and MessagePack, which a writer may move to) are read; one
     /// the reader cannot decode is a miss, not an error. Writes stay igbinary.
@@ -718,7 +830,7 @@ mod tests {
     async fn entries_in_every_shared_format_are_read() {
         use utopia_cache::Codec;
         let redis = Hashes::default();
-        let cache = shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary), "");
+        let cache = shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         redis.set("users:u1", "h", format!(r#"{{"time":{now},"data":"json"}}"#).as_bytes());
         assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("json")));
@@ -740,14 +852,14 @@ mod tests {
         let redis = Hashes::default();
         let value = php_std::Value::from("x");
         assert!(
-            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary), "v2:")
+            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "v2:")
                 .save("Default-Cache-Console:k", &value, "h", 0)
                 .await
                 .unwrap()
         );
         assert!(redis.get("v2:default-cache-console:k", "h").is_some());
         assert!(
-            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary), "")
+            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "")
                 .save("k", &value, "h", 0)
                 .await
                 .unwrap()
@@ -797,8 +909,13 @@ mod tests {
     /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
+        tagging_redis_on(0, received)
+    }
+
+    /// [`tagging_redis`] on `port`, or on a free one for 0.
+    fn tagging_redis_on(port: u16, received: Received) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -865,7 +982,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 4).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
         for i in 0..8 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -894,7 +1011,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 3).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
         for i in 0..6 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -905,6 +1022,61 @@ mod tests {
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
+    }
+
+    /// The cache's connection and the spare are timed together, under their own labels, and the
+    /// cache's commands stay off the spare.
+    #[utopia_async::test]
+    async fn the_cache_s_connection_is_timed_next_to_a_spare() {
+        let received = Received::default();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", tagging_redis(received.clone())).url()).unwrap();
+        let serving = ConnectionManager::new(client.clone()).await.unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving.clone(), client);
+        utopia_async::sleep(every * 10).await;
+        drop(timed);
+        let sent: HashSet<usize> = senders(&received, "PING").into_iter().collect();
+        assert_eq!(sent.len(), 2, "one connection each: {sent:?}");
+        let points = telemetry.points(utopia_telemetry::Kind::Histogram, "cache.connection.ping").unwrap();
+        for connection in ["serving", "spare"] {
+            assert!(points.iter().any(|p| format!("{p:?}").contains(&format!("\"{connection}\""))), "{points:?}");
+        }
+    }
+
+    /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
+    /// connection is timed at every interval. Once its server is back, the next try is timed.
+    #[utopia_async::test]
+    async fn a_spare_that_cannot_connect_leaves_the_cache_s_connection_timed() {
+        let port = tagging_redis(Received::default());
+        let serving = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
+        let serving = ConnectionManager::new(serving).await.unwrap();
+        // Bound, then closed: nothing listens there.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", closed).url()).unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving, client);
+        utopia_async::sleep(every * 30).await;
+        use utopia_telemetry::Kind::{Counter, Histogram};
+        let pings = || telemetry.points(Histogram, "cache.connection.ping").unwrap_or_default();
+        let failures = || telemetry.values(Counter, "cache.connection.ping.failures").unwrap_or_default().len();
+        let failed = failures();
+        assert!((1..=5).contains(&failed), "{failed} failures");
+        let timed_pings = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
+        assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
+
+        tagging_redis_on(closed, Received::default());
+        let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
+        for _ in 0..200 {
+            if spare() {
+                break;
+            }
+            utopia_async::sleep(every).await;
+        }
+        assert!(spare(), "the spare is timed again");
+        assert_eq!(failures(), failed, "by the first try after the server came back");
+        drop(timed);
     }
 
     /// With the default of one cache connection, the cache, locks and abuse
@@ -922,7 +1094,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 1).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
         assert_eq!(adapter.load("k", 60, "").await.unwrap(), None);
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();

@@ -21,6 +21,7 @@ use crate::message::Message;
 pub struct Client {
     server: String,
     address: IpAddr,
+    udp_retry: bool,
     port: u16,
     timeout: Duration,
     tcp: bool,
@@ -39,7 +40,14 @@ impl Client {
         let Some(address) = address else {
             return Err(Error::exception("Server must be an IP address."));
         };
-        Ok(Client { server: server.to_owned(), address, port, timeout, tcp })
+        Ok(Client { server: server.to_owned(), address, port, timeout, tcp, udp_retry: false })
+    }
+
+    /// Send an unanswered UDP query once more, with a fresh receive timeout.
+    /// Off by default. A reply, including a negative answer, ends the wait.
+    pub fn with_udp_retry(mut self, enabled: bool) -> Self {
+        self.udp_retry = enabled;
+        self
     }
 
     /// The server's address as given.
@@ -72,40 +80,44 @@ impl Client {
             // PHP's client socket is AF_INET: an IPv6 server is a host it cannot look up.
             return Err(Error::exception("Failed to send data: No error information"));
         }
-        match utopia_async::timeout(self.timeout, socket.send_to(&packet, target)).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => return Err(Error::exception(format!("Failed to send data: {}", strerror(&e)))),
-            Err(_) => return Err(Error::exception(format!("Failed to send data: {}", TIMED_OUT.0))),
-        }
         let mut buffer = [0u8; 512];
-        // Only the server's answer counts: a datagram from any other address
-        // (a spoofed answer guessing the 16-bit id) is dropped and the wait
-        // goes on until the same deadline. PHP's client takes whatever
-        // arrives first; legitimate exchanges see no difference.
-        let deadline = std::time::Instant::now() + self.timeout;
-        let from_server = async {
-            loop {
-                let (n, from) = socket.recv_from(&mut buffer).await?;
-                if from == target {
-                    return Ok::<usize, std::io::Error>(n);
+        let mut retry = self.udp_retry;
+        let received = loop {
+            match utopia_async::timeout(self.timeout, socket.send_to(&packet, target)).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => return Err(Error::exception(format!("Failed to send data: {}", strerror(&e)))),
+                Err(_) => return Err(Error::exception(format!("Failed to send data: {}", TIMED_OUT.0))),
+            }
+            // Only the server's answer counts: a datagram from any other address
+            // (a spoofed answer guessing the 16-bit id) is dropped and the wait
+            // goes on until the same deadline. PHP's client takes whatever
+            // arrives first; legitimate exchanges see no difference.
+            let deadline = std::time::Instant::now() + self.timeout;
+            let from_server = async {
+                loop {
+                    let (n, from) = socket.recv_from(&mut buffer).await?;
+                    if from == target {
+                        return Ok::<usize, std::io::Error>(n);
+                    }
                 }
-            }
-        };
-        let received = match utopia_async::time::timeout_at(deadline, from_server).await {
-            Ok(Ok(n)) => n,
-            Ok(Err(e)) => {
-                let (text, code) = errno(&e);
-                return Err(Error::exception(format!(
-                    "Failed to receive data from {}: {text} (Error code: {code})",
-                    self.server
-                )));
-            }
-            Err(_) => {
-                return Err(Error::exception(format!(
-                    "Failed to receive data from {}: {} (Error code: {})",
-                    self.server, AGAIN.0, AGAIN.1
-                )));
-            }
+            };
+            match utopia_async::time::timeout_at(deadline, from_server).await {
+                Ok(Ok(n)) => break n,
+                Ok(Err(_)) | Err(_) if retry => retry = false,
+                Ok(Err(e)) => {
+                    let (text, code) = errno(&e);
+                    return Err(Error::exception(format!(
+                        "Failed to receive data from {}: {text} (Error code: {code})",
+                        self.server
+                    )));
+                }
+                Err(_) => {
+                    return Err(Error::exception(format!(
+                        "Failed to receive data from {}: {} (Error code: {})",
+                        self.server, AGAIN.0, AGAIN.1
+                    )));
+                }
+            };
         };
         if received == 0 || &buffer[..received] == b"0" {
             return Err(Error::exception(format!("Empty response received from {}:{}", self.server, self.port)));
