@@ -17,9 +17,11 @@ Install using composer:
 composer require utopia-php/emails
 ```
 
-`Email` comes from the `utopia` PHP extension (`ext-utopia`, built from `crates/extension` in
-appwrite/appwrite); this package holds the validators, the canonical providers and the free and
-disposable lists (`data/`) the extension embeds. 0.8.x is the last release with the class in PHP.
+`Email` and the validators (`Utopia\Emails\Validator\*`) come from the `utopia` PHP extension
+(`ext-utopia`, built from `crates/extension` in appwrite/appwrite); this package holds their
+signatures for static analysis and editors (`stubs/`), the canonical providers and the free and
+disposable lists (`data/`) the extension embeds. 0.8.x is the last release with these classes in
+PHP.
 
 ```php
 <?php
@@ -327,7 +329,8 @@ Sources are defined in `import.php`. You can:
 
 ## System Requirements
 
-Utopia Emails requires PHP 8.5 or later. We recommend using the latest PHP version whenever possible.
+Utopia Emails requires PHP 8.5 or later and the `utopia` extension (`ext-utopia`), which provides
+`Email` and the validators.
 
 ## Authors
 

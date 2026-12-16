@@ -1,3 +1,4 @@
+import '@/styles/alternative-to.css'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowRight,
@@ -12,7 +13,7 @@ import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { MarketingFaqSection } from '@/components/pages/marketing/MarketingFaqSection'
 import { ProductToneBackdrop } from '@/components/pages/products/_components/ProductTone'
-import { useRevealOnScroll } from '@/components/pages/products/_components/useRevealOnScroll'
+import { useRevealOnScrollRef } from '@/components/pages/products/_components/useRevealOnScroll'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isAlternativeReleased } from '@/lib/alternatives/availability'
@@ -148,12 +149,11 @@ export function ComparisonSection({
   backdrop?: ReactNode
   bordered?: boolean
 }) {
-  const { ref, reveal } = useRevealOnScroll<HTMLElement>()
+  const ref = useRevealOnScrollRef<HTMLElement>()
   return (
     <section
       ref={ref}
       id={id}
-      data-reveal={reveal}
       className={cn(
         'relative isolate overflow-x-clip py-12 sm:py-20 lg:py-24',
         bordered && 'border-b border-border',
@@ -233,7 +233,7 @@ export function ComparisonHeading({
   )
 }
 
-/** Hero title with the brand underscore. Pass `accent` to tint the trailing words. */
+/** Hero title with the brand underscore. `accent` is the trailing phrase, set in the same ink. */
 export function ComparisonHeroTitle({
   title,
   accent,
@@ -255,17 +255,12 @@ export function ComparisonHeroTitle({
       {accent ? (
         <>
           {' '}
-          <span className="text-gradient-brand">
-            {t(accent)}
-            <span aria-hidden="true" className="heading-cursor" />
-          </span>
+          {t(accent)}
         </>
       ) : (
-        <>
-          {'\u00A0'}
-          <span aria-hidden="true" className="heading-cursor" />
-        </>
+        '\u00A0'
       )}
+      <span aria-hidden="true" className="heading-cursor" />
     </h1>
   )
 }
@@ -640,7 +635,6 @@ export function OtherComparisons({ current }: { current: AlternativeId }) {
     (id) =>
       id !== current &&
       (features.analytics || ALTERNATIVE_REGISTRY[id].focusProduct !== 'analytics') &&
-      (features.videos || ALTERNATIVE_REGISTRY[id].focusProduct !== 'videos') &&
       isAlternativeReleased(id, features),
   )
   return (

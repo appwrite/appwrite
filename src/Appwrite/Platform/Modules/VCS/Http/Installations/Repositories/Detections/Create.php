@@ -15,10 +15,17 @@ use Appwrite\Vcs\Validator\Directory;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Detector\Detection\Framework\Django;
+use Utopia\Detector\Detection\Framework\Express;
+use Utopia\Detector\Detection\Framework\Flask;
+use Utopia\Detector\Detection\Framework\NestJs;
+use Utopia\Detector\Detector\Framework;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
+use Utopia\VCS\Adapter\Git;
+use Utopia\VCS\Exception\FileNotFound;
 use Utopia\VCS\Exception\RepositoryNotFound;
 
 class Create extends Action
@@ -136,6 +143,7 @@ class Create extends Action
                 'runtime' => '',
                 'commands' => '',
                 'entrypoint' => '',
+                'framework' => '',
             ]);
 
             $runtime = $detection->runtime($files, $languages, $packager);
@@ -160,6 +168,7 @@ class Create extends Action
                 }
 
                 $output->setAttribute('runtime', $runtimeWithVersion);
+                $output->setAttribute('framework', $this->detectFunctionFramework($vcs, $owner, $repositoryName, $providerRootDirectory, $files, $packager, $runtimeWithVersion));
             } else {
                 throw new Exception(Exception::FUNCTION_RUNTIME_NOT_DETECTED);
             }
@@ -169,5 +178,45 @@ class Create extends Action
         $output->setAttribute('variables', $detection->variables($files));
 
         $response->dynamic($output, $type === 'framework' ? Response::MODEL_DETECTION_FRAMEWORK : Response::MODEL_DETECTION_RUNTIME);
+    }
+
+    /**
+     * The web framework a function repository is an app of, such as `express`, or an empty
+     * string when none is found or the framework does not run on the detected runtime.
+     *
+     * @param array<string> $files
+     */
+    private function detectFunctionFramework(Git $vcs, string $owner, string $repositoryName, string $providerRootDirectory, array $files, string $packager, string $runtime): string
+    {
+        $detector = new Framework($packager);
+        foreach (['package.json', 'requirements.txt'] as $manifest) {
+            if (!\in_array($manifest, $files, true)) {
+                continue;
+            }
+            try {
+                $content = $vcs->getRepositoryContent($owner, $repositoryName, \rtrim($providerRootDirectory, '/') . '/' . $manifest);
+                $detector->addInput($content['content'] ?? '', Framework::INPUT_PACKAGES);
+            } catch (FileNotFound) {
+                // Listed but gone: detect from the rest
+            }
+        }
+        foreach ($files as $file) {
+            $detector->addInput($file, Framework::INPUT_FILE);
+        }
+
+        $detector
+            ->addOption(new Express())
+            ->addOption(new NestJs())
+            ->addOption(new Flask())
+            ->addOption(new Django());
+
+        $framework = $detector->detect()?->getName() ?? '';
+        $frameworks = Config::getParam('functionFrameworks');
+
+        if (!\in_array($runtime, $frameworks[$framework]['runtimes'] ?? [], true)) {
+            return '';
+        }
+
+        return $framework;
     }
 }

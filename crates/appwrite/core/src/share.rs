@@ -1,0 +1,197 @@
+//! The connections of a database pool one project's list reads may hold at once in this process:
+//! a quarter of the pool ([`most`]), so a project whose lists are slow leaves the rest to the
+//! other projects of its database. Not in PHP, which has no such limit.
+//!
+//! A request takes a [`Share`] before it asks the pool for a connection, and runs its statements
+//! under it, one at a time ([`Share::run`]). A request over the limit waits for one of its
+//! project's statements to end, holding nothing of the pool, for as long as the pool itself makes
+//! a caller wait ([`utopia_database::Adapter::connection_timeout`]). Past that it fails as a
+//! request the pool lent no connection does ([`crate::error::POOL_EXHAUSTED`]). A request dropped
+//! while it waits (its client left) leaves the queue.
+//!
+//! A share bounds the statements the database runs, not only the connections held here, so it is
+//! given back once its statement has ended on the server: a statement whose request is dropped
+//! runs on, to its end or the server's statement limit, with its connection and its share.
+//!
+//! The counter `project.share.waits` counts the requests that had to wait, by route and
+//! `outcome`: `waited` for each when it starts to wait, and `timeout` besides for one that got
+//! no share in time.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use utopia_async::sync::{OwnedSemaphorePermit, Semaphore};
+use utopia_database::Database;
+use utopia_telemetry::{Counter, Telemetry, Value};
+
+use crate::error::POOL_EXHAUSTED;
+use crate::{Error, ErrorType, Result};
+
+/// How many connections of a pool of `size` one project's list reads hold at most.
+fn most(size: usize) -> usize {
+    (size / 4).max(1)
+}
+
+/// A project's ID and the identity of a pool it reads from.
+type Key = (String, usize);
+
+/// A project's connections of a pool, and how many [`Holder`]s hold or wait for one.
+struct Project {
+    connections: Arc<Semaphore>,
+    holders: usize,
+}
+
+type Projects = Arc<Mutex<HashMap<Key, Project>>>;
+
+/// The shares of every project with a list in flight in this process.
+pub struct Shares {
+    projects: Projects,
+    waits: Counter,
+}
+
+/// Leave to run one statement at a time on the pool, given back when dropped.
+pub struct Share {
+    // Fields drop in this order: the connection is given back before its holder is forgotten.
+    _connection: OwnedSemaphorePermit,
+    holder: Holder,
+}
+
+/// A holder counted in its [`Project`], which is forgotten with its last one.
+struct Holder {
+    projects: Projects,
+    key: Key,
+    size: usize,
+    connections: Arc<Semaphore>,
+}
+
+impl Holder {
+    fn enter(projects: &Projects, key: Key, size: usize) -> Self {
+        let mut held = projects.lock().unwrap_or_else(PoisonError::into_inner);
+        let project = held
+            .entry(key.clone())
+            .or_insert_with(|| Project { connections: Arc::new(Semaphore::new(most(size))), holders: 0 });
+        project.holders += 1;
+        Holder { projects: projects.clone(), key, size, connections: project.connections.clone() }
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        let mut held = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Entry::Occupied(mut project) = held.entry(self.key.clone()) {
+            project.get_mut().holders -= 1;
+            if project.get().holders == 0 {
+                project.remove();
+            }
+        }
+    }
+}
+
+impl Share {
+    /// A second share, if the project may have one more now: never waits, since it is asked for
+    /// while holding the first.
+    pub fn another(&self) -> Option<Share> {
+        let connection = self.holder.connections.clone().try_acquire_owned().ok()?;
+        let holder = Holder::enter(&self.holder.projects, self.holder.key.clone(), self.holder.size);
+        Some(Share { _connection: connection, holder })
+    }
+
+    /// Runs `statement` under this share, which stays taken until the statement ends even when
+    /// the caller is dropped first: the statement then runs on in a task of its own.
+    pub async fn run<F>(self: &Arc<Self>, statement: F) -> F::Output
+    where
+        F: Future + Send + 'static,
+        F::Output: Send,
+    {
+        let share = self.clone();
+        let statement = async move {
+            let output = statement.await;
+            drop(share);
+            output
+        };
+        Finishing { statement: Some(Box::pin(statement)), started: false }.await
+    }
+}
+
+/// A statement that runs on when dropped once started.
+struct Finishing<F: Future + Send + 'static> {
+    statement: Option<Pin<Box<F>>>,
+    started: bool,
+}
+
+impl<F: Future + Send + 'static> Future for Finishing<F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+        self.started = true;
+        // Out while it is polled: one that panics is not here for the drop to run again.
+        let Some(mut statement) = self.statement.take() else { return Poll::Pending };
+        let polled = statement.as_mut().poll(context);
+        if polled.is_pending() {
+            self.statement = Some(statement);
+        }
+        polled
+    }
+}
+
+impl<F: Future + Send + 'static> Drop for Finishing<F> {
+    fn drop(&mut self) {
+        if let Some(statement) = self.statement.take()
+            && self.started
+            && let Some(runtime) = utopia_async::Handle::current()
+        {
+            runtime.spawn(async move {
+                statement.await;
+            });
+        }
+    }
+}
+
+impl Shares {
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        Self { projects: Projects::default(), waits: telemetry.counter("project.share.waits", Some("{request}"), None) }
+    }
+
+    /// A share of `db`'s pool for a request of `project` on `route`, waiting for one while the
+    /// project holds all of its own. `None` for a database that is not read through a pool, or
+    /// inside a transaction.
+    pub async fn take(&self, db: &Database, project: &str, route: &str) -> Result<Option<Arc<Share>>> {
+        let adapter = db.adapter();
+        let (Some(spare), Some(timeout)) = (adapter.spare_connections(), adapter.connection_timeout()) else {
+            return Ok(None);
+        };
+        if adapter.in_transaction() {
+            return Ok(None);
+        }
+        let holder = Holder::enter(&self.projects, (project.to_owned(), spare.pool), spare.size);
+        if let Ok(connection) = holder.connections.clone().try_acquire_owned() {
+            return Ok(Some(Arc::new(Share { _connection: connection, holder })));
+        }
+        self.count(route, "waited");
+        match utopia_async::timeout(timeout, holder.connections.clone().acquire_owned()).await {
+            Ok(Ok(connection)) => Ok(Some(Arc::new(Share { _connection: connection, holder }))),
+            _ => {
+                self.count(route, "timeout");
+                tracing::warn!(project, route, "no connection of the project's share of its pool in time");
+                Err(exhausted(spare.size, timeout))
+            }
+        }
+    }
+
+    fn count(&self, route: &str, outcome: &'static str) {
+        self.waits.add(1, &[("http.route", Value::from(route)), ("outcome", Value::from(outcome))]);
+    }
+}
+
+fn exhausted(size: usize, waited: Duration) -> Error {
+    let message = format!(
+        "The project's share of its database pool ({} of {size}) could not provide a connection within {}s",
+        most(size),
+        waited.as_secs_f64(),
+    );
+    Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), message, 500)
+}

@@ -18,7 +18,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use utopia_async::hyper::Io;
-use utopia_client::{Backoff, Client, Error, HyperAdapter, IpRange, PublicInternet, Retry, Tls};
+use utopia_client::{Backoff, Client, Error, HyperAdapter, IpRange, PublicInternet, Retry, SendError, Tls};
 
 const CA_CERT: &[u8] = b"\
 -----BEGIN CERTIFICATE-----
@@ -412,6 +412,8 @@ async fn destinations_block_direct_and_redirected_private_ips() {
     let public_client = Client::new().with_destinations(Arc::new(PublicInternet::new()));
     let err = public_client.get(format!("http://{blocked_addr}/")).send().await.unwrap_err();
     assert!(matches!(err, Error::Destination(_)), "got {err:?}");
+    let err = public_client.get(format!("http://{blocked_addr}/")).send_tracked().await.unwrap_err();
+    assert!(matches!(err, SendError::NotSent(Error::Destination(_))));
     assert_eq!(blocked_accepts.load(Ordering::Relaxed), 0);
 
     // Redirect hop to a disallowed IP must also be blocked before dialing.
@@ -427,6 +429,8 @@ async fn destinations_block_direct_and_redirected_private_ips() {
 
     let allow_only_first = PublicInternet::with_allowed([IpRange::parse("127.0.0.1").unwrap()]);
     let client = Client::new().with_destinations(Arc::new(allow_only_first)).with_follow_redirects(true);
+    let tracked = client.post(format!("http://{origin_addr}/")).send_tracked().await.unwrap_err();
+    assert!(matches!(tracked, SendError::Unconfirmed(Error::Destination(_))));
     let err = client.get(format!("http://{origin_addr}/")).send().await.unwrap_err();
     assert!(matches!(err, Error::Destination(ref msg) if msg.contains("127.0.0.2")), "got {err:?}");
 }
@@ -507,6 +511,9 @@ async fn tls_custom_ca_rejection_insecure_override_mtls_and_min_version() {
     // Untrusted self-signed CA fails with Error::Tls.
     let err = Client::new().get(format!("https://{tls_addr}/hello")).send().await.unwrap_err();
     assert!(matches!(err, Error::Tls(_)), "expected TLS error, got {err:?}");
+
+    let err = Client::new().post(format!("https://{tls_addr}/hello")).send_tracked().await.unwrap_err();
+    assert!(matches!(err, SendError::NotSent(Error::Tls(_))), "got {err:?}");
 
     // Trusting the custom CA succeeds (with IP SAN verification).
     let trusted = Client::new().with_custom_ca_pem(CA_CERT);
@@ -688,4 +695,41 @@ async fn client_implements_tower_service() {
     let response = call_via_service(client, req).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.body().as_ref(), b"tower:/ping");
+}
+
+#[utopia_async::test]
+async fn tracked_posts_bypass_custom_retries_and_preserve_connector_errors() {
+    #[derive(Debug)]
+    struct RetryOnce;
+    impl utopia_client::Strategy for RetryOnce {
+        fn delay(&self, _: &Request<Bytes>, attempt: usize, _: Result<&Response<Bytes>, &Error>) -> Option<Duration> {
+            (attempt == 1).then_some(Duration::ZERO)
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/send", listener.local_addr().unwrap());
+    let client = Client::with_adapter(Retry::new(HyperAdapter::new(), RetryOnce));
+    let server = async {
+        use tokio::io::AsyncReadExt;
+        // Drop the reply only after reading the complete POST.
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\nmessage") {
+            assert_ne!(socket.read_buf(&mut request).await.unwrap(), 0);
+        }
+    };
+    let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(server, client.post(&url).body("message").send_tracked())
+    })
+    .await
+    .expect("tracked POST did not finish after losing the reply");
+    assert!(matches!(result, Err(SendError::Unconfirmed(_))));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), listener.accept()).await.is_err(),
+        "unexpected second connection"
+    );
+    drop(listener);
+    let result = client.post(url).send_tracked().await;
+    assert!(matches!(result, Err(SendError::NotSent(Error::Connection(_)))));
 }

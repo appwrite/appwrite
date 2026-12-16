@@ -452,9 +452,7 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_BAD_REQUEST, 'The invitee address changed while the invitation was being sent. Send it again.');
             }
 
-            $url = Template::parseURL($url);
-            $url['query'] = Template::mergeQuery(((isset($url['query'])) ? $url['query'] : ''), ['membershipId' => $membership->getId(), 'userId' => $invitee->getId(), 'secret' => $secret, 'teamId' => $teamId, 'teamName' => $team->getAttribute('name')]);
-            $url = Template::unParseURL($url);
+            $url = Template::mergeURL($url, ['membershipId' => $membership->getId(), 'userId' => $invitee->getId(), 'secret' => $secret, 'teamId' => $teamId, 'teamName' => $team->getAttribute('name')]);
             if (! empty($email)) {
                 $projectName = $project->isEmpty() ? 'Console' : $project->getAttribute('name', '[APP-NAME]');
                 if ($project->getId() === 'console') {

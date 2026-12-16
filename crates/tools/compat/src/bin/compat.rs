@@ -1,5 +1,5 @@
 //! `compat`: differential compatibility tester for the PHP and Rust Utopia
-//! libraries. Run it through `bin/compat`. See tests/compat/README.md.
+//! libraries. Run it through `bin/compat`; with no arguments it lists its commands.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use compat::libs::LIBS;
 use compat::runner::config::Config;
 use compat::runner::coverage::coverage;
-use compat::runner::engine::{Engine, FuzzOptions, Report};
+use compat::runner::engine::{Engine, FuzzOptions, Part, Report};
 use compat::runner::{render_status, scaffold, spec};
 use serde_json::Value;
 
@@ -19,29 +19,13 @@ const USAGE: &str = "usage: compat <command> [args]
   record <lib> [--case <text>]                   store PHP's results as `expect` in the case files
   coverage <lib>...                              PHP API coverage, adapters, cases, ported tests
   check <lib>...                                 coverage + run + fuzz: the conversion gate
-  ci [<lib>[@<shard>]|!<lib>...]                run + fuzz every library (or those named, or one
-                                                 shard of a library's cases); check the complete ones
+  ci [<lib>[@<shard>][/<n>of<m>]|!<lib>...]     run + fuzz every library (or those named, or one
+                                                 shard of a library's cases, or its nth of m parts);
+                                                 check the complete ones
   status [--write]                               table of every library (tests/compat/STATUS.md)
-  report [<lib>...] [--out <dir>] [--iterations <n>] [--seed <n>]
-                                                 run, fuzz (200 inputs a profile by default) and
-                                                 document every library as JSON for apps/compat
-                                                 (default apps/compat/data)
-  examples [<crate dir>...]                      run every example in the crates' docs: Rust doctests
-                                                 and their PHP twins (default: every crate)
   sync <lib>... [--force]                        record that each crate matches its PHP library as the
                                                  checkout has it (after `run <lib>` passes; --force
                                                  for a crate without compat cases)
-  crates [--out <dir>]                           every Utopia library's docs (Rust API, PHP API by
-                                                 reflection, examples, status) as JSON for apps/crates
-                                                 (default apps/crates/data), and the Appwrite migration
-  appwrite [--out <dir>]                         the Appwrite API's move to Rust (services, routes, E2E
-                                                 suites and runs, benchmarks, hooks) as appwrite.json
-  appwrite diff [--case <text>] [-v] [--write]   send the hook matrices to PHP and Rust on twin projects
-                                                 and compare responses, table changes and Redis side
-                                                 effects (APPWRITE_ADMIN_EMAIL: the organization's owner)
-  appwrite e2e <Suite>... [--side php] [--write] run tests/e2e/Services/<Suite> in the running dev stack
-                                                 through Traefik (Rust; --side php: straight to PHP);
-                                                 --write stores tests/e2e/results/<suite>.<runtime>.json
   bench <lib>... [--write] [--host]              time each library's benchmarks on PHP and on a release
                                                  build of Rust, both in Linux containers on the dev stack's
                                                  network (--host: Rust natively); --write stores
@@ -62,7 +46,6 @@ struct Cli {
     iterations: Option<u64>,
     seed: Option<u64>,
     side: Option<String>,
-    out: Option<String>,
     force: bool,
     fail_fast: bool,
     save: bool,
@@ -79,7 +62,6 @@ fn parse(args: &[String]) -> Result<Cli, String> {
         iterations: None,
         seed: None,
         side: None,
-        out: None,
         force: false,
         fail_fast: false,
         save: false,
@@ -96,7 +78,6 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             "--iterations" => cli.iterations = Some(value("--iterations")?.parse().map_err(|_| "bad --iterations")?),
             "--seed" => cli.seed = Some(value("--seed")?.parse().map_err(|_| "bad --seed")?),
             "--side" => cli.side = Some(value("--side")?),
-            "--out" => cli.out = Some(value("--out")?),
             "--fail-fast" => cli.fail_fast = true,
             "--force" => cli.force = true,
             "--save" => cli.save = true,
@@ -167,12 +148,9 @@ fn real_main(args: &[String]) -> Result<bool, String> {
     };
     let root = root()?;
     // A library not converted by design has no crate or cases to run.
-    if matches!(
-        command.as_str(),
-        "run" | "fuzz" | "record" | "coverage" | "check" | "ci" | "report" | "sync" | "bench" | "call"
-    ) {
+    if matches!(command.as_str(), "run" | "fuzz" | "record" | "coverage" | "check" | "ci" | "sync" | "bench" | "call") {
         for arg in cli.positional.iter().skip(1).take(if command == "call" { 1 } else { usize::MAX }) {
-            let lib = arg.trim_start_matches('!').split('@').next().unwrap_or(arg);
+            let lib = arg.trim_start_matches('!').split(['@', '/']).next().unwrap_or(arg);
             if let Some(reason) = spec::retired_reason(&root, lib) {
                 return Err(format!("{lib} is not converted, by design (crates/CONVERSION.md §8): {reason}"));
             }
@@ -259,18 +237,25 @@ fn real_main(args: &[String]) -> Result<bool, String> {
             for arg in libs_or_all(&cli, &root) {
                 // `<lib>@<shard>`: one CI shard of a long library (its spec's
                 // `shards`); fuzzing and coverage run with its `"*"` shard.
-                let (lib, shard) = match arg.split_once('@') {
+                // `/<index>of<count>` splits the shard's files between jobs,
+                // and only the first part fuzzes and checks coverage.
+                let (selector, part) = match arg.split_once('/') {
+                    Some((selector, part)) => (selector, Some(Part::parse(part)?)),
+                    None => (arg.as_str(), None),
+                };
+                let (lib, shard) = match selector.split_once('@') {
                     Some((lib, shard)) => (lib.to_owned(), Some(shard.to_owned())),
-                    None => (arg.clone(), None),
+                    None => (selector.to_owned(), None),
                 };
                 let s = spec::load(&root, &lib)?;
-                let whole = shard.is_none() || shard.as_deref() == s.default_shard();
+                let whole =
+                    (shard.is_none() || shard.as_deref() == s.default_shard()) && part.is_none_or(|p| p.index == 1);
                 if s.complete && whole {
                     let c = coverage(&mut engine, &lib)?;
                     print!("{}", c.render());
                     ok &= c.ok();
                 }
-                let run = engine.run_lib_files(&lib, None, shard.as_deref(), false)?;
+                let run = engine.run_lib_files(&lib, None, shard.as_deref(), part, false)?;
                 print_report(&format!("{arg} run"), &run);
                 ok &= run.ok();
                 if whole {

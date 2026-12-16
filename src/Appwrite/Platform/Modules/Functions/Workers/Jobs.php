@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Functions\Workers;
 
 use Appwrite\Bus\Events\RuleUpdated;
+use Appwrite\Deployment\BuildRedactor;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
 use Appwrite\Deployment\GitAction;
@@ -11,6 +12,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Message\Jobs as JobsMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
+use Appwrite\Event\Publisher\Jobs as JobsPublisher;
 use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
@@ -72,6 +74,12 @@ use Utopia\System\System;
 class Jobs extends Action
 {
     private const DEDUPE_TTL = 3600;
+
+    /** How often a deployment's secret values are reread for log redaction, so a new one is picked up. */
+    private const SECRETS_REFRESH = 30;
+
+    /** How long secret values outlive the longest a deployment's build may run. */
+    private const SECRETS_TTL = 3600;
     private const LOCK_TTL = 30;
     private const LOCK_TIMEOUT = 10.0;
 
@@ -112,7 +120,14 @@ class Jobs extends Action
      */
     private array $gates = [];
 
-    private static function userMessage(Document $deployment, JobArtifact $artifact): ?string
+    /**
+     * The log redaction of each deployment's build, keyed by deployment lock.
+     *
+     * @var array<string, array{refreshed: float, expires: float, redactor: BuildRedactor}>
+     */
+    private array $secrets = [];
+
+    protected static function userMessage(Document $deployment, JobArtifact $artifact): ?string
     {
         $code = $artifact->error?->code;
         if ($code === ErrorCode::DownloadHttpError && $deployment->getAttribute('type') === 'vcs') {
@@ -140,6 +155,7 @@ class Jobs extends Action
             ->inject('queueForEvents')
             ->inject('queueForWebhooks')
             ->inject('publisherForFunctions')
+            ->inject('publisherForJobs')
             ->inject('publisherForScreenshots')
             ->inject('publisherForUsage')
             ->inject('usage')
@@ -164,6 +180,7 @@ class Jobs extends Action
         Event $queueForEvents,
         Webhook $queueForWebhooks,
         FunctionPublisher $publisherForFunctions,
+        JobsPublisher $publisherForJobs,
         ScreenshotPublisher $publisherForScreenshots,
         UsagePublisher $publisherForUsage,
         UsageContext $usage,
@@ -184,9 +201,21 @@ class Jobs extends Action
             return;
         }
 
+        // The project was deleted after the callback was queued, and its deployments with it.
+        if ($project->isEmpty()) {
+            Span::add('project.id', $event->project->getId());
+            Span::add('deployment.id', $deploymentId);
+            Span::add('skipped', 'deleted');
+            return;
+        }
+
         $callback = CallbackEvent::tryFrom($event->event);
         if ($callback === CallbackEvent::Log) {
-            $this->log($event, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $locks, $platform, $deploymentId);
+            try {
+                $this->log($event, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $locks, $platform, $deploymentId);
+            } catch (Contention) {
+                $this->requeue($publisherForJobs, $event);
+            }
             return;
         }
 
@@ -203,7 +232,7 @@ class Jobs extends Action
 
         $failure = null;
 
-        $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, function () use ($event, $callback, $outputAvailable, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $publisherForScreenshots, $publisherForUsage, $usage, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $deploymentId, $bus, &$failure): void {
+        $apply = function () use ($event, $callback, $outputAvailable, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $publisherForScreenshots, $publisherForUsage, $usage, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $deploymentId, $bus, &$failure): void {
             if ($event->id !== '') {
                 $key = 'jobs-event-' . $project->getSequence() . '-' . $event->id;
                 if ($cache->load($key, self::DEDUPE_TTL) !== false) {
@@ -231,6 +260,13 @@ class Jobs extends Action
                 CallbackEvent::Complete => $this->onComplete($dbForProject, $dbForPlatform, $project, $deployment, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $bus),
                 default => $this->onCallback($event->event, $dbForProject, $dbForPlatform, $project, $deployment, $event->data, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $vcsFactory, $cache, $platform, $plan, $bus),
             };
+
+            // Deleted while the callback ran: there is nothing left to finalize or announce.
+            if ($deployment->isEmpty()) {
+                Span::add('deployment.id', $deploymentId);
+                Span::add('skipped', 'deleted');
+                return;
+            }
 
             if ($outputAvailable === false) {
                 // onComplete may already have finalized via an output callback
@@ -265,7 +301,7 @@ class Jobs extends Action
             if ($artifact?->status === 'failed'
                 && $statusBefore !== 'failed'
                 && !\in_array($artifact->artifactId, ['cache', 'manifest'], true)
-                && self::userMessage($deployment, $artifact) === null) {
+                && static::userMessage($deployment, $artifact) === null) {
                 Span::add('deployment.id', $deploymentId);
                 Span::add('artifact.id', $artifact->artifactId);
                 Span::add('artifact.type', $artifact->artifactType);
@@ -273,10 +309,17 @@ class Jobs extends Action
                 $failure = new PermanentFailure("Build artifact '{$artifact->artifactId}' failed: " . ($artifact->error->message ?? 'no error reported'), 500);
             }
 
-            if ($event->id !== '' && $cache->save($key, true) === false) {
+            if ($event->id !== '' && $cache->save($key, true, ttl: self::DEDUPE_TTL) === false) {
                 throw new \RuntimeException('Failed to record processed build callback.');
             }
-        }, self::LOCK_TIMEOUT);
+        };
+
+        try {
+            $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
+        } catch (Contention) {
+            $this->requeue($publisherForJobs, $event);
+            return;
+        }
 
         if ($failure !== null) {
             throw $failure;
@@ -304,8 +347,8 @@ class Jobs extends Action
      * everything pending in one write; the rest pass the gate and find their lines
      * already applied, without touching the lock.
      *
-     * A callback that gives up waiting takes its lines back, since the queue
-     * redelivers it. If a holder had already taken them, the event's dedupe
+     * A callback that gives up waiting takes its lines back, since it is
+     * requeued. If a holder had already taken them, the event's dedupe
      * marker keeps the redelivery from appending them twice.
      */
     private function log(
@@ -321,6 +364,8 @@ class Jobs extends Action
         string $deploymentId,
     ): void {
         $key = Deployments::lock($project->getSequence(), $deploymentId);
+        $fingerprint = $event->data['meta']['secrets'] ?? '';
+        $fingerprint = \is_string($fingerprint) ? $fingerprint : '';
         $entry = ++$this->entries;
         $this->logs[$key][$entry] = [
             'id' => $event->id,
@@ -341,7 +386,7 @@ class Jobs extends Action
                     return; // appended along with another callback's lines
                 }
 
-                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId): void {
+                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
                     $pending = $this->logs[$key] ?? [];
 
                     $chunks = [];
@@ -361,7 +406,9 @@ class Jobs extends Action
                     if ($chunks !== [] || $events !== []) {
                         $deployment = $dbForProject->getDocument('deployments', $deploymentId);
                         if (!$deployment->isEmpty() && $deployment->getAttribute('status') !== 'canceled') {
-                            $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, \implode("\n", $chunks), \array_keys($events), $vcsFactory, $platform, $cache);
+                            // Mask secrets before anything is stored or broadcast
+                            $chunk = $chunks === [] ? '' : $this->redact($key, \implode("\n", $chunks), $dbForProject, $dbForPlatform, $project, $deployment, $fingerprint);
+                            $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, $chunk, \array_keys($events), $vcsFactory, $platform, $cache);
                             $this->broadcast($queueForRealtime, $project, $deployment, $deploymentId);
                         }
                     }
@@ -381,6 +428,47 @@ class Jobs extends Action
             if ($gate->isEmpty() && $gate->stats()['producer_num'] === 0 && ($this->gates[$key] ?? null) === $gate) {
                 unset($this->gates[$key]);
             }
+        }
+    }
+
+    /**
+     * The chunk with every secret of the build masked (see BuildRedactor). A
+     * build streams many log batches, so its function or site is reread once
+     * per SECRETS_REFRESH rather than per batch. The redactor is kept for the
+     * build timeout plus SECRETS_TTL from first use, so it outlives any build,
+     * however quiet.
+     */
+    private function redact(string $key, string $chunk, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment, string $fingerprint): string
+    {
+        $now = \microtime(true);
+        foreach ($this->secrets as $cached => $entry) {
+            if ($entry['expires'] <= $now) {
+                unset($this->secrets[$cached]);
+            }
+        }
+
+        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'redactor' => new BuildRedactor($fingerprint)];
+        if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
+            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')));
+            $entry['refreshed'] = $now;
+        }
+        $this->secrets[$key] = $entry;
+
+        return $entry['redactor']->redact($chunk);
+    }
+
+    /**
+     * Put a callback that lost the race for the deployment lock back on the
+     * queue. Throwing would reject it, and a rejection on the Redis broker is
+     * final: nothing retries it, and the jobs-service does not resend because
+     * the ingest endpoint already answered. Contention is raised before the
+     * callback runs, so nothing has been applied; the dedupe marker covers the
+     * rest.
+     */
+    private function requeue(JobsPublisher $publisherForJobs, JobsMessage $event): void
+    {
+        if ($publisherForJobs->enqueue($event) === false) {
+            throw new \RuntimeException('Failed to requeue contended build callback.');
         }
     }
 
@@ -440,7 +528,7 @@ class Jobs extends Action
                 // A refused marker rolls back the append. Realtime runs after commit.
                 foreach ($events as $id) {
                     $marker = 'jobs-event-' . $project->getSequence() . '-' . $id;
-                    if ($cache->save($marker, true) === false) {
+                    if ($cache->save($marker, true, ttl: self::DEDUPE_TTL) === false) {
                         throw new \RuntimeException('Failed to record build log callback.');
                     }
                     $marked[] = $marker;
@@ -547,7 +635,7 @@ class Jobs extends Action
         Bus $bus,
     ): Document {
         $failed = $artifact->status === 'failed';
-        $message = self::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
+        $message = static::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
         if ($artifact->artifactId === 'manifest') {
             // A failed manifest degrades to an empty listing (detection
             // skipped), never a failed build.
@@ -1055,12 +1143,21 @@ class Jobs extends Action
             $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
         }
 
-        $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document([
+        $update = [
             'live' => true,
             'deploymentId' => $deployment->getId(),
             'deploymentInternalId' => $deployment->getSequence(),
             'deploymentCreatedAt' => $deployment->getCreatedAt(),
-        ]));
+        ];
+
+        // The previous deployment's screenshots are deleted with it, so the site must not keep
+        // them when this one's capture fails. The screenshots worker fills these in.
+        if ($resource->getCollection() === 'sites') {
+            $update['deploymentScreenshotDark'] = $deployment->getAttribute('screenshotDark', '');
+            $update['deploymentScreenshotLight'] = $deployment->getAttribute('screenshotLight', '');
+        }
+
+        $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document($update));
     }
 
     /**

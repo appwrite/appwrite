@@ -146,6 +146,7 @@ trait NotificationsBase
     {
         $alertId = self::$seededAlertId ?? $this->seedWebhookFailureAlert();
         $this->assertNotEmpty($alertId);
+        $before = $this->findConsoleAlert($alertId);
 
         $patch = $this->client->call(
             Client::METHOD_PATCH,
@@ -157,6 +158,8 @@ trait NotificationsBase
         $this->assertSame(200, $patch['headers']['status-code']);
         $this->assertSame($alertId, $patch['body']['$id']);
         $this->assertTrue($patch['body']['read']);
+        // Reading keeps the notification's place in an inbox ordered by $updatedAt.
+        $this->assertSame($before['$updatedAt'], $patch['body']['$updatedAt']);
 
         $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);

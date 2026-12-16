@@ -4,24 +4,20 @@ title: Reviews
 description: Review pull requests with AI using Appwrite Reviews. Turn it on for GitHub, GitLab, Gitea, Bitbucket, and Origin repositories and get findings, a verdict, and a merge confidence grade on every pull request.
 ---
 
+{% only_dark %}
+![Appwrite Reviews in the Console, listing reviews of pull requests with their status, verdict, findings, and merge confidence grade](/images/docs/reviews/dark/cover.avif)
+{% /only_dark %}
+{% only_light %}
+![Appwrite Reviews in the Console, listing reviews of pull requests with their status, verdict, findings, and merge confidence grade](/images/docs/reviews/cover.avif)
+{% /only_light %}
+
 Appwrite **Reviews** reviews the pull requests in your Git repositories with AI. Turn it on for a repository, and each pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works.
 
 You turn on reviews and follow them under **Review** in your project.
 
-{% info title="Appwrite Cloud" %}
-Reviews is available on Appwrite Cloud.
-{% /info %}
-
-{% only_dark %}
-![Review page in the Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/dark/review.avif)
-{% /only_dark %}
-{% only_light %}
-![Review page in the Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/review.avif)
-{% /only_light %}
-
 # How it works {% #how-it-works %}
 
-When a pull request is opened or gets new commits, Appwrite queues a review. The reviewer checks out the pull request and reads the repository, not only the diff. At Normal and Expert [strength](/docs/products/reviews/strength), it can also run your tests and type checkers in a sandbox. A second pass checks every finding against the code before the review is posted.
+When a pull request is opened or gets new commits, Appwrite queues a review. The reviewer checks out the pull request, starts from the diff, and searches the whole repository for the code a change touches. At Normal and Expert [strength](/docs/products/reviews/strength), it can also run your tests and type checkers in a sandbox. A second pass checks every finding against the code before the review is posted.
 
 Each review has four parts:
 

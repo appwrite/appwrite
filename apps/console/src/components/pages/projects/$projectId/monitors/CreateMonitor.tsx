@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -45,6 +46,9 @@ import {
   monitorInputFromForm,
   type RuleForm,
 } from './RuleFields'
+import { rememberAnalyticsAction } from '@/lib/analytics'
+import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 
 interface CreateAlertProps {
   open: boolean
@@ -69,6 +73,7 @@ export function CreateMonitor({
   const t = useT()
   const { isCloud } = useConsoleProfile()
   const navigate = useNavigate()
+  const { track } = useAnalytics()
   const { project } = useProject(projectId)
   const createMutation = useCreateMonitor(projectId)
   const organizationId = project?.teamId
@@ -88,8 +93,7 @@ export function CreateMonitor({
   const [form, setForm] = useState<RuleForm>(emptyRuleForm)
   const [probe, setProbe] = useState<ProbeForm>(() => emptyProbeForm('http'))
 
-  useEffect(() => {
-    if (!open) return
+  const initializeForm = useEventCallback(() => {
     // With no usage monitor left on the plan, a blank form starts on a synthetic check.
     const start = probesLocked
       ? 'usage'
@@ -103,9 +107,12 @@ export function CreateMonitor({
         ? emptyProbeForm('http')
         : { ...emptyProbeForm(start), ...initialProbe },
     )
-    // Only when the form opens; the cap may load later without resetting typed fields.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initial, initialType, initialProbe])
+  })
+
+  // Late plan data must not replace the fields the user has started editing.
+  useEffect(() => {
+    if (open) initializeForm()
+  }, [open, initial, initialType, initialProbe, initializeForm])
 
   useEffect(() => {
     // A plan that loads after the form opened can still take synthetic checks away.
@@ -199,8 +206,14 @@ export function CreateMonitor({
           toast.error(message, {
             action: {
               label: t('Upgrade'),
-              onClick: () =>
-                void navigate({ to: '/upgrade', search: { orgId } }),
+              onClick: () => {
+                track(ANALYTICS_ACTIONS['monitor-limit-toast-upgrade'], {
+                  action: 'monitor-limit-toast-upgrade',
+                })
+                // The toast's button has no tag: say what opens the page.
+                rememberAnalyticsAction('monitor-limit-toast-upgrade')
+                void navigate({ to: '/upgrade', search: { orgId } })
+              },
             },
           })
           return

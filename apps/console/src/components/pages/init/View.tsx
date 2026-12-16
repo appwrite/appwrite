@@ -20,7 +20,7 @@ import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { Route } from '@/routes/_public/init'
 import { useInitLiveClock } from '@/lib/init/use-init-live-clock'
 import { useInitOffscreenLoops } from '@/lib/init/use-init-offscreen-loops'
-import { isLaunchEventDayLocked } from '@/lib/init/types'
+import { getLaunchWeekLastDay, isLaunchEventDayLocked } from '@/lib/init/types'
 import {
   InitPresenceProvider,
   useInitPresence,
@@ -155,6 +155,12 @@ function InitPageContent({
     return () => cancelAnimationFrame(frame)
   }, [event.days.length])
 
+  // The Reddit AMA after the launch week; "One more thing" does not move it.
+  const lastLaunchDay = getLaunchWeekLastDay(event.days)
+  const amaItems = event.schedule.filter(
+    (item) => item.platform === 'reddit' && item.day > lastLaunchDay,
+  )
+
   const showOnlineNav =
     !event.isRecapMode &&
     hasOnlineUsersNav(event, {
@@ -250,6 +256,10 @@ function InitPageContent({
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
               <div className="space-y-6">
                 {event.days.map((day) => {
+                  // The AMA after the week has its own card below.
+                  const dayItems = event.schedule.filter(
+                    (item) => item.day === day.day && !amaItems.includes(item),
+                  )
                   const card = isLaunchEventDayLocked(day) ? (
                     <LockedDayDetailCard
                       day={day}
@@ -260,9 +270,7 @@ function InitPageContent({
                     <DayDetailCard
                       event={event}
                       day={day}
-                      scheduleItems={event.schedule.filter(
-                        (item) => item.day === day.day,
-                      )}
+                      scheduleItems={dayItems}
                       currentDay={event.currentDay}
                       isRecapMode={event.isRecapMode}
                     />
@@ -291,11 +299,7 @@ function InitPageContent({
                 })}
                 <InitAmaCard
                   event={event}
-                  items={event.schedule.filter(
-                    (item) =>
-                      item.platform === 'reddit' &&
-                      item.day > (event.days.at(-1)?.day ?? 0),
-                  )}
+                  items={amaItems}
                   isRecapMode={event.isRecapMode}
                 />
               </div>

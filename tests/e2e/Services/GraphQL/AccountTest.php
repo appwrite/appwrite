@@ -94,7 +94,7 @@ final class AccountTest extends Scope
         return $session['body']['data']['accountCreateMagicURLToken'];
     }
 
-    public function testCreateEmailTokenKeepsCallerIdentity(): void
+    public function testCreateEmailTokenHidesAccountIdentity(): void
     {
         $projectId = $this->getProject()['$id'];
         $email = 'recipient' . \uniqid() . '@test.com';
@@ -112,9 +112,11 @@ final class AccountTest extends Scope
         ]);
         $this->assertSame(201, $recipient['headers']['status-code']);
 
+        $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/graphql', $headers, [
             'query' => 'mutation issueThenUpdate($userId: String!, $email: String!) {
                 accountCreateEmailToken(userId: $userId, email: $email) {
+                    _id
                     userId
                 }
                 accountUpdateName(name: "Renamed") {
@@ -122,12 +124,16 @@ final class AccountTest extends Scope
                 }
             }',
             'variables' => [
-                'userId' => Id::unique(),
+                'userId' => $alias,
                 'email' => $email,
             ],
         ]);
 
-        $this->assertSame($recipient['body']['$id'], $response['body']['data']['accountCreateEmailToken']['userId']);
+        // The email has an account, but a guest gets back the token's ID rather than the account's
+        $token = $response['body']['data']['accountCreateEmailToken'];
+        $this->assertSame($token['_id'], $token['userId']);
+        $this->assertNotSame($recipient['body']['$id'], $token['userId']);
+        $this->assertNotSame($alias, $token['userId']);
         $this->assertNull($response['body']['data']['accountUpdateName']);
         $this->assertArrayHasKey('errors', $response['body']);
         $this->assertSame(['accountUpdateName'], $response['body']['errors'][0]['path']);

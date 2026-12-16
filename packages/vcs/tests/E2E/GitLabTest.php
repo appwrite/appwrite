@@ -31,9 +31,11 @@ final class GitLabTest extends Base
     protected static array $pullRequestOpenedActions = ['opened', 'synchronize'];
 
     #[\Override]
-    protected static string $presignedTarballFragment = '/repository/archive.tar.gz?access_token=';
+    protected static string $presignedTarballFragment = '/repository/archive.tar.gz';
     #[\Override]
-    protected static string $presignedZipballFragment = '/repository/archive.zip?access_token=';
+    protected static string $presignedZipballFragment = '/repository/archive.zip';
+    #[\Override]
+    protected static bool $verifiesArchiveDownload = true;
     #[\Override]
     protected static string $repositoryNotFoundException = \Exception::class;
     #[\Override]

@@ -2,10 +2,23 @@
   "name": "vibes",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "./src/styles/marketing-shell.ts",
+    "./src/styles/console-shell.ts",
+    "./src/components/pages/home/factory/early.ts",
+    "./src/lib/page-translation.ts",
+    "./src/lib/docs/docs-content-hmr-runtime.ts",
+    "./src/lib/command-center/entries/**",
+    "./src/lib/cover-generator/code-snippet/prism-setup.ts",
+    "./src/lib/appwrite/sdk.ts",
+    "./src/lib/sentry/init-client.ts",
+    "./src/lib/sentry/init-server.ts"
+  ],
   "scripts": {
     "build": "bun run scripts/build.ts",
-    "build:node": "bun run generate:routes && bun run generate:github-stars && bun run generate:specs && bun run generate:cover-manifest && bun run generate:blog-manifest && rm -rf dist && FOR_SITES=true vite build && bun run prune:removed-blog-assets && bun run scripts/check-prerender-styles.ts && bun run generate:specs --copy && bun run generate:sitemap && bun run generate:docs-exports",
-    "check": "tsc --noEmit",
+    "build:node": "FOR_SITES=true bun run scripts/build.ts",
+    "check": "bun ./node_modules/typescript-native/bin/tsc --noEmit",
     "clean": "rm -rf .output dist node_modules/.vite .nitro .tanstack",
     "dev": "tsr generate && vite dev --port 3000",
     "e2e": "playwright test",
@@ -25,13 +38,14 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "install-browsers": "playwright install --with-deps chromium",
-    "lint": "eslint && bun run lint:snippets && bun run lint:content && bun run lint:removed-blog-links && bun run lint:native-dialogs",
+    "lint": "bun run lint:no-type-baseline && eslint --max-warnings=0 && bun run lint:snippets && bun run lint:content && bun run lint:removed-blog-links && bun run lint:native-dialogs",
     "lint:snippets": "editorconfig-checker 'src/components/pages/projects/$projectId/shared/connect-snippets'",
     "lint:content": "bun run scripts/lint-hidden-chars.ts",
     "lint:native-dialogs": "bun run scripts/lint-native-dialogs.ts",
     "lint:removed-blog-links": "bun run scripts/lint-removed-blog-links.ts",
     "lint:sdk-pins": "bun run scripts/lint-sdk-pins.ts",
-    "lint:types": "bun run scripts/lint-types.ts",
+    "lint:no-type-baseline": "bun run scripts/lint-no-type-baseline.ts",
+    "lint:types": "bun run lint:no-type-baseline && bun run check",
     "prune:removed-blog-assets": "bun run scripts/prune-removed-blog-assets.ts",
     "release:self-hosted": "bun run scripts/release-self-hosted.ts",
     "sdk:preview": "bun run scripts/sdk-preview.ts",
@@ -50,7 +64,6 @@
     "generate:docs": "bun run scripts/generate-docs.ts",
     "generate:docs-exports": "bun run scripts/generate-docs-exports.ts",
     "generate:github-stars": "bun run scripts/generate-github-stars.ts",
-    "generate:public-icon-manifest": "bun run scripts/generate-public-icon-manifest.ts",
     "generate:routes": "tsr generate",
     "generate:sitemap": "bun run scripts/generate-sitemap.ts",
     "generate:specs": "bun run scripts/generate-specs.ts",
@@ -61,8 +74,8 @@
     "benchmark:init-memory": "bun run scripts/benchmark-init-memory.ts"
   },
   "dependencies": {
-    "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5ffed0b",
-    "@appwrite.io/specs": "github:appwrite/specs#753c42642c9386bf802a59fbc6f7baa54e7b5e3d",
+    "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@387a95625c05f2a29339ded16ad5b57d201087f3",
+    "@appwrite.io/specs": "github:appwrite/specs#3d0b7f4294022cfa5f8adbfc049ee605972feeca",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
@@ -171,10 +184,11 @@
     "@tanstack/store": "^0.11.2",
     "dompurify": "^3.4.17",
     "sharp": "^0.35.5",
-    "glob": "^14.0.2",
+    "glob": "^14.0.6",
     "ip-address": "^10.7.4",
     "seroval": "^1.6.11",
-    "seroval-plugins": "^1.6.11"
+    "seroval-plugins": "^1.6.11",
+    "tar": "^8.0.2"
   },
   "pnpm": {
     "overrides": {
@@ -184,10 +198,11 @@
       "@tanstack/store": "^0.11.2",
       "dompurify": "^3.4.17",
       "sharp": "^0.35.5",
-      "glob": "^14.0.2",
+      "glob": "^14.0.6",
       "ip-address": "^10.7.4",
       "seroval": "^1.6.11",
-      "seroval-plugins": "^1.6.11"
+      "seroval-plugins": "^1.6.11",
+      "tar": "^8.0.2"
     }
   },
   "devDependencies": {
@@ -211,6 +226,7 @@
     "happy-dom": "^21.0.4",
     "prettier": "^3.5.3",
     "typescript": "^5.7.2",
+    "typescript-native": "npm:typescript@7.0.2",
     "typescript-eslint": "^8.50.0",
     "vite": "npm:rolldown-vite@7.3.1",
     "vite-plugin-devtools-json": "^1.0.0",

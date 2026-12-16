@@ -21,6 +21,8 @@ class FileExt extends Validator
 
     public const TYPE_GZIP = 'gz';
 
+    public const TYPE_TAR = 'tar';
+
     public const TYPE_ZIP = 'zip';
 
     /**

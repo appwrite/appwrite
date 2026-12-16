@@ -129,20 +129,13 @@ pub fn s(text: &str) -> Value {
     Value::Str(Str::from(text))
 }
 
-/// `array_merge($a, $b)`: string keys of `$b` overwrite in place, integer
-/// keys are renumbered after `$a`'s.
-pub fn array_merge(arrays: &[&Array]) -> Array {
+/// `array_replace($a, $b)`: every key of `$b` overwrites `$a`'s in place,
+/// an all-digit attribute's integer key included.
+pub fn array_replace(arrays: &[&Array]) -> Array {
     let mut out = Array::new();
     for a in arrays {
         for (key, value) in a.iter() {
-            match key {
-                KeyRef::Int(_) => {
-                    let _ = out.push(value.clone());
-                }
-                KeyRef::Str(_) => {
-                    out.set(key.to_owned(), value.clone());
-                }
-            }
+            out.set(key.to_owned(), value.clone());
         }
     }
     out

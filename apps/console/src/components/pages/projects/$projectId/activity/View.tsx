@@ -106,6 +106,7 @@ import { ActivitySdkSourceBadge } from '@/components/pages/projects/$projectId/a
 import {
   clampDateRangeToRetentionFloor,
 } from '@/lib/date-range-retention'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 const activityRouteApi = getRouteApi('/_public/projects/$projectId/activity')
 
@@ -1381,7 +1382,11 @@ export function View({ projectId, initialData }: ViewProps) {
                       size="sm"
                       className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                     >
-                      <Link to="/upgrade" search={{ orgId: project.teamId }}>
+                      <Link
+                        to="/upgrade"
+                        search={{ orgId: project.teamId }}
+                        {...analyticsAttrs('activity-retention-upgrade')}
+                      >
                         {t('Upgrade')}
                       </Link>
                     </Button>

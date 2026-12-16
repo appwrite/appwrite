@@ -126,6 +126,9 @@ class StatsResources extends Action
             METRIC_MAU => $this->safeCount($dbForProject, 'users', [Query::greaterThanEqual('accessedAt', $last30Days)]),
             METRIC_WAU => $this->safeCount($dbForProject, 'users', [Query::greaterThanEqual('accessedAt', $last7Days)]),
             METRIC_DAU => $this->safeCount($dbForProject, 'users', [Query::greaterThanEqual('accessedAt', $lastDay)]),
+            METRIC_TEAMS_MAU => $this->safeCount($dbForProject, 'teams', [Query::greaterThanEqual('accessedAt', $last30Days)]),
+            METRIC_TEAMS_WAU => $this->safeCount($dbForProject, 'teams', [Query::greaterThanEqual('accessedAt', $last7Days)]),
+            METRIC_TEAMS_DAU => $this->safeCount($dbForProject, 'teams', [Query::greaterThanEqual('accessedAt', $lastDay)]),
             METRIC_PLATFORMS => $this->safeCount($dbForPlatform, 'platforms', $projectFilter),
             METRIC_WEBHOOKS => $this->safeCount($dbForPlatform, 'webhooks', $projectFilter),
         ];

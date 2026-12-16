@@ -133,5 +133,6 @@ unsafe extern "C" {
     ) -> c_int;
 
     /// `pcre2/php_std_glue.c`: whether `c` is in `\pL` or `\pN`.
+    #[cfg(feature = "filter")]
     pub fn php_std_pcre2_is_letter_or_number(c: u32) -> c_int;
 }

@@ -18,6 +18,7 @@
 mod invalidator;
 mod mutation;
 mod query;
+mod unfinished;
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -27,6 +28,7 @@ mod tests;
 pub use invalidator::Invalidator;
 pub use mutation::Mutation;
 pub use query::Query;
+pub use unfinished::Unfinished;
 
 use crate::document::Document;
 use crate::value::Value;

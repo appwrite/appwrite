@@ -1,7 +1,21 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { lazy, Suspense } from 'react'
 import { z } from 'zod'
-import { CreateProviderWizardView } from '@/components/pages/projects/$projectId/messaging/providers/create/CreateProviderWizardView'
 import { pageTitle } from '@/lib/utils/page-title'
+
+const CreateProviderWizardView = lazy(() =>
+  import(
+    '@/components/pages/projects/$projectId/messaging/providers/create/CreateProviderWizardView'
+  ).then((m) => ({ default: m.CreateProviderWizardView })),
+)
+
+function CreateProviderWizardPage() {
+  return (
+    <Suspense fallback={null}>
+      <CreateProviderWizardView />
+    </Suspense>
+  )
+}
 
 /**
  * Outcome of the one-click setup OAuth2 round trip (Resend, Bird)
@@ -29,5 +43,5 @@ export const Route = createFileRoute(
   validateSearch: createProviderSearchSchema,
   // Disable lazy split for this route to match other create wizards.
   codeSplitGroupings: [],
-  component: CreateProviderWizardView,
+  component: CreateProviderWizardPage,
 })

@@ -334,16 +334,6 @@ function SiteLayoutContent() {
         to: '/projects/$projectId/sites/$siteId/deployments',
         params: { projectId: projectId!, siteId: siteId! },
       },
-      ...(showReviewsTab
-        ? [
-            {
-              id: 'reviews' as const,
-              label: t('Reviews'),
-              to: '/projects/$projectId/sites/$siteId/reviews',
-              params: { projectId: projectId!, siteId: siteId! },
-            },
-          ]
-        : []),
       {
         id: 'domains',
         label: t('Domains'),
@@ -373,6 +363,16 @@ function SiteLayoutContent() {
               id: 'usage' as const,
               label: t('Usage'),
               to: '/projects/$projectId/sites/$siteId/usage',
+              params: { projectId: projectId!, siteId: siteId! },
+            },
+          ]
+        : []),
+      ...(showReviewsTab
+        ? [
+            {
+              id: 'reviews' as const,
+              label: t('Reviews'),
+              to: '/projects/$projectId/sites/$siteId/reviews',
               params: { projectId: projectId!, siteId: siteId! },
             },
           ]

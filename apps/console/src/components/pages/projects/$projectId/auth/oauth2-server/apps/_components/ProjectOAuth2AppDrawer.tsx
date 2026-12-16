@@ -25,6 +25,7 @@ import {
 } from '@/components/global/shared/OAuth2AppLabelBadges'
 import { OAuth2AppInstallationsCard } from '@/components/global/shared/OAuth2AppInstallationsCard'
 import { OAuth2AppKeysCard } from '@/components/global/shared/OAuth2AppKeysCard'
+import { ProjectOAuth2AppInstallsChart } from './ProjectOAuth2AppInstallsChart'
 import { OAuth2ScopePicker } from '@/components/global/shared/OAuth2ScopePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -891,6 +892,10 @@ export function ProjectOAuth2AppDrawer({
 
                   {isEditing && source ? (
                     <>
+                      <ProjectOAuth2AppInstallsChart
+                        projectId={projectId}
+                        appId={source.$id}
+                      />
                       <OAuth2AppKeysCard
                         embedded
                         dialogClassName={NESTED_DIALOG_CLASS}

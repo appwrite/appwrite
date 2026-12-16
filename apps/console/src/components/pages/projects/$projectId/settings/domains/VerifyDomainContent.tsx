@@ -1,20 +1,20 @@
 import { Fragment, useState, useMemo, type ReactNode } from 'react'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
-import type {
-  ProxyRuleRecord,
-  ProxyRuleRecordRegion,
-} from '@/lib/appwrite/proxy-rules'
 import {
   getLaggingRegions,
   isDnsUnverified,
   isWaitingForDns,
 } from '@/lib/utils/status-badge'
 import {
+  getClaimRecord,
+  getOwnershipCheck,
+  getOwnershipHostname,
   getRecordName,
   getVerificationMethods,
   isCloud as isCloudEndpoint,
   isDomainClaimError,
+  isOwnershipPending,
   type VerificationMethod,
 } from '@/lib/utils/proxy-domains'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -83,9 +83,9 @@ const POINTING_METHODS: Record<string, VerificationMethod> = {
  * never the target the developer set.
  */
 function getAliasCheck(
-  checks: ProxyRuleRecord[] | null,
+  checks: Models.ProxyRuleRecord[] | null,
   value: string,
-): ProxyRuleRecord | undefined {
+): Models.ProxyRuleRecord | undefined {
   const addresses =
     checks?.filter((check) => check.type === 'A' || check.type === 'AAAA') ?? []
   const check =
@@ -122,6 +122,46 @@ export function dnsPendingVerificationError(
       'DNS changes can take up to 48 hours to propagate. Confirm the records below at your DNS provider, wait a bit, then try again.',
     ),
     pending: true,
+  }
+}
+
+/**
+ * Toast for a verify call the DNS check did not pass. Appwrite checks a rule on
+ * its own only for 3 days after it is added, so an older one is not checked
+ * again until the next verify.
+ */
+export function notVerifiedYetMessage(
+  t: (text: string) => string,
+  rule: Models.ProxyRule,
+): string {
+  return isWaitingForDns(rule)
+    ? t('Not verified yet. Appwrite keeps checking.')
+    : t('Not verified yet. Verify again once the records are in place.')
+}
+
+/**
+ * The next step of a rule another project tried to add: its ownership TXT
+ * record, which the pointing records no longer replace. Past the automatic
+ * check window nothing verifies the rule until the developer does.
+ */
+function getOwnershipBanner(
+  t: (text: string) => string,
+  rule: Models.ProxyRule,
+  check: Models.ProxyRuleRecord,
+): DnsBanner {
+  const instruction = t(
+    'Another project tried to add this domain. Add a TXT record {name} with the value {value}, then verify the domain again.',
+  )
+    .replace('{name}', getOwnershipHostname(check.name || rule.domain))
+    .replace('{value}', check.expected)
+  return {
+    tone: 'error',
+    prefix: t('{type} record').replace('{type}', check.type),
+    text: isWaitingForDns(rule)
+      ? instruction
+      : `${instruction} ${t(
+          'This domain was added more than 3 days ago, so Appwrite no longer checks it automatically.',
+        )}`,
   }
 }
 
@@ -175,11 +215,11 @@ export type DnsRecord = {
   priority?: number
   badge?: string
   /** What DNS had for this record at the last check. */
-  check?: ProxyRuleRecord
+  check?: Models.ProxyRuleRecord
   /** The record type that already verifies the domain, when this one is an unused alternative. */
   notNeeded?: string
   /** A record of another type that answers the name instead of this missing one, such as a provider's URL redirect. */
-  conflict?: ProxyRuleRecord
+  conflict?: Models.ProxyRuleRecord
 }
 
 /** A section label, outlined so it never reads as a record status. */
@@ -220,7 +260,7 @@ function RecordType({ type }: { type: string }) {
  * amber, not red: it only needs time. Red is for a lookup that failed.
  */
 const REGION_STATUS: Record<
-  ProxyRuleRecordRegion['status'],
+  string,
   { Icon: typeof Check; className: string; label: string }
 > = {
   verified: {
@@ -246,7 +286,7 @@ const REGION_STATUS: Record<
 }
 
 /** Each region and what it sees, for a record that is still propagating. */
-function RegionList({ regions }: { regions: ProxyRuleRecordRegion[] }) {
+function RegionList({ regions }: { regions: Models.ProxyRuleRecordRegion[] }) {
   const t = useT()
   const muted = 'text-muted-foreground'
   const values = 'font-mono break-all text-foreground'
@@ -677,9 +717,9 @@ function DnsBannerAlert({ banner }: { banner: DnsBanner }) {
 function getDnsBanners(
   t: (text: string) => string,
   rule: Models.ProxyRule,
-  pointing: ProxyRuleRecord[],
-  caa: ProxyRuleRecord | undefined,
-  conflict: ProxyRuleRecord | undefined,
+  pointing: Models.ProxyRuleRecord[],
+  caa: Models.ProxyRuleRecord | undefined,
+  conflict: Models.ProxyRuleRecord | undefined,
 ): DnsBanner[] {
   const verified = pointing.find((check) => check.status === 'verified')
   const banners: DnsBanner[] = []
@@ -1102,7 +1142,7 @@ export function VerifyDomainContent({
   } = useConsoleVariables(region)
   // The records the last DNS check saved. Older servers and rules nobody
   // checked have none, and the screen shows only the records to add.
-  const records: ProxyRuleRecord[] | null | undefined = rule.records
+  const records: Models.ProxyRuleRecord[] | null | undefined = rule.records
   const checks = records?.length ? records : null
   // A subdomain points with its CNAME, so an A or AAAA record found where the
   // CNAME is missing answers in its place: a provider's URL redirect or parking
@@ -1366,9 +1406,27 @@ export function VerifyDomainContent({
     ),
   ]
   const offersNameservers = tabOptions.some((tab) => tab.id === 'nameservers')
-  const banners = checks
+  const ownershipCheck = getOwnershipCheck(rule)
+  const ownershipRecord: DnsRecord | null = ownershipCheck
+    ? {
+        ...getClaimRecord(
+          ownershipCheck.name || rule.domain,
+          ownershipCheck.expected,
+        ),
+        check: ownershipCheck,
+      }
+    : null
+  const dnsBanners = checks
     ? getDnsBanners(t, rule, pointingChecks, caaCheck, conflict)
     : []
+  // While ownership is unproven, DNS being set up does not lead to a certificate.
+  const banners =
+    ownershipCheck && isOwnershipPending(rule)
+      ? [
+          getOwnershipBanner(t, rule, ownershipCheck),
+          ...dnsBanners.filter((banner) => !banner.dnsSetUp),
+        ]
+      : dnsBanners
   // The banners above the records already say what to do next, so they
   // replace the generic "wait and try again" alert. The rule updates live, so
   // that alert also goes once its DNS has passed.
@@ -1418,6 +1476,14 @@ export function VerifyDomainContent({
           {tabOptions.some((tab) => tab.id === 'alias') && aliasNote}
           {hostNote}
         </RecordSection>
+      )}
+      {ownershipRecord && (
+        <RecordSection
+          title={t('Prove you own the domain')}
+          badge={ownershipCheck?.required ? t('Required') : t('Recommended')}
+          records={[ownershipRecord]}
+          waiting={isWaitingForDns(rule)}
+        />
       )}
       {caaRecord && (
         <RecordSection

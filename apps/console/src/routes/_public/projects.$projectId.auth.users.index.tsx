@@ -7,7 +7,8 @@ import {
 } from '@/lib/react-query/hooks/users'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 
 const DEFAULT_PAGE = 1
 

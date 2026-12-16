@@ -3,7 +3,7 @@ import { loadLibrary, navigation } from '@/lib/docs'
 import { share } from '@/lib/share'
 
 /** Sibling pages at the root. `$lib` must not treat these slugs as libraries. */
-const PAGES = new Set(['appwrite', 'categories', 'changelog', 'libraries', 'map'])
+const PAGES = new Set(['appwrite', 'benchmarks', 'categories', 'changelog', 'contributing', 'libraries', 'map'])
 
 export const Route = createFileRoute('/$lib')({
   params: {

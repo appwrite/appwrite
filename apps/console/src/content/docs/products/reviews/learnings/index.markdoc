@@ -20,14 +20,14 @@ The reviewer only acts on comments from people with access to the repository, so
 
 # Manage learnings {% #manage-learnings %}
 
-The **Learnings** tab of the **Review** page lists each learning with its repository, who asked for it, and when. Click **Open conversation** in a learning's menu to see the comment it came from, or select its repository to show only that repository's learnings.
-
 {% only_dark %}
 ![Learnings tab listing four learnings with their repository and the person who asked for each](/images/docs/reviews/dark/learnings.avif)
 {% /only_dark %}
 {% only_light %}
 ![Learnings tab listing four learnings with their repository and the person who asked for each](/images/docs/reviews/learnings.avif)
 {% /only_light %}
+
+The **Learnings** tab of the **Review** page lists each learning with its repository, who asked for it, and when. Click **Open conversation** in a learning's menu to see the comment it came from, or select its repository to show only that repository's learnings.
 
 Delete a learning to stop the reviewer from following it.
 

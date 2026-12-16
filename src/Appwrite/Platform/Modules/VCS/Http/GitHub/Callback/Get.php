@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Callback;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2\Github as OAuth2Github;
 use Appwrite\Extend\Exception;
+use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
@@ -32,6 +33,7 @@ class Get extends Action
 {
     use HTTP;
     use AppwritePermission;
+    use Ownership;
 
     public static function getName()
     {
@@ -121,6 +123,7 @@ class Get extends Action
             return;
         }
 
+
         // Create / Update installation
         if (!empty($providerInstallationId)) {
             if (empty($code)) {
@@ -164,40 +167,49 @@ class Get extends Action
                 return;
             }
 
-            $projectInternalId = $project->getSequence();
+            $installation = $this->writeInstallationAsMember($dbForPlatform, $authorization, $user, $projectId, function (Document $project) use ($dbForPlatform, $providerInstallationId, $projectId, $owner, $personal, $refreshToken, $accessToken, $accessTokenExpiry): Document {
+                $projectInternalId = $project->getSequence();
 
-            $installation = $dbForPlatform->findOne('installations', [
-                Query::equal('providerInstallationId', [$providerInstallationId]),
-                Query::equal('projectInternalId', [$projectInternalId]),
-                Query::equal('provider', ['github'])
-            ]);
-
-            if ($installation->isEmpty()) {
-                $teamId = $project->getAttribute('teamId', '');
-
-                $installation = new Document([
-                    '$id' => Id::unique(),
-                    '$permissions' => $this->getPermissions($teamId, $projectId),
-                    'providerInstallationId' => $providerInstallationId,
-                    'projectId' => $projectId,
-                    'projectInternalId' => $projectInternalId,
-                    'provider' => 'github',
-                    'organization' => $owner,
-                    'personal' => $personal,
-                    'personalRefreshToken' => $refreshToken,
-                    'personalAccessToken' => $accessToken,
-                    'personalAccessTokenExpiry' => $accessTokenExpiry,
+                $installation = $dbForPlatform->findOne('installations', [
+                    Query::equal('providerInstallationId', [$providerInstallationId]),
+                    Query::equal('projectInternalId', [$projectInternalId]),
+                    Query::equal('provider', ['github'])
                 ]);
 
-                $installation = $dbForPlatform->createDocument('installations', $installation);
-            } else {
-                $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
-                    'organization' => $owner,
-                    'personal' => $personal,
-                    'personalRefreshToken' => $refreshToken,
-                    'personalAccessToken' => $accessToken,
-                    'personalAccessTokenExpiry' => $accessTokenExpiry,
-                ]));
+                if ($installation->isEmpty()) {
+                    $teamId = $project->getAttribute('teamId', '');
+
+                    $installation = new Document([
+                        '$id' => Id::unique(),
+                        '$permissions' => $this->getPermissions($teamId, $projectId),
+                        'providerInstallationId' => $providerInstallationId,
+                        'projectId' => $projectId,
+                        'projectInternalId' => $projectInternalId,
+                        'provider' => 'github',
+                        'organization' => $owner,
+                        'personal' => $personal,
+                        'personalRefreshToken' => $refreshToken,
+                        'personalAccessToken' => $accessToken,
+                        'personalAccessTokenExpiry' => $accessTokenExpiry,
+                    ]);
+
+                    $installation = $dbForPlatform->createDocument('installations', $installation);
+                } else {
+                    $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+                        'organization' => $owner,
+                        'personal' => $personal,
+                        'personalRefreshToken' => $refreshToken,
+                        'personalAccessToken' => $accessToken,
+                        'personalAccessTokenExpiry' => $accessTokenExpiry,
+                    ]));
+                }
+
+                return $installation;
+            });
+
+            if ($installation === null) {
+                $this->failure($response, $redirectFailure, 'You are no longer a member of the organization that owns this project. Please restart the installation from the Appwrite Console.', Exception::USER_UNAUTHORIZED);
+                return;
             }
         } else {
             // GitHub sends setup_action=install on a completed installation,

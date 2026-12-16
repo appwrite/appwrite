@@ -1,7 +1,7 @@
 //! Errors as Sentry issues.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use php_std::json::{self, Flags};
 use php_std::{Array, ArrayKey, Value as Php};
@@ -104,6 +104,9 @@ pub struct Request {
 pub trait Transport: Send + Sync {
     /// Sends one request.
     fn send(&self, request: Request);
+
+    /// Waits up to `timeout` for any asynchronous sends to complete.
+    fn flush(&self, _timeout: Duration) {}
 }
 
 impl<F: Fn(Request) + Send + Sync> Transport for F {
@@ -572,6 +575,10 @@ impl Exporter for Sentry {
             self.transport.send(request);
         }
     }
+
+    fn flush(&self, timeout: Duration) {
+        self.transport.flush(timeout);
+    }
 }
 
 #[cfg(feature = "http")]
@@ -589,7 +596,8 @@ pub use http::HttpTransport;
 
 #[cfg(feature = "http")]
 mod http {
-    use std::time::Duration;
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
 
     use bytes::Bytes;
     use http_body_util::{BodyExt, Full};
@@ -597,23 +605,87 @@ mod http {
     use hyper_util::client::legacy::Client;
     use hyper_util::client::legacy::connect::HttpConnector as Connector;
     use hyper_util::rt::TokioExecutor;
+    use tokio::sync::{Semaphore, mpsc};
 
     use super::{Request, Transport};
 
     type HyperClient = Client<HttpsConnector<Connector>, Full<Bytes>>;
 
-    /// Sends envelopes over HTTP/1.1 (TLS with the WebPKI roots) in the
-    /// background: on the current runtime, or on a thread of its own
-    /// outside one. Failures are written to standard error. The whole
-    /// exchange times out after one second, the connection after half a
-    /// second.
+    /// Maximum envelopes queued for background delivery before dropping excess.
+    const QUEUE_CAPACITY: usize = 64;
+    /// Maximum concurrent HTTP requests to Sentry (matching PHP's 4-client pool).
+    const MAX_CONCURRENCY: usize = 4;
+
+    struct Pending(Arc<(Mutex<usize>, Condvar)>);
+
+    impl Pending {
+        fn new() -> Self {
+            Self(Arc::new((Mutex::new(0), Condvar::new())))
+        }
+
+        fn inc(&self) -> PendingGuard {
+            *self.0.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            PendingGuard(Arc::clone(&self.0))
+        }
+
+        fn wait(&self, timeout: Duration) {
+            let (lock, cvar) = &*self.0;
+            let deadline = Instant::now() + timeout;
+            let mut count = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while *count > 0 {
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                if remaining.is_zero() {
+                    break;
+                }
+                let (next, result) = cvar.wait_timeout(count, remaining).unwrap_or_else(|e| e.into_inner());
+                count = next;
+                if result.timed_out() {
+                    break;
+                }
+            }
+        }
+    }
+
+    struct PendingGuard(Arc<(Mutex<usize>, Condvar)>);
+
+    impl Drop for PendingGuard {
+        fn drop(&mut self) {
+            let (lock, cvar) = &*self.0;
+            let mut count = lock.lock().unwrap_or_else(|e| e.into_inner());
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                cvar.notify_all();
+            }
+        }
+    }
+
+    struct Sender {
+        tx: mpsc::Sender<(Request, PendingGuard)>,
+        pending: Pending,
+    }
+
+    /// Sends envelopes over HTTP/1.1 (TLS with the WebPKI roots) on a lazily
+    /// started background thread with bounded concurrency and queue depth.
+    /// Failures are written to standard error. The whole exchange times out
+    /// after one second, the connection after half a second.
+    ///
+    /// Call [`Transport::flush`] (or [`crate::Span::flush`]) before process exit
+    /// to wait for in-flight envelopes.
     ///
     /// PHP: the default `utopia-php/client` cURL client, with
     /// `CURLOPT_TIMEOUT_MS => 1000` and `CURLOPT_CONNECTTIMEOUT_MS => 500`;
     /// failures go to `error_log()`.
-    #[derive(Debug, Default)]
+    #[derive(Default)]
     pub struct HttpTransport {
-        client: std::sync::OnceLock<Option<HyperClient>>,
+        sender: OnceLock<Option<Sender>>,
+    }
+
+    impl std::fmt::Debug for HttpTransport {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("HttpTransport").finish_non_exhaustive()
+        }
     }
 
     impl HttpTransport {
@@ -622,8 +694,8 @@ mod http {
             Self::default()
         }
 
-        fn client(&self) -> Option<HyperClient> {
-            self.client
+        fn sender(&self) -> Option<&Sender> {
+            self.sender
                 .get_or_init(|| {
                     let mut http = Connector::new();
                     http.set_connect_timeout(Some(Duration::from_millis(500)));
@@ -634,9 +706,43 @@ mod http {
                         .https_or_http()
                         .enable_http1()
                         .wrap_connector(http);
-                    Some(Client::builder(TokioExecutor::new()).build(https))
+                    let client: HyperClient = Client::builder(TokioExecutor::new()).build(https);
+                    let (tx, mut rx) = mpsc::channel::<(Request, PendingGuard)>(QUEUE_CAPACITY);
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+                    std::thread::Builder::new()
+                        .name("utopia-span-sentry".into())
+                        .spawn(move || {
+                            runtime.block_on(async move {
+                                let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENCY));
+                                while let Some((request, guard)) = rx.recv().await {
+                                    let Ok(permit) = Arc::clone(&semaphore).acquire_owned().await else {
+                                        break;
+                                    };
+                                    let client = client.clone();
+                                    tokio::spawn(async move {
+                                        let _permit = permit;
+                                        let _guard = guard;
+                                        let result =
+                                            tokio::time::timeout(Duration::from_secs(1), exchange(client, request))
+                                                .await;
+                                        match result {
+                                            Ok(Ok(())) => {}
+                                            Ok(Err(message)) => eprintln!("Sentry exporter: {message}"),
+                                            Err(_) => {
+                                                eprintln!(
+                                                    "Sentry exporter: Operation timed out after 1000 milliseconds"
+                                                )
+                                            }
+                                        }
+                                    });
+                                }
+                                let _ = semaphore.acquire_many(MAX_CONCURRENCY as u32).await;
+                            });
+                        })
+                        .ok()?;
+                    Some(Sender { tx, pending: Pending::new() })
                 })
-                .clone()
+                .as_ref()
         }
     }
 
@@ -657,29 +763,19 @@ mod http {
 
     impl Transport for HttpTransport {
         fn send(&self, request: Request) {
-            let Some(client) = self.client() else {
-                eprintln!("Sentry exporter: TLS setup failed");
+            let Some(sender) = self.sender() else {
+                eprintln!("Sentry exporter: transport setup failed");
                 return;
             };
-            let job = async move {
-                let result = tokio::time::timeout(Duration::from_secs(1), exchange(client, request)).await;
-                match result {
-                    Ok(Ok(())) => {}
-                    Ok(Err(message)) => eprintln!("Sentry exporter: {message}"),
-                    Err(_) => eprintln!("Sentry exporter: Operation timed out after 1000 milliseconds"),
-                }
-            };
-            match tokio::runtime::Handle::try_current() {
-                Ok(runtime) => {
-                    runtime.spawn(job);
-                }
-                Err(_) => {
-                    std::thread::spawn(move || {
-                        if let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                            runtime.block_on(job);
-                        }
-                    });
-                }
+            let guard = sender.pending.inc();
+            if let Err(error) = sender.tx.try_send((request, guard)) {
+                eprintln!("Sentry exporter: dropping event ({error})");
+            }
+        }
+
+        fn flush(&self, timeout: Duration) {
+            if let Some(Some(sender)) = self.sender.get() {
+                sender.pending.wait(timeout);
             }
         }
     }

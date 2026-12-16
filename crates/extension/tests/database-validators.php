@@ -1,7 +1,8 @@
 <?php
 
 // Parity corpus for utopia-php/database's Key, Label and UID validators: diff its stdout on the
-// extension (`database-validators` switched on) and on the PHP classes in vendor/ (off, the default).
+// extension (the default) and on the PHP classes in vendor/ (utopia.libraries without
+// database-validators).
 
 require __DIR__ . '/../../../vendor/autoload.php';
 
@@ -18,10 +19,9 @@ $internal = (new ReflectionClass(Key::class))->isInternal();
 fwrite(STDERR, 'Utopia\\Database\\Validator: ' . ($internal ? 'utopia extension' : 'PHP') . PHP_EOL);
 // A run meant for the extension that gets the PHP classes would compare PHP with PHP and pass.
 $libraries = array_filter(array_map(trim(...), explode(',', (string) ini_get('utopia.libraries'))), fn (string $name): bool => $name !== '');
-$switched = array_map(trim(...), explode(',', (string) getenv('_APP_EXTENSION_LIBRARIES')));
-$requested = $libraries === [] ? in_array('database-validators', $switched, true) : in_array('database-validators', $libraries, true);
+$requested = $libraries === [] || in_array('database-validators', $libraries, true);
 if ($internal !== $requested) {
-    fwrite(STDERR, 'database-validators is ' . ($requested ? '' : 'not ') . 'switched on, but the other implementation loaded' . PHP_EOL);
+    fwrite(STDERR, 'utopia.libraries ' . ($requested ? 'is unset or names' : 'does not name') . ' database-validators, but the other implementation loaded' . PHP_EOL);
     exit(1);
 }
 foreach (CLASSES as $class) {

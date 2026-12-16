@@ -28,12 +28,14 @@ import {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   RefreshCw,
   AlertTriangle,
   ChevronRight,
   Menu,
   Globe,
   Shield,
+  Sparkles,
   type LucideIcon,
 } from '@/lib/icons'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
@@ -85,6 +87,7 @@ import {
   getUsageCategories,
   getUsageCategoryIdFromPathname,
   getUsageNavGroups,
+  planSupportsAI,
   resolveUsageCategoryId,
   type UsageNavGroup,
 } from './usage-nav'
@@ -140,8 +143,10 @@ const iconMap: Record<string, LucideIcon> = {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   Globe,
   Video: VIDEOS_PRODUCT_ICON,
+  Sparkles,
 }
 
 interface UsageLayoutProps {
@@ -658,10 +663,10 @@ function UsageLayoutContent({
   const { triggerRefresh, hasRefreshHandler, isRefreshing } = useRefresh()
 
   const categories = useMemo(() => getUsageCategories(plan), [plan])
-  const showVideos = Boolean(features.videos)
+  const showAI = planSupportsAI(organizationPlan)
   const navGroups = useMemo(
-    () => getUsageNavGroups(plan, { videos: showVideos }),
-    [plan, showVideos],
+    () => getUsageNavGroups(plan, { ai: showAI }),
+    [plan, showAI],
   )
   const activeCategoryData = findUsageCategory(categories, categoryId)
   const isRequestsCategory = categoryId === 'requests'
@@ -765,7 +770,7 @@ function UsageLayoutContent({
                 {t('Usage')}
               </h1>
 
-              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:gap-3">
                 {showUsageFilters ? (
                   <FiltersPopover
                     open={filtersOpen}

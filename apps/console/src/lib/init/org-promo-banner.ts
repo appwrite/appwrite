@@ -4,6 +4,7 @@ import { resolveInitCurrentDay, resolveInitRecapMode } from './event-visibility'
 import { getActiveLaunchEvent } from './events'
 import { resolveInitBrowseDisplayCurrentDay } from './init-event-browse'
 import {
+  getInitEventDayCount,
   getInitMockCurrentDayDefault,
   getInitMockDayBannerExpired,
 } from './mock-current-day'
@@ -20,6 +21,8 @@ export type InitOrgPromoBannerContent = {
   badgeLabel?: string
   /** Launch day on air while the event is live (1-indexed). */
   day?: number
+  /** That day's own name, shown instead of "Day N" ("One more thing"). */
+  dayLabel?: string
 }
 
 function resolveInitOrgPromoPhase(
@@ -33,9 +36,11 @@ function resolveInitOrgPromoPhase(
 
 export function isInitOrgPromoBannerExpired(options?: {
   currentDay?: number
+  /** Days in the event's week, its surprise day included. */
+  dayCount?: number
 }): boolean {
   const currentDay = options?.currentDay ?? getInitMockCurrentDayDefault()
-  return currentDay >= getInitMockDayBannerExpired()
+  return currentDay >= getInitMockDayBannerExpired(options?.dayCount)
 }
 
 export function resolveInitOrgPromoBanner(
@@ -47,7 +52,12 @@ export function resolveInitOrgPromoBanner(
 
   const currentDay = options?.currentDay ?? getInitMockCurrentDayDefault()
 
-  if (isInitOrgPromoBannerExpired({ currentDay })) {
+  if (
+    isInitOrgPromoBannerExpired({
+      currentDay,
+      dayCount: getInitEventDayCount(event),
+    })
+  ) {
     return null
   }
 
@@ -67,10 +77,9 @@ export function resolveInitOrgPromoBanner(
       }
     case 'during': {
       const day = resolveInitCurrentDay(event, currentDay)
+      const entry = event.days.find((candidate) => candidate.day === day)
       // Today's launch is revealed on its own day, so it can lead the banner.
-      const today = copy
-        ? event.days.find((entry) => entry.day === day)?.title
-        : undefined
+      const today = copy ? entry?.title : undefined
       return {
         eventId: event.id,
         phase,
@@ -82,6 +91,7 @@ export function resolveInitOrgPromoBanner(
         cta: { label: 'Join Init', to: '/init' },
         badgeLabel: 'Live',
         day: copy ? day : undefined,
+        dayLabel: copy ? entry?.label : undefined,
       }
     }
     case 'after':

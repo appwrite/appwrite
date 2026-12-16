@@ -1,6 +1,6 @@
 //! Differential compatibility testing between the PHP Utopia libraries and
-//! their Rust crates. See `tests/compat/README.md` for how to use it and
-//! `crates/CONVERSION.md` for the standard it enforces.
+//! their Rust crates. `bin/compat` runs it; with no arguments it lists its
+//! commands.
 //!
 //! - [`adapter`] and [`libs`]: the Rust side of every library's operations.
 //! - [`driver`]: the Rust driver process (`compat-driver`).

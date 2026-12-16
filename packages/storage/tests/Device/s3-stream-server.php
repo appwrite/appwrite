@@ -23,6 +23,14 @@ if ($path === '/missing') {
     echo '<Error><Code>NoSuchKey</Code></Error>';
     return;
 }
+if ($path === '/headers') {
+    file_put_contents($marker . '.headers', json_encode([
+        'accept-encoding' => $_SERVER['HTTP_ACCEPT_ENCODING'] ?? null,
+        'authorization' => $_SERVER['HTTP_AUTHORIZATION'] ?? null,
+    ]));
+    echo 'abcdefgh';
+    return;
+}
 if ($path === '/ignores-range') {
     echo 'abcdefgh';
     return;

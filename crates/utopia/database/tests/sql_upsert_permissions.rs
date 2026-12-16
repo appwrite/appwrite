@@ -28,7 +28,7 @@ fn perms(p: &[&str]) -> Value {
 
 #[utopia_async::test]
 async fn an_upsert_removing_permissions_deletes_them_from_the_permissions_table() {
-    let adapter = Sql::connect(Engine::Sqlite, "sqlite::memory:", None, None).await.unwrap();
+    let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await.unwrap();
     let profiler = Arc::new(utopia_database::Profiler::new());
     profiler.enable();
     adapter.set_profiler(Some(profiler.clone()));

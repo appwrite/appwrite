@@ -1,7 +1,7 @@
 [package]
 name = "utopia-system"
 description = "Environment variables and machine facts: OS, architecture, CPU, memory, disk, IO and network."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,7 +17,7 @@ async = ["dep:utopia-async"]
 
 [dependencies]
 indexmap.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 rustix.workspace = true
 thiserror.workspace = true
 utopia-async = { workspace = true, optional = true }
@@ -25,3 +25,6 @@ utopia-async = { workspace = true, optional = true }
 [package.metadata.utopia]
 category = "platform"
 php-sync = "809d2819d7da00d8b2f486e3bcb4c98a5265e950"
+
+[lints]
+workspace = true

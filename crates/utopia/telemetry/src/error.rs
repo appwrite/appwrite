@@ -1,12 +1,11 @@
-//! The error type of telemetry transports.
+//! The error type of the telemetry backends.
 
 /// Why exporting telemetry failed.
 ///
 /// PHP: one variant per PHP exception class (see [`Error::php_class`]).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
-    /// The export failed: the transport was shut down, the collector could
-    /// not be reached, or it answered with an error status.
+    /// The export failed.
     ///
     /// PHP: `Utopia\Telemetry\Exception`.
     #[error("{0}")]

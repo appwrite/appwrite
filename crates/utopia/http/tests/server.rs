@@ -1,11 +1,16 @@
 //! The hyper server end to end: an [`Http`] application on a socket.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tower::{Layer, Service, ServiceBuilder};
 use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
 use utopia_async::net::{TcpListener, TcpStream};
-use utopia_http::{App, Cookie, Http, Param, ServerOptions, serve_listener};
+use utopia_http::{
+    App, Compression, CompressionLayer, Cookie, Http, Param, Request, Response, ServerOptions, StatusCode,
+    serve_listener,
+};
 
 fn app() -> Http {
     let mut http = Http::new("UTC");
@@ -66,7 +71,7 @@ async fn serves_an_application() {
     let port = listener.local_addr().unwrap().port();
     let options = ServerOptions { max_concurrency: 2, ..ServerOptions::default() };
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
-    let server = utopia_async::spawn(serve_listener(listener, Arc::new(App(Arc::new(app()))), options, async {
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(app())), options, async {
         let _ = stopped.await;
     }));
 
@@ -152,7 +157,7 @@ async fn bounds_request_bodies() {
         ..ServerOptions::default()
     };
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
-    let server = utopia_async::spawn(serve_listener(listener, Arc::new(App(Arc::new(app()))), options, async {
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(app())), options, async {
         let _ = stopped.await;
     }));
     let post = |length: usize| {
@@ -186,6 +191,275 @@ async fn bounds_request_bodies() {
     utopia_async::sleep(Duration::from_millis(400)).await;
     let after = request(port, format!("{}{}", post(16), "y".repeat(16))).await;
     assert!(!after.starts_with("HTTP/1.1 503"), "the budget is released: {after}");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// A service that answers every request with its path, repeated to `size` bytes.
+#[derive(Clone)]
+struct Echo;
+
+impl Service<Request> for Echo {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::future::Ready<Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let size: usize = request.header_or_empty("x-size").parse().unwrap_or(0);
+        let body = request.uri().repeat(size.div_ceil(request.uri().len().max(1)));
+        std::future::ready(Ok(Response::text_bytes(StatusCode::OK, body)))
+    }
+}
+
+/// A layer adding a header to the inner service's responses.
+#[derive(Clone)]
+struct Tag<S>(S);
+
+impl<S> Service<Request> for Tag<S>
+where
+    S: Service<
+            Request,
+            Response = Response,
+            Error = Infallible,
+            Future = std::future::Ready<Result<Response, Infallible>>,
+        >,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::future::Ready<Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        self.0.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let mut response = self.0.call(request).into_inner();
+        if let Ok(response) = &mut response {
+            response.add("x-tag", "inner");
+        }
+        std::future::ready(response)
+    }
+}
+
+struct TagLayer;
+
+impl<S> Layer<S> for TagLayer {
+    type Service = Tag<S>;
+
+    fn layer(&self, inner: S) -> Tag<S> {
+        Tag(inner)
+    }
+}
+
+#[utopia_async::test(threads = 2)]
+async fn serves_a_tower_service() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let compression = Compression { enabled: true, min_size: 1024, supported: Vec::new() };
+    let service = ServiceBuilder::new().layer(CompressionLayer::new(compression)).layer(TagLayer).service(Echo);
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, service, ServerOptions::default(), async {
+        let _ = stopped.await;
+    }));
+    let get = |size: usize, accept: &str| {
+        format!(
+            "GET /echo HTTP/1.1\r\nHost: localhost\r\nX-Size: {size}\r\nAccept-Encoding: {accept}\r\nConnection: close\r\n\r\n"
+        )
+    };
+
+    // Small bodies are sent as they are, with the layers' headers.
+    let small = request(port, get(10, "gzip")).await;
+    assert!(small.starts_with("HTTP/1.1 200 OK\r\n"), "{small}");
+    assert!(small.contains("X-Tag: inner\r\n") && small.contains("X-Debug-Speed: "), "{small}");
+    assert!(!small.contains("Content-Encoding"), "{small}");
+
+    // Past the minimum size, the client's encoding is used.
+    let large = request(port, get(4096, "gzip")).await;
+    assert!(large.contains("Content-Encoding: gzip\r\n") && large.contains("Vary: Accept-Encoding\r\n"), "{large}");
+    let plain = request(port, get(4096, "")).await;
+    assert!(!plain.contains("Content-Encoding") && plain.ends_with("/echo"), "{plain}");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// Records that its request ran to the end, after a pause long enough for the client to leave.
+#[derive(Clone)]
+struct Finishes(Arc<std::sync::atomic::AtomicBool>);
+
+impl Service<Request> for Finishes {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _request: Request) -> Self::Future {
+        let done = self.0.clone();
+        Box::pin(async move {
+            utopia_async::sleep(Duration::from_millis(100)).await;
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Response::new())
+        })
+    }
+}
+
+#[utopia_async::test(threads = 2)]
+async fn a_request_whose_client_leaves_still_runs_to_its_end() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server =
+        utopia_async::spawn(serve_listener(listener, Finishes(done.clone()), ServerOptions::default(), async {
+            let _ = stopped.await;
+        }));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    utopia_async::sleep(Duration::from_millis(20)).await;
+    drop(stream);
+
+    utopia_async::sleep(Duration::from_millis(300)).await;
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst), "the request stopped when its client left");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// The App handler runs independently. Its pending response must still
+/// occupy a concurrency slot after the connection drops.
+#[utopia_async::test(threads = 2)]
+async fn disconnected_app_request_keeps_its_slot() {
+    use utopia_async::sync::Notify;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let started = Arc::new(Notify::new());
+    let finish = Arc::new(Notify::new());
+    let mut http = Http::default();
+    http.resources().set("started", started.clone());
+    http.resources().set("finish", finish.clone());
+    let _ = http.get("/wait").unwrap().inject("started").inject("finish").action(async |s| {
+        s.resource::<Notify>("started").unwrap().notify_one();
+        s.resource::<Notify>("finish").unwrap().notified().await;
+    });
+    let _ = http.get("/").unwrap();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let options = ServerOptions { max_concurrency: 1, ..ServerOptions::default() };
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(http)), options, async {
+        let _ = stopped.await;
+    }));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(b"GET /wait HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    utopia_async::timeout(Duration::from_secs(2), started.notified()).await.unwrap();
+    drop(stream);
+    utopia_async::sleep(Duration::from_millis(50)).await;
+    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
+
+    finish.notify_one();
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// Records that its request started, then, after a pause long enough for the client to leave,
+/// that it ran to the end.
+#[derive(Clone)]
+struct Starts {
+    started: Arc<utopia_async::sync::Notify>,
+    done: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Service<Request> for Starts {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _request: Request) -> Self::Future {
+        let (started, done) = (self.started.clone(), self.done.clone());
+        Box::pin(async move {
+            started.notify_one();
+            utopia_async::sleep(Duration::from_millis(100)).await;
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Response::new())
+        })
+    }
+}
+
+/// With `cancel_on_disconnect` (a shadow process), the request stops once its client leaves: its
+/// future is dropped, so whatever it was waiting on (a database query) is dropped with it.
+#[utopia_async::test(threads = 2)]
+async fn a_request_whose_client_leaves_stops_with_cancel_on_disconnect() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let options = ServerOptions { cancel_on_disconnect: true, ..ServerOptions::default() };
+    let started = Arc::new(utopia_async::sync::Notify::new());
+    let service = Starts { started: started.clone(), done: done.clone() };
+    let server = utopia_async::spawn(serve_listener(listener, service, options, async {
+        let _ = stopped.await;
+    }));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    started.notified().await;
+    drop(stream);
+
+    utopia_async::sleep(Duration::from_millis(300)).await;
+    assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "the request ran on after its client left");
+
+    // A client that stays gets its answer.
+    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// Panics on every request.
+#[derive(Clone)]
+struct Panics;
+
+impl Service<Request> for Panics {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _request: Request) -> Self::Future {
+        Box::pin(async { panic!("the handler failed") })
+    }
+}
+
+#[utopia_async::test(threads = 2)]
+async fn a_handler_that_panics_is_a_500() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, Panics, ServerOptions::default(), async {
+        let _ = stopped.await;
+    }));
+
+    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 500 Internal Server Error\r\n"), "{answer}");
 
     let _ = stop.send(());
     server.await.unwrap().unwrap();

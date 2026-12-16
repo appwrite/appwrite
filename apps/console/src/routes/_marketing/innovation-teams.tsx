@@ -14,16 +14,19 @@ export const Route = createFileRoute('/_marketing/innovation-teams')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  head: () => {
+  loader: async () => ({ faq: innovationTeamsPage.faq.items }),
+  head: ({ loaderData }) => {
     const seo = getMarketingRouteHead({
       canonicalPath: '/innovation-teams',
       pageName: 'Innovation teams',
       description:
         'Stand up a pilot on Appwrite Cloud. If it sticks, the same APIs run on an Enterprise plan, including a self-hosted edition.',
     })
-    return { ...seo, scripts: [getMarketingFaqScript(innovationTeamsPage.faq.items)] }
+    return {
+      ...seo,
+      scripts: loaderData?.faq ? [getMarketingFaqScript(loaderData.faq)] : [],
+    }
   },
-  loader: async () => {},
   component: InnovationTeamsPage,
 })
 

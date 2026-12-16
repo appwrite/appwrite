@@ -1,10 +1,17 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Loader2, UserCheck } from 'lucide-react'
+import { Link2, Loader2, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { buildConsoleUrl, copyToClipboard } from '@/lib/utils/context-menu'
 import type { Alert } from '@/lib/appwrite/monitors'
 import { RESOURCE_TYPES, formatLength } from '@/lib/alerts/metrics'
 import { PROBE_TYPES } from '@/lib/alerts/probes'
@@ -280,7 +287,38 @@ export function AlertDrawer({
       onOpenChange={onOpenChange}
       title={alert?.name ?? t('Alert')}
       maxWidth="sm:max-w-2xl"
-      headerActions={alert ? <StatusPill status={alert.status} /> : null}
+      headerActions={
+        alert ? (
+          <div className="flex items-center gap-2">
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    // The feed's link opens this alert from anywhere, as alert emails do.
+                    onClick={() =>
+                      void copyToClipboard(
+                        'Link',
+                        buildConsoleUrl(
+                          `/projects/${projectId}/monitors/alerts?alert=${alert.$id}`,
+                        ),
+                      )
+                    }
+                  >
+                    <Link2 className="h-4 w-4" />
+                    <span className="sr-only">{t('Copy link')}</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t('Copy link')}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            <StatusPill status={alert.status} />
+          </div>
+        ) : null
+      }
     >
       <>
         <div className="border-t border-border shrink-0" />

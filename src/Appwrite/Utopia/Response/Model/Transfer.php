@@ -82,6 +82,12 @@ class Transfer extends Model
                 'default' => '',
                 'example' => 'Their Organization',
             ])
+            ->addRule('status', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Transfer status. Possible values: pending, accepted. An accepted transfer can\'t be claimed again.',
+                'default' => '',
+                'example' => 'pending',
+            ])
             ->addRule('expire', [
                 'type' => self::TYPE_DATETIME,
                 'description' => 'Transfer expiration date in ISO 8601 format.',

@@ -17,10 +17,6 @@ import {
   RIGHT_PANE_MIN_WIDTH_PX,
 } from '@/lib/right-pane/constants'
 import {
-  normalizeGeneratorPanelVisibility,
-  type GeneratorPanelVisibility,
-} from '@/lib/generator/panel-visibility'
-import {
   AI_CHAT_CONVERSATIONS_SIDEBAR_DEFAULT_WIDTH_PX,
   clampAIChatConversationsSidebarWidthPx,
   clampCliShellSessionsSidebarWidthPx,
@@ -195,72 +191,6 @@ export function mergeExperimentsSeenAtPrefs(
   return {
     ...(prefs ?? {}),
     [USER_PREFS_KEY_EXPERIMENTS_SEEN_AT]: seenAt.toISOString(),
-  }
-}
-
-/**
- * Project IDs where the user dismissed the Agents landing so project root
- * goes to Overview. Value: JSON string of project ID strings.
- */
-export const USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS =
-  'console.agents.dismissedProjectIds'
-
-const MAX_AGENTS_DISMISSED_PROJECT_IDS = 200
-
-function parseProjectIdList(raw: unknown): string[] {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim()
-    if (!trimmed) return []
-    try {
-      const parsed = JSON.parse(trimmed) as unknown
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (id): id is string => typeof id === 'string' && id.length > 0,
-        )
-      }
-    } catch {
-      return trimmed
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean)
-    }
-    return []
-  }
-  if (Array.isArray(raw)) {
-    return raw.filter(
-      (id): id is string => typeof id === 'string' && id.length > 0,
-    )
-  }
-  return []
-}
-
-export function parseAgentsDismissedProjectIds(
-  prefs: UserPrefs | null | undefined,
-): string[] {
-  return parseProjectIdList(
-    prefs?.[USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS],
-  ).slice(0, MAX_AGENTS_DISMISSED_PROJECT_IDS)
-}
-
-export function isProjectAgentsLandingDismissed(
-  prefs: UserPrefs | null | undefined,
-  projectId: string,
-): boolean {
-  if (!projectId) return false
-  return parseAgentsDismissedProjectIds(prefs).includes(projectId)
-}
-
-export function mergeAgentsDismissedProjectIdsPrefs(
-  prefs: UserPrefs | null | undefined,
-  projectId: string,
-): UserPrefs {
-  const current = parseAgentsDismissedProjectIds(prefs)
-  const next = current.includes(projectId)
-    ? current
-    : [...current, projectId].slice(0, MAX_AGENTS_DISMISSED_PROJECT_IDS)
-  return {
-    ...(prefs ?? {}),
-    [USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS]: JSON.stringify(next),
   }
 }
 
@@ -2746,7 +2676,7 @@ export function mergeSidebarCollapsedIntoPrefs(
   prefs: UserPrefs,
   collapsed: boolean,
 ): UserPrefs {
-  const next = {
+  const next: UserPrefs = {
     ...prefs,
     [USER_PREFS_KEY_SIDEBAR_COLLAPSED]: collapsed,
   }
@@ -3494,24 +3424,8 @@ export function clearLegacyCliShellHeightLocalStorage(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Diagram generator: saved generations (account prefs)
-// ---------------------------------------------------------------------------
-
-/** Full key: `console.diagramGenerator.generations` - JSON SavedDiagramGeneration[] */
-export {
-  USER_PREFS_KEY_DIAGRAM_GENERATIONS,
-  MAX_SAVED_DIAGRAM_GENERATIONS,
-  MAX_SAVED_DIAGRAM_GENERATION_NAME_LENGTH,
-  type SavedDiagramGeneration,
-} from '@/lib/diagram-generator/generation-prefs'
-
-// ---------------------------------------------------------------------------
 // API Explorer panel layouts (account prefs)
 // ---------------------------------------------------------------------------
-
-/** Full key: `console.coverGenerator.columnsLayout` - JSON `[templates%, canvas%, properties%]`. */
-export const USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT =
-  'console.coverGenerator.columnsLayout'
 
 /** Full key: `console.apiExplorer.columnsLayout` - JSON `[services%, methods%, request%]`. */
 export const USER_PREFS_KEY_API_EXPLORER_COLUMNS_LAYOUT =
@@ -3520,41 +3434,6 @@ export const USER_PREFS_KEY_API_EXPLORER_COLUMNS_LAYOUT =
 /** Full key: `console.apiExplorer.responseSplitLayout` - JSON `[request%, response%]`. */
 export const USER_PREFS_KEY_API_EXPLORER_RESPONSE_SPLIT_LAYOUT =
   'console.apiExplorer.responseSplitLayout'
-
-/** Full key: `console.diagramGenerator.propertiesSplitLayout` - JSON `[properties%, layers%]`. */
-export const USER_PREFS_KEY_DIAGRAM_GENERATOR_PROPERTIES_SPLIT_LAYOUT =
-  'console.diagramGenerator.propertiesSplitLayout'
-
-/** Full key: `console.generator.panelVisibility` - JSON `{ left, right }`. */
-export const USER_PREFS_KEY_GENERATOR_PANEL_VISIBILITY =
-  'console.generator.panelVisibility'
-
-export function parseGeneratorPanelVisibility(
-  prefs: UserPrefs | null | undefined,
-): GeneratorPanelVisibility | null {
-  const raw = prefs?.[USER_PREFS_KEY_GENERATOR_PANEL_VISIBILITY]
-  if (typeof raw !== 'string' || raw.length === 0) return null
-
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object') return null
-    return normalizeGeneratorPanelVisibility(parsed as GeneratorPanelVisibility)
-  } catch {
-    return null
-  }
-}
-
-export function mergeGeneratorPanelVisibilityIntoPrefs(
-  prefs: UserPrefs,
-  visibility: GeneratorPanelVisibility,
-): UserPrefs {
-  return {
-    ...prefs,
-    [USER_PREFS_KEY_GENERATOR_PANEL_VISIBILITY]: JSON.stringify(
-      normalizeGeneratorPanelVisibility(visibility),
-    ),
-  }
-}
 
 function parsePanelLayoutPref(
   prefs: UserPrefs | null | undefined,
@@ -3573,26 +3452,6 @@ function parsePanelLayoutPref(
     return sizes
   } catch {
     return null
-  }
-}
-
-export function parseCoverGeneratorColumnsLayout(
-  prefs: UserPrefs | null | undefined,
-): number[] | null {
-  return parsePanelLayoutPref(
-    prefs,
-    USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT,
-    3,
-  )
-}
-
-export function mergeCoverGeneratorColumnsLayoutIntoPrefs(
-  prefs: UserPrefs,
-  layout: number[],
-): UserPrefs {
-  return {
-    ...prefs,
-    [USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT]: JSON.stringify(layout),
   }
 }
 
@@ -3633,27 +3492,6 @@ export function mergeApiExplorerResponseSplitLayoutIntoPrefs(
   return {
     ...prefs,
     [USER_PREFS_KEY_API_EXPLORER_RESPONSE_SPLIT_LAYOUT]: JSON.stringify(layout),
-  }
-}
-
-export function parseDiagramGeneratorPropertiesSplitLayout(
-  prefs: UserPrefs | null | undefined,
-): number[] | null {
-  return parsePanelLayoutPref(
-    prefs,
-    USER_PREFS_KEY_DIAGRAM_GENERATOR_PROPERTIES_SPLIT_LAYOUT,
-    2,
-  )
-}
-
-export function mergeDiagramGeneratorPropertiesSplitLayoutIntoPrefs(
-  prefs: UserPrefs,
-  layout: number[],
-): UserPrefs {
-  return {
-    ...prefs,
-    [USER_PREFS_KEY_DIAGRAM_GENERATOR_PROPERTIES_SPLIT_LAYOUT]:
-      JSON.stringify(layout),
   }
 }
 
@@ -3766,6 +3604,117 @@ export function mergeCommunitySupportPrefsIntoPrefs(
     ...prefs,
     [USER_PREFS_KEY_COMMUNITY_SUPPORT]: JSON.stringify(value),
   }
+}
+
+/** Onboarding flow after sign-up (`/onboarding`): progress and answers (JSON). */
+export const USER_PREFS_KEY_ONBOARDING = 'console.onboarding'
+
+/** Longest free-text answer kept (a pasted prompt or an "Other" source). */
+export const ONBOARDING_DETAIL_MAX_LENGTH = 500
+
+/**
+ * Stored as plain strings: `@/lib/onboarding/flow` validates step, option and
+ * path ids, so an id retired from the flow never breaks parsing.
+ */
+export type OnboardingPrefs = {
+  startedAt: string | null
+  completedAt: string | null
+  dismissedAt: string | null
+  /** Step to resume on. */
+  step: string | null
+  /** Community actions taken (GitHub, Discord, ...). */
+  community: string[]
+  /** How the account first heard about Appwrite. */
+  source: string | null
+  /** Optional prompt or "Other" text for the source. */
+  sourceDetail: string | null
+  role: string | null
+  /** What the account is building (several allowed). */
+  building: string[]
+  /** Project picked or created during the flow. */
+  projectId: string | null
+  /** `agent` or `sdk`. */
+  path: string | null
+  /** Platform picked on the SDK path (`web`, `flutter`, `node`, ...). */
+  sdk: string | null
+}
+
+export const EMPTY_ONBOARDING_PREFS: OnboardingPrefs = {
+  startedAt: null,
+  completedAt: null,
+  dismissedAt: null,
+  step: null,
+  community: [],
+  source: null,
+  sourceDetail: null,
+  role: null,
+  building: [],
+  projectId: null,
+  path: null,
+  sdk: null,
+}
+
+function parseOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function parseStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string => typeof item === 'string' && !!item.trim(),
+      ),
+    ),
+  ]
+}
+
+export function parseOnboardingPrefs(
+  prefs: UserPrefs | null | undefined,
+): OnboardingPrefs {
+  const raw = prefs?.[USER_PREFS_KEY_ONBOARDING]
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const detail = parseOptionalString(parsed.sourceDetail)
+    return {
+      startedAt: parseOptionalString(parsed.startedAt),
+      completedAt: parseOptionalString(parsed.completedAt),
+      dismissedAt: parseOptionalString(parsed.dismissedAt),
+      step: parseOptionalString(parsed.step),
+      community: parseStringList(parsed.community),
+      source: parseOptionalString(parsed.source),
+      sourceDetail: detail
+        ? detail.slice(0, ONBOARDING_DETAIL_MAX_LENGTH)
+        : null,
+      role: parseOptionalString(parsed.role),
+      building: parseStringList(parsed.building),
+      projectId: parseOptionalString(parsed.projectId),
+      path: parseOptionalString(parsed.path),
+      sdk: parseOptionalString(parsed.sdk),
+    }
+  } catch {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+}
+
+export function mergeOnboardingPrefsIntoPrefs(
+  prefs: UserPrefs,
+  value: OnboardingPrefs,
+): UserPrefs {
+  return {
+    ...prefs,
+    [USER_PREFS_KEY_ONBOARDING]: JSON.stringify(value),
+  }
+}
+
+/** Prefs without the onboarding flow, so it can open again (debug replay). */
+export function removeOnboardingPrefsFromPrefs(prefs: UserPrefs): UserPrefs {
+  const next = { ...prefs }
+  delete next[USER_PREFS_KEY_ONBOARDING]
+  return next
 }
 
 /** @deprecated Migrated to account prefs; cleared after first sync. */
@@ -4547,5 +4496,210 @@ export function mergeRecentImpersonationIntoAccountPrefs(
   return {
     ...(prefs ?? {}),
     [USER_PREFS_KEY_CONSOLE_IMPERSONATION_RECENT]: JSON.stringify(ids),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Databases: MongoDB shell (account prefs per database; saved scripts also on
+// the team)
+// ---------------------------------------------------------------------------
+
+/**
+ * Open shell tabs and the active tab.
+ * Full key: `console.mongoShellState.<databaseId>`
+ * Value: JSON string of PersistedMongoShellState.
+ */
+export const USER_PREFS_KEY_MONGO_SHELL_STATE_PREFIX = 'console.mongoShellState'
+
+/**
+ * Saved shell scripts.
+ * Full key: `console.mongoSavedScripts.<databaseId>`
+ * Value: JSON string of SavedMongoScript[].
+ */
+export const USER_PREFS_KEY_MONGO_SAVED_SCRIPTS_PREFIX =
+  'console.mongoSavedScripts'
+
+/**
+ * Recent shell runs.
+ * Full key: `console.mongoShellHistory.<databaseId>`
+ * Value: JSON string of MongoShellHistoryEntry[].
+ */
+export const USER_PREFS_KEY_MONGO_SHELL_HISTORY_PREFIX =
+  'console.mongoShellHistory'
+
+export const MAX_MONGO_SHELL_TABS = 20
+export const MAX_MONGO_SHELL_TAB_TITLE_LENGTH = 64
+export const MAX_SAVED_MONGO_SCRIPTS = 30
+export const MAX_SAVED_MONGO_SCRIPT_NAME_LENGTH = 64
+export const MAX_MONGO_SCRIPT_CHARS = 48000
+export const MAX_MONGO_SHELL_HISTORY_ENTRIES = 30
+
+export interface PersistedMongoShellTab {
+  id: string
+  title: string
+  script: string
+}
+
+export interface PersistedMongoShellState {
+  tabs: PersistedMongoShellTab[]
+  activeTabId: string
+}
+
+export interface SavedMongoScript {
+  id: string
+  name: string
+  script: string
+}
+
+export interface MongoShellHistoryEntry {
+  id: string
+  script: string
+  ranAt: number
+}
+
+/** A prefs value written as a JSON string (or, from older writers, as JSON). */
+function readJsonPref(
+  prefs: UserPrefs | null | undefined,
+  key: string,
+): unknown {
+  const stored = prefs?.[key]
+  if (typeof stored !== 'string') return stored ?? null
+  try {
+    return JSON.parse(stored)
+  } catch {
+    return null
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function getMongoShellStateKey(databaseId: string): string {
+  return `${USER_PREFS_KEY_MONGO_SHELL_STATE_PREFIX}.${databaseId}`
+}
+
+export function parseMongoShellState(
+  prefs: UserPrefs | null | undefined,
+  databaseId: string,
+): PersistedMongoShellState | null {
+  if (!databaseId) return null
+  const raw = readJsonPref(prefs, getMongoShellStateKey(databaseId))
+  if (!isRecord(raw) || !Array.isArray(raw.tabs)) return null
+  const tabs = raw.tabs
+    .filter(
+      (tab): tab is PersistedMongoShellTab =>
+        isRecord(tab) &&
+        typeof tab.id === 'string' &&
+        typeof tab.title === 'string' &&
+        typeof tab.script === 'string',
+    )
+    .slice(0, MAX_MONGO_SHELL_TABS)
+    .map((tab) => ({
+      id: tab.id,
+      title: tab.title.slice(0, MAX_MONGO_SHELL_TAB_TITLE_LENGTH),
+      script: tab.script.slice(0, MAX_MONGO_SCRIPT_CHARS),
+    }))
+  if (tabs.length === 0) return null
+  const activeTabId =
+    typeof raw.activeTabId === 'string' &&
+    tabs.some((tab) => tab.id === raw.activeTabId)
+      ? raw.activeTabId
+      : tabs[0].id
+  return { tabs, activeTabId }
+}
+
+export function buildMongoShellStatePrefs(
+  databaseId: string,
+  state: PersistedMongoShellState,
+): UserPrefs {
+  const tabs = state.tabs.slice(0, MAX_MONGO_SHELL_TABS).map((tab) => ({
+    id: tab.id,
+    title: tab.title.slice(0, MAX_MONGO_SHELL_TAB_TITLE_LENGTH),
+    script: tab.script.slice(0, MAX_MONGO_SCRIPT_CHARS),
+  }))
+  const activeTabId = tabs.some((tab) => tab.id === state.activeTabId)
+    ? state.activeTabId
+    : (tabs[0]?.id ?? state.activeTabId)
+  return {
+    [getMongoShellStateKey(databaseId)]: JSON.stringify({ tabs, activeTabId }),
+  }
+}
+
+export function getMongoSavedScriptsKey(databaseId: string): string {
+  return `${USER_PREFS_KEY_MONGO_SAVED_SCRIPTS_PREFIX}.${databaseId}`
+}
+
+export function parseMongoSavedScripts(
+  prefs: UserPrefs | null | undefined,
+  databaseId: string,
+): SavedMongoScript[] {
+  if (!databaseId) return []
+  const raw = readJsonPref(prefs, getMongoSavedScriptsKey(databaseId))
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(
+      (item): item is SavedMongoScript =>
+        isRecord(item) &&
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        typeof item.script === 'string',
+    )
+    .slice(0, MAX_SAVED_MONGO_SCRIPTS)
+    .map((item) => ({
+      id: item.id,
+      name: item.name.slice(0, MAX_SAVED_MONGO_SCRIPT_NAME_LENGTH),
+      script: item.script.slice(0, MAX_MONGO_SCRIPT_CHARS),
+    }))
+}
+
+export function buildMongoSavedScriptsPrefs(
+  databaseId: string,
+  list: SavedMongoScript[],
+): UserPrefs {
+  return {
+    [getMongoSavedScriptsKey(databaseId)]: JSON.stringify(
+      list.slice(0, MAX_SAVED_MONGO_SCRIPTS),
+    ),
+  }
+}
+
+export function getMongoShellHistoryKey(databaseId: string): string {
+  return `${USER_PREFS_KEY_MONGO_SHELL_HISTORY_PREFIX}.${databaseId}`
+}
+
+export function parseMongoShellHistory(
+  prefs: UserPrefs | null | undefined,
+  databaseId: string,
+): MongoShellHistoryEntry[] {
+  if (!databaseId) return []
+  const raw = readJsonPref(prefs, getMongoShellHistoryKey(databaseId))
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(
+      (item): item is MongoShellHistoryEntry =>
+        isRecord(item) &&
+        typeof item.id === 'string' &&
+        typeof item.script === 'string' &&
+        typeof item.ranAt === 'number' &&
+        Number.isFinite(item.ranAt) &&
+        item.script.trim().length > 0,
+    )
+    .slice(0, MAX_MONGO_SHELL_HISTORY_ENTRIES)
+    .map((item) => ({
+      id: item.id,
+      script: item.script.slice(0, MAX_MONGO_SCRIPT_CHARS),
+      ranAt: item.ranAt,
+    }))
+}
+
+export function buildMongoShellHistoryPrefs(
+  databaseId: string,
+  history: MongoShellHistoryEntry[],
+): UserPrefs {
+  return {
+    [getMongoShellHistoryKey(databaseId)]: JSON.stringify(
+      history.slice(0, MAX_MONGO_SHELL_HISTORY_ENTRIES),
+    ),
   }
 }

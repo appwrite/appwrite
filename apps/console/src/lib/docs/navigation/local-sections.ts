@@ -76,8 +76,8 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
             href: '/docs/tooling/ai/agents/codex',
           },
           {
-            label: 'Cursor',
-            href: '/docs/tooling/ai/agents/cursor',
+            label: 'Grok Build',
+            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'VS Code',
@@ -94,10 +94,6 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
           {
             label: 'Google Antigravity',
             href: '/docs/tooling/ai/agents/antigravity',
-          },
-          {
-            label: 'Grok Build',
-            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'Pi',
@@ -732,6 +728,45 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Block traffic with Firewall',
             href: '/docs/products/analytics/firewall',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    prefix: 'products/monitors',
+    parent: {
+      href: '/docs',
+      label: 'Monitors',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/products/monitors',
+          },
+          {
+            label: 'Quick start',
+            href: '/docs/products/monitors/quick-start',
+          },
+        ],
+      },
+      {
+        label: 'Guides',
+        items: [
+          {
+            label: 'Usage monitors',
+            href: '/docs/products/monitors/usage',
+          },
+          {
+            label: 'Endpoint checks',
+            href: '/docs/products/monitors/endpoint-checks',
+          },
+          {
+            label: 'Alerts and notifications',
+            href: '/docs/products/monitors/alerts',
           },
         ],
       },

@@ -25,6 +25,7 @@ use crate::permission::Permission;
 use crate::query::Query;
 use crate::role::Role;
 use crate::value::{Array, ArrayKey, Str, Value, list, string};
+use php_std::types::KeyRef;
 
 fn assoc(pairs: Vec<(&str, Value)>) -> Array {
     pairs.into_iter().map(|(k, v)| (ArrayKey::normalize(Str::from(k)), v)).collect()
@@ -105,6 +106,62 @@ fn the_object_filter_keeps_empty_objects_and_arrays() {
         assert_eq!(encoded.get("meta"), Some(&string("{}")));
         let decoded = db.decode(&meta(), encoded, &[]).await.unwrap();
         assert!(matches!(decoded.get("meta"), Some(Value::Object(o)) if o.is_empty()));
+    });
+}
+
+/// Decoding keeps each stored value where it is, decodes the filtered ones
+/// in place, and adds what is missing or `null` after them: `null`, or `[]`
+/// for an array.
+#[test]
+fn decoding_keeps_stored_values_in_place_and_adds_the_missing_ones() {
+    block_on(async {
+        let db = memory();
+        let mut meta = Attribute::string("meta", LENGTH_KEY);
+        meta.filters.push("json".to_owned());
+        let collection = Collection::create(
+            "documents",
+            "documents",
+            vec![
+                Attribute::string("title", LENGTH_KEY),
+                Attribute::string("tags", LENGTH_KEY).array(true),
+                meta,
+                Attribute::string("missing", LENGTH_KEY),
+                Attribute::string("empty", LENGTH_KEY),
+                Attribute::string("labels", LENGTH_KEY).array(true),
+                Attribute::integer("count"),
+            ],
+            Vec::new(),
+            None,
+            true,
+            Array::new(),
+        )
+        .unwrap();
+        let stored = doc(vec![
+            ("count", Value::Int(3)),
+            ("$id", string("d1")),
+            ("meta", string(r#"{"a":1}"#)),
+            ("title", string("Hello")),
+            ("empty", Value::Null),
+            ("tags", list([string("x"), string("y")])),
+        ]);
+        let decoded = db.decode(&collection, stored, &[]).await.unwrap();
+        let keys: Vec<String> = decoded
+            .keys()
+            .take(8)
+            .map(|k| match k {
+                KeyRef::Str(s) => String::from_utf8_lossy(s).into_owned(),
+                KeyRef::Int(i) => i.to_string(),
+            })
+            .collect();
+        assert_eq!(keys, ["count", "$id", "meta", "title", "empty", "tags", "missing", "labels"]);
+        assert_eq!(decoded.get("count"), Some(&Value::Int(3)));
+        assert_eq!(decoded.get("title"), Some(&string("Hello")));
+        assert_eq!(decoded.get("tags"), Some(&list([string("x"), string("y")])));
+        assert_eq!(decoded.get("meta"), Some(&Value::Array(assoc(vec![("a", Value::Int(1))]))));
+        let stored = decoded.as_array();
+        assert_eq!(stored.get(&ArrayKey::from("empty")), Some(&Value::Null));
+        assert_eq!(stored.get(&ArrayKey::from("missing")), Some(&Value::Null));
+        assert_eq!(decoded.get("labels"), Some(&Value::Array(Array::new())));
     });
 }
 
@@ -351,6 +408,75 @@ fn guards_without_a_relationship_hook() {
         assert!(relationships, "skipping relationships does not install the hook");
         let exist_check = db.skip_relationships_exist_check(async { db.snapshot().exist_check }).await;
         assert!(exist_check, "skipping the exist check does not install the hook");
+    });
+}
+
+/// A global filter reading back the collection of the document it decodes.
+struct CollectionProbe;
+
+#[async_trait]
+impl super::Filter for CollectionProbe {
+    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+        Ok(value)
+    }
+
+    async fn decode(
+        &self,
+        _value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+    ) -> Result<Value> {
+        Ok(string(document.collection()))
+    }
+
+    fn signature(&self) -> String {
+        "collectionProbe:collectionProbe".to_owned()
+    }
+}
+
+#[test]
+fn a_decode_filter_sees_the_collection_on_every_read() {
+    let _filters = super::fixtures::global_filters();
+    block_on(async {
+        let name = "collectionProbe";
+        Database::add_filter(name, Arc::new(CollectionProbe));
+        let _restore = super::Finally::new(|| super::filters::remove_global_filter(name));
+        let db = created(Arc::new(Memory::new()), no_cache(), "filters", "collection", false).await;
+        let mut probe = Attribute::string("probe", 64);
+        probe.filters = vec![name.to_owned()];
+        db.create_collection(definition("resources", vec![probe], any(&["create", "read"]), false)).await.unwrap();
+        db.create_document("resources", doc(vec![("$id", string("one")), ("probe", string(""))])).await.unwrap();
+
+        let read = db.get_document("resources", "one", Vec::new(), false).await.unwrap();
+        assert_eq!(read.get("probe"), Some(&string("resources")), "getDocument() decoded without the collection");
+        let found = db.find_one("resources", vec![Query::equal("$id", ["one"])]).await.unwrap();
+        assert_eq!(found.get("probe"), Some(&string("resources")), "find() decoded without the collection");
+        assert_eq!(found.collection(), "resources");
+    });
+}
+
+#[test]
+fn find_keeps_the_collection_as_the_last_key() {
+    block_on(async {
+        let db = created(Arc::new(Memory::new()), no_cache(), "filters", "order", false).await;
+        db.add_hook(super::Hook::Relationships(Arc::new(crate::hook::relationships::Relationships::new(true))))
+            .unwrap();
+        for id in ["owners", "resources"] {
+            let attributes = vec![Attribute::string("name", 64)];
+            db.create_collection(definition(id, attributes, any(&["create", "read"]), false)).await.unwrap();
+        }
+        let owner = crate::relationship::Relationship::many_to_one("owners").key("owner");
+        db.create_relationship("resources", owner).await.unwrap();
+        db.create_document("owners", doc(vec![("$id", string("ann")), ("name", string("Ann"))])).await.unwrap();
+        let resource = doc(vec![("$id", string("one")), ("name", string("one")), ("owner", string("ann"))]);
+        db.create_document("resources", resource).await.unwrap();
+
+        let found = db.find_one("resources", vec![Query::equal("$id", ["one"])]).await.unwrap();
+
+        let keys: Vec<String> = found.keys().map(|k| super::filters::key_text(&k)).collect();
+        assert!(keys.iter().any(|k| k == "owner"), "the relationship was populated: {keys:?}");
+        assert_eq!(keys.last().map(String::as_str), Some("$collection"), "{keys:?}");
     });
 }
 
@@ -641,6 +767,24 @@ fn cache_keys_follow_the_codecs_of_a_handle() {
         same.set_filters(registry(Arc::new(Prefixed("a:"))));
         assert_ne!(hash(&first).await, hash(&second).await);
         assert_eq!(hash(&first).await, hash(&same).await);
+    });
+}
+
+#[test]
+fn cache_keys_follow_filters_registered_after_a_read() {
+    let _filters = super::fixtures::global_filters();
+    block_on(async {
+        let db = types(None, Vec::new());
+        let registry = Arc::new(RwLock::new(Registry::new()));
+        db.set_filters(registry.clone());
+        let before = hash(&db).await;
+        registry.write().unwrap().register(Arc::new(Reversed("reversedLater"))).unwrap();
+        let after = hash(&db).await;
+        assert_ne!(after, before);
+        let name = "globalLater";
+        Database::add_filter(name, Arc::new(Global));
+        let _restore = super::Finally::new(|| super::filters::remove_global_filter(name));
+        assert_ne!(hash(&db).await, after);
     });
 }
 

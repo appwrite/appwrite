@@ -9,7 +9,7 @@ import {
   organizationsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { SALES_SOURCES } from '@/lib/sales/contact-sales'
-import { searchParamsFromRouterLocation } from '@/lib/table-filters'
+import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 import { pageTitle } from '@/lib/utils/page-title'
 
 const salesSearchSchema = z.object({

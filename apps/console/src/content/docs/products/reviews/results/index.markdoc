@@ -6,6 +6,10 @@ description: Understand what an Appwrite review posts on a pull request, a summa
 
 A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took.
 
+{% info title="Settings live in the repository" %}
+The settings on this page, such as `reviews.minSeverity` and `reviews.requestChanges`, aren't in the Console. Set them in an `appwrite.review.json` file in the root of the repository. See [Configure a repository](/docs/products/reviews/configuration).
+{% /info %}
+
 # Summary {% #summary %}
 
 The summary says what the pull request changes. After new commits, the reviewer updates its summary instead of posting a new one.
@@ -43,14 +47,14 @@ Each review grades the pull request from **S** to **F**. Open findings cap the g
 
 # Reviews in the Console {% #console %}
 
-The **Reviews** tab of the **Review** page lists every review in the project, newest first, with its pull request, status, verdict, grade, findings, author, and duration. The status tabs above the list count the reviews in progress, completed, failed, and skipped, and filter the list to one of them.
-
 {% only_dark %}
 ![Reviews tab listing reviews with their status, verdict, merge confidence grade, findings, and author](/images/docs/reviews/dark/reviews.avif)
 {% /only_dark %}
 {% only_light %}
 ![Reviews tab listing reviews with their status, verdict, merge confidence grade, findings, and author](/images/docs/reviews/reviews.avif)
 {% /only_light %}
+
+The **Reviews** tab of the **Review** page lists every review in the project, newest first, with its pull request, status, verdict, grade, findings, author, and duration. The status tabs above the list count the reviews in progress, completed, failed, and skipped, and filter the list to one of them.
 
 Open a review to see:
 

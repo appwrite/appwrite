@@ -18,15 +18,15 @@ export function isBeepDocsHref(href: string): boolean {
   return path === BEEP_DOCS_PATH || path.startsWith(`${BEEP_DOCS_PATH}/`)
 }
 
-/** Beep docs follow the `alerts` flag, since Beep delivers the alerts that monitors raise. */
+/** Beep docs follow the `beep` flag: on for Cloud, off on self-hosted, where Beep isn't available. */
 export function isBeepDocsEnabled(): boolean {
-  return getActiveProfileFeatures().alerts
+  return getActiveProfileFeatures().beep
 }
 
 /**
  * Whether Beep docs should be treated as unavailable for route guards.
  *
- * The `alerts` flag defaults to off and is turned on through a debug profile
+ * When the `beep` flag is off, it can be turned on through a debug profile
  * override, which lives in localStorage and isn't visible to SSR. On the
  * server, do not block so a reload doesn't bounce to /docs before the client
  * can apply the override. The docs sidebar still enforces the real flag.

@@ -195,6 +195,10 @@ impl<A: Adapter> Adapter for CircuitBreaker<A> {
         self.adapter.supports_versioning()
     }
 
+    async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        self.versioned(self.adapter.refill_blocked(key)).await
+    }
+
     /// An open circuit or a failing backend fails with
     /// [`Error::Unavailable`], never a fresh version.
     async fn version(&self, key: &str) -> Result<String> {
@@ -205,6 +209,10 @@ impl<A: Adapter> Adapter for CircuitBreaker<A> {
     /// [`Error::Unavailable`], never an evicted record.
     async fn load_versioned(&self, key: &str) -> Result<Snapshot> {
         self.versioned(self.adapter.load_versioned(key)).await
+    }
+
+    async fn peek_versioned(&self, key: &str) -> Result<Option<Snapshot>> {
+        self.versioned(self.adapter.peek_versioned(key)).await
     }
 
     /// An open circuit or a failing backend fails with

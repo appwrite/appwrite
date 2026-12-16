@@ -1,4 +1,5 @@
 import {
+  START_DECEMBER_PROMO_BANNER_ID,
   START_EXPANSION_PROMO_BANNER_ID,
   START_PROMO_BANNER_ID,
 } from '@/lib/console-banners/catalog'
@@ -129,6 +130,108 @@ const START_PROMO_CONTENT: Record<StartPlanEligibleCountry, StartPromoBannerCont
       headline: 'Karibu Tanzania',
       subline: 'Appwrite Start, a plan built for Tanzanian developers.',
       imageSrc: '/images/console/banners/start-promo-kilimanjaro.svg',
+    },
+    ID: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Halo Indonesia',
+      subline: 'Appwrite Start, a plan built for Indonesian developers.',
+      imageSrc: '/images/console/banners/start-promo-borobudur.svg',
+    },
+    CM: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Bonjour Cameroon',
+      subline: 'Appwrite Start, a plan built for Cameroonian developers.',
+      imageSrc: '/images/console/banners/start-promo-bandjoun.svg',
+    },
+    CI: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: "Akwaba Côte d'Ivoire",
+      subline: 'Appwrite Start, a plan built for Ivorian developers.',
+      imageSrc: '/images/console/banners/start-promo-yamoussoukro.svg',
+    },
+    SN: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Nanga def, Senegal',
+      subline: 'Appwrite Start, a plan built for Senegalese developers.',
+      imageSrc: '/images/console/banners/start-promo-touba.svg',
+    },
+    BJ: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Salut Benin',
+      subline: 'Appwrite Start, a plan built for Beninese developers.',
+      imageSrc: '/images/console/banners/start-promo-ganvie.svg',
+    },
+    TG: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Woezor Togo',
+      subline: 'Appwrite Start, a plan built for Togolese developers.',
+      imageSrc: '/images/console/banners/start-promo-takienta.svg',
+    },
+    BF: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Bonjour Burkina Faso',
+      subline: 'Appwrite Start, a plan built for Burkinabè developers.',
+      imageSrc: '/images/console/banners/start-promo-bobo-dioulasso.svg',
+    },
+    RW: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Muraho Rwanda',
+      subline: 'Appwrite Start, a plan built for Rwandan developers.',
+      imageSrc: '/images/console/banners/start-promo-kigali-dome.svg',
+    },
+    ZM: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Mulishani Zambia',
+      subline: 'Appwrite Start, a plan built for Zambian developers.',
+      imageSrc: '/images/console/banners/start-promo-mosi-oa-tunya.svg',
+    },
+    ZW: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Mhoro Zimbabwe',
+      subline: 'Appwrite Start, a plan built for Zimbabwean developers.',
+      imageSrc: '/images/console/banners/start-promo-great-zimbabwe.svg',
+    },
+    MW: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Moni Malawi',
+      subline: 'Appwrite Start, a plan built for Malawian developers.',
+      imageSrc: '/images/console/banners/start-promo-lake-malawi.svg',
+    },
+    CD: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Mbote DR Congo',
+      subline: 'Appwrite Start, a plan built for Congolese developers.',
+      imageSrc: '/images/console/banners/start-promo-nyiragongo.svg',
+    },
+    AO: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Olá Angola',
+      subline: 'Appwrite Start, a plan built for Angolan developers.',
+      imageSrc: '/images/console/banners/start-promo-neto-memorial.svg',
+    },
+    MG: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Salama Madagascar',
+      subline: 'Appwrite Start, a plan built for Malagasy developers.',
+      imageSrc: '/images/console/banners/start-promo-baobabs.svg',
+    },
+    PE: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Hola Peru',
+      subline: 'Appwrite Start, a plan built for Peruvian developers.',
+      imageSrc: '/images/console/banners/start-promo-machu-picchu.svg',
+    },
+    BO: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Hola Bolivia',
+      subline: 'Appwrite Start, a plan built for Bolivian developers.',
+      imageSrc: '/images/console/banners/start-promo-puerta-del-sol.svg',
+    },
+    JO: {
+      bannerId: START_DECEMBER_PROMO_BANNER_ID,
+      headline: 'Marhaba Jordan',
+      subline: 'Appwrite Start, a plan built for Jordanian developers.',
+      imageSrc: '/images/console/banners/start-promo-petra.svg',
     },
   }
 

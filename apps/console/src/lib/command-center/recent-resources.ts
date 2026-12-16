@@ -14,7 +14,11 @@ import {
   isPostgresEngine,
 } from '@/lib/databases/native-database-engines'
 import { getDatabaseTypeDisplayLabel } from '@/lib/databases/database-type-display'
-import { isStoragePlaceholderBucketId } from '@/lib/storage-routes'
+function isStoragePlaceholderBucketId(
+  bucketId: string | null | undefined,
+): boolean {
+  return bucketId === '-'
+}
 import { getMessageSearchLabel } from './resource-search'
 import type {
   ProjectResourceKind,

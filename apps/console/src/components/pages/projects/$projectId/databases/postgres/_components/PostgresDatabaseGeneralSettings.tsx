@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Models } from '@appwrite.io/console'
 import { CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -428,7 +427,10 @@ export function PostgresDatabaseComputeTierCard({
       </Table>
       {hasLockedDatabaseSpecifications(specs) ? (
         <div className="px-6 py-3">
-          <SpecificationsUpgradeNote orgId={project?.teamId} />
+          <SpecificationsUpgradeNote
+            orgId={project?.teamId}
+            analytics="postgres-spec-note-upgrade"
+          />
         </div>
       ) : null}
     </div>

@@ -21,7 +21,6 @@ export const DEBUG_OVERRIDE_KEYS = {
   mockCloudStatusAlert: 'debug:mockCloudStatusAlert',
   showFullscreenLoader: 'debug:showFullscreenLoader',
   showFunctionsLocalEditor: 'debug:showFunctionsLocalEditor',
-  showProjectAgents: 'debug:showProjectAgents',
   showConstruction: 'debug:showConstruction',
   mockInitCurrentDay: 'debug:mockInitCurrentDay',
   /** When set, `/init` uses this launch event instead of the featured one. */
@@ -84,11 +83,6 @@ export type DebugOverrides = {
    * (Monaco + gzip deploy prep). Default false.
    */
   showFunctionsLocalEditor: boolean
-  /**
-   * When true, exposes the project Agents page and lands new projects on it
-   * from the project root. When false, the root always opens Overview. Default false.
-   */
-  showProjectAgents: boolean
   /**
    * When true, show the DEV construction bar at the top of the header stack.
    * Default true, or VITE_CONSTRUCTION when set.
@@ -252,6 +246,14 @@ function readUserOsOverrideFromStorage(): UserOsOverride {
   return 'auto'
 }
 
+let lastSyncedMockLocaleCountry: string | null | undefined
+
+export function readMockLocaleCountryOverride(): string | null {
+  return readNullableCountryCodeFromStorage(
+    DEBUG_OVERRIDE_KEYS.mockLocaleCountry,
+  )
+}
+
 export function loadDebugOverrides(): DebugOverrides {
   clearLegacyPreLaunchDebugOverride()
 
@@ -275,10 +277,6 @@ export function loadDebugOverrides(): DebugOverrides {
     showFullscreenLoader: ephemeralOverrides.showFullscreenLoader ?? false,
     showFunctionsLocalEditor: readBooleanFromStorage(
       DEBUG_OVERRIDE_KEYS.showFunctionsLocalEditor,
-      false,
-    ),
-    showProjectAgents: readBooleanFromStorage(
-      DEBUG_OVERRIDE_KEYS.showProjectAgents,
       false,
     ),
     showConstruction: readBooleanFromStorage(
@@ -330,7 +328,11 @@ export function loadDebugOverrides(): DebugOverrides {
       DEBUG_OVERRIDE_KEYS.mockLocaleCountry,
     ),
   }
-  if (typeof window !== 'undefined') {
+  if (
+    typeof window !== 'undefined' &&
+    overrides.mockLocaleCountry !== lastSyncedMockLocaleCountry
+  ) {
+    lastSyncedMockLocaleCountry = overrides.mockLocaleCountry
     syncMockLocaleCountryCookie(overrides.mockLocaleCountry)
   }
   return overrides
@@ -391,7 +393,6 @@ export const FEATURE_FLAGS_MENU_DEBUG_KEYS = [
   'showActivityChart',
   'showNativeAppBar',
   'showSuccessTeamCard',
-  'showProjectAgents',
   'showConstruction',
   'unlockOnboardingLocks',
   'previewOnboardingComplete',
@@ -408,7 +409,6 @@ export const FEATURE_FLAGS_MENU_DEBUG_DEFAULTS: Pick<
   showActivityChart: false,
   showNativeAppBar: false,
   showSuccessTeamCard: false,
-  showProjectAgents: false,
   showConstruction: getShowConstructionDefault(),
   unlockOnboardingLocks: false,
   previewOnboardingComplete: false,
@@ -484,7 +484,6 @@ export function getDefaultDebugOverrides(): DebugOverrides {
     mockCloudStatusAlert: 'live',
     showFullscreenLoader: ephemeralOverrides.showFullscreenLoader ?? false,
     showFunctionsLocalEditor: false,
-    showProjectAgents: false,
     showConstruction: getShowConstructionDefault(),
     mockInitCurrentDay: getInitMockCurrentDayDefault(),
     mockInitActiveEventId: null,
@@ -501,19 +500,54 @@ export function getDefaultDebugOverrides(): DebugOverrides {
   }
 }
 
+function areDebugOverridesEqual(
+  a: DebugOverrides,
+  b: DebugOverrides,
+): boolean {
+  return (
+    a.showNativeAppBar === b.showNativeAppBar &&
+    a.showActivityChart === b.showActivityChart &&
+    a.showSuccessTeamCard === b.showSuccessTeamCard &&
+    a.mockCloudStatusAlert === b.mockCloudStatusAlert &&
+    a.showFullscreenLoader === b.showFullscreenLoader &&
+    a.showFunctionsLocalEditor === b.showFunctionsLocalEditor &&
+    a.showConstruction === b.showConstruction &&
+    a.mockInitCurrentDay === b.mockInitCurrentDay &&
+    a.mockInitActiveEventId === b.mockInitActiveEventId &&
+    a.mockInitTicketType === b.mockInitTicketType &&
+    a.previewInitReactionConfetti === b.previewInitReactionConfetti &&
+    a.initLowPowerAnimations === b.initLowPowerAnimations &&
+    a.userOs === b.userOs &&
+    a.unlockOnboardingLocks === b.unlockOnboardingLocks &&
+    a.previewOnboardingComplete === b.previewOnboardingComplete &&
+    a.previewCommunitySupportWizard === b.previewCommunitySupportWizard &&
+    a.pageDirection === b.pageDirection &&
+    a.language === b.language &&
+    a.mockLocaleCountry === b.mockLocaleCountry
+  )
+}
+
 export function useDebugOverrides(): DebugOverrides {
   // Do not read localStorage during useState init — that diverges from SSR and
-  // remounts the app shell (visible as a white flash).
+  // remounts the app shell (visible as a white flash). Skip the post-mount
+  // state update when stored values match defaults so hydration does not
+  // trigger a full-tree re-render for normal visitors.
   const [overrides, setOverrides] = useState(getDefaultDebugOverrides)
   useEffect(() => {
-    setOverrides(loadDebugOverrides())
-    return subscribeToDebugOverrides(setOverrides)
+    const apply = (next: DebugOverrides) =>
+      setOverrides((prev) => (areDebugOverridesEqual(prev, next) ? prev : next))
+    apply(loadDebugOverrides())
+    return subscribeToDebugOverrides(apply)
   }, [])
   return overrides
 }
 
 export function getPageDirection(): PageDirectionOverride {
-  return loadDebugOverrides().pageDirection
+  return readStringFromStorage(
+    DEBUG_OVERRIDE_KEYS.pageDirection,
+    ['ltr', 'rtl'] as const,
+    'ltr',
+  )
 }
 
 export function isPageRtl(): boolean {

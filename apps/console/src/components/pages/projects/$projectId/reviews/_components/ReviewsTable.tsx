@@ -13,9 +13,12 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import type { Review } from '@/lib/appwrite/reviews'
 import { isReviewRunning } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
-import { ReviewActionsMenu, ReviewContextMenu } from './ReviewActions'
 import {
-  ReviewAuthorLink,
+  RepositoryAuthorLink,
+  ReviewActionsMenu,
+  ReviewContextMenu,
+} from './ReviewActions'
+import {
   ReviewFindingsCount,
   ReviewStatusBadge,
   ReviewTierBadge,
@@ -152,7 +155,9 @@ export function ReviewsTable({
                         </Link>
                       </TableCell>
                       <TableCell className="px-4 py-3 hidden lg:table-cell">
-                        <ReviewAuthorLink
+                        <RepositoryAuthorLink
+                          projectId={projectId}
+                          repositoryId={review.repositoryId}
                           author={review.providerPullRequestAuthor}
                         />
                       </TableCell>

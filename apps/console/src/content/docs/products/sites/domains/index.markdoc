@@ -126,6 +126,10 @@ To add a subdomain:
 
 DNS records can take up to 48 hours to propagate. Once verified, the domain is ready to use.
 
+## Domain used by another project {% #domain-used-by-another-project %}
+
+{% partial file="contested-domain.md" /%}
+
 ## Domain rule types
 
 When adding a custom domain to your Appwrite site, you'll need to select one of the following rule types that determine how your domain will behave:

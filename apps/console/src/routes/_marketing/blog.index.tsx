@@ -20,7 +20,7 @@ export const Route = createFileRoute('/_marketing/blog/')({
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
   validateSearch: blogSearchSchema,
-  loader: async ({ context, location }) => {
+  loader: async ({ location }) => {
     const search = blogSearchSchema.parse(location.search)
 
     return getBlogPostsPage({

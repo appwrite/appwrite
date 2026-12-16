@@ -572,3 +572,39 @@ fn no_event_is_built_for_an_event_no_hook_handles() {
         assert_eq!(*selective.0.lock().unwrap(), vec![Event::DocumentCreate]);
     });
 }
+
+#[test]
+fn a_batch_event_names_the_documents_it_wrote() {
+    block_on(async {
+        let db = memory().await;
+        seed(&db, &["first", "second"]).await;
+        let recorder = Recorder::new();
+        db.add_hook(Hook::lifecycle(recorder.clone())).unwrap();
+
+        db.create_documents(COLLECTION, vec![document("third", "third", 3)], super::super::BATCH_SIZE, None)
+            .await
+            .unwrap();
+        let updates = Document::from_pairs([("views", Value::Int(10))]).unwrap();
+        db.update_documents(COLLECTION, updates, vec![Query::equal("$id", ["second"])], super::super::BATCH_SIZE, None)
+            .await
+            .unwrap();
+        db.delete_documents(COLLECTION, Vec::new(), super::super::BATCH_SIZE, None).await.unwrap();
+
+        let ids = |event: Event| match recorder.received(event).as_slice() {
+            [
+                Domain::DocumentBatchCreated { ids, count, .. }
+                | Domain::DocumentBatchUpdated { ids, count, .. }
+                | Domain::DocumentBatchDeleted { ids, count, .. },
+            ] => {
+                assert_eq!(*count, ids.len() as i64, "{event:?}");
+                ids.clone()
+            }
+            other => panic!("{event:?}: {other:?}"),
+        };
+        assert_eq!(ids(Event::DocumentsCreate), ["third"]);
+        assert_eq!(ids(Event::DocumentsUpdate), ["second"]);
+        let mut deleted = ids(Event::DocumentsDelete);
+        deleted.sort();
+        assert_eq!(deleted, ["first", "second", "third"]);
+    });
+}

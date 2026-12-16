@@ -62,7 +62,6 @@ import {
   resolveOtpFlows,
   type FirewallRulePresetDefinition,
   type OtpFirewallFlow,
-  type OtpFlowSelection,
 } from '@/lib/firewall/rule-presets'
 import type { FirewallResourceSelection } from '@/lib/firewall/conditions'
 import { exceedsFirewallUsageConditionLimit } from '@/lib/firewall/usage'
@@ -78,6 +77,7 @@ import {
   firewallRateLimitIntervalSeconds,
 } from './FirewallRateLimitIntervalField'
 import { FirewallPresetImpactPreview } from './FirewallPresetImpactPreview'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type AddFirewallPresetsProps = {
   projectId: string
@@ -127,7 +127,11 @@ function OtpScopeFields({
   onSendChange,
   onVerifyChange,
   disabled,
-}: OtpFlowSelection & {
+}: {
+  includePhone: boolean
+  includeEmail: boolean
+  includeSend: boolean
+  includeVerify: boolean
   onPhoneChange: (checked: boolean) => void
   onEmailChange: (checked: boolean) => void
   onSendChange: (checked: boolean) => void
@@ -252,23 +256,23 @@ export function AddFirewallPresets({
     [countriesData?.countries],
   )
 
-  const otpScopeSelection = (): OtpFlowSelection => ({
-    phone: includePhone,
-    email: includeEmail,
-    send: includeSend,
-    verify: includeVerify,
-  })
-
-  const selectedOtpFlows = (): OtpFirewallFlow[] =>
-    resolveOtpFlows(otpScopeSelection())
+  const selectedOtpFlows = useMemo(
+    () =>
+      resolveOtpFlows({
+        phone: includePhone,
+        email: includeEmail,
+        send: includeSend,
+        verify: includeVerify,
+      }),
+    [includePhone, includeEmail, includeSend, includeVerify],
+  )
 
   const presetImpactPreview = useMemo(() => {
     if (!activeModal) return null
 
     if (activeModal.kind === 'rateLimit') {
       const preset = activeModal.preset
-      const flows =
-        preset.target === 'otp' ? selectedOtpFlows() : []
+      const flows = preset.target === 'otp' ? selectedOtpFlows : []
       if (preset.target === 'otp' && flows.length > 1) {
         const conditionSets = buildPresetRateLimitOtpPreviewConditionSets(flows)
         return {
@@ -289,8 +293,7 @@ export function AddFirewallPresets({
 
     if (activeModal.kind === 'country') {
       const preset = activeModal.preset
-      const flows =
-        preset.scope === 'otp' ? selectedOtpFlows() : []
+      const flows = preset.scope === 'otp' ? selectedOtpFlows : []
 
       if (preset.mode === 'block') {
         const conditionSets = buildPresetCountryBlockPreviewConditionSets({
@@ -354,14 +357,7 @@ export function AddFirewallPresets({
     }
 
     return null
-  }, [
-    activeModal,
-    includePhone,
-    includeEmail,
-    includeSend,
-    includeVerify,
-    selectedCountries,
-  ])
+  }, [activeModal, selectedOtpFlows, selectedCountries])
 
   if (presets.length === 0) return null
 
@@ -480,7 +476,7 @@ export function AddFirewallPresets({
         return
       }
 
-      const flows = selectedOtpFlows()
+      const flows = selectedOtpFlows
       if (flows.length === 0) {
         toast.error(
           t('Select at least one channel and step (phone, email, send, or verification).'),
@@ -536,7 +532,7 @@ export function AddFirewallPresets({
         },
       })
     } else {
-      const flows = selectedOtpFlows()
+      const flows = selectedOtpFlows
       if (flows.length === 0) {
         toast.error(
           t('Select at least one channel and step (phone, email, send, or verification).'),
@@ -762,7 +758,7 @@ export function AddFirewallPresets({
             >
               {activeModal?.kind === 'rateLimit' &&
               activeModal.preset.target === 'otp' &&
-              selectedOtpFlows().length > 1
+              selectedOtpFlows.length > 1
                 ? t('Create rules')
                 : t('Create rule')}
             </Button>
@@ -901,7 +897,7 @@ export function AddFirewallPresets({
                     selectedCountries.length > 1
                   )
                 }
-                const flows = selectedOtpFlows()
+                const flows = selectedOtpFlows
                 const ruleCount =
                   activeModal.preset.mode === 'block'
                     ? selectedCountries.length * flows.length
@@ -945,6 +941,9 @@ export function AddFirewallPresets({
                   size="sm"
                   className="h-9 text-[13px]"
                   onClick={openPremiumGeoGate}
+                  {...(planSupportsPremiumGeoDB
+                    ? {}
+                    : analyticsAttrs('firewall-premium-geo-upgrade'))}
                 >
                   {planSupportsPremiumGeoDB
                     ? t('Enable Premium Geo DB')

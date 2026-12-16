@@ -253,11 +253,11 @@
     ],
     "aggregate/filtered_count postgres/plain": [
         "sql",
-        "SELECT COUNT(1) AS \"sum\" FROM \"database\".\"namespace_items\" AS \"table_main\" WHERE \"price\" > ? AND (\"_uid\" IN (?) OR \"label\" IS NULL) AND (\"_permissions\" @> ?::jsonb OR \"_permissions\" @> ?::jsonb)"
+        "SELECT COUNT(1) AS \"sum\" FROM \"database\".\"namespace_items\" AS \"table_main\" WHERE \"price\" > ? AND (\"_uid\" COLLATE utf8_ci_ai IN (?) OR \"label\" IS NULL) AND (\"_permissions\" @> ?::jsonb OR \"_permissions\" @> ?::jsonb)"
     ],
     "aggregate/filtered_count postgres/shared": [
         "sql",
-        "SELECT COUNT(1) AS \"sum\" FROM \"database\".\"namespace_items\" AS \"table_main\" WHERE \"price\" > ? AND (\"_uid\" IN (?) OR \"label\" IS NULL) AND \"table_main\"._tenant IN (?) AND (\"_permissions\" @> ?::jsonb OR \"_permissions\" @> ?::jsonb)"
+        "SELECT COUNT(1) AS \"sum\" FROM \"database\".\"namespace_items\" AS \"table_main\" WHERE \"price\" > ? AND (\"_uid\" COLLATE utf8_ci_ai IN (?) OR \"label\" IS NULL) AND \"table_main\"._tenant IN (?) AND (\"_permissions\" @> ?::jsonb OR \"_permissions\" @> ?::jsonb)"
     ],
     "aggregate/filtered_count mariadb/plain": [
         "sql",
@@ -429,11 +429,11 @@
     ],
     "joins/bounded_sort postgres/plain": [
         "sql",
-        "SELECT \"table_main\".*, \"meta\".\"_uid\" AS \"meta._uid\", \"meta\".\"rank\" AS \"meta.rank\" FROM \"database\".\"namespace_items\" AS \"table_main\" LEFT JOIN \"database\".\"namespace_meta\" AS \"meta\" ON \"table_main\".\"_uid\" = \"meta\".\"itemId\" AND (\"meta\".\"_permissions\" @> ?::jsonb) WHERE \"table_main\".\"label\" IN (?) AND to_tsvector(regexp_replace(\"table_main\".\"body\", '[^\\w]+', ' ', 'g')) @@ websearch_to_tsquery(?) AND (\"table_main\".\"label\" IS NOT NULL) AND (\"table_main\".\"_createdAt\" < ? OR (\"table_main\".\"_createdAt\" IN (?) AND (\"table_main\".\"_uid\" > ? OR \"table_main\".\"_uid\" IS NULL)) OR (\"table_main\".\"_createdAt\" IN (?) AND \"table_main\".\"_uid\" IN (?) AND (\"meta\".\"rank\" > ? OR \"meta\".\"rank\" IS NULL))) AND (\"table_main\".\"_permissions\" @> ?::jsonb) ORDER BY \"table_main\".\"_createdAt\" DESC, \"table_main\".\"_uid\" ASC, \"meta\".\"rank\" ASC LIMIT ? OFFSET ?"
+        "SELECT \"table_main\".*, \"meta\".\"_uid\" AS \"meta._uid\", \"meta\".\"rank\" AS \"meta.rank\" FROM \"database\".\"namespace_items\" AS \"table_main\" LEFT JOIN \"database\".\"namespace_meta\" AS \"meta\" ON \"table_main\".\"_uid\" = \"meta\".\"itemId\" AND (\"meta\".\"_permissions\" @> ?::jsonb) WHERE \"table_main\".\"label\" IN (?) AND to_tsvector(regexp_replace(\"table_main\".\"body\", '[^\\w]+', ' ', 'g')) @@ websearch_to_tsquery(?) AND (\"table_main\".\"label\" IS NOT NULL) AND (\"table_main\".\"_createdAt\" < ? OR (\"table_main\".\"_createdAt\" IN (?) AND (\"table_main\".\"_uid\" > ? OR \"table_main\".\"_uid\" IS NULL)) OR (\"table_main\".\"_createdAt\" IN (?) AND \"table_main\".\"_uid\" COLLATE utf8_ci_ai IN (?) AND (\"meta\".\"rank\" > ? OR \"meta\".\"rank\" IS NULL))) AND (\"table_main\".\"_permissions\" @> ?::jsonb) ORDER BY \"table_main\".\"_createdAt\" DESC, \"table_main\".\"_uid\" ASC, \"meta\".\"rank\" ASC LIMIT ? OFFSET ?"
     ],
     "joins/bounded_sort postgres/shared": [
         "sql",
-        "SELECT \"table_main\".*, \"meta\".\"_uid\" AS \"meta._uid\", \"meta\".\"rank\" AS \"meta.rank\" FROM \"database\".\"namespace_items\" AS \"table_main\" LEFT JOIN \"database\".\"namespace_meta\" AS \"meta\" ON \"table_main\".\"_uid\" = \"meta\".\"itemId\" AND \"meta\"._tenant IN (?) AND (\"meta\".\"_permissions\" @> ?::jsonb) WHERE \"table_main\".\"label\" IN (?) AND to_tsvector(regexp_replace(\"table_main\".\"body\", '[^\\w]+', ' ', 'g')) @@ websearch_to_tsquery(?) AND (\"table_main\".\"label\" IS NOT NULL) AND (\"table_main\".\"_createdAt\" < ? OR (\"table_main\".\"_createdAt\" IN (?) AND (\"table_main\".\"_uid\" > ? OR \"table_main\".\"_uid\" IS NULL)) OR (\"table_main\".\"_createdAt\" IN (?) AND \"table_main\".\"_uid\" IN (?) AND (\"meta\".\"rank\" > ? OR \"meta\".\"rank\" IS NULL))) AND \"table_main\"._tenant IN (?) AND (\"table_main\".\"_permissions\" @> ?::jsonb) ORDER BY \"table_main\".\"_createdAt\" DESC, \"table_main\".\"_uid\" ASC, \"meta\".\"rank\" ASC LIMIT ? OFFSET ?"
+        "SELECT \"table_main\".*, \"meta\".\"_uid\" AS \"meta._uid\", \"meta\".\"rank\" AS \"meta.rank\" FROM \"database\".\"namespace_items\" AS \"table_main\" LEFT JOIN \"database\".\"namespace_meta\" AS \"meta\" ON \"table_main\".\"_uid\" = \"meta\".\"itemId\" AND \"meta\"._tenant IN (?) AND (\"meta\".\"_permissions\" @> ?::jsonb) WHERE \"table_main\".\"label\" IN (?) AND to_tsvector(regexp_replace(\"table_main\".\"body\", '[^\\w]+', ' ', 'g')) @@ websearch_to_tsquery(?) AND (\"table_main\".\"label\" IS NOT NULL) AND (\"table_main\".\"_createdAt\" < ? OR (\"table_main\".\"_createdAt\" IN (?) AND (\"table_main\".\"_uid\" > ? OR \"table_main\".\"_uid\" IS NULL)) OR (\"table_main\".\"_createdAt\" IN (?) AND \"table_main\".\"_uid\" COLLATE utf8_ci_ai IN (?) AND (\"meta\".\"rank\" > ? OR \"meta\".\"rank\" IS NULL))) AND \"table_main\"._tenant IN (?) AND (\"table_main\".\"_permissions\" @> ?::jsonb) ORDER BY \"table_main\".\"_createdAt\" DESC, \"table_main\".\"_uid\" ASC, \"meta\".\"rank\" ASC LIMIT ? OFFSET ?"
     ],
     "joins/bounded_sort mariadb/plain": [
         "sql",
@@ -465,7 +465,7 @@
     ],
     "joins/unindexed_join_tenant_range postgres/shared": [
         "sql",
-        "SELECT \"table_main\".*, \"meta\".\"_uid\" AS \"meta._uid\", \"tag\".\"_uid\" AS \"tag._uid\", \"other\".\"_uid\" AS \"other._uid\" FROM \"database\".\"namespace_items\" AS \"table_main\" JOIN \"database\".\"namespace_meta\" AS \"meta\" ON \"table_main\".\"_uid\" = \"meta\".\"itemId\" AND \"meta\"._tenant IN (?) JOIN \"database\".\"namespace_tags\" AS \"tag\" ON \"table_main\".\"_uid\" = \"tag\".\"itemId\" AND \"tag\"._tenant IN (?) JOIN \"database\".\"namespace_other\" AS \"other\" ON \"meta\".\"_uid\" = \"other\".\"_uid\" AND \"other\"._tenant IN (?) WHERE \"table_main\"._tenant IN (?) LIMIT ?"
+        "SELECT \"table_main\".*, \"meta\".\"_uid\" AS \"meta._uid\", \"tag\".\"_uid\" AS \"tag._uid\", \"other\".\"_uid\" AS \"other._uid\" FROM \"database\".\"namespace_items\" AS \"table_main\" JOIN \"database\".\"namespace_meta\" AS \"meta\" ON \"table_main\".\"_uid\" = \"meta\".\"itemId\" AND \"meta\"._tenant IN (?) JOIN \"database\".\"namespace_tags\" AS \"tag\" ON \"table_main\".\"_uid\" = \"tag\".\"itemId\" AND \"tag\"._tenant IN (?) JOIN \"database\".\"namespace_other\" AS \"other\" ON \"meta\".\"_uid\" COLLATE utf8_ci_ai = \"other\".\"_uid\" AND \"other\"._tenant IN (?) WHERE \"table_main\"._tenant IN (?) LIMIT ?"
     ],
     "joins/unindexed_join_tenant_range mariadb/shared": [
         "sql",

@@ -23,10 +23,14 @@ export function escapeXml(value: string): string {
 }
 
 function withLineEllipsis(line: string, maxCharsPerLine: number): string {
-  const withoutTrail = line.replace(/[.\s]+$/u, '').trimEnd()
+  const withoutTrail = line.replace(/[.…\s]+$/u, '').trimEnd()
   const budget = Math.max(0, maxCharsPerLine - 3)
   if (withoutTrail.length > budget) {
-    return `${withoutTrail.slice(0, budget).trimEnd()}...`
+    const cut = withoutTrail.slice(0, budget)
+    // End on a whole word unless that would drop most of the line.
+    const lastSpace = cut.lastIndexOf(' ')
+    const kept = lastSpace > budget / 2 ? cut.slice(0, lastSpace) : cut
+    return `${kept.trimEnd().replace(/[,;:\s]+$/u, '')}...`
   }
   return `${withoutTrail}...`
 }

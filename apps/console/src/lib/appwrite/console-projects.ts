@@ -135,7 +135,7 @@ export function updateConsoleProject(params: {
 export function deleteConsoleProject(params: {
   projectId: string
   organizationId: string
-}): Promise<{}> {
+}) {
   return sdk.forConsole.organization(params.organizationId).deleteProject({
     projectId: params.projectId,
   })

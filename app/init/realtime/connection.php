@@ -127,8 +127,14 @@ return function (Container $container): void {
     $container->set('originValidator', function (array $platform, Request $request, Project $project, Authorization $authorization, string $mode) use ($findRule) {
         $allowedHostnames = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the console web app can live apart from the API host */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowedHostnames = Platform::getConsoleHostnames($allowedHostnames, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the console web app can live apart from the API host */
         if (!empty($consoleHostname)) {
             $allowedHostnames[] = $consoleHostname;
         }

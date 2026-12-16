@@ -22,6 +22,7 @@ import type {
   ReviewRepositorySummary,
 } from '@/lib/appwrite/reviews'
 import { useT } from '@/lib/i18n/translate'
+import { useVcsInstallations } from '@/lib/react-query/hooks'
 import { mapToQueryParam } from '@/lib/table-filters'
 import { cn } from '@/lib/utils'
 import { copyToClipboard, openInNewTab } from '@/lib/utils/context-menu'
@@ -179,13 +180,22 @@ function RepositoryRow({
   const navigate = useNavigate()
   const resolved = row.name !== row.providerRepositoryId
   const [organization, ...repositoryName] = row.name.split('/')
-  const url = resolved
-    ? getProviderRepositoryUrl({
-        provider: row.provider,
-        organization,
-        repositoryName: repositoryName.join('/'),
-      })
-    : null
+  // A self-hosted GitLab, Gitea or Bitbucket is named by its installation.
+  const { data: installations } = useVcsInstallations(projectId, 0, 100)
+  const installation = installations?.installations.find(
+    (candidate) => candidate.$id === row.installationId,
+  ) as { organization: string; organizationUrl?: string } | undefined
+  // Until its installation is known, a self-hosted host is not.
+  const url =
+    resolved && installation
+      ? getProviderRepositoryUrl({
+          provider: row.provider,
+          organizationUrl: installation?.organizationUrl,
+          installationOrganization: installation?.organization,
+          organization,
+          repositoryName: repositoryName.join('/'),
+        })
+      : null
   const providerLabel = getKnownVcsProvider(row.provider)?.label ?? ''
   const repositoryId = row.repository?.$id
 

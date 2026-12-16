@@ -7,6 +7,7 @@ import {
   getSingleRecognizedPlanUsageLimitLabel,
 } from '@/lib/billing/billing-limits'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type PlanUsageLimitProjectCurtainProps = {
   /** Organization id for upgrade / billing CTAs */
@@ -51,7 +52,11 @@ export function PlanUsageLimitProjectCurtain({
         <>
           {hasTeamId ? (
             <Button asChild variant="brandCta" className="gap-1.5">
-              <Link to="/upgrade" search={{ orgId: teamId }}>
+              <Link
+                to="/upgrade"
+                search={{ orgId: teamId }}
+                {...analyticsAttrs('usage-limit-project-upgrade')}
+              >
                 <ArrowUpCircle className="size-4" />
                 {t('Upgrade plan')}
               </Link>

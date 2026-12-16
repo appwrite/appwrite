@@ -56,7 +56,7 @@ class Update extends Base
                 namespace: 'account',
                 group: 'sessions',
                 name: 'updateMagicURLSession',
-                description: '/docs/references/account/create-session.md',
+                description: '/docs/references/account/create-session-legacy.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::JWT],
                 responses: [
                     new SDKResponse(

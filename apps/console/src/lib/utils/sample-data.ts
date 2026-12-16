@@ -171,7 +171,7 @@ function generateLinestringValue(): Array<[number, number]> {
  */
 function generatePolygonValue(): Array<[number, number]> {
   // Generate a closed polygon (first point repeated at end)
-  const points = Array.from({ length: 4 }, () => [
+  const points: Array<[number, number]> = Array.from({ length: 4 }, () => [
     faker.location.longitude(),
     faker.location.latitude(),
   ])

@@ -10,10 +10,6 @@ In this quick start you connect a Git repository, turn on reviews for it, and op
 
 # Choose repositories {% #choose-repositories %}
 
-1. Sign in to [Appwrite Cloud](https://cloud.appwrite.io) and open a project.
-2. Open **Review** in the sidebar.
-3. Click **Choose repositories**.
-
 {% only_dark %}
 ![Review page before any repository is reviewed, with the Choose repositories button](/images/docs/reviews/dark/empty-state.avif)
 {% /only_dark %}
@@ -21,11 +17,13 @@ In this quick start you connect a Git repository, turn on reviews for it, and op
 ![Review page before any repository is reviewed, with the Choose repositories button](/images/docs/reviews/empty-state.avif)
 {% /only_light %}
 
+1. Sign in to [Appwrite Cloud](https://cloud.appwrite.io) and open a project.
+2. Open **Review** in the sidebar.
+3. Click **Choose repositories**.
+
 If your project isn't connected to a Git provider yet, click **Add installation** and connect GitHub, GitLab, Gitea, Bitbucket, or Origin. On GitHub, this installs the [Appwrite GitHub App](https://github.com/apps/appwrite) on the account or organization you pick.
 
 # Turn on reviews {% #turn-on-reviews %}
-
-On the **Repositories** tab, select **All repositories** to list every repository of the installation. Turn on **Review** for each repository you want reviewed, or click **Review all** to turn it on for all of them.
 
 {% only_dark %}
 ![All repositories view with code review turned on for four repositories, each at its own strength, and Review new repositories turned on](/images/docs/reviews/dark/repositories.avif)
@@ -33,6 +31,8 @@ On the **Repositories** tab, select **All repositories** to list every repositor
 {% only_light %}
 ![All repositories view with code review turned on for four repositories, each at its own strength, and Review new repositories turned on](/images/docs/reviews/repositories.avif)
 {% /only_light %}
+
+On the **Repositories** tab, select **All repositories** to list every repository of the installation. Turn on **Review** for each repository you want reviewed, or click **Review all** to turn it on for all of them.
 
 To also review repositories you add to the installation later, turn on **Review new repositories**.
 

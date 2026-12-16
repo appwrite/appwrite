@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::error::Result;
 use crate::event::{Domain, Event};
 use crate::hook::relationships::Relationships;
-use crate::hook::{Decorator, Lifecycle, Nested, Queries, Transform, Write};
+use crate::hook::{Decorator, Lifecycle, Nested, Queries, Split, Transform, Write};
 use crate::query::Query;
 
 /// A hook to register with [`Database::add_hook`], by the kind it is
@@ -257,14 +257,40 @@ impl Database {
     }
 
     /// The registered lifecycle hooks that handle `event` now (`listens()`):
-    /// none while events are silenced; a silenced named hook and a selective
-    /// hook that does not handle the event are left out. The list is a
-    /// snapshot an operation reuses for every event of its dispatch loop.
+    /// none while events are silenced (a hook that runs in the write's transaction is still
+    /// handed the writes made under `silent()`, such as nested relationship writes, as PHP's
+    /// Cloud database records them); a silenced named hook, a selective
+    /// hook that does not handle the event and a hook that runs in the
+    /// write's transaction ([`Lifecycle::transactional`]) are left out. The
+    /// list is a snapshot an operation reuses for every event of its
+    /// dispatch loop.
     ///
     /// A mirror's lifecycle hooks are its source's.
     pub(crate) fn listens(&self, event: Event) -> Vec<Arc<dyn Lifecycle>> {
+        self.handling(event, false)
+    }
+
+    /// The hooks that handle `event` in the write's transaction
+    /// ([`Lifecycle::transactional`]), chosen as [`Database::listens`]
+    /// chooses the others.
+    pub(crate) fn joins(&self, event: Event) -> Vec<Arc<dyn Lifecycle>> {
+        self.handling(event, true)
+    }
+
+    /// Hands the event built by `event` to the hooks that handle `kind` in
+    /// the write's transaction, building it only when one does; the first
+    /// error reaches the caller, so the write rolls back.
+    pub(crate) async fn join(&self, kind: Event, event: impl FnOnce() -> Domain) -> Result<()> {
+        let joined = self.joins(kind);
+        if joined.is_empty() {
+            return Ok(());
+        }
+        self.dispatch_propagating(&event(), &joined).await
+    }
+
+    fn handling(&self, event: Event, transactional: bool) -> Vec<Arc<dyn Lifecycle>> {
         if let Some(parts) = self.inner.mirror.get() {
-            return parts.source.listens(event);
+            return parts.source.handling(event, transactional);
         }
         let hooks: Vec<Arc<dyn Lifecycle>> = {
             let settings = self.settings();
@@ -273,7 +299,7 @@ impl Database {
             }
             settings.lifecycle_hooks.iter().map(|r| r.hook.clone()).collect()
         };
-        if self.are_events_silenced() {
+        if !transactional && self.are_events_silenced() {
             return Vec::new();
         }
         let silenced = self.silenced_listeners();
@@ -285,7 +311,7 @@ impl Database {
                 {
                     return false;
                 }
-                hook.selective().is_none_or(|s| s.handles(event))
+                hook.transactional() == transactional && hook.selective().is_none_or(|s| s.handles(event))
             })
             .collect()
     }
@@ -378,16 +404,56 @@ impl Database {
         &self,
         event: Event,
         collection: &Collection,
-        mut queries: Vec<Query>,
+        queries: Vec<Query>,
     ) -> Result<Vec<Query>> {
+        Ok(self.rewritten(event, collection, queries).await?.0)
+    }
+
+    async fn rewritten(
+        &self,
+        event: Event,
+        collection: &Collection,
+        mut queries: Vec<Query>,
+    ) -> Result<(Vec<Query>, Vec<Arc<dyn Queries>>)> {
         let hooks: Vec<Arc<dyn Queries>> = self.settings().query_hooks.iter().map(|r| r.hook.clone()).collect();
         if hooks.is_empty() || collection.id() == super::METADATA || !self.is_rewriting() {
-            return Ok(queries);
+            return Ok((queries, Vec::new()));
         }
-        for hook in hooks {
+        for hook in &hooks {
             queries = hook.rewrite(event, collection, queries).await?;
         }
-        Ok(queries)
+        Ok((queries, hooks))
+    }
+
+    /// Plan only once. The normal read body runs independently for each part,
+    /// including validation, permissions and lifecycle events. A transaction
+    /// retry starts over with an empty result set.
+    pub(crate) async fn read_with_hooks<T, F>(
+        &self,
+        event: Event,
+        collection: &Collection,
+        queries: Vec<Query>,
+        plan: impl Fn(&dyn Queries, &[Query]) -> Option<Split<T>> + Send,
+        read: impl Fn(Vec<Query>) -> F + Send + Sync,
+    ) -> Result<T>
+    where
+        T: Send,
+        F: Future<Output = Result<T>> + Send,
+    {
+        let (queries, hooks) = self.rewritten(event, collection, queries).await?;
+        let Some(Split { parts, merge }) = hooks.iter().find_map(|hook| plan(hook.as_ref(), &queries)) else {
+            return read(queries).await;
+        };
+        let results = self
+            .with_transaction(|| async {
+                let mut results = Vec::with_capacity(parts.len());
+                for part in &parts {
+                    results.push(read(part.clone()).await?);
+                }
+                Ok(results)
+            })
+            .await?;
+        merge(results)
     }
 
     /// The query cache invalidation run for a lifecycle event

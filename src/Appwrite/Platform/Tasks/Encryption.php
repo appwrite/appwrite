@@ -133,7 +133,7 @@ class Encryption extends Action
                     continue;
                 }
 
-                $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, preserveDates: true);
+                $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, metadata: ['scope' => 'cli.encryption'], preserveDates: true);
 
                 foreach ($dbForProject->cursor('database_' . $database->getSequence(), batchSize: $batch) as $table) {
                     $count += $this->collection($dbForDatabase, 'database_' . $database->getSequence() . '_collection_' . $table->getSequence(), $version, $commit, $batch);
@@ -239,7 +239,8 @@ class Encryption extends Action
 
         foreach ($dbForProject->cursor('buckets', batchSize: $batch) as $bucket) {
             $collection = 'bucket_' . $bucket->getSequence();
-            if ($dbForProject->findCollection($collection) === null) {
+            // A bucket's metadata row can outlive its table; querying the table then throws `Collection not found`
+            if ($dbForProject->findCollection($collection) === null || !$dbForProject->collectionExists($collection)) {
                 continue;
             }
 

@@ -7,7 +7,7 @@
 #![cfg(feature = "sqlite")]
 
 use utopia_database::adapter::Adapter;
-use utopia_database::adapter::sql::pdo::Pdo;
+use utopia_database::adapter::sql::driver::{Config, Connection};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::relationship::RelationshipSide;
 use utopia_database::{Attribute, Collection, Relationship};
@@ -18,7 +18,7 @@ const RELATIONSHIP_WIDTH: i64 = 1021;
 /// A MySQL adapter; its widths never reach the connection, so an in-memory
 /// SQLite handle stands in for the server (PHP passes a stub).
 async fn mysql() -> Sql {
-    Sql::new(Engine::MySql, Pdo::connect("sqlite::memory:", None, None).await.unwrap())
+    Sql::new(Engine::MySql, Connection::connect(Config::memory()).await.unwrap())
 }
 
 fn collection(attributes: Vec<Attribute>) -> Collection {

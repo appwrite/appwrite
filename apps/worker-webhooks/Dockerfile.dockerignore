@@ -1,0 +1,11 @@
+# Build context for apps/worker-webhooks/Dockerfile: only the root Cargo
+# manifest (inherited by crates/*), the workspace crates, the webhook failure
+# email template, and this app.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+!app/config/locale/templates/email-webhook-failed.tpl
+!apps/worker-webhooks
+**/target

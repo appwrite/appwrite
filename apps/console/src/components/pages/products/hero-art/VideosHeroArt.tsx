@@ -1,5 +1,5 @@
-import { Captions, FileVideo } from 'lucide-react'
-import { useCallback, useState, type CSSProperties } from 'react'
+import { FileVideo, MonitorPlay } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   ArtChip,
   ArtIconBadge,
@@ -7,47 +7,45 @@ import {
   ArtWindow,
   riseStyle,
 } from '@/components/pages/products/_components/ArtParts'
-import { HeadlessVideoPlayer } from '@/components/global/shared/HeadlessVideoPlayer'
 import { Badge } from '@/components/ui/badge'
 import { VIDEOS_HERO_DEMO } from '@/lib/videos/demo-videos'
 import { useT } from '@/lib/i18n/translate'
 
+const PublicVideoPlayer = lazy(
+  () => import('@/components/global/shared/PublicVideoPlayer'),
+)
+
+/** The demo's ready HLS renditions, largest first, as its master playlist lists them. */
 const LADDER = [
-  { name: '1080p', status: 'ready' },
-  { name: '720p', status: 'ready' },
-  { name: '480p', status: 'encoding' },
+  { name: '1080p', badge: 'HD' },
+  { name: '720p', badge: 'HD' },
+  { name: '360p', badge: null },
 ] as const
 
-function formatClock(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00'
-  const total = Math.floor(seconds)
-  const minutes = Math.floor(total / 60)
-  const remainder = total % 60
-  return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+/**
+ * The player only runs in the browser, and starts on its own unless the
+ * visitor asked for less motion (then it waits for a click on Play).
+ */
+function usePlayerStart() {
+  const [start, setStart] = useState<{ autoPlay: boolean } | null>(null)
+  useEffect(() => {
+    setStart({
+      autoPlay: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    })
+  }, [])
+  return start
 }
 
 export function VideosHeroArt() {
   const t = useT()
-  const [playback, setPlayback] = useState({ current: 0, duration: 0 })
-  const handleTimeUpdate = useCallback((current: number, duration: number) => {
-    setPlayback((prev) =>
-      prev.current === current && prev.duration === duration
-        ? prev
-        : { current, duration },
-    )
-  }, [])
-  const progress =
-    playback.duration > 0 ? (playback.current / playback.duration) * 100 : 0
+  const start = usePlayerStart()
 
   return (
     <div className="relative isolate px-3 pb-12 pt-12 sm:px-16 sm:pb-8">
       <div className="relative">
-        <HeadlessVideoPlayer
-          src={VIDEOS_HERO_DEMO.src}
-          poster={VIDEOS_HERO_DEMO.poster}
-          startAt={VIDEOS_HERO_DEMO.startAt}
-          variant="ambient"
-          className="-inset-10 overflow-visible rounded-[2rem] blur-xl sm:-inset-16 sm:rounded-[2.5rem] [mask-image:linear-gradient(to_right,transparent,black_32%,black_68%,transparent),linear-gradient(to_bottom,transparent,black_28%,black_72%,transparent)] [mask-composite:intersect] [-webkit-mask-composite:source-in]"
+        <div
+          className="pointer-events-none absolute -inset-10 rounded-[2.5rem] bg-[radial-gradient(60%_60%_at_50%_50%,rgb(var(--tone-rgb)/0.38),rgb(var(--tone2-rgb)/0.16)_55%,transparent_80%)] blur-2xl sm:-inset-16"
+          aria-hidden
         />
         <ArtWindow
           className="product-hero-rise relative z-[1] rounded-2xl sm:rounded-3xl"
@@ -57,65 +55,52 @@ export function VideosHeroArt() {
             <span className="flex items-center gap-1.5">
               <ArtLiveDot className="size-1.5" />
               <span className="rounded bg-[rgb(var(--tone-rgb)/0.16)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-ink)]">
-                {t('Auto')} · 1080p
+                {t('Streaming')}
               </span>
             </span>
           }
           bodyClassName="p-3 sm:p-4"
         >
-          <div className="relative">
-            <div className="relative aspect-[16/9] overflow-hidden rounded-lg bg-[#121214]">
-              <HeadlessVideoPlayer
-                src={VIDEOS_HERO_DEMO.src}
-                poster={VIDEOS_HERO_DEMO.poster}
-                startAt={VIDEOS_HERO_DEMO.startAt}
-                fit="contain"
-                plain
-                maxQualityForPlayer
-                onTimeUpdate={handleTimeUpdate}
-              />
-            </div>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-2.5 pt-8">
-              <div className="flex items-center gap-2" dir="ltr">
-                <span className="font-mono text-[10px] text-white/80">
-                  {formatClock(playback.current)}
-                </span>
-                <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
-                  <div
-                    className="h-full rounded-full bg-white"
-                    style={{ width: `${progress}%` }}
+          <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
+            {start ? (
+              <div className="absolute inset-0">
+                <Suspense fallback={null}>
+                  <PublicVideoPlayer
+                    projectId={VIDEOS_HERO_DEMO.projectId}
+                    videoId={VIDEOS_HERO_DEMO.videoId}
+                    title={VIDEOS_HERO_DEMO.title}
+                    autoPlay={start.autoPlay}
+                    muted
+                    loop
+                    inline
                   />
-                </div>
-                <span className="font-mono text-[10px] text-white/80">
-                  {formatClock(playback.duration)}
-                </span>
-                <Captions className="size-3.5 text-white" aria-hidden />
+                </Suspense>
               </div>
-            </div>
+            ) : null}
           </div>
         </ArtWindow>
-      <p className="relative z-[1] mt-3 text-center text-[10px] leading-4 text-muted-foreground">
-        <a
-          href={VIDEOS_HERO_DEMO.sourceHref}
-          title={VIDEOS_HERO_DEMO.attribution}
-          target="_blank"
-          rel="noreferrer"
-          className="underline-offset-2 hover:underline"
-        >
-          {VIDEOS_HERO_DEMO.title}
-        </a>
-        {' · '}
-        {t('Demo video by McPix22')}
-        {' · '}
-        <a
-          href={VIDEOS_HERO_DEMO.licenseHref}
-          target="_blank"
-          rel="noreferrer"
-          className="underline-offset-2 hover:underline"
-        >
-          {VIDEOS_HERO_DEMO.license}
-        </a>
-      </p>
+        <p className="relative z-[1] mt-3 text-center text-[10px] leading-4 text-muted-foreground">
+          <a
+            href={VIDEOS_HERO_DEMO.sourceHref}
+            title={VIDEOS_HERO_DEMO.attribution}
+            target="_blank"
+            rel="noreferrer"
+            className="underline-offset-2 hover:underline"
+          >
+            {VIDEOS_HERO_DEMO.title}
+          </a>
+          {' · '}
+          {t('Demo video by McPix22')}
+          {' · '}
+          <a
+            href={VIDEOS_HERO_DEMO.licenseHref}
+            target="_blank"
+            rel="noreferrer"
+            className="underline-offset-2 hover:underline"
+          >
+            {VIDEOS_HERO_DEMO.license}
+          </a>
+        </p>
       </div>
 
       <ArtChip className="start-0 top-0 w-[210px]" delayMs={520}>
@@ -139,37 +124,28 @@ export function VideosHeroArt() {
         <ul className="mt-1.5 space-y-1.5">
           {LADDER.map((rung) => (
             <li key={rung.name} className="flex items-center justify-between gap-2">
-              <span dir="ltr" className="font-mono text-[11px] text-foreground">
+              <span dir="ltr" className="flex items-center gap-1.5 font-mono text-[11px] text-foreground">
                 {rung.name}
+                {rung.badge ? (
+                  <span className="rounded-[3px] bg-foreground/10 px-1 font-sans text-[9px] font-semibold leading-[14px] tracking-wide text-foreground/80">
+                    {rung.badge}
+                  </span>
+                ) : null}
               </span>
-              {rung.status === 'encoding' ? (
-                <Badge variant="processing" className="text-[10px]">
-                  {t('Encoding')}
-                </Badge>
-              ) : (
-                <Badge variant="success" className="text-[10px]">
-                  {t('Ready')}
-                </Badge>
-              )}
+              <Badge variant="success" className="text-[10px]">
+                {t('Ready')}
+              </Badge>
             </li>
           ))}
         </ul>
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-          <div
-            className="product-hero-fill h-full origin-left rounded-full bg-[var(--tone-ink)]"
-            style={{ '--fill-delay': '1100ms', '--fill-duration': '2s', width: '64%' } as CSSProperties}
-          />
-        </div>
       </ArtChip>
 
       <ArtChip className="bottom-0 start-[6%]" delayMs={1100} floatDelayMs={1200}>
         <div className="flex items-center gap-2">
-          <ArtIconBadge icon={Captions} />
+          <ArtIconBadge icon={MonitorPlay} />
           <div>
-            <p className="text-[11px] font-medium text-foreground">{t('Subtitles')}</p>
-            <p className="text-[10px] text-muted-foreground">
-              {t('English')} · {t('Default')}
-            </p>
+            <p className="text-[11px] font-medium text-foreground">{t('Appwrite player')}</p>
+            <p className="text-[10px] text-muted-foreground">{t('Embed on any page')}</p>
           </div>
         </div>
       </ArtChip>

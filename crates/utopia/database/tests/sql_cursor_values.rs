@@ -12,7 +12,7 @@ use utopia_database::{Collection, Kind};
 use utopia_query::OrderDirection;
 
 async fn find(cursor: Value, order: OrderDirection) -> utopia_database::Error {
-    let adapter = Sql::connect(Engine::Sqlite, "sqlite::memory:", None, None).await.unwrap();
+    let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await.unwrap();
     let collection = Collection::create("f", "f", vec![], vec![], None, true, Array::new()).unwrap();
     let mut values = Array::new();
     values.set(ArrayKey::from("title"), cursor);

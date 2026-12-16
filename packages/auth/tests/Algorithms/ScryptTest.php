@@ -34,7 +34,7 @@ final class ScryptTest extends TestCase
 
         $this->assertIsString($salt);
         $this->assertNotSame('', $salt);
-        $this->assertNotSame($salt, (new Scrypt())->getOption('salt'));
+        $this->assertNotSame($salt, new Scrypt()->getOption('salt'));
     }
 
     public function testCustomOptions(): void

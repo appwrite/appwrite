@@ -198,7 +198,7 @@ function groupByDay(notifications: Models.Notification[]) {
   const now = new Date()
   const groups: { day: Day; items: Models.Notification[] }[] = []
   for (const notification of notifications) {
-    const day = dayOf(notification.$createdAt, now)
+    const day = dayOf(notification.$updatedAt, now)
     const last = groups.at(-1)
     if (last?.day === day) {
       last.items.push(notification)
@@ -292,17 +292,14 @@ function NotificationMenuItems({
 }) {
   const t = useT()
   const router = useRouter()
+  // Project pushes go to Appwrite Beep, so muting them needs Beep.
+  const pushes = useConsoleProfile().features.beep
   const { Item, Separator, Sub, SubTrigger, SubContent } =
     MENU_PRIMITIVES[variant]
   const projectId = notification.projectId?.trim() ?? ''
   const target = getNotificationNavigateTarget(notification)
   const href = target
-    ? buildConsoleUrl(
-        router.buildLocation({
-          to: target.to as never,
-          params: target.params as never,
-        }).href,
-      )
+    ? buildConsoleUrl(router.buildLocation(target).href)
     : null
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
@@ -337,7 +334,7 @@ function NotificationMenuItems({
           ? row(Circle, t('Mark as unread'))
           : row(MailOpen, t('Mark as read'))}
       </Item>
-      {projectId ? (
+      {projectId && pushes ? (
         <>
           <Separator />
           <Item onSelect={() => onToggleMuteProject(projectId, !projectMuted)}>
@@ -408,8 +405,8 @@ function NotificationRow({
   const isUnread = !notification.read
   const severity = severityOf(notification.type)
   const resolved = isResolvedAlert(notification)
-  const alertCtasEnabled = useConsoleProfile().features.alertCtas
-  const links = alertCtasEnabled ? getNotificationLinks(notification) : []
+  const { features } = useConsoleProfile()
+  const links = getNotificationLinks(notification)
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
   const menuProps = {
@@ -454,7 +451,7 @@ function NotificationRow({
             ) : null}
             <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <DateTooltip
-                date={notification.$createdAt}
+                date={notification.$updatedAt}
                 live
                 className="pointer-events-auto text-[11px] text-muted-foreground"
               />
@@ -464,7 +461,7 @@ function NotificationRow({
                   <span>{t('Acknowledged')}</span>
                 </>
               ) : null}
-              {projectMuted ? (
+              {projectMuted && features.beep ? (
                 <>
                   <span aria-hidden>·</span>
                   <span>{t('Pushes muted')}</span>
@@ -655,7 +652,9 @@ export function NotificationCenterPopover() {
   const markAllReadMutation = useMarkAllConsoleNotificationsRead()
   const acknowledgeMutation = useAcknowledgeAlert()
   const beepPrefs = useBeepPrefs(account as ConsoleAccountCache | undefined)
-  const snooze = snoozeOf(beepPrefs.beep, null)
+  // Snoozing and muting pause Appwrite Beep pushes, so they need Beep.
+  const pushes = useConsoleProfile().features.beep
+  const snooze = pushes ? snoozeOf(beepPrefs.beep, null) : null
 
   const visible = useMemo(
     () =>
@@ -693,12 +692,7 @@ export function NotificationCenterPopover() {
     const target = link ?? getNotificationNavigateTarget(notification)
     if (target) {
       setOpen(false)
-      void navigate({
-        to: target.to as never,
-        params: target.params as never,
-        ...(target.search ? { search: target.search as never } : {}),
-        ...(target.hash ? { hash: target.hash } : {}),
-      })
+      void navigate(target)
     }
   }
 
@@ -710,12 +704,6 @@ export function NotificationCenterPopover() {
       },
       {
         onSuccess: () => {
-          if (!notification.read) {
-            updateReadMutation.mutate({
-              notificationId: notification.$id,
-              read: true,
-            })
-          }
           toast.success(t('Alert acknowledged'), {
             description: t(
               "Your team sees that you're on it. It keeps firing until its monitor recovers.",
@@ -835,6 +823,7 @@ export function NotificationCenterPopover() {
       </Tooltip>
       <PopoverContent
         align="end"
+        collisionPadding={16}
         tabIndex={-1}
         // Focus the panel, not its first button, so no tooltip opens with it.
         onOpenAutoFocus={(event) => {
@@ -888,12 +877,14 @@ export function NotificationCenterPopover() {
                     <CheckCheck className="h-4 w-4" />
                   )}
                 </HeaderButton>
-                <SnoozeMenu
-                  snoozedUntil={snooze?.until ?? null}
-                  disabled={!account}
-                  onSnooze={handleSnooze}
-                  onResume={handleResume}
-                />
+                {pushes ? (
+                  <SnoozeMenu
+                    snoozedUntil={snooze?.until ?? null}
+                    disabled={!account}
+                    onSnooze={handleSnooze}
+                    onResume={handleResume}
+                  />
+                ) : null}
                 <HeaderButton
                   label={t('Notification settings')}
                   onClick={() => setShowSettings(true)}

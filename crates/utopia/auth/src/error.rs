@@ -85,7 +85,7 @@ pub enum Error {
     #[error("{}", String::from_utf8_lossy(.0))]
     Passkey(Vec<u8>),
     /// A passkey's signature counter did not increase, a sign of a cloned
-    /// authenticator; raised by [`crate::passkeys::Counter::check`].
+    /// authenticator; raised by `passkeys::Counter::check`.
     ///
     /// PHP: `Webauthn\Exception\CounterException`.
     #[error("{0}")]
@@ -168,6 +168,7 @@ impl Error {
         String::from_utf8_lossy(self.text())
     }
 
+    #[cfg(feature = "service")]
     pub(crate) fn json(e: php_std::json::Error) -> Error {
         match e {
             php_std::json::Error::Value(m) => Error::Value(m),

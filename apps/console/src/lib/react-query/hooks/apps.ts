@@ -14,8 +14,9 @@ import {
   useQueryClient,
   queryOptions,
 } from '@tanstack/react-query'
-import { ID, Query, type Models } from '@appwrite.io/console'
+import { ID, Query, type Models, type UsageRange } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import { fetchAppInstallsOverview } from '@/lib/usage/apps-usage'
 import {
   mapAppsToMarketplaceApps,
   sortMarketplaceApps,
@@ -337,6 +338,24 @@ export function organizationAppSecretsQueryOptions(
   })
 }
 
+export function organizationAppUsageQueryOptions(
+  appId: string | null | undefined,
+  range: UsageRange,
+) {
+  return queryOptions({
+    queryKey: ['app', appId, 'usage', range],
+    queryFn: () => fetchAppInstallsOverview(appId!, range),
+    enabled: !!appId,
+    staleTime: DEFAULT_STALE_TIME,
+    placeholderData: keepPreviousData,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: appId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 export function organizationAppsQueryOptions(
   organizationId: string | null | undefined,
 ) {
@@ -583,6 +602,13 @@ export function useOrganizationApp(appId: string | null | undefined) {
     error,
     refetch,
   }
+}
+
+export function useOrganizationAppUsage(
+  appId: string | null | undefined,
+  range: UsageRange,
+) {
+  return useQuery(organizationAppUsageQueryOptions(appId, range))
 }
 
 export function useOrganizationAppSecrets(appId: string | null | undefined) {

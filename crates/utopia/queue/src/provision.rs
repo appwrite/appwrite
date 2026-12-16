@@ -15,9 +15,9 @@ use crate::nats::{CONSUMER, SPARE_DELIVERY, nats, token};
 use crate::{Error, Result};
 
 /// Stream metadata naming the queue that owns a stream (`Broker\Nats::METADATA_IDENTITY`).
-const IDENTITY: &str = "utopia_queue_identity";
+pub(crate) const IDENTITY: &str = "utopia_queue_identity";
 /// The namespace `Utopia\Queue\Queue` defaults to, which every Appwrite queue uses.
-const NAMESPACE: &str = "utopia-queue";
+pub(crate) const NAMESPACE: &str = "utopia-queue";
 /// JetStream's stream-name byte limit.
 const MAX_STREAM_NAME: usize = 255;
 /// `Broker\Nats::PROVISION_ATTEMPTS` and `PROVISION_BACKOFF_US`: a cold replicated stream
@@ -81,8 +81,8 @@ impl Provision {
         let mut ack_wait = None;
         for pair in dsn.query().unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
             let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            let name = String::from_utf8_lossy(&php_std::encoding::urldecode(name.as_bytes())).into_owned();
-            let value = String::from_utf8_lossy(&php_std::encoding::urldecode(value.as_bytes())).into_owned();
+            let name = String::from_utf8_lossy(&crate::id::urldecode(name.as_bytes())).into_owned();
+            let value = String::from_utf8_lossy(&crate::id::urldecode(value.as_bytes())).into_owned();
             if seen.contains(&name) {
                 return Err(invalid(format!("parameter '{name}' is given more than once in the NATS broker DSN")));
             }
@@ -185,7 +185,7 @@ async fn provision_once(
     let work = format!("Q_{}", token(queue).to_uppercase());
     let dead = format!("{work}_DEAD");
     let subject = format!("q.{}", token(queue).to_lowercase());
-    let identity = format!("{}:{NAMESPACE}:{queue}", NAMESPACE.len());
+    let identity = crate::publish::identity(queue);
 
     // guardStreamName(): the dead stream's is the longer name.
     if dead.len() > MAX_STREAM_NAME {

@@ -536,6 +536,14 @@ abstract class Action extends DatabasesAction
         return $attribute;
     }
 
+    /**
+     * Bytes an integer column needs to hold every value in [min, max].
+     */
+    protected function getIntegerSize(int $min, int $max): int
+    {
+        return $min >= -2147483648 && $max <= 2147483647 ? 4 : 8;
+    }
+
     protected function updateAttribute(string $databaseId, string $collectionId, string $key, Database $dbForProject, callable $getDatabasesDB, Event $queueForEvents, Authorization $authorization, string $type, ?int $size = null, ?string $filter = null, string|bool|int|float|array|null $default = null, ?bool $required = null, int|float|null $min = null, int|float|null $max = null, ?array $elements = null, array $options = [], ?string $newKey = null, ?string $description = null): Document
     {
         $db = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
@@ -623,6 +631,18 @@ abstract class Action extends DatabasesAction
                     }
                 } else {
                     $validator = new Range($min, $max, ColumnType::Integer->value);
+
+                    // Widen, never narrow: narrowing would truncate stored values.
+                    if (
+                        $attribute->getAttribute('format') === APP_DATABASE_ATTRIBUTE_INT_RANGE
+                        && !$attribute->getAttribute('array', false)
+                    ) {
+                        $intSize = $this->getIntegerSize((int) $min, (int) $max);
+                        if ($intSize > (int) ($attribute->getAttribute('size', 4))) {
+                            $size = $intSize;
+                            $attribute->setAttribute('size', $intSize);
+                        }
+                    }
                 }
 
                 if (!is_null($default) && !$validator->isValid($default)) {

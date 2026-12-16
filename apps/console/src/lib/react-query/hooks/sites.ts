@@ -12,9 +12,24 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { z } from 'zod'
 import { toast } from 'sonner'
-import { Query, ID } from '@appwrite.io/console'
-import type { Models } from '@appwrite.io/console'
+import {
+  Adapter,
+  BuildRuntime,
+  Framework,
+  ProjectKeyScopes,
+  ProxyResourceType,
+  Query,
+  ID,
+  StatusCode,
+} from '@appwrite.io/console'
+import type {
+  Models,
+  SiteTemplateUseCase,
+  TemplateReferenceType,
+  VCSReferenceType,
+} from '@appwrite.io/console'
 import {
   buildAttributePrefixSearchQueries,
   buildIdLookupQueryBatches,
@@ -39,7 +54,7 @@ import {
   DEFAULT_PAGE_SIZE,
 } from './constants'
 import { Dependencies } from './dependencies'
-import { keepNewerLatestDeployment } from '@/lib/utils/deployment-status'
+import { shareLatestDeployment } from '@/lib/utils/deployment-status'
 
 // ============================================================================
 // QUERY FUNCTIONS
@@ -124,12 +139,6 @@ export async function fetchProjectSitesByIds(
   return { sites }
 }
 
-// Object form of sites.update() params (SDK has overloads; avoid string | object union)
-type SiteUpdateParams = Extract<
-  Parameters<ReturnType<typeof sdk.forProject>['sites']['update']>[0],
-  object
->
-
 /**
  * Build full site update params from current site and partial updates.
  * Use this for any sites.update() call so omitted fields are preserved
@@ -138,11 +147,10 @@ type SiteUpdateParams = Extract<
 export function buildSiteUpdateParams(
   site: Models.Site,
   updates: Partial<Models.Site>,
-): SiteUpdateParams {
+) {
   return {
     siteId: site.$id,
     name: site.name,
-    framework: site.framework,
     enabled: site.enabled,
     logging: site.logging,
     timeout: site.timeout,
@@ -150,24 +158,31 @@ export function buildSiteUpdateParams(
     buildCommand: site.buildCommand,
     startCommand: site.startCommand,
     outputDirectory: site.outputDirectory,
-    buildRuntime: site.buildRuntime,
-    adapter: site.adapter,
     fallbackFile: site.fallbackFile,
     installationId: site.installationId,
     providerRepositoryId: site.providerRepositoryId,
     providerBranch: site.providerBranch,
     providerSilentMode: site.providerSilentMode,
     providerRootDirectory: site.providerRootDirectory,
-    providerBranches:
-      (site as { providerBranches?: string[] }).providerBranches || undefined,
-    providerPaths:
-      (site as { providerPaths?: string[] }).providerPaths || undefined,
+    providerBranches: site.providerBranches,
+    providerPaths: site.providerPaths,
     buildSpecification: site.buildSpecification,
     runtimeSpecification: site.runtimeSpecification,
     deploymentRetention: site.deploymentRetention,
-    scopes: site.scopes,
     ...updates,
-  } as unknown as SiteUpdateParams
+    framework: z.enum(Framework).parse(updates.framework ?? site.framework),
+    buildRuntime:
+      updates.buildRuntime !== undefined
+        ? z.enum(BuildRuntime).parse(updates.buildRuntime)
+        : z.enum(BuildRuntime).safeParse(site.buildRuntime).data,
+    adapter: updates.adapter
+      ? z.enum(Adapter).parse(updates.adapter)
+      : z.enum(Adapter).safeParse(updates.adapter ?? site.adapter).data,
+    scopes:
+      updates.scopes !== undefined
+        ? z.array(z.enum(ProjectKeyScopes)).parse(updates.scopes)
+        : z.array(z.enum(ProjectKeyScopes)).safeParse(site.scopes).data,
+  }
 }
 
 /**
@@ -248,7 +263,7 @@ export async function fetchSiteLogs(
 
   // The API returns executions, not logs
   return {
-    logs: (response as unknown).executions || (response as unknown).logs || [],
+    logs: response.executions ?? [],
     total: response.total || 0,
   }
 }
@@ -481,8 +496,7 @@ export function siteQueryOptions(
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     gcTime: projectId && siteId ? 5 * 60 * 1000 : 0,
-    structuralSharing: (oldData, newData) =>
-      keepNewerLatestDeployment(oldData, newData),
+    structuralSharing: shareLatestDeployment,
   })
 }
 
@@ -848,7 +862,8 @@ export function useSiteLogs(
 
 /**
  * Hook to fetch site variables.
- * When `limit` is omitted, returns the full list. Otherwise slices client-side by `page`/`limit`.
+ * When `limit` is omitted, `variables` is the full list. Otherwise it is the
+ * current page. `allVariables` is always the full list.
  */
 export function useSiteVariables(
   projectId: string | null | undefined,
@@ -860,7 +875,7 @@ export function useSiteVariables(
     siteVariablesQueryOptions(projectId, siteId),
   )
 
-  const all = data?.variables ?? []
+  const all = useMemo(() => data?.variables ?? [], [data?.variables])
 
   const { variables, total } = useMemo(() => {
     const totalCount = all.length
@@ -876,6 +891,7 @@ export function useSiteVariables(
 
   return {
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1118,8 +1134,8 @@ export function useDeleteSite(projectId: string | null | undefined) {
  */
 export async function fetchSiteTemplates(
   projectId: string,
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = 100,
   offset: number = 0,
 ): Promise<Models.TemplateSiteList> {
@@ -1169,8 +1185,8 @@ export async function fetchSiteTemplate(
  */
 export function siteTemplatesQueryOptions(
   projectId: string | null | undefined,
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = 100,
   offset: number = 0,
 ) {
@@ -1208,8 +1224,8 @@ export function siteTemplatesQueryOptions(
  * Site templates for marketing visuals (public catalog via console project).
  */
 export function marketingSiteTemplatesQueryOptions(
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = MARKETING_SITE_TEMPLATES_PAGE_SIZE,
   offset: number = 0,
 ) {
@@ -1258,8 +1274,8 @@ export function siteTemplateQueryOptions(
  */
 export function useSiteTemplates(
   projectId: string | null | undefined,
-  frameworks?: string[],
-  useCases?: string[],
+  frameworks?: Framework[],
+  useCases?: SiteTemplateUseCase[],
   limit: number = 100,
   offset: number = 0,
 ) {
@@ -1303,7 +1319,7 @@ export interface CreateSiteParams {
   siteId?: string
   name: string
   framework: string
-  buildRuntime?: string
+  buildRuntime: string
   enabled?: boolean
   logging?: boolean
   timeout?: number
@@ -1355,7 +1371,15 @@ export function useCreateSite(projectId: string | null | undefined) {
       const site = await projectSdk.sites.create({
         ...params,
         siteId,
-      } as Extract<Parameters<typeof projectSdk.sites.create>[0], object>)
+        framework: z.enum(Framework).parse(params.framework),
+        buildRuntime: z.enum(BuildRuntime).parse(params.buildRuntime),
+        adapter: params.adapter
+          ? z.enum(Adapter).parse(params.adapter)
+          : undefined,
+        scopes:
+          params.scopes &&
+          z.array(z.enum(ProjectKeyScopes)).parse(params.scopes),
+      })
       if (!analytics) return site
       // Best effort: a refusal such as the Free plan's property limit must not fail the create.
       try {
@@ -1563,7 +1587,7 @@ export function useDeleteSiteVariable(
  */
 export interface CreateVcsDeploymentParams {
   siteId: string
-  type: 'branch' | 'tag' | 'commit'
+  type: VCSReferenceType
   reference: string
   activate?: boolean
 }
@@ -1582,7 +1606,7 @@ export function useCreateVcsDeployment(projectId: string | null | undefined) {
       const projectSdk = sdk.forProject(projectId)
       return await projectSdk.sites.createVcsDeployment({
         siteId: params.siteId,
-        type: params.type as unknown,
+        type: params.type,
         reference: params.reference,
         activate: params.activate,
       })
@@ -1606,7 +1630,7 @@ export interface CreateTemplateDeploymentParams {
   repository: string
   owner: string
   rootDirectory?: string
-  type: 'branch' | 'tag' | 'commit'
+  type: TemplateReferenceType
   reference: string
   activate?: boolean
 }
@@ -1629,8 +1653,8 @@ export function useCreateTemplateDeployment(
         siteId: params.siteId,
         repository: params.repository,
         owner: params.owner,
-        rootDirectory: params.rootDirectory,
-        type: params.type as unknown,
+        rootDirectory: params.rootDirectory ?? '',
+        type: params.type,
         reference: params.reference,
         activate: params.activate,
       })
@@ -1704,9 +1728,6 @@ export function useCreateSiteDomainRule(projectId: string | null | undefined) {
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]

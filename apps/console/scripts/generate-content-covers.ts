@@ -15,7 +15,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 import { MIN_COVER_IMAGE_WIDTH } from '../src/lib/seo/cover-constants.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -47,7 +47,7 @@ function listCoverFiles(): string[] {
   return files
 }
 
-async function encodeForPath(pipeline: sharp.Sharp, path: string): Promise<Buffer> {
+async function encodeForPath(pipeline: Sharp, path: string): Promise<Buffer> {
   if (/\.avif$/i.test(path)) {
     // Same encode settings as scripts/generate-blog-images.ts
     return pipeline

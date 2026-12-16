@@ -14,7 +14,8 @@ use super::engine::{
     self, Literal, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_DOUBLE, MAY_BE_LONG, MAY_BE_STRING, too_few,
 };
 
-/// A method's handler (ext-php-rs's `FunctionHandler`, which it does not export).
+/// A method's handler (ext-php-rs's `FunctionHandler`, which it does not export), made from a
+/// plain `fn` with [`guarded!`](crate::panic::guarded) so that a panic cannot leave it.
 pub type FunctionHandler = extern "C" fn(&mut ExecuteData, &mut Zval);
 
 /// A method's parameter: its name, type mask (0: untyped) and default, as PHP source.
@@ -44,6 +45,11 @@ pub const NUMBER: u32 = MAY_BE_LONG | MAY_BE_DOUBLE;
 /// The class type `Utopia\Validator\Validator`, in place of a mask: not a type bit, so
 /// [`patch`] leaves the class type the builder declared as it is.
 pub const VALIDATOR: u32 = 1 << 30;
+
+/// A class type (`self`, a class) the registration sets after [`patch`], on a parameter or a
+/// return, in place of a mask: built `mixed`, which [`patch`] leaves as it is. A `returns` of
+/// 0 is no return type.
+pub const CLASS: u32 = 1 << 29;
 
 /// The type ext-php-rs builds a parameter or return with, before [`patch`] sets the exact
 /// one: what the inheritance checks at registration see, so it must be compatible with the
@@ -97,18 +103,21 @@ pub fn class(name: &str, methods: &[Method]) -> ClassBuilder {
 }
 
 /// Sets the exact types of `methods`' parameters and returns on `class` (the `int|float`
-/// unions, the untyped `$value`s), marks the constructor's parameters other than `unpromoted`
+/// unions, the untyped `$value`s, the methods that declare no return type), marks the constructor's parameters other than `unpromoted`
 /// as the ones that declare a property, and keeps the built tables alive: the engine points
 /// at them for the methods it did not copy.
 pub fn patch(class: &ClassEntry, methods: &[Method], tables: ArgInfoTables, unpromoted: &[&str]) {
     for method in methods {
         let Some(info) = engine::arg_info(class, method.name) else { continue };
         let (returns, params) = info.split_at_mut(1);
-        if method.name != "__construct" && method.returns != VALIDATOR {
+        if method.name != "__construct" && method.returns != VALIDATOR && method.returns != CLASS {
             engine::set_type(&mut returns[0], method.returns);
+            if method.returns == 0 {
+                engine::untyped_return(class, method.name);
+            }
         }
         for ((name, mask, _), param) in method.params.iter().zip(params.iter_mut()) {
-            if *mask != VALIDATOR {
+            if *mask != VALIDATOR && *mask != CLASS {
                 engine::set_type(param, *mask);
             }
             if method.name == "__construct" && !unpromoted.contains(name) {
@@ -180,9 +189,9 @@ pub fn intern() {
 }
 
 // The constant answers most classes give.
-pub extern "C" fn is_array(_: &mut ExecuteData, retval: &mut Zval) {
+pub fn is_array(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, false);
 }
-pub extern "C" fn type_string(_: &mut ExecuteData, retval: &mut Zval) {
+pub fn type_string(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_STRING);
 }
