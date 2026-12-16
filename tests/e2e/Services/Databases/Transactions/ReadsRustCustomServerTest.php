@@ -9,6 +9,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -41,6 +42,44 @@ final class ReadsRustCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ];
+    }
+
+    public function testTransactionListsAcrossBothApis(): void
+    {
+        $project = $this->getProject()['$id'];
+        $owner = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $other = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $legacy = $this->php->call(Client::METHOD_POST, '/databases/transactions', $owner);
+        $this->assertSame(201, $legacy['headers']['status-code']);
+        $first = $legacy['body']['$id'];
+        $second = $this->startTransaction($owner);
+        $filters = [Query::equal('$id', [$first, $second])->toString(), Query::equal('status', ['pending'])->toString()];
+        $after = Query::cursorAfter(new Document(['$id' => $first]))->toString();
+        $denied = $this->headers + ['x-appwrite-key' => $this->getNewKey(['databases.read'])];
+
+        foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
+            foreach ([
+                [$owner, ['queries' => $filters], 200, 2, [$first, $second]],
+                [$owner, ['queries' => [...$filters, Query::limit(1)->toString()]], 200, 2, [$first]],
+                [$owner, ['queries' => [...$filters, $after], 'total' => false], 200, 0, [$second]],
+                [$other, ['queries' => $filters], 200, 0, []],
+                [$other, ['queries' => [$after]], 400, null, null],
+                [$denied, [], 401, null, null],
+            ] as [$headers, $params, $status, $total, $ids]) {
+                $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                $this->assertSame($status, $reference['headers']['status-code']);
+                $this->assertSame($status, $actual['headers']['status-code']);
+                if ($status !== 200) {
+                    $this->assertSame($reference['body']['type'], $actual['body']['type']);
+                    continue;
+                }
+
+                $this->assertSame($total, $actual['body']['total']);
+                $this->assertSame($ids, \array_column($actual['body']['transactions'], '$id'));
+                $this->assertSame($reference['body'], $actual['body']);
+            }
+        }
     }
 
     public static function outcomes(): \Generator

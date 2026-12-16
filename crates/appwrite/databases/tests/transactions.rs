@@ -725,6 +725,16 @@ async fn a_deleted_transaction_is_queued_for_the_worker() {
 
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
+    db.create_document("transactions", document("old", &[], &[("status", Value::from("pending"))])).await.unwrap();
+    // Both APIs include old transactions without a type and exclude DocumentsDB from the count and page.
+    for path in TRANSACTIONS {
+        let list = stack.get(path, &keyed).await;
+        assert_eq!(list.status, 200);
+        assert_eq!(list.body["total"], 2);
+        let ids: Vec<_> =
+            list.body["transactions"].as_array().unwrap().iter().map(|doc| doc["$id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["t1", "old"]);
+    }
     let deleted = send_json(&stack.platform, "DELETE", &format!("{}/t1", TRANSACTIONS[1]), &keyed, None).await;
     assert_eq!((deleted.status, deleted.raw.as_str()), (204, ""));
     support::settle().await;

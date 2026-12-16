@@ -1,5 +1,5 @@
 //! The Databases module (`src/Appwrite/Platform/Modules/Databases`): schema and document reads,
-//! single document writes and transactions (create, get, delete and stage) for the legacy Databases API
+//! single document writes and transactions (list, create, get, delete and stage) for the legacy Databases API
 //! (`/v1/databases`) and their TablesDB names (`/v1/tablesdb`).
 //!
 //! PHP serves both APIs with the same actions: each TablesDB action extends the legacy one and
@@ -201,6 +201,7 @@ mod tests {
                 "tablesDB",
                 "decrementRowColumn",
             ),
+            ("GET", "/v1/databases/transactions", "listDatabasesTransactions", "databases", "listTransactions"),
             ("POST", "/v1/databases/transactions", "createDatabasesTransaction", "databases", "createTransaction"),
             (
                 "GET",
@@ -223,6 +224,7 @@ mod tests {
                 "databases",
                 "createOperations",
             ),
+            ("GET", "/v1/tablesdb/transactions", "listTransactions", "tablesDB", "listTransactions"),
             ("POST", "/v1/tablesdb/transactions", "createTransaction", "tablesDB", "createTransaction"),
             ("GET", "/v1/tablesdb/transactions/:transactionId", "getTransaction", "tablesDB", "getTransaction"),
             (
