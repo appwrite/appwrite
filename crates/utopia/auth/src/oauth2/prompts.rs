@@ -52,6 +52,11 @@ impl Prompts {
         Ok(Self(prompts))
     }
 
+    /// The distinct prompts in first-seen order.
+    pub fn as_slice(&self) -> &[Prompt] {
+        &self.0
+    }
+
     /// Whether `prompt` was requested.
     ///
     /// PHP: `contains($prompt)`.

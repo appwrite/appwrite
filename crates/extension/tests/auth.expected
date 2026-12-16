@@ -1,5 +1,5 @@
-{"case":"empty","array":[],"string":"","contains_login":false}
-{"case":"duplicates","array":["login","consent","select_account"],"string":"login consent select_account","contains_login":true}
-{"case":"none","array":["none"],"string":"none","contains_login":false}
+{"case":"empty","serialized":"O:26:\"Utopia\\Auth\\OAuth2\\Prompts\":1:{s:35:\"\u0000Utopia\\Auth\\OAuth2\\Prompts\u0000prompts\";a:0:{}}","round_trip":"","array":[],"string":"","contains_login":false}
+{"case":"duplicates","serialized":"O:26:\"Utopia\\Auth\\OAuth2\\Prompts\":1:{s:35:\"\u0000Utopia\\Auth\\OAuth2\\Prompts\u0000prompts\";a:3:{i:0;E:30:\"Utopia\\Auth\\Enums\\Prompt:Login\";i:1;E:32:\"Utopia\\Auth\\Enums\\Prompt:Consent\";i:2;E:38:\"Utopia\\Auth\\Enums\\Prompt:SelectAccount\";}}","round_trip":"login consent select_account","array":["login","consent","select_account"],"string":"login consent select_account","contains_login":true}
+{"case":"none","serialized":"O:26:\"Utopia\\Auth\\OAuth2\\Prompts\":1:{s:35:\"\u0000Utopia\\Auth\\OAuth2\\Prompts\u0000prompts\";a:1:{i:0;E:29:\"Utopia\\Auth\\Enums\\Prompt:None\";}}","round_trip":"none","array":["none"],"string":"none","contains_login":false}
 {"case":"unknown","error":"Utopia\\Auth\\OAuth2\\InvalidPromptException","message":"Invalid prompt value 'unknown'."}
 {"case":"none_with_other","error":"Utopia\\Auth\\OAuth2\\InvalidPromptException","message":"prompt=none cannot be combined with other prompt values."}

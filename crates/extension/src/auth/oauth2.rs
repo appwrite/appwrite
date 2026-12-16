@@ -1,19 +1,27 @@
 //! The first switchable Auth package binding: the OpenID Connect prompt enum and parser.
 
-use ext_php_rs::exception::PhpException;
-use ext_php_rs::flags::PropertyFlags;
-use ext_php_rs::prelude::*;
-use ext_php_rs::zend::{ClassEntry, ce};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
+use ext_php_rs::class::RegisteredClass;
+use ext_php_rs::convert::{FromZval, IntoZval};
+use ext_php_rs::exception::PhpException;
+use ext_php_rs::flags::MethodFlags;
+use ext_php_rs::prelude::*;
+use ext_php_rs::types::{ZendObject, Zval};
+use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
+
+use crate::classes::engine::{self, Declared, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_STRING, Property, PropertyType};
+use crate::classes::leaf::{self, Method, PUBLIC};
 use crate::libraries::Library;
-use crate::string::PhpString;
+use crate::panic::guarded;
 
 /// `auth`: opt-in classes from `packages/auth`; hashes remain in stable `auth-hashes`.
 pub const LIBRARY: Library = Library {
     name: "auth",
     switchable: true,
     needs: &["auth-hashes"],
-    classes: |module| module.enumeration::<Prompt>().class::<Prompts>(),
+    classes: |module| module.enumeration::<Prompt>(),
+    startup: register,
     ..Library::NONE
 };
 
@@ -54,44 +62,127 @@ impl From<utopia_auth::oauth2::Prompt> for Prompt {
     }
 }
 
-/// `Utopia\Auth\OAuth2\Prompts`.
-#[php_class]
-#[php(name = "Utopia\\Auth\\OAuth2\\Prompts")]
-pub struct Prompts {
-    inner: utopia_auth::oauth2::Prompts,
-    #[php(prop, flags = PropertyFlags::Private)]
-    prompts: Vec<Prompt>,
+const ENUM: &str = "Utopia\\Auth\\Enums\\Prompt";
+static CLASS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
+static PROMPTS: Property = Property::new("prompts");
+
+const METHODS: &[Method] = &[
+    Method {
+        name: "__construct",
+        handler: guarded!(construct),
+        flags: leaf::PRIVATE,
+        params: &[("prompts", MAY_BE_ARRAY, None)],
+        returns: 0,
+    },
+    Method {
+        name: "fromString",
+        handler: guarded!(parse),
+        flags: PUBLIC.union(MethodFlags::Static),
+        params: &[("prompt", MAY_BE_STRING, None)],
+        returns: leaf::CLASS,
+    },
+    Method {
+        name: "contains",
+        handler: guarded!(contains),
+        flags: PUBLIC,
+        params: &[("prompt", leaf::CLASS, None)],
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "toArray", handler: guarded!(to_array), flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
+    Method { name: "toString", handler: guarded!(to_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+];
+
+// An ordinary PHP object preserves the package's private readonly array across clones and serialization.
+fn register() -> ext_php_rs::error::Result<()> {
+    leaf::class("Utopia\\Auth\\OAuth2\\Prompts", METHODS)
+        .registration(|class, tables| {
+            engine::declare_property(
+                class,
+                &PROMPTS,
+                PropertyType::Mask(MAY_BE_ARRAY),
+                Declared { private: true, readonly: true, promoted: false },
+                None,
+            );
+            CLASS.store(class, Ordering::Release);
+            leaf::patch(class, METHODS, tables, &["prompts"]);
+            if let Some(info) = engine::arg_info(class, "fromstring") {
+                engine::set_class_type(&mut info[0], "self");
+            }
+            if let Some(info) = engine::arg_info(class, "contains") {
+                engine::set_class_type(&mut info[1], ENUM);
+            }
+        })
+        .register()
 }
 
-#[php_impl]
-impl Prompts {
-    #[php(name = "fromString")]
-    pub fn from_string(prompt: PhpString<'_>) -> PhpResult<Self> {
-        let inner = utopia_auth::oauth2::Prompts::from_string(prompt.bytes()).map_err(exception)?;
-        let prompts = inner
-            .to_vec()
-            .into_iter()
-            .map(|name| {
-                utopia_auth::oauth2::Prompt::from_name(name.as_bytes())
-                    .map(Prompt::from)
-                    .expect("the Rust prompt parser returns only declared prompt values")
-            })
-            .collect();
-        Ok(Self { inner, prompts })
+fn construct(ex: &mut ExecuteData, _: &mut Zval) {
+    let Some(arg) = leaf::value_arg(ex, "Utopia\\Auth\\OAuth2\\Prompts::__construct") else { return };
+    let Some(array) = engine::array_arg(ex, 1, arg) else { return };
+    if let Some(items) = array.array()
+        && items.len() > 1
+        && engine::values(items).any(|item| matches!(Prompt::from_zval(item), Some(Prompt::None)))
+    {
+        return exception(utopia_auth::Error::InvalidPrompt(
+            b"prompt=none cannot be combined with other prompt values.".to_vec(),
+        ))
+        .throw();
     }
-
-    pub fn contains(&self, prompt: Prompt) -> bool {
-        self.inner.contains(prompt.into())
+    if let Some(this) = leaf::this(ex) {
+        engine::initialize(leaf::stored(&CLASS), this, &PROMPTS, array);
     }
+}
 
-    #[php(name = "toArray")]
-    pub fn to_array(&self) -> Vec<String> {
-        self.inner.to_vec().into_iter().map(str::to_owned).collect()
+fn parse(ex: &mut ExecuteData, retval: &mut Zval) {
+    let Some(arg) = leaf::value_arg(ex, "Utopia\\Auth\\OAuth2\\Prompts::fromString") else { return };
+    let Some(input) = engine::str_zval_arg(ex, 1, arg) else { return };
+    let Some(text) = input.zend_str() else { return };
+    let parsed = match utopia_auth::oauth2::Prompts::from_string(text.as_bytes()) {
+        Ok(parsed) => parsed,
+        Err(error) => return exception(error).throw(),
+    };
+    let cases: Vec<Prompt> = parsed.as_slice().iter().copied().map(Prompt::from).collect();
+    let array = match cases.into_zval(false) {
+        Ok(array) => array,
+        Err(error) => return PhpException::from(error).throw(),
+    };
+    let class = leaf::stored(&CLASS);
+    let mut object = ZendObject::new(class);
+    engine::initialize(class, &mut object, &PROMPTS, array);
+    retval.set_object(&mut object);
+}
+
+fn values(ex: &mut ExecuteData) -> Option<Zval> {
+    engine::get(leaf::stored(&CLASS), leaf::this(ex)?, &PROMPTS)
+}
+
+fn contains(ex: &mut ExecuteData, retval: &mut Zval) {
+    let Some(arg) = leaf::value_arg(ex, "Utopia\\Auth\\OAuth2\\Prompts::contains") else { return };
+    if !arg.object().is_some_and(|object| object.instance_of(Prompt::get_metadata().ce())) {
+        return engine::type_error(ex, 1, ENUM, arg);
     }
+    if let Some(array) = values(ex)
+        && let Some(items) = array.array()
+    {
+        retval.set_bool(engine::values(items).any(|value| engine::identical(value, arg)));
+    }
+}
 
-    #[php(name = "toString")]
-    pub fn to_string_value(&self) -> String {
-        self.inner.to_string_value()
+fn names(ex: &mut ExecuteData) -> Option<Vec<&'static str>> {
+    let array = values(ex)?;
+    engine::values(array.array()?)
+        .map(|item| Prompt::from_zval(item).map(|p| utopia_auth::oauth2::Prompt::from(p).as_str()))
+        .collect()
+}
+
+fn to_array(ex: &mut ExecuteData, retval: &mut Zval) {
+    if let Some(names) = names(ex) {
+        *retval = engine::string_list(&names);
+    }
+}
+
+fn to_string(ex: &mut ExecuteData, retval: &mut Zval) {
+    if let Some(names) = names(ex) {
+        leaf::set_str(retval, names.join(" ").as_bytes());
     }
 }
 

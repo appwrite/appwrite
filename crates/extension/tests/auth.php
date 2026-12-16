@@ -11,8 +11,12 @@ function record(string $name, string $input): void
 {
     try {
         $prompts = Prompts::fromString($input);
+        $serialized = serialize($prompts);
+        $copy = clone unserialize($serialized, ['allowed_classes' => [Prompts::class, Prompt::class]]);
         $result = [
             'case' => $name,
+            'serialized' => $serialized,
+            'round_trip' => $copy->toString(),
             'array' => $prompts->toArray(),
             'string' => $prompts->toString(),
             'contains_login' => $prompts->contains(Prompt::Login),
