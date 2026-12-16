@@ -1385,7 +1385,7 @@ function ProjectSelectorContent({
                   )
                   const rowContent = (
                     <>
-                      <InitialsAvatar name={project.name} size="sm" />
+                      <InitialsAvatar name={project.name} size="sm" shape="square" />
                       <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                         <span
                           className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground"
@@ -1753,7 +1753,7 @@ function MobileProjectSelectorContent({
                     )
                     const rowContent = (
                       <>
-                        <InitialsAvatar name={project.name} size="sm" />
+                        <InitialsAvatar name={project.name} size="sm" shape="square" />
                         <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                           <span
                             className="min-w-0 flex-1 truncate text-[14px] font-medium text-foreground"
