@@ -12,12 +12,13 @@ import { epoch } from '@/lib/time'
  */
 
 /** How the list is ordered; anything but `category` shows one list instead of a section per category. */
-type Sort = 'category' | 'name' | 'released' | 'size' | 'lines' | 'examples'
+type Sort = 'category' | 'name' | 'released' | 'stars' | 'size' | 'lines' | 'examples'
 
 const SORTS: { id: Sort; label: string }[] = [
   { id: 'category', label: 'Category' },
   { id: 'name', label: 'Name' },
   { id: 'released', label: 'Recently released' },
+  { id: 'stars', label: 'Stars' },
   { id: 'size', label: 'Size (API items)' },
   { id: 'lines', label: 'Size (lines of Rust)' },
   { id: 'examples', label: 'Examples' },
@@ -51,6 +52,7 @@ function sorted(libs: LibrarySummary[], sort: Sort): LibrarySummary[] {
     category: by(() => 0),
     name: (a: LibrarySummary, b: LibrarySummary) => a.title.localeCompare(b.title),
     released: by((l) => epoch(l.released)),
+    stars: by((l) => l.rust?.stars ?? -1),
     size: by((l) => l.counts.items),
     lines: by((l) => l.size.rust?.total ?? -1),
     examples: by((l) => l.counts.examples),

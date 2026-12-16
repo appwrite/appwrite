@@ -5,6 +5,7 @@
  * - the crates and their dependencies: each crate's `Cargo.toml`, with the workspace's filling `.workspace = true`;
  * - each crate's API reference: the rustdoc JSON docs.rs built for its published version;
  * - guides: `guide.md` next to each crate's `Cargo.toml`;
+ * - each crate's mirror on GitHub, utopia-rs/<name>, and its stars, from the GitHub API;
  * - where each library is in the move from PHP: the utopia PHP extension (crates/extension), whose
  *   `Library` descriptors say what Rust serves (always, or `switchable: true` when switched on), and
  *   `tests/libraries.expected`, the PHP classes it registers;
@@ -259,12 +260,20 @@ async function released(name: string, version: string): Promise<string | null> {
   return response?.ok ? ((await response.json()) as Json).version.created_at.slice(0, 10) : null
 }
 
-/** The utopia-rs organization's public repositories, one per mirrored crate, for the header's link to it. Optional like the dates: a rate limit or an outage leaves the count off. */
-async function repositories(): Promise<number | null> {
+/**
+ * The utopia-rs organization's public repositories, one per mirrored crate: how many, for the header's link to it,
+ * and each one's stars by its name, for its crate. Optional like the dates: a rate limit or an outage leaves them off.
+ */
+async function organization(): Promise<{ repos: number; stars: Map<string, number> } | null> {
   const headers = { 'User-Agent': 'utopia-docs (https://github.com/appwrite/appwrite)', Accept: 'application/vnd.github+json' }
-  const response = await fetch('https://api.github.com/orgs/utopia-rs', { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
-  const count = response?.ok ? ((await response.json()) as Json).public_repos : null
-  return typeof count === 'number' ? count : null
+  const stars = new Map<string, number>()
+  for (let page = 1; ; page++) {
+    const response = await fetch(`https://api.github.com/orgs/utopia-rs/repos?type=public&per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
+    const list = response?.ok ? ((await response.json()) as Json[]) : null
+    if (!Array.isArray(list)) return null
+    for (const r of list) stars.set(r.name, r.stargazers_count)
+    if (list.length < 100) return { repos: stars.size, stars }
+  }
 }
 
 const path = (p: Json) => `${p.path.split('::').pop()}${args(p.args)}`
@@ -739,6 +748,8 @@ for (const c of crates)
     dependents.set(target, list)
   }
 
+// The crates' mirror repositories on GitHub, for each one's stars and the header's count.
+const github = await organization()
 const summaries: LibrarySummary[] = []
 for (const c of crates) {
   const php = packages.get(c.slug)
@@ -770,6 +781,9 @@ for (const c of crates) {
   const bench = benchmarks(c.slug)
   // A crate in no category, or in one the site does not define, would drop out of every list.
   const category = c.metadata?.utopia?.category
+  // Releasing a crate (an `rs/<name>/<version>` tag, see .github/workflows/crates.yml) pushes it to its mirror at
+  // utopia-rs/<name>, whatever its Cargo.toml's `repository` says: most inherit the monorepo's.
+  const mirror = c.name.startsWith('utopia-') ? c.name.slice('utopia-'.length) : c.slug
   if (!category || !taxonomy.categories.some((t) => t.id === category)) throw new Error(`${c.dir}/Cargo.toml: [package.metadata.utopia] category ${category ? `"${category}" is not in` : 'is missing; pick one of'} content/categories.json`)
   const summary: LibrarySummary = {
     slug: c.slug,
@@ -781,7 +795,15 @@ for (const c of crates) {
     // stable one is all Rust once no PHP class of its package is left, here or in Composer's vendor/.
     status: gates.get(c.slug) === 'rust' && (remaining.length || (php && !php.dir)) ? 'partial' : (gates.get(c.slug) ?? 'rust'),
     php: php ? { package: php.composer.name, dir: php.dir, version: php.version } : gates.has(c.slug) ? { package: `utopia-php/${c.slug}`, dir: null, version: null } : null,
-    rust: { name: c.name, crate: c.name.split('-').join('_'), dir: c.dir, version: doc.crate_version, docs: `https://docs.rs/${c.name}/${doc.crate_version}` },
+    rust: {
+      name: c.name,
+      crate: c.name.split('-').join('_'),
+      dir: c.dir,
+      version: doc.crate_version,
+      docs: `https://docs.rs/${c.name}/${doc.crate_version}`,
+      repository: `https://github.com/utopia-rs/${mirror}`,
+      stars: github?.stars.get(mirror) ?? null,
+    },
     classes: { rust: served.get(c.slug)?.length ?? 0, php: php && !php.dir ? null : remaining.length },
     counts: {
       items: items.length,
@@ -854,7 +876,7 @@ const index: Index = {
   size: { rust: sum(counted.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(counted.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
   classes: { rust: counted.reduce((n, l) => n + l.classes.rust, 0), php: counted.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
   bench: null,
-  repos: await repositories(),
+  repos: github?.repos ?? null,
 }
 // Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
 const pooled = counted.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))

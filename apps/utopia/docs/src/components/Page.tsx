@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, Code2, LayoutGrid, List, Package } from 'lucide-react'
+import { ArrowUpRight, Code2, LayoutGrid, List, Package, Star } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { type LibrarySummary } from '@/lib/docs'
+import { formatCount, type LibrarySummary } from '@/lib/docs'
 import { setLayout, useLayout, type Layout } from '@/lib/prefs'
 import { Crumbs } from './Crumbs'
 import { badge } from './Status'
@@ -62,6 +62,18 @@ export function VersionBadge({ lib }: { lib: LibrarySummary }) {
   return <span className={`${badge} bg-planned-soft text-planned-ink`} title={`${lib.rust.name} ${lib.rust.version} on crates.io`}>v{lib.rust.version}</span>
 }
 
+/** The stars of the crate's repository on GitHub. */
+export function StarsBadge({ lib }: { lib: LibrarySummary }) {
+  const stars = lib.rust?.stars
+  if (stars == null) return null
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums" title={`${formatCount(stars)} ${stars === 1 ? 'star' : 'stars'} on GitHub`}>
+      <Star className="size-3" />
+      {formatCount(stars)}
+    </span>
+  )
+}
+
 /** A library in a grid of cards. */
 export function LibraryCard({ lib }: { lib: LibrarySummary }) {
   return (
@@ -74,7 +86,10 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
           </span>
           <span className="font-mono text-[11px] text-muted-foreground">{lib.rust?.crate ?? lib.slug}</span>
         </div>
-        <VersionBadge lib={lib} />
+        <div className="flex shrink-0 items-center gap-2.5 font-mono text-[10.5px] text-muted-foreground">
+          <StarsBadge lib={lib} />
+          <VersionBadge lib={lib} />
+        </div>
       </div>
       <p className="m-0 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{lib.description}</p>
       <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 font-mono text-[10.5px] text-muted-foreground empty:hidden">
@@ -124,6 +139,7 @@ export function LibraryRow({ lib }: { lib: LibrarySummary }) {
           </span>
         ) : null}
         <LinesBadge lib={lib} />
+        <StarsBadge lib={lib} />
         <VersionBadge lib={lib} />
         {lib.released ? (
           <span className="min-w-[7.5rem] sm:text-right">
