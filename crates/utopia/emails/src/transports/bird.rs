@@ -71,11 +71,7 @@ impl BirdTransport {
             .body(bytes)
             .build()
             .map_err(|_| TransportError::Rejected("Invalid Bird request".into()))?;
-        let response = self
-            .client
-            .send(request)
-            .await
-            .map_err(|_| TransportError::Unconfirmed("Bird delivery unconfirmed".into()))?;
+        let response = self.client.send_tracked(request).await.map_err(super::batch_error)?;
         let status = response.status().as_u16();
         let split = status == 422
             && batch.len() > 1
@@ -174,6 +170,10 @@ impl Transport for BirdTransport {
         let mut results = Vec::with_capacity(mail.to.len());
         for (recipients, payloads) in mail.to.chunks(fitting).zip(payloads.chunks(fitting)) {
             let (batch_status, split) = match self.submit(payloads).await {
+                Err(TransportError::Delivery(_)) if !results.is_empty() => {
+                    results.extend(recipients.iter().map(super::not_sent));
+                    continue;
+                }
                 Err(TransportError::Unconfirmed(_)) if multi => {
                     results.extend(recipients.iter().map(|to| unconfirmed(to, None)));
                     continue;
@@ -184,6 +184,10 @@ impl Transport for BirdTransport {
                 // A 422 on "to" rejects the entire batch before queuing.
                 let status = if split {
                     match self.submit(std::slice::from_ref(payload)).await {
+                        Err(TransportError::Delivery(_)) if !results.is_empty() => {
+                            results.push(super::not_sent(recipient));
+                            continue;
+                        }
                         Err(TransportError::Unconfirmed(_)) => {
                             results.push(unconfirmed(recipient, None));
                             continue;

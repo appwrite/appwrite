@@ -115,7 +115,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use utopia_client::adapter::{BoxFuture, ChunkSink, ResponseHook, TransportConfig};
-use utopia_client::{Adapter as HttpAdapter, Bytes, HeaderMap, Request, Response, StatusCode};
+use utopia_client::{Adapter as HttpAdapter, Bytes, HeaderMap, Request, Response, SendError, StatusCode};
 
 #[derive(Clone)]
 pub struct RecordedRequest {
@@ -125,7 +125,7 @@ pub struct RecordedRequest {
     pub body: String,
 }
 
-type MockResponse = Result<Response<Bytes>, utopia_client::Error>;
+type MockResponse = Result<Response<Bytes>, SendError>;
 
 #[derive(Clone)]
 pub struct MockClient {
@@ -155,20 +155,23 @@ impl HttpAdapter for MockClient {
     fn send(
         &self,
         request: Request<Bytes>,
-        _timeout: Option<Duration>,
+        timeout: Option<Duration>,
     ) -> BoxFuture<'_, Result<Response<Bytes>, utopia_client::Error>> {
+        let reply = self.send_tracked(request, timeout);
+        Box::pin(async move { reply.await.map_err(SendError::into_error) })
+    }
+
+    fn send_tracked(&self, request: Request<Bytes>, _timeout: Option<Duration>) -> BoxFuture<'_, MockResponse> {
         self.recorded.lock().unwrap().push(RecordedRequest {
             method: request.method().as_str().to_owned(),
             uri: request.uri().to_string(),
             headers: request.headers().clone(),
             body: String::from_utf8_lossy(request.body()).into_owned(),
         });
-        let next = self
-            .responses
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| Err(utopia_client::Error::Connection("unexpected request in MockClient".into())));
+        let next =
+            self.responses.lock().unwrap().pop_front().unwrap_or_else(|| {
+                Err(utopia_client::Error::Connection("unexpected request in MockClient".into()).into())
+            });
         Box::pin(async move { next })
     }
 
@@ -343,7 +346,7 @@ async fn raw_and_split_sends_keep_known_outcomes_around_lost_replies() {
             }
             replies.push(MockClient::json(200, "{}"));
             replies.push(if code == 0 {
-                Err(utopia_client::Error::Connection("private".into()))
+                Err(utopia_client::Error::Connection("private".into()).into())
             } else {
                 MockClient::json(code, "{}")
             });
@@ -384,4 +387,58 @@ async fn ses_incomplete_batch_and_lost_template_retry_preserve_success() {
         assert_eq!(result.results[1].status, DeliveryStatus::Unconfirmed);
         assert_eq!(mock.requests().len(), if retry { 3 } else { 1 });
     }
+}
+
+fn not_sent() -> MockResponse {
+    Err(SendError::NotSent(utopia_client::Error::Connection("private".into())))
+}
+
+fn assert_retryable(result: Result<utopia_emails::SendOutcome, TransportError>) {
+    let Err(TransportError::Delivery(failure)) = result else { panic!("expected retryable delivery failure") };
+    assert!(!failure.permanent);
+    assert_eq!(failure.code, 0);
+    assert!(!failure.message.contains("private"));
+}
+
+fn assert_only_second_unsent(result: utopia_emails::SendOutcome) {
+    assert_eq!(result.delivered, 1);
+    assert_eq!(result.results[0].status, DeliveryStatus::Success);
+    assert_eq!(result.results[1].status, DeliveryStatus::Failed);
+    assert!(!result.results[1].permanent);
+    assert!(!format!("{result:?}").contains("private"));
+}
+
+#[tokio::test]
+async fn ses_retries_only_proven_unsent_destinations() {
+    let mock = MockClient::new(vec![not_sent()]);
+    assert_retryable(ses(&mock).send(&mail()).await);
+    assert_eq!(mock.requests().len(), 1);
+
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"},{"Status":"TEMPLATE_NOT_FOUND"}]}"#),
+        MockClient::json(200, "{}"),
+        not_sent(),
+    ]);
+    assert_only_second_unsent(ses(&mock).send(&pair()).await.unwrap());
+    assert_eq!(mock.requests().len(), 3);
+
+    let mock = MockClient::new(vec![MockClient::json(200, "{}"), not_sent()]);
+    let raw = pair().with_attachments(vec![Attachment::new("file.txt", "text/plain", "hi")]);
+    assert_only_second_unsent(ses(&mock).send(&raw).await.unwrap());
+    assert_eq!(mock.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn bird_retries_only_proven_unsent_destinations() {
+    let mock = MockClient::new(vec![Err(SendError::NotSent(utopia_client::Error::Dns("private".into())))]);
+    assert_retryable(bird(&mock).send(&mail()).await);
+    assert_eq!(mock.requests().len(), 1);
+
+    let mock = MockClient::new(vec![
+        MockClient::json(422, r#"{"error":{"param":"to"}}"#),
+        MockClient::json(202, "{}"),
+        not_sent(),
+    ]);
+    assert_only_second_unsent(bird(&mock).send(&pair()).await.unwrap());
+    assert_eq!(mock.requests().len(), 3);
 }

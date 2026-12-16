@@ -117,7 +117,7 @@ impl SesTransport {
             .build()
             .map_err(|_| rejected())?;
         let signed = self.signer.sign(request, "ses", &self.region, None).map_err(|_| rejected())?;
-        let reply = self.client.send(signed).await.map_err(|_| unknown())?;
+        let reply = self.client.send_tracked(signed).await.map_err(super::batch_error)?;
         let body: Value = serde_json::from_slice(reply.body())
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(reply.body()).into_owned()));
         let kind = reply
@@ -193,6 +193,14 @@ impl SesTransport {
                 reply_to_addresses: mail.effective_reply_to().map(|r| [r.formatted()]),
             };
             let reply = match self.dispatch("outbound-bulk-emails", &body).await {
+                // Only the pending subset was unsent. Never replay prior successes
+                // or recipients whose first result was missing.
+                Err(TransportError::Delivery(_)) if pending.len() < mail.to.len() => {
+                    for &i in &pending {
+                        results[i] = Some(super::not_sent(&mail.to[i]));
+                    }
+                    break;
+                }
                 Err(TransportError::Unconfirmed(_)) if multi => break,
                 other => other?,
             };
@@ -275,6 +283,10 @@ impl SesTransport {
                 "Destination":{"ToAddresses":[recipient.email]},"Content":{"Raw":{"Data":STANDARD.encode(mime)}}});
             reply_to(mail, &mut payload);
             let reply = match self.dispatch("outbound-emails", &payload).await {
+                Err(TransportError::Delivery(_)) if !results.is_empty() => {
+                    results.push(super::not_sent(recipient));
+                    continue;
+                }
                 Err(TransportError::Unconfirmed(_)) if multi => {
                     results.push(unconfirmed(recipient, None));
                     continue;

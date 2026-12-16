@@ -68,6 +68,10 @@ fn batch_http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u
     http_outcome(recipient, error, code)
 }
 
+fn not_sent(recipient: &Recipient) -> RecipientOutcome {
+    batch_http_outcome(recipient, Some("Email request was not sent"), None)
+}
+
 fn unconfirmed(recipient: &Recipient, code: Option<u16>) -> RecipientOutcome {
     RecipientOutcome {
         recipient: recipient.email.clone(),
