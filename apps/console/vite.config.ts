@@ -436,21 +436,20 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         '@react-three/fiber',
         '@react-three/drei',
       ],
-      noExternal: [
-        'recharts',
-        '@reduxjs/toolkit',
-        'react-redux',
-        'immer',
-        'reselect',
-        'redux',
-        'redux-thunk',
-        // TanStack Start imports h3 under the npm alias `h3-v2`. The Sites
-        // node_modules pruning drops aliased packages, so the server crashed
-        // on start with Cannot find package 'h3-v2'. Bundle it and its deps.
-        'h3-v2',
-        'rou3',
-        'srvx',
-      ],
+      // Sites builds bundle every other dependency too: Appwrite Sites prunes
+      // node_modules when packaging and dropped packages the server imports at
+      // runtime (h3-v2, then react-dom), so previews crashed on start.
+      noExternal: isSitesBuild
+        ? true
+        : [
+            'recharts',
+            '@reduxjs/toolkit',
+            'react-redux',
+            'immer',
+            'reselect',
+            'redux',
+            'redux-thunk',
+          ],
     },
     preview: {
       port: 4173,
