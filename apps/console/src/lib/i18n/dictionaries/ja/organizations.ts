@@ -287,6 +287,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Email is required': 'メールは必須です',
   'Enable auto renewal': '自動更新を有効化',
   'Enable budget cap': '予算上限を有効化',
+  'Enable WHOIS privacy': 'WHOIS プライバシーを有効化',
   'Enter coupon code': 'クーポンコードを入力',
   'Enter domain name': 'ドメイン名を入力',
   'Enter organization name': '組織名を入力',
@@ -342,6 +343,14 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Failed to start transfer out': '転出の開始に失敗しました',
   'Failed to transfer domain': 'ドメインの移管に失敗しました',
   'Failed to update auto renewal': '自動更新の更新に失敗しました',
+  'Failed to update WHOIS privacy': 'WHOIS プライバシーの更新に失敗しました',
+  'Could not load this setting. Try again later.':
+    'この設定を読み込めませんでした。後でもう一度お試しください。',
+  'WHOIS privacy': 'WHOIS プライバシー',
+  'WHOIS privacy has been disabled': 'WHOIS プライバシーを無効にしました',
+  'WHOIS privacy has been enabled': 'WHOIS プライバシーを有効にしました',
+  "Hide the registrant's contact details from public WHOIS lookups. Free, for domain extensions that support it.":
+    '登録者の連絡先情報を公開 WHOIS 検索で非表示にします。対応するドメイン拡張子では無料です。',
   'Failed to update backup payment method':
     'バックアップ支払い方法の更新に失敗しました',
   'Failed to update billing address': '請求先住所の更新に失敗しました',
