@@ -289,7 +289,9 @@ pub struct Verification {
 #[derive(Default)]
 pub struct Cache(Option<Arc<dyn utopia_cache::DynAdapter>>);
 impl Cache {
-    /// Use a dedicated namespace for this provider.
+    /// Use a separate namespace for each provider and keep it isolated from PHP.
+    /// Both runtimes use the same domain key prefix, but Rust stores Native
+    /// entries that are incompatible with PHP’s cache format.
     pub fn new(adapter: impl utopia_cache::DynAdapter + 'static) -> Self {
         Self(Some(Arc::new(adapter)))
     }
