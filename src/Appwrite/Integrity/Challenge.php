@@ -11,12 +11,21 @@ use Utopia\Abuse\Challenge\ProofOfWork;
  * The proof-of-work puzzle a web app solves when its platform uses Appwrite's
  * own check instead of a captcha. Bound to the project, the platform and the
  * client's network and User-Agent, so an answer found by one client does not
- * pass for another, and each puzzle is answered once.
+ * pass for another, and each puzzle is answered once. The signed puzzle stays
+ * on the server, cached under a short ID until it expires.
  */
 final class Challenge
 {
     /** Leading zero bits an answer needs: about 262,000 hashes on average. */
     public const int DIFFICULTY = 18;
+
+    /**
+     * Cache key of an issued challenge, so the client only handles its ID.
+     */
+    public static function key(string $projectId, string $challengeId): string
+    {
+        return 'integrity-challenge:' . $projectId . ':' . $challengeId;
+    }
 
     public static function create(Nonce $nonces, string $projectId, string $platformId, string $ip, string $userAgent): ProofOfWork
     {

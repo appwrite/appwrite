@@ -10,11 +10,11 @@ class IntegrityChallenge extends Model
     public function __construct()
     {
         $this
-            ->addRule('token', [
+            ->addRule('$id', [
                 'type' => self::TYPE_STRING,
-                'description' => 'Challenge token. Send it back with the answer to create an integrity token.',
+                'description' => 'Challenge ID. Send it back with the answer to receive an integrity token.',
                 'default' => '',
-                'example' => 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
+                'example' => 'bb8ea5c16897e9',
             ])
             ->addRule('nonce', [
                 'type' => self::TYPE_STRING,
