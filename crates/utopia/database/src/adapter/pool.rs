@@ -1307,6 +1307,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         delegate!(self, "updateDocument", |a| a.update_document(collection, id, document, skip_permissions).await)
     }
 
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        delegate!(self, "updateDocument", |a| a
+            .update_document_fields(collection, id, document, requested, skip_permissions)
+            .await)
+    }
+
     async fn update_documents(
         &self,
         collection: &Collection,

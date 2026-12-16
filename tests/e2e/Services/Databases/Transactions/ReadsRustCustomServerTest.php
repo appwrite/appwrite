@@ -9,6 +9,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -41,6 +42,44 @@ final class ReadsRustCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ];
+    }
+
+    public function testTransactionListsAcrossBothApis(): void
+    {
+        $project = $this->getProject()['$id'];
+        $owner = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $other = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $legacy = $this->php->call(Client::METHOD_POST, '/databases/transactions', $owner);
+        $this->assertSame(201, $legacy['headers']['status-code']);
+        $first = $legacy['body']['$id'];
+        $second = $this->startTransaction($owner);
+        $filters = [Query::equal('$id', [$first, $second])->toString(), Query::equal('status', ['pending'])->toString()];
+        $after = Query::cursorAfter(new Document(['$id' => $first]))->toString();
+        $denied = $this->headers + ['x-appwrite-key' => $this->getNewKey(['databases.read'])];
+
+        foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
+            foreach ([
+                [$owner, ['queries' => $filters], 200, 2, [$first, $second]],
+                [$owner, ['queries' => [...$filters, Query::limit(1)->toString()]], 200, 2, [$first]],
+                [$owner, ['queries' => [...$filters, $after], 'total' => false], 200, 0, [$second]],
+                [$other, ['queries' => $filters], 200, 0, []],
+                [$other, ['queries' => [$after]], 400, null, null],
+                [$denied, [], 401, null, null],
+            ] as [$headers, $params, $status, $total, $ids]) {
+                $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                $this->assertSame($status, $reference['headers']['status-code']);
+                $this->assertSame($status, $actual['headers']['status-code']);
+                if ($status !== 200) {
+                    $this->assertSame($reference['body']['type'], $actual['body']['type']);
+                    continue;
+                }
+
+                $this->assertSame($total, $actual['body']['total']);
+                $this->assertSame($ids, \array_column($actual['body']['transactions'], '$id'));
+                $this->assertSame($reference['body'], $actual['body']);
+            }
+        }
     }
 
     public static function outcomes(): \Generator
@@ -111,6 +150,82 @@ final class ReadsRustCustomServerTest extends Scope
         foreach ([$owner, $other] as $observer) {
             $this->assertRowView("{$rows}/new", $observer, [], null);
             $this->assertRowView("{$rows}/removable", $observer, [], $finish === 'commit' ? null : $original);
+        }
+    }
+
+    public function testPostedQueriesReadStagedChangesOnBothApis(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]]);
+        $documents = \str_replace(['/tablesdb/', '/tables/', '/rows'], ['/databases/', '/collections/', '/documents'], $rows);
+        $id = $this->startTransaction($headers);
+        try {
+            $created = $this->php->call(Client::METHOD_POST, $rows, $headers, [
+                'transactionId' => $id,
+                'rowId' => 'staged',
+                'data' => ['position' => 1],
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+
+            foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
+                foreach ([[], ['transactionId' => $id]] as $transaction) {
+                    $params = $transaction + ['queries' => [Query::equal('position', [1])->toString()], 'total' => false];
+                    $reference = $this->php->call(Client::METHOD_POST, "$path/query", $headers, $params, followRedirects: false);
+                    $actual = $this->rust->call(Client::METHOD_POST, "$path/query", $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                    $this->assertSame(200, $reference['headers']['status-code']);
+                    $this->assertSame(200, $actual['headers']['status-code']);
+                    $this->assertSame(0, $actual['body']['total']);
+                    $this->assertSame($transaction === [] ? [] : ['staged'], \array_column($actual['body'][$resource], '$id'));
+                    $this->assertEquals($reference['body'], $actual['body']);
+                }
+            }
+        } finally {
+            $finish = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $headers, ['rollback' => true]);
+            $this->assertSame(200, $finish['headers']['status-code']);
+        }
+    }
+
+    public function testPhpFinishesStagedCounterChangesFromBothRuntimes(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]]);
+        $documents = \str_replace(['/tablesdb/', '/tables/', '/rows'], ['/databases/', '/collections/', '/documents'], $rows);
+        foreach (['credit', 'debit'] as $rowId) {
+            $created = $this->php->call(Client::METHOD_POST, $rows, $headers, ['rowId' => $rowId, 'data' => ['balance' => 10]]);
+            $this->assertSame(201, $created['headers']['status-code']);
+        }
+
+        $expected = [];
+        foreach (['rollback' => $this->php, 'commit' => $this->rust] as $finish => $writer) {
+            $id = $this->startTransaction($headers);
+            $tx = ['transactionId' => $id];
+            $changes = [
+                ["$documents/credit/balance/increment", ['value' => '3', 'max' => 13], 'credit', 13],
+                ["$rows/debit/balance/decrement", ['value' => 2, 'min' => 8], 'debit', 8],
+            ];
+            $answers = [];
+            foreach ($changes as [$path, $params, $rowId, $balance]) {
+                $reply = $writer->call(Client::METHOD_PATCH, $path, $headers + ['x-appwrite-fallback' => '1'], $tx + $params, followRedirects: false);
+                $this->assertSame(200, $reply['headers']['status-code']);
+                $answers[] = $reply['body'];
+                $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
+                $this->assertSame(10, $stored['body']['balance']);
+                $staged = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers, $tx);
+                $this->assertSame($balance, $staged['body']['balance']);
+            }
+            $transaction = $this->php->call(Client::METHOD_GET, "/tablesdb/transactions/$id", $headers);
+            $this->assertSame(2, $transaction['body']['operations']);
+            $finished = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $headers, [$finish => true]);
+            $this->assertSame(200, $finished['headers']['status-code']);
+            foreach ($changes as [, , $rowId, $balance]) {
+                $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
+                $this->assertSame($finish === 'commit' ? $balance : 10, $stored['body']['balance']);
+            }
+            if ($finish === 'rollback') {
+                $expected = $answers;
+            } else {
+                $this->assertSame($expected, $answers);
+            }
         }
     }
 

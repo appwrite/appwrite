@@ -725,6 +725,16 @@ async fn a_deleted_transaction_is_queued_for_the_worker() {
 
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
+    db.create_document("transactions", document("old", &[], &[("status", Value::from("pending"))])).await.unwrap();
+    // Both APIs include old transactions without a type and exclude DocumentsDB from the count and page.
+    for path in TRANSACTIONS {
+        let list = stack.get(path, &keyed).await;
+        assert_eq!(list.status, 200);
+        assert_eq!(list.body["total"], 2);
+        let ids: Vec<_> =
+            list.body["transactions"].as_array().unwrap().iter().map(|doc| doc["$id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["t1", "old"]);
+    }
     let deleted = send_json(&stack.platform, "DELETE", &format!("{}/t1", TRANSACTIONS[1]), &keyed, None).await;
     assert_eq!((deleted.status, deleted.raw.as_str()), (204, ""));
     support::settle().await;
@@ -787,6 +797,99 @@ async fn staged(stack: &Stack, id: &str) -> (i64, usize) {
     let logs = db.find("transactionLogs", queries, utopia_database::PermissionType::Read).await.unwrap();
     let Some(Value::Int(operations)) = transaction.get("operations") else { panic!("{transaction:?}") };
     (*operations, logs.len())
+}
+
+#[utopia_async::test]
+async fn unavailable_databases_hand_off_the_entire_batch_before_metering() {
+    use appwrite_core::platform::{BoxFuture, Context, Hooks};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Opens(Mutex<Vec<String>>);
+
+    impl Hooks for Opens {
+        fn databases_db<'a>(
+            &'a self,
+            _: &'a mut Context,
+            database: &'a utopia_database::Document,
+        ) -> BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+            self.0.lock().unwrap().push(database.id().to_owned());
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    let test = "tx-stage-handoff";
+    let pools = support::pools(test).await;
+    let seeded = support::seed(&pools).await;
+    let mut enabled = utopia_database::Document::default();
+    enabled.put("services", Value::from("{}"));
+    seeded.platform.update_document("projects", "p1", enabled).await.unwrap();
+    transaction_collections(&seeded.db).await;
+    let commands = support::Commands::default();
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(commands.clone(), sent.clone());
+    let cache = Arc::new(support::CountingCache::default());
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let php = support::fake_php(requests.clone());
+    let opens = Arc::new(Opens::default());
+    let platform = support::platform_configured(&pools, cache.clone(), redis, None, "cloud", opens.clone(), |config| {
+        config.fallback = Some(php);
+        config.abuse = true;
+    })
+    .await
+    .module(&appwrite_databases::Databases);
+    let stack = Stack { platform, seeded, sent };
+    stage(&stack, "t1", "pending", &["user:u1"], &[]).await;
+    let files =
+        || ["console", "database_db_main"].map(|name| std::fs::read(support::database_file(test, name)).unwrap());
+    let before = files();
+    let key = key(&["documents.write", "rows.write"]);
+    for (base, group, resource) in
+        [(TRANSACTIONS[0], "collectionId", "documentId"), (TRANSACTIONS[1], "tableId", "rowId")]
+    {
+        let path = format!("{base}/t1/operations");
+        let delete = |db: &str| json!({"action":"delete", "databaseId":db, group:"books", resource:"b1"});
+        let local = json!({
+            "action":"create", "databaseId":"legacy", group:"books", resource:"unique()", "data":{"title":"First"}
+        });
+        for body in [json!({"operations":[delete("remote")]}), json!({"operations":[local, delete("remote")]})] {
+            let answer = send_json(&stack.platform, "POST", &path, &[ADA], Some(&body)).await;
+            assert_eq!(answer.body, json!({"php":true}), "{path}: {}", answer.raw);
+            let request = requests.lock().unwrap().pop().unwrap();
+            assert!(request.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
+            assert!(request.ends_with(&format!("\r\n\r\n{body}")));
+            let marked = [("x-appwrite-key", key.as_str()), ("x-appwrite-fallback", "1")];
+            let refused = send_json(&stack.platform, "POST", &path, &marked, Some(&body)).await;
+            assert_eq!(refused.headers["x-appwrite-unported-reason"], "dedicatedDatabase");
+        }
+    }
+    support::settle().await;
+    assert!(requests.lock().unwrap().is_empty());
+    assert_eq!(support::effects(&commands), Vec::<String>::new());
+    assert!(files() == before, "SQLite changed");
+    assert!(cache.take_purged().is_empty());
+    assert_eq!(staged(&stack, "t1").await, (0, 0));
+
+    opens.0.lock().unwrap().clear();
+    let path = format!("{}/t1/operations", TRANSACTIONS[0]);
+    // A caller may not probe databases through an unreadable transaction or an invalid batch.
+    let remote = json!({"action":"delete","databaseId":"remote","collectionId":"books","documentId":"b1"});
+    let denied = write(&stack, "POST", &path, &[BOB], json!({"operations":[remote]})).await;
+    assert_eq!((denied.status, denied.kind()), (404, "transaction_not_found"), "{}", denied.raw);
+    let invalid = write(&stack, "POST", &path, &[ADA], json!({"operations":[remote,{}]})).await;
+    assert_eq!(invalid.status, 400, "{}", invalid.raw);
+    assert!(opens.0.lock().unwrap().is_empty());
+    assert!(requests.lock().unwrap().is_empty());
+
+    let body = json!({"operations":[
+        {"action":"delete","databaseId":"legacy","collectionId":"books","documentId":"b1"},
+        {"action":"delete","databaseId":"legacy","collectionId":"books","documentId":"b2"}
+    ]});
+    let answer = write(&stack, "POST", &path, &[("x-appwrite-key", &key)], body).await;
+    assert_eq!(answer.status, 201, "{}", answer.raw);
+    assert_eq!(*opens.0.lock().unwrap(), ["legacy"]);
+    assert_eq!(staged(&stack, "t1").await, (2, 2));
+    remove_databases(test);
 }
 
 /// `Documents/{Create,Update,Delete}.php` with a `transactionId`: each write is answered as made,
@@ -1190,4 +1293,28 @@ async fn unported_operations_go_to_php() {
     }
     assert_eq!(staged(&stack, "t1").await, (0, 0));
     remove_databases("tx-stage-unported");
+}
+
+#[utopia_async::test]
+async fn staged_patches_return_inherited_fields_but_log_only_the_patch() {
+    let stack = serving("tx-partial").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write", "rows.read", "rows.write"]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let db = &stack.seeded.db;
+    for (path, id, field, permissions) in [
+        ("/v1/databases/legacy/collections/notes/documents/n1", "n1", "text", json!(["read(\"user:u1\")"])),
+        ("/v1/tablesdb/tables/tables/people/rows/r1", "r1", "name", json!([])),
+    ] {
+        let body = json!({"transactionId":"t1","data":{(field):"edited","$permissions":[]}});
+        let answer = write(&stack, "PATCH", path, &headers, body).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        assert_eq!(answer.body["$permissions"], permissions);
+        let query = Query::equal("documentId", [id]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(logs.len(), 1);
+        let data = logs[0].get("data").unwrap().try_to_json().unwrap();
+        assert_eq!(data, json!({"$id":id,(field):"edited"}));
+    }
+    remove_databases("tx-partial");
 }
