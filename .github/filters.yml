@@ -293,6 +293,7 @@ rust:
   - 'tests/e2e/Services/Databases/test_atomic_counters.py'
   - 'tests/e2e/Services/Databases/ConcurrentRowWrites.php'
   - 'tests/e2e/Services/Databases/**/*RustCustomServerTest.php'
+  - 'tests/e2e/Services/SerializerRustCustomServerTest.php'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'

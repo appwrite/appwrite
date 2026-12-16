@@ -1580,7 +1580,7 @@ jobs:
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
 
-      - name: Compare transaction reads against PHP and Rust
+      - name: Compare model bytes and transaction reads against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 5
         run: >-
@@ -1588,6 +1588,7 @@ jobs:
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
           appwrite test tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          tests/e2e/Services/SerializerRustCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
       - name: Upload the JUnit report
