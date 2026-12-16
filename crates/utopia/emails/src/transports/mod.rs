@@ -21,14 +21,11 @@ fn request_error(error: utopia_client::Error, multi: bool) -> TransportError {
         return TransportError::Delivery(DeliveryFailure::new(error.to_string(), false, 0));
     }
     match error {
-        Error::Dns(_)
-        | Error::Destination(_)
-        | Error::InvalidUri(_)
-        | Error::InvalidRequest(_)
-        | Error::Tls(_)
-        | Error::Proxy(_) => TransportError::Delivery(DeliveryFailure::new("Email request was not sent", false, 0)),
-        // Connection and Timeout cover both dialing and a lost reply. The
-        // client does not expose the phase. Never infer it from error text.
+        Error::Dns(_) | Error::Destination(_) | Error::InvalidUri(_) | Error::InvalidRequest(_) => {
+            TransportError::Delivery(DeliveryFailure::new("Email request was not sent", false, 0))
+        }
+        // A TLS alert can arrive after writing the request. Proxy, connection
+        // and timeout errors also give no reliable dispatch phase.
         _ => TransportError::Unconfirmed("Email delivery unconfirmed".into()),
     }
 }
@@ -54,15 +51,18 @@ mod tests {
     use utopia_client::Error;
 
     #[test]
-    fn batch_handshake_failures_are_retryable_without_provider_details() {
+    fn batch_tls_and_proxy_errors_do_not_prove_the_request_was_unsent() {
         for error in [Error::Tls("private".into()), Error::Proxy("private".into())] {
-            let TransportError::Delivery(failure) = request_error(error, true) else {
-                panic!("handshake failed before dispatch");
+            let TransportError::Unconfirmed(message) = request_error(error, true) else {
+                panic!("a lost reply must not cause another send");
             };
-            assert!(!failure.permanent);
-            assert_eq!(failure.code, 0);
-            assert!(!failure.message.contains("private"));
+            assert!(!message.contains("private"));
         }
+        let TransportError::Delivery(failure) = request_error(Error::Tls("private".into()), false) else {
+            panic!("preserve the single-recipient worker's retry");
+        };
+        assert!(!failure.permanent);
+        assert_eq!(failure.code, 0);
     }
 
     #[test]
