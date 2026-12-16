@@ -7,6 +7,7 @@ namespace Tests\Unit\Deletes;
 use Appwrite\Database\Factory;
 use Appwrite\Deletes\Collections;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Unit\Database\Migration\Fixture;
 use Utopia\Audit\Adapter\Database as AuditDatabase;
 use Utopia\Audit\Audit;
@@ -66,6 +67,21 @@ final class CollectionsTest extends TestCase
         $this->assertNull($this->collection($this->deleted, self::OWNED), 'A collection the deleted project owns must be dropped');
     }
 
+    public function testCleaningRefusesAHandleScopedToAnotherProject(): void
+    {
+        $this->audit($this->kept);
+        $collections = new Collections((string) $this->deleted->getTenant());
+        $kept = $this->kept;
+
+        try {
+            $this->fixture->authorization->skip(static fn () => $collections->clean($kept));
+            $this->fail('Cleaning through another project\'s handle must be refused');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertCount(1, $this->fixture->find($this->kept, 'audit'), 'A refused clean must leave the other project untouched');
+    }
+
     private function project(string $sequence): Document
     {
         return new Document([
@@ -88,12 +104,9 @@ final class CollectionsTest extends TestCase
 
     private function clean(Database $database): void
     {
-        $collections = new Collections();
+        $collections = new Collections((string) $database->getTenant());
 
-        $this->fixture->authorization->skip(static function () use ($collections, $database): void {
-            $collections->clean($database);
-            $collections->forget($database);
-        });
+        $this->fixture->authorization->skip(static fn () => $collections->clean($database));
 
         $this->fixture->cache->flush();
     }
