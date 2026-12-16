@@ -48,6 +48,7 @@ use Executor\Executor;
 use OpenRuntimes\Orchestrator\Jobs;
 use Psr\Http\Client\ClientInterface;
 use Utopia\Abuse\Adapter\TimeLimit\Redis as TimeLimitRedis;
+use Utopia\Abuse\Challenge\Nonce\RedisPool as NonceRedis;
 use Utopia\Cache\Cache;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Adapter\SwooleCoroutine\Client as SwooleClientAdapter;
@@ -446,6 +447,9 @@ $container->set('uploads', fn (Group $pools) => new Uploads(fn (callable $callba
 $container->set('timelimit', fn (Group $pools) => fn (string $key, int $limit, int $seconds, callable $callback): mixed => $pools->get('abuse')->use(
     fn (\Redis $redis): mixed => $callback(new TimeLimitRedis($key, $limit, $seconds, $redis))
 ), ['pools']);
+
+// Single-use challenge nonces, scoped by each challenge token's purpose
+$container->set('nonces', fn (Group $pools) => new NonceRedis('nonces:{purpose}', $pools->get('abuse')), ['pools']);
 
 $container->set('deviceForLocal', fn (Telemetry $telemetry) => new Device\Telemetry($telemetry, new Local()), ['telemetry']);
 
