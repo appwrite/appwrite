@@ -198,3 +198,21 @@ async fn batches_distinguish_rejection_throttling_and_bad_credentials() {
     assert!(refused.results.iter().all(|r| r.code == Some(401) && r.permanent));
     assert_eq!(requests.await.unwrap().len(), 4);
 }
+
+#[tokio::test]
+async fn malformed_batches_are_permanent_for_every_recipient() {
+    let (url, requests) = server(vec![(400, "{}"), (400, "{}")]).await;
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(url));
+    for reply in [resend.send(&pair()).await, grid.send(&pair()).await] {
+        let outcome = reply.unwrap();
+        assert_eq!(outcome.delivered, 0);
+        assert_eq!(outcome.results.len(), 2);
+        for recipient in outcome.results {
+            assert_eq!(recipient.status, DeliveryStatus::Failed);
+            assert_eq!(recipient.code, Some(400));
+            assert!(recipient.permanent);
+        }
+    }
+    assert_eq!(requests.await.unwrap().len(), 2);
+}
