@@ -3,6 +3,7 @@
 use std::hint::black_box;
 
 use serde_json::{Value, json};
+use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
 use utopia_auth::oauth2::{AuthorizationDetail, Prompt, Prompts};
 
@@ -11,7 +12,7 @@ use crate::{
     bench::Bench,
 };
 
-pub const OPS: &[&str] = &["enums.values", "prompts.contains", "prompts.parse", "prompt.try_from"];
+pub const OPS: &[&str] = &["enums.values", "oauth2.errors", "prompts.contains", "prompts.parse", "prompt.try_from"];
 
 pub const BENCHES: &[(&str, &str)] = &[
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
@@ -25,6 +26,15 @@ pub fn call(op: &str, args: &Value) -> OpResult {
             "Claim": Claim::ALL.map(Claim::as_str),
             "Header": Header::ALL.map(Header::as_str),
         })));
+    }
+    if op == "oauth2.errors" {
+        let errors = [
+            Error::InvalidClientMetadata(String::new()),
+            Error::InvalidPrompt(Vec::new()),
+            Error::InvalidRequestUri(String::new()),
+            Error::InvalidResource(String::new()),
+        ];
+        return Ok(Outcome::ok(json!(errors.map(|error| (error.php_class(), error.oauth2_code())))));
     }
     let prompt =
         args.get("prompt").and_then(Value::as_str).ok_or_else(|| Fault::new("auth: prompt must be a string"))?;

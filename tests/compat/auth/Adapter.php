@@ -8,6 +8,10 @@ use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\InvalidClientMetadataException;
+use Utopia\Auth\OAuth2\InvalidPromptException;
+use Utopia\Auth\OAuth2\InvalidRequestUriException;
+use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\Prompts;
 
 final class Adapter implements Base, Benchmarks
@@ -20,6 +24,10 @@ final class Adapter implements Base, Benchmarks
                 'Claim' => array_column(Claim::cases(), 'value'),
                 'Header' => array_column(Header::cases(), 'value'),
             ],
+            'oauth2.errors' => static fn (array $args) => array_map(
+                static fn (string $class) => [$class, defined($class . '::ERROR_CODE') ? constant($class . '::ERROR_CODE') : null],
+                [InvalidClientMetadataException::class, InvalidPromptException::class, InvalidRequestUriException::class, InvalidResourceException::class],
+            ),
             'prompt.try_from' => static fn (array $args) => Prompt::tryFrom($args['prompt'])?->value,
             'prompts.parse' => static function (array $args) {
                 $prompts = Prompts::fromString($args['prompt']);

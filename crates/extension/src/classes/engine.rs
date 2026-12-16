@@ -19,13 +19,23 @@ use ext_php_rs::args::ArgInfo;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::throw;
 use ext_php_rs::ffi::{
-    HashTable, zend_class_entry, zend_function, zend_hash_next_index_insert, zend_hash_str_del, zend_hash_str_find,
-    zend_hash_str_find_ptr_lc, zend_is_identical, zend_object, zend_read_property, zend_string, zend_type, zval,
+    HashTable, compiler_globals, zend_class_entry, zend_function, zend_hash_next_index_insert, zend_hash_str_del,
+    zend_hash_str_find, zend_hash_str_find_ptr_lc, zend_is_identical, zend_object, zend_read_property, zend_string,
+    zend_type, zval,
 };
 use ext_php_rs::flags::PropertyFlags;
 use ext_php_rs::types::{ZendHashTable, ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
 use utopia_validators::{Input, Number};
+
+/// Finds an already registered class or interface during module startup, before autoloading.
+pub fn registered(name: &str) -> Option<&'static ClassEntry> {
+    // SAFETY: the class table holds the classes registered so far, for as long as the process runs.
+    unsafe {
+        let found = zend_hash_str_find_ptr_lc(compiler_globals.class_table, name.as_ptr().cast(), name.len());
+        found.cast::<ClassEntry>().as_ref()
+    }
+}
 
 /// `MAY_BE_BOOL`: `false` and `true`.
 pub const MAY_BE_BOOL: u32 = (1 << 2) | (1 << 3);

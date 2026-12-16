@@ -14,7 +14,10 @@ use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
+use Utopia\Auth\OAuth2\InvalidRequestUriException;
+use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\Prompts;
 
 final class PromptsTest extends TestCase
@@ -69,6 +72,22 @@ final class PromptsTest extends TestCase
             }
 
             self::assertNull($enum::tryFrom('unknown'));
+        }
+
+        foreach ([InvalidClientMetadataException::class, InvalidPromptException::class, InvalidRequestUriException::class, InvalidResourceException::class] as $class) {
+            $reflection = new ReflectionClass($class);
+            self::assertSame($native, $reflection->isInternal(), $class);
+            $previous = new \RuntimeException('previous');
+            $error = new $class('invalid value', 12, $previous);
+            self::assertSame($previous, $error->getPrevious());
+            $constant = $reflection->getReflectionConstant('ERROR_CODE');
+            $results[$class] = [
+                get_parent_class($error),
+                $error->getMessage(),
+                $error->getCode(),
+                $constant === false ? null : $constant->getValue(),
+                $constant === false ? null : (string) $constant->getType(),
+            ];
         }
 
         foreach (['', 'login consent select_account consent', 'none', 'login unknown', 'none consent'] as $input) {

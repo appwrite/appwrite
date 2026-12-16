@@ -163,8 +163,23 @@ const METHODS: &[Method] = &[
     Method { name: "toString", handler: guarded!(to_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
-// An ordinary PHP object preserves the package's private readonly array across clones and serialization.
+fn invalid_argument() -> &'static ClassEntry {
+    engine::registered("InvalidArgumentException").expect("SPL registers InvalidArgumentException before utopia")
+}
+
 fn register() -> ext_php_rs::error::Result<()> {
+    let parent = (invalid_argument as fn() -> &'static ClassEntry, "InvalidArgumentException");
+    for name in ["Utopia\\Auth\\OAuth2\\InvalidPromptException", "Utopia\\Auth\\OAuth2\\InvalidRequestUriException"] {
+        leaf::build(name, parent, &[], |class, _| {
+            engine::declare_constant(class, "ERROR_CODE", engine::interned(b"invalid_request"), MAY_BE_STRING);
+        })?;
+    }
+    leaf::build("Utopia\\Auth\\OAuth2\\InvalidResourceException", parent, &[], |class, _| {
+        engine::declare_constant(class, "ERROR_CODE", engine::interned(b"invalid_target"), 0);
+    })?;
+    leaf::build("Utopia\\Auth\\OAuth2\\InvalidClientMetadataException", parent, &[], |_, _| {})?;
+
+    // An ordinary PHP object preserves the package's private readonly array across clones and serialization.
     leaf::class("Utopia\\Auth\\OAuth2\\Prompts", METHODS)
         .registration(|class, tables| {
             engine::declare_property(

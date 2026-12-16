@@ -183,6 +183,26 @@ if (class_exists(\Utopia\Auth\Hash::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\InvalidClientMetadataException::class)) {
+    class ExtendsUtopiaAuthOAuth2InvalidClientMetadataException extends \Utopia\Auth\OAuth2\InvalidClientMetadataException
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\InvalidPromptException::class)) {
+    class ExtendsUtopiaAuthOAuth2InvalidPromptException extends \Utopia\Auth\OAuth2\InvalidPromptException
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\InvalidRequestUriException::class)) {
+    class ExtendsUtopiaAuthOAuth2InvalidRequestUriException extends \Utopia\Auth\OAuth2\InvalidRequestUriException
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\InvalidResourceException::class)) {
+    class ExtendsUtopiaAuthOAuth2InvalidResourceException extends \Utopia\Auth\OAuth2\InvalidResourceException
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\OAuth2\Prompts::class)) {
     class ExtendsUtopiaAuthOAuth2Prompts extends \Utopia\Auth\OAuth2\Prompts
     {
