@@ -10,6 +10,9 @@
     "crate": "crates/utopia/auth"
   },
   "ops": {
+    "enums.values": {
+      "doc": "Backed values in declaration order for authorization detail fields, JWT claims and headers."
+    },
     "prompt.try_from": {
       "doc": "The OIDC prompt enum's backed-value lookup."
     },

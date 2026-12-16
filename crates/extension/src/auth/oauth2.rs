@@ -1,4 +1,4 @@
-//! The first switchable Auth package binding: the OpenID Connect prompt enum and parser.
+//! Switchable Auth enums and OpenID Connect prompt parser.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -20,10 +20,81 @@ pub const LIBRARY: Library = Library {
     name: "auth",
     switchable: true,
     needs: &["auth-hashes"],
-    classes: |module| module.enumeration::<Prompt>(),
+    classes: |module| {
+        module
+            .enumeration::<AuthorizationDetail>()
+            .enumeration::<Claim>()
+            .enumeration::<Header>()
+            .enumeration::<Prompt>()
+    },
     startup: register,
     ..Library::NONE
 };
+
+/// `Utopia\Auth\Enums\AuthorizationDetail`.
+#[php_enum]
+#[php(name = "Utopia\\Auth\\Enums\\AuthorizationDetail")]
+#[derive(Clone, Copy)]
+pub enum AuthorizationDetail {
+    #[php(value = "type")]
+    Type,
+    #[php(value = "locations")]
+    Locations,
+    #[php(value = "actions")]
+    Actions,
+    #[php(value = "datatypes")]
+    Datatypes,
+    #[php(value = "identifier")]
+    Identifier,
+    #[php(value = "privileges")]
+    Privileges,
+}
+
+/// `Utopia\Auth\Enums\Claim`.
+#[php_enum]
+#[php(name = "Utopia\\Auth\\Enums\\Claim")]
+#[derive(Clone, Copy)]
+pub enum Claim {
+    #[php(value = "iss")]
+    Issuer,
+    #[php(value = "sub")]
+    Subject,
+    #[php(value = "aud")]
+    Audience,
+    #[php(value = "exp")]
+    Expiration,
+    #[php(value = "nbf")]
+    NotBefore,
+    #[php(value = "iat")]
+    IssuedAt,
+    #[php(value = "jti")]
+    JwtId,
+    #[php(value = "client_id")]
+    ClientId,
+    #[php(value = "auth_time")]
+    AuthTime,
+    #[php(value = "scope")]
+    Scope,
+    #[php(value = "nonce")]
+    Nonce,
+    #[php(value = "at_hash")]
+    AccessTokenHash,
+    #[php(value = "c_hash")]
+    CodeHash,
+}
+
+/// `Utopia\Auth\Enums\Header`.
+#[php_enum]
+#[php(name = "Utopia\\Auth\\Enums\\Header")]
+#[derive(Clone, Copy)]
+pub enum Header {
+    #[php(value = "typ")]
+    Type,
+    #[php(value = "alg")]
+    Algorithm,
+    #[php(value = "kid")]
+    KeyId,
+}
 
 /// `Utopia\Auth\Enums\Prompt`.
 #[php_enum]

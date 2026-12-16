@@ -115,6 +115,7 @@ impl AuthorizationDetail {
 pub(crate) struct UrlParts {
     pub scheme: Option<Vec<u8>>,
     pub host: Option<Vec<u8>>,
+    #[cfg(feature = "service")]
     pub port: Option<u16>,
     pub user: Option<Vec<u8>>,
     pub pass: Option<Vec<u8>>,
@@ -129,6 +130,7 @@ pub(crate) fn parse_url(url: &[u8]) -> Option<UrlParts> {
     Some(UrlParts {
         scheme: u.scheme().map(|c| c.into_owned()),
         host: u.host().map(|c| c.into_owned()),
+        #[cfg(feature = "service")]
         port: u.port(),
         user: u.user().map(|c| c.into_owned()),
         pass: u.pass().map(|c| c.into_owned()),

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 require __DIR__ . '/../../../vendor/autoload.php';
 
+use Utopia\Auth\Enums\AuthorizationDetail;
+use Utopia\Auth\Enums\Claim;
+use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
 use Utopia\Auth\OAuth2\Prompts;
 
@@ -32,3 +35,14 @@ record('duplicates', 'login consent select_account consent');
 record('none', 'none');
 record('unknown', 'login unknown');
 record('none_with_other', 'none consent');
+
+$internal = (new ReflectionClass(Prompts::class))->isInternal();
+foreach ([AuthorizationDetail::class, Claim::class, Header::class, Prompt::class] as $enum) {
+    if ((new ReflectionEnum($enum))->isInternal() !== $internal) {
+        throw new LogicException("$enum and Prompts must use the same implementation.");
+    }
+    foreach ($enum::cases() as $case) {
+        echo json_encode([$enum, $case->name, $case->value, $enum::from($case->value) === $case, serialize($case)], JSON_THROW_ON_ERROR), "\n";
+    }
+    echo json_encode([$enum, $enum::tryFrom('unknown')], JSON_THROW_ON_ERROR), "\n";
+}
