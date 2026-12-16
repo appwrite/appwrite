@@ -1,6 +1,6 @@
 //! `Utopia\Query` over [`utopia_query`], one part of the package at a time. What is here
 //! so far: the statement classifiers, the tokenizers, `Query` (in `value`), the AST's parser
-//! and serializers, the schemas, the builders and the optional query enums.
+//! and serializers, the schemas, the builders and the optional query types.
 
 pub mod ast;
 pub mod builder;
@@ -8,6 +8,7 @@ pub mod classifier;
 pub mod enums;
 pub mod features;
 mod format;
+mod records;
 pub mod schema;
 pub mod tokenizer;
 pub mod value;

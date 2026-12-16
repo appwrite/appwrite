@@ -31,9 +31,9 @@ final class EnumIntegrationTest extends IntegrationTestCase
         // PHP registers the enums at module startup. Give PHPUnit's isolated
         // process the opposite selection without changing the parent's classes.
         self::$original = getenv('_APP_EXTENSION_LIBRARIES');
-        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'query-enums']);
+        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'query-types']);
         if (!(new ReflectionEnum(StringLiteral::class))->isInternal()) {
-            $libraries[] = 'query-enums';
+            $libraries[] = 'query-types';
         }
         self::assertTrue(putenv('_APP_EXTENSION_LIBRARIES=' . implode(',', $libraries)));
     }
@@ -118,6 +118,46 @@ final class EnumIntegrationTest extends IntegrationTestCase
             }
         }
 
+        $records = [
+            new Token(position: -1, value: "\0\xff", type: TokenType::Identifier),
+            new Query\Schema\RenameColumn(to: 'new', from: 'old'),
+            new Query\Builder\JoinOn(operator: '=', right: 'b.id', left: 'a.id'),
+            new Query\Builder\ColumnPredicate(right: 'end', left: 'start', operator: '<'),
+        ];
+        foreach ($records as $record) {
+            $class = new ReflectionClass($record);
+            self::assertSame($internal, $class->isInternal(), $class->name);
+            self::assertTrue($class->isReadOnly());
+            self::assertFalse($class->isFinal());
+            foreach ($class->getProperties() as $property) {
+                self::assertTrue($property->isPromoted());
+                $results[$class->name]['properties'][] = [$property->name, (string) $property->getType(), $property->getModifiers()];
+            }
+            foreach ($class->getConstructor()->getParameters() as $parameter) {
+                self::assertTrue($parameter->isPromoted());
+                $results[$class->name]['arguments'][] = [$parameter->name, (string) $parameter->getType(), $parameter->isOptional()];
+            }
+            $results[$class->name]['clone'] = serialize(clone $record);
+        }
+        $results[Token::class]['tokens'] = self::tokens();
+
+        return $results;
+    }
+
+    /** @return array<mixed> */
+    private static function tokens(): array
+    {
+        $results = [];
+        $token = new Token(position: -1, value: "\0\xff", type: TokenType::Identifier);
+        try {
+            $token->__construct(TokenType::Eof, '', 0);
+            self::fail('A token cannot be initialized twice');
+        } catch (\Error $error) {
+            $results['reinitialize'] = [$error::class, $error->getMessage()];
+        }
+        $child = new readonly class (TokenType::String, 'abc', 7) extends Token {};
+        $results['subclass'] = [$child->type->name, $child->value, $child->position];
+
         // A token crosses the boundary twice. The tokenizer constructs it and
         // filter() reads its enum case back after PHP serialization.
         $tokens = (new Tokenizer())->tokenize("SELECT 'é', 42 /* comment */ FROM t");
@@ -127,7 +167,7 @@ final class EnumIntegrationTest extends IntegrationTestCase
             self::assertSame($token->value, $restored[$index]->value);
             self::assertSame($token->position, $restored[$index]->position);
         }
-        $results[Token::class] = [serialize($tokens), serialize(Tokenizer::filter($restored))];
+        $results['roundTrip'] = [serialize($tokens), serialize(Tokenizer::filter($restored))];
 
         return $results;
     }

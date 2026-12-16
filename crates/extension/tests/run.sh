@@ -41,7 +41,7 @@ for library in $libraries; do
     echo "== $library" >&2
     case $library in
         # The enum test runs both backends in PHPUnit. Other E2E tests need the database stack.
-        query-enums)
+        query-types)
             _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
                 --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!EnumIntegrationTest)' packages/query/tests
             continue
@@ -57,7 +57,7 @@ done
 
 [ -z "$libraries" ] || echo "== $all" >&2
 for library in $libraries; do
-    [ "$library" != query-enums ] || continue
+    [ "$library" != query-types ] || continue
     _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
 done
@@ -164,8 +164,8 @@ _APP_EXTENSION_LIBRARIES= php "$gate" +'Utopia\Http\Router' +'Utopia\DSN\DSN' > 
 _APP_EXTENSION_LIBRARIES=http-router php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\Http\Router' > /dev/null
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query "$gate" \
     +'Utopia\Query\NativeQuery' +'Utopia\Query\Builder\MySQL' -'Utopia\Query\StringLiteral' -'Utopia\Validator\Validator' > /dev/null
-_APP_EXTENSION_LIBRARIES=query-enums php "$gate" +'Utopia\Query\StringLiteral' +'Utopia\Query\NativeQuery' > /dev/null
-_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query-enums "$gate" \
+_APP_EXTENSION_LIBRARIES=query-types php "$gate" +'Utopia\Query\StringLiteral' +'Utopia\Query\NativeQuery' > /dev/null
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query-types "$gate" \
     +'Utopia\Query\StringLiteral' +'Utopia\Query\NativeQuery' -'Utopia\Validator\Validator' > /dev/null
 # An unknown name: a startup warning naming it, and the rest of the list still applies.
 warnings=$(php -d utopia.libraries=validators,bogus,dsn "$gate" +'Utopia\Validator\Text' +'Utopia\DSN\DSN' -'Utopia\Locale\Locale' 2>&1)

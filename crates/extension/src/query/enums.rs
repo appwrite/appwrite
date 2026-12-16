@@ -17,7 +17,7 @@ use crate::libraries::Library;
 use crate::panic::guarded;
 
 pub const LIBRARY: Library = Library {
-    name: "query-enums",
+    name: "query-types",
     switchable: true,
     needs: &["query"],
     startup: register,
@@ -161,6 +161,7 @@ fn register() -> ext_php_rs::error::Result<()> {
         [Placement::On, Placement::Where].map(|case| (case.name(), None)),
     )
     .register()?;
+    super::records::register()?;
     let builder = enumeration("Utopia\\Query\\StringLiteral", StringLiteral::CASES.map(|(_, name)| (name, None)));
     let conversion = |name: &'static str, handler: leaf::FunctionHandler, parameter: &'static str| {
         FunctionBuilder::new(name, handler).arg(Arg::new(parameter, DataType::String)).required_args(1).returns(

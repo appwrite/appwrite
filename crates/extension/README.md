@@ -84,7 +84,7 @@ utopia.libraries = "validators,dsn,domains"
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
 | `query`       | Stable query classes listed below |
-| `query-enums` | `Utopia\Query\StringLiteral` and 27 other query enums (switchable, includes `query`) |
+| `query-types` | `Utopia\Query\StringLiteral` and 27 other query enums plus four readonly classes (switchable, includes `query`) |
 | `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
@@ -100,7 +100,7 @@ utopia.libraries = "validators,dsn,domains"
   `validators`: the validators register together, as every one extends `Utopia\Validator\Validator`.
 - **Dependencies:** `emails` brings `domains`, because `Utopia\Emails\Email` builds a
   `Utopia\Domains\Domain`, and `database-validators` and `emails-validators` bring `validators`,
-  whose `Utopia\Validator\Validator` their classes extend. The `query-enums` switch also loads `query`.
+  whose `Utopia\Validator\Validator` their classes extend. The `query-types` switch also loads `query`.
 - **Unknown names** are skipped with a startup warning that names them
   (`PHP Startup: utopia.libraries: unknown library "…" ignored; …`); the rest of the
   list still applies.
@@ -122,7 +122,7 @@ utopia.libraries = "validators,dsn,domains"
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its library. Use `query-enums` for the 28 query enums described below.
+`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the 28 query enums and four readonly classes described below.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -150,7 +150,7 @@ dsn => stable => yes
 ```
 
 CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
-from `php --ri utopia`. For `query-enums`, PHPUnit runs the query package with the switch on.
+from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with the switch on.
 `EnumIntegrationTest` starts a separate PHP process with the opposite selection and compares both
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
@@ -780,7 +780,7 @@ the scalar arguments PHP converts. `packages/query/tests` run on the extension t
 ### The tokenizers
 
 `Tokenizer\Tokenizer` and its dialects `MySQL`, `MariaDB`, `PostgreSQL`, `SQLite` and `ClickHouse`,
-which the AST parser and the builders' statement checks call. `Token` stays PHP and `TokenType` follows `query-enums`. A
+which the AST parser and the builders' statement checks call. `Token` and `TokenType` follow `query-types`. A
 token is a value object, so `tokenize()` returns the package's own `Token`s, made by its constructor
 with the cases of its enum, and `filter()` returns the objects it was given. An unterminated string
 or identifier throws the package's `ValidationException`.
@@ -813,7 +813,7 @@ A query's values are PHP values (any value, nested queries among them), so the b
 as PHP holds them and uses the crate only for what a method is (`utopia_query::Method`): a nested
 query stays the same object, `getValues()` returns the array that was stored, and changing a nested
 query through it changes the one the parent holds. `clone` copies nested queries. `Method`,
-`NullsPosition` and `CursorDirection` follow `query-enums`. The binding constructs the PHP
+`NullsPosition` and `CursorDirection` follow `query-types`. The binding constructs the PHP
 `ParsedQuery` and exception classes. `json_decode()` is PHP's own, called from the binding, so
 `parse()` accepts and refuses exactly what it did. `toString()` writes the JSON itself when the
 query holds only nulls, booleans, integers, UTF-8 strings and queries like it, which takes half of
@@ -938,7 +938,9 @@ one.
 
 ### Query enums
 
-The optional `query-enums` library registers all 28 remaining enums, including Method,
+The optional `query-types` library registers four readonly classes with promoted properties
+(`Tokenizer\Token`, `Builder\JoinOn`, `Builder\ColumnPredicate` and `Schema\RenameColumn`).
+It also registers all 28 remaining enums, including Method,
 TokenType, Placement, StringLiteral, and the builder and schema enums.
 The crate supplies the case names, backing values and methods. Zend supplies enum
 lookup and serialization. The PHP sources stay available when the switch is off.
@@ -950,7 +952,7 @@ the original bytes. The switch leaves the existing stable query library enabled.
 
 ### String literals
 
-`Utopia\Query\StringLiteral` is a PHP enum. The `query-enums` switch registers the enum through Rust. The tokenizers, the parser, the
+`Utopia\Query\StringLiteral` is a PHP enum. The `query-types` switch registers the enum through Rust. The tokenizers, the parser, the
 serializers and the schemas each take a case of it (or their dialect's default), and the crate has
 the same four rules as `utopia_query::StringLiteral`: `quote()` for what the serializers and the
 DDL write, `unquote()` for what the parser reads. A backslash escapes or not, PostgreSQL's
@@ -975,7 +977,7 @@ here reaches them, and they are to be brought level when the builders move.
 `Schema` and `Schema\SQL` (both abstract), the dialects `Schema\MySQL`, `PostgreSQL`, `SQLite`,
 `ClickHouse` and `MongoDB`, and the 16 `Schema\Feature\*` interfaces they implement. The
 blueprints stay PHP: `Table`, `Column`, `ForeignKey`, `Index`, `CheckConstraint`, `RenameColumn`,
-their dialect classes and traits, and the forwarders. The enums follow `query-enums`. They are what PHP code fills with
+their dialect classes and traits, and the forwarders. The enums follow `query-types`. They are what PHP code fills with
 fluent calls, and they validate as they are filled.
 
 `$schema->table($name)` returns the package's own `Table\<Dialect>`, holding the schema. When the
