@@ -1,0 +1,83 @@
+{
+    "source": "packages/abuse/tests/E2E/AbuseParityTest.php",
+    "cases": [
+        {
+            "name": "valid",
+            "op": "status.lookup",
+            "args": {
+                "value": "valid"
+            },
+            "expect": "valid"
+        },
+        {
+            "name": "invalid_token",
+            "op": "status.lookup",
+            "args": {
+                "value": "invalid_token"
+            },
+            "expect": "invalid_token"
+        },
+        {
+            "name": "binding_mismatch",
+            "op": "status.lookup",
+            "args": {
+                "value": "binding_mismatch"
+            },
+            "expect": "binding_mismatch"
+        },
+        {
+            "name": "rejected",
+            "op": "status.lookup",
+            "args": {
+                "value": "rejected"
+            },
+            "expect": "rejected"
+        },
+        {
+            "name": "replay",
+            "op": "status.lookup",
+            "args": {
+                "value": "replay"
+            },
+            "expect": "replay"
+        },
+        {
+            "name": "unavailable",
+            "op": "status.lookup",
+            "args": {
+                "value": "unavailable"
+            },
+            "expect": "unavailable"
+        },
+        {
+            "name": "unknown",
+            "op": "status.lookup",
+            "args": {
+                "value": "unknown"
+            },
+            "expect": null
+        },
+        {
+            "name": "value",
+            "op": "token.new",
+            "args": {
+                "value": "a\u0000b"
+            },
+            "expect": "a\u0000b"
+        },
+        {
+            "name": "proof",
+            "op": "proof.new",
+            "args": {
+                "nonce": "sample",
+                "difficulty": 9,
+                "value": "fixture"
+            },
+            "expect": [
+                "fixture",
+                "sample",
+                9
+            ]
+        }
+    ]
+}

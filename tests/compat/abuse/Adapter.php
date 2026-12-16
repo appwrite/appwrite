@@ -3,6 +3,9 @@
 namespace Tests\Compat\Abuse;
 
 use Utopia\Abuse\Challenge\Identity;
+use Utopia\Abuse\Challenge\ProofOfWork\Token as ProofToken;
+use Utopia\Abuse\Challenge\Status;
+use Utopia\Abuse\Challenge\Token;
 use Utopia\Abuse\Result;
 
 final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
@@ -10,6 +13,13 @@ final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
     public function operations(): array
     {
         return [
+            'status.lookup' => static fn (array $args) => Status::tryFrom($args['value'])?->value,
+            'token.new' => static fn (array $args) => new Token(...$args)->value,
+            'proof.new' => static function (array $args) {
+                $token = new ProofToken(...$args);
+
+                return [$token->value, $token->nonce, $token->difficulty];
+            },
             'identity.prefix' => static fn (array $args) => new Identity($args['v4'], $args['v6'])->ipPrefix($args['ip']),
             'identity.hash' => static fn (array $args) => new Identity()->userAgentHash($args['agent']),
             'result.window' => static fn (array $args) => array_values((array) Result::window(...$args)),
@@ -20,6 +30,9 @@ final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
     public function benchmarks(): array
     {
         return [
+            'status' => ['Look up a challenge status', static fn () => static fn () => Status::tryFrom('binding_mismatch')],
+            'token' => ['Construct a challenge token', static fn () => static fn () => new Token('fixture')],
+            'proof' => ['Construct a proof token', static fn () => static fn () => new ProofToken('fixture', 'sample', 9)],
             'ipv4' => ['Compute an IPv4 prefix', static function () {
                 $identity = new Identity();
 
