@@ -131,6 +131,7 @@ class Response extends SwooleResponse
     public const MODEL_QR_TOKEN_APPROVAL = 'qrTokenApproval';
     public const MODEL_JWT = 'jwt';
     public const MODEL_INTEGRITY_TOKEN = 'integrityToken';
+    public const MODEL_INTEGRITY_CHALLENGE = 'integrityChallenge';
     public const MODEL_PREFERENCES = 'preferences';
 
     // MFA
