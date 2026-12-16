@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Variables;
 
+use Appwrite\Distribution\Approval;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -9,6 +10,7 @@ use Appwrite\Platform\Modules\Distribution\Validator\VariableKey;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -46,7 +48,7 @@ class Update extends Action
                 group: 'variables',
                 name: 'updateVariable',
                 description: <<<EOT
-                Update an app variable by its unique ID. A secret variable cannot be made non-secret.
+                Update an app variable by its unique ID. A secret variable cannot be made non-secret. While the app has a target that submits to the production track automatically, changing the key, value or secrecy needs the `distribution.submissions.write` scope.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -64,6 +66,7 @@ class Update extends Action
             ->param('value', null, new Nullable(new Text(8192, 0)), 'Variable value. Max length: 8192 chars.', true)
             ->param('secret', null, new Nullable(new Boolean()), 'Secret variables can be updated or deleted, but only builds can read them.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the variable.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
@@ -77,6 +80,7 @@ class Update extends Action
         ?string $value,
         ?bool $secret,
         ?string $description,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Event $queueForEvents
@@ -85,6 +89,10 @@ class Update extends Action
 
         if ($app->isEmpty()) {
             throw new Exception(Exception::DISTRIBUTION_APP_NOT_FOUND);
+        }
+
+        if ((!\is_null($key) || !\is_null($value) || !\is_null($secret)) && Approval::hasApprovedTarget($dbForProject, $app)) {
+            Approval::assert($request->getScopes(), 'Changing the variables of an app with a target that submits to the production track automatically');
         }
 
         $variable = $dbForProject->getDocument('variables', $variableId);

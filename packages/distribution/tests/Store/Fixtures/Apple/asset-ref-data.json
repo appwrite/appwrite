@@ -1,0 +1,161 @@
+{
+    "data": [
+        {
+            "type": "appAssetLibraryRefData",
+            "id": "1",
+            "attributes": {
+                "features": [
+                    {
+                        "featureId": "APP_STORE_VERSIONS",
+                        "placementPolicies": [
+                            {
+                                "placementTypes": ["APP_SCREENSHOT"],
+                                "groupLimits": [
+                                    {
+                                        "groupIds": ["IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE", "IPAD_PRO_LARGE_PROFILE"],
+                                        "maxCount": 10
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ],
+                "placementProfileGroups": [
+                    {
+                        "placementProfileGroupId": "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+                        "platform": "IOS",
+                        "displayClassId": "IPHONE"
+                    },
+                    {
+                        "placementProfileGroupId": "IPAD_PRO_LARGE_PROFILE",
+                        "platform": "IOS",
+                        "displayClassId": "IPAD"
+                    },
+                    {
+                        "placementProfileGroupId": "IMESSAGE_IPHONE_PROFILE",
+                        "platform": "IOS",
+                        "displayClassId": "IPHONE"
+                    }
+                ],
+                "imageSpecs": [
+                    {
+                        "specId": "f56c777c-99ea-5760-97ae-27c5f8cbb801",
+                        "shortName": "i1320x2868a0",
+                        "dimensions": {"minWidth": 1320, "maxWidth": 1320, "minHeight": 2868, "maxHeight": 2868},
+                        "aspectRatio": "110:239",
+                        "compatiblePlacementTypes": ["APP_SCREENSHOT"],
+                        "alphaAllowed": false,
+                        "fileExtensions": [".jpg", ".jpeg", ".png"],
+                        "mimeTypes": ["image/jpeg", "image/png"],
+                        "maxFileSize": 524288000,
+                        "universalAsset": false
+                    },
+                    {
+                        "specId": "f56c777c-99ea-5760-97ae-27c5f8cbb802",
+                        "shortName": "i2868x1320a0",
+                        "dimensions": {"minWidth": 2868, "maxWidth": 2868, "minHeight": 1320, "maxHeight": 1320},
+                        "aspectRatio": "239:110",
+                        "compatiblePlacementTypes": ["APP_SCREENSHOT"],
+                        "alphaAllowed": false,
+                        "fileExtensions": [".jpg", ".jpeg", ".png"],
+                        "mimeTypes": ["image/jpeg", "image/png"],
+                        "maxFileSize": 524288000,
+                        "universalAsset": false
+                    },
+                    {
+                        "specId": "f56c777c-99ea-5760-97ae-27c5f8cbb884",
+                        "shortName": "i1290x2796a0",
+                        "dimensions": {"minWidth": 1290, "maxWidth": 1290, "minHeight": 2796, "maxHeight": 2796},
+                        "aspectRatio": "6:13",
+                        "compatiblePlacementTypes": ["APP_SCREENSHOT", "IMESSAGE_APP_SCREENSHOT"],
+                        "alphaAllowed": false,
+                        "fileExtensions": [".jpg", ".jpeg", ".png"],
+                        "mimeTypes": ["image/jpeg", "image/png"],
+                        "maxFileSize": 524288000,
+                        "universalAsset": false
+                    },
+                    {
+                        "specId": "a1b2c3d4-0000-4000-8000-000000002064",
+                        "shortName": "i2064x2752a0",
+                        "dimensions": {"minWidth": 2064, "maxWidth": 2064, "minHeight": 2752, "maxHeight": 2752},
+                        "aspectRatio": "3:4",
+                        "compatiblePlacementTypes": ["APP_SCREENSHOT"],
+                        "alphaAllowed": false,
+                        "fileExtensions": [".jpg", ".jpeg", ".png"],
+                        "mimeTypes": ["image/jpeg", "image/png"],
+                        "maxFileSize": 524288000,
+                        "universalAsset": false
+                    },
+                    {
+                        "specId": "a1b2c3d4-0000-4000-8000-000000001080",
+                        "shortName": "i1080x1920a0",
+                        "dimensions": {"minWidth": 1080, "maxWidth": 1080, "minHeight": 1920, "maxHeight": 1920},
+                        "aspectRatio": "9:16",
+                        "compatiblePlacementTypes": ["IMESSAGE_APP_SCREENSHOT"],
+                        "alphaAllowed": false,
+                        "fileExtensions": [".jpg", ".jpeg", ".png"],
+                        "mimeTypes": ["image/jpeg", "image/png"],
+                        "maxFileSize": 524288000,
+                        "universalAsset": false
+                    }
+                ],
+                "placementTypes": [
+                    {
+                        "placementTypeId": "APP_SCREENSHOT",
+                        "acceptsAssetCategories": ["APP_SCREENSHOTS_AND_PREVIEWS"],
+                        "specMappings": [
+                            {
+                                "placementGroupId": "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+                                "specs": [
+                                    "f56c777c-99ea-5760-97ae-27c5f8cbb801",
+                                    "f56c777c-99ea-5760-97ae-27c5f8cbb802",
+                                    "f56c777c-99ea-5760-97ae-27c5f8cbb884"
+                                ]
+                            },
+                            {
+                                "placementGroupId": "IPAD_PRO_LARGE_PROFILE",
+                                "specs": ["a1b2c3d4-0000-4000-8000-000000002064"]
+                            }
+                        ]
+                    },
+                    {
+                        "placementTypeId": "IMESSAGE_APP_SCREENSHOT",
+                        "acceptsAssetCategories": ["APP_SCREENSHOTS_AND_PREVIEWS"],
+                        "specMappings": [
+                            {
+                                "placementGroupId": "IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE",
+                                "specs": ["a1b2c3d4-0000-4000-8000-000000001080"]
+                            },
+                            {
+                                "placementGroupId": "IMESSAGE_IPHONE_PROFILE",
+                                "specs": ["f56c777c-99ea-5760-97ae-27c5f8cbb884"]
+                            }
+                        ]
+                    },
+                    {
+                        "placementTypeId": "APP_PREVIEW",
+                        "acceptsAssetCategories": ["APP_SCREENSHOTS_AND_PREVIEWS"],
+                        "specMappings": [
+                            {
+                                "placementGroupId": "APPLE_TV_PROFILE",
+                                "specs": ["b2c3d4e5-0000-4000-8000-000000001920"]
+                            }
+                        ]
+                    }
+                ]
+            },
+            "links": {
+                "self": "https://api.appstoreconnect.apple.com/v1/appAssetLibraryRefData/1"
+            }
+        }
+    ],
+    "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/appAssetLibraryRefData?fields%5BappAssetLibraryRefData%5D=imageSpecs%2CplacementTypes%2CplacementProfileGroups%2Cfeatures"
+    },
+    "meta": {
+        "paging": {
+            "total": 1,
+            "limit": 50
+        }
+    }
+}

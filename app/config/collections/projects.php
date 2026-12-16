@@ -915,6 +915,7 @@ return [
             Attribute::string(key: 'versionName', size: 64),
             Attribute::integer(key: 'versionCode', signed: false),
             Attribute::string(key: 'buildNumber', size: 64),
+            Attribute::boolean(key: 'versionPending', default: false),
             Attribute::string(key: 'toolchain', size: 16384, filters: [Filter::Json]),
             Attribute::string(key: 'specification', size: 128),
             Attribute::integer(key: 'cpus', signed: false),

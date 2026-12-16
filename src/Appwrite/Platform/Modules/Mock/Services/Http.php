@@ -11,6 +11,7 @@ use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryI
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryPlacementOrderingRequests\Create as CreateDistributionAppleAssetLibraryPlacementOrderingRequest;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryPlacements\Create as CreateDistributionAppleAssetLibraryPlacement;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryPlacements\Delete as DeleteDistributionAppleAssetLibraryPlacement;
+use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryRefData\XList as ListDistributionAppleAssetLibraryRefData;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppInfoLocalizations\Create as CreateDistributionAppleAppInfoLocalization;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppInfoLocalizations\Update as UpdateDistributionAppleAppInfoLocalization;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppInfos\AppInfoLocalizations\XList as ListDistributionAppleAppInfoLocalizations;
@@ -214,6 +215,7 @@ class Http extends Service
         $this->addAction('createDistributionAppleAppStoreVersionReleaseRequest', CreateDistributionAppleAppStoreVersionReleaseRequest::class);
         $this->addAction('createDistributionAppleSeedReview', CreateDistributionAppleSeedReview::class);
         $this->addAction('getDistributionAppleAssetLibrary', GetDistributionAppleAssetLibrary::class);
+        $this->addAction('listDistributionAppleAssetLibraryRefData', ListDistributionAppleAssetLibraryRefData::class);
         $this->addAction('listDistributionAppleAssetLibraryImages', ListDistributionAppleAssetLibraryImages::class);
         $this->addAction('createDistributionAppleAssetLibraryImage', CreateDistributionAppleAssetLibraryImage::class);
         $this->addAction('getDistributionAppleAssetLibraryImage', GetDistributionAppleAssetLibraryImage::class);

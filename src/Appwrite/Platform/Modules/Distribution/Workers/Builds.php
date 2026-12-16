@@ -59,8 +59,13 @@ use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
+use Utopia\Distribution\Exception as StoreException;
 use Utopia\Distribution\Exception\Invalid;
+use Utopia\Distribution\Exception\RateLimited;
+use Utopia\Distribution\Exception\Unavailable;
 use Utopia\Distribution\Signing\Profile;
+use Utopia\Lock\Exception\Contention;
+use Utopia\Pools\Group;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
 use Utopia\Storage\Device;
@@ -122,22 +127,6 @@ class Builds extends Action
     private const int SECRETS_TTL = 60;
     private const int SECRETS_LIMIT = 64;
 
-    private const array MESSAGES = [
-        DistributionBuilds::ERROR_ARTIFACT_MALFORMED => 'The file is not a readable bundle, or exceeds an inspection limit.',
-        DistributionBuilds::ERROR_ARTIFACT_INVALID => 'The signature, provisioning profile or team of the file is invalid.',
-        DistributionBuilds::ERROR_ARTIFACT_SIZE_MISMATCH => 'The stored file does not match the uploaded size. Upload it again.',
-        DistributionBuilds::ERROR_ARTIFACT_IDENTIFIER_UNKNOWN => 'No target of this app matches the identifier of the file. Create a target for it, then upload the file again.',
-        DistributionBuilds::ERROR_ARTIFACT_UNSIGNED => 'The IPA is not signed. Sign it with a distribution certificate and provisioning profile, then upload it again.',
-        DistributionBuilds::ERROR_SIGNING_INPUT_INVALID => 'The bundle could not be read, or its package name or version code does not match the target.',
-        DistributionBuilds::ERROR_ARTIFACT_ALREADY_SIGNED => 'The bundle is already signed.',
-        DistributionBuilds::ERROR_SIGNING_FAILED => 'Signing failed. Check the passwords and key alias of the signing identity.',
-        DistributionBuilds::ERROR_SIGNING_VERIFICATION_FAILED => 'The signed bundle did not verify.',
-        DistributionBuilds::ERROR_SIGNING_BUNDLE_INVALID => 'The signing job could not load the signing identity.',
-        DistributionBuilds::ERROR_JOB_TIMEOUT => 'The job ran longer than its time limit.',
-        DistributionBuilds::ERROR_JOB_FAILED => 'The job failed. Upload the file again.',
-        DistributionBuilds::ERROR_JOB_LOST => 'The job stopped reporting progress. Upload the file again.',
-    ];
-
     /**
      * Masking secrets per build attempt, so a burst of log events decrypts them once.
      *
@@ -175,6 +164,7 @@ class Builds extends Action
             ->inject('installationTokens')
             ->inject('distributionStores')
             ->inject('publisherForDistributionSubmissions')
+            ->inject('pools')
             ->callback($this->action(...));
     }
 
@@ -199,6 +189,7 @@ class Builds extends Action
         InstallationTokens $installationTokens,
         Stores $distributionStores,
         DistributionSubmissionPublisher $publisherForDistributionSubmissions,
+        Group $pools,
     ): void {
         $payload = DistributionBuildMessage::fromArray($message->getPayload());
         Span::add('distribution.action', $payload->action->value);
@@ -209,7 +200,7 @@ class Builds extends Action
 
         $schedules = new Schedules($dbForPlatform);
         $signing = new Signing($cache);
-        $submissions = new DistributionSubmissions($dbForProject, $project, $distributionStores, $schedules, $deviceForDistribution, $publisherForDistributionSubmissions);
+        $submissions = new DistributionSubmissions($dbForProject, $project, $distributionStores, $schedules, $deviceForDistribution, $publisherForDistributionSubmissions, $pools);
 
         switch ($payload->action) {
             case DistributionBuildAction::Inspect:
@@ -848,7 +839,7 @@ class Builds extends Action
         $applied = $dbForProject->updateDocuments('distributionArtifacts', new Document([
             'status' => $success ? Status::Ready->value : Status::Invalid->value,
             'errorCode' => $code,
-            'errorMessage' => self::MESSAGES[$code] ?? '',
+            'errorMessage' => DistributionBuilds::message($code),
         ]), [
             Query::equal('$id', [$artifact->getId()]),
             Query::equal('status', [Status::Processing->value]),
@@ -985,13 +976,13 @@ class Builds extends Action
     ): void {
         Span::add('build.id', $id);
 
-        $locks(DistributionBuilds::lock((string) $project->getSequence(), $id), self::LOCK_TTL, function () use ($id, $project, $dbForProject, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions): void {
+        $locks(DistributionBuilds::lock((string) $project->getSequence(), $id), self::LOCK_TTL, function () use ($id, $project, $dbForProject, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $locks, $usage, $publisherForUsage, $submissions): void {
             $build = $dbForProject->getDocument('distributionBuilds', $id);
             if ($build->isEmpty() || $build->getAttribute('status') !== BuildStatus::Waiting->value) {
                 return;
             }
 
-            $this->submit($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
+            $this->submit($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $locks, $usage, $publisherForUsage, $submissions);
         }, self::LOCK_TIMEOUT);
     }
 
@@ -1010,6 +1001,7 @@ class Builds extends Action
         Event $queueForEvents,
         Webhook $queueForWebhooks,
         FunctionPublisher $publisherForFunctions,
+        callable $locks,
         Context $usage,
         UsagePublisher $publisherForUsage,
         DistributionSubmissions $submissions,
@@ -1020,6 +1012,17 @@ class Builds extends Action
         if ($app->isEmpty()) {
             return $this->conclude($dbForProject, $project, $build, false, DistributionBuilds::ERROR_BUILD_FAILED, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
         }
+
+        $confirmed = $this->confirm($dbForProject, $build, $distributionBuilds, $locks, $submissions);
+        if ($confirmed === null) {
+            return $build;
+        }
+
+        if (\in_array($confirmed->getAttribute('status'), DistributionBuilds::TERMINAL, true)) {
+            return $settle($confirmed);
+        }
+
+        $build = $confirmed;
 
         try {
             $vcs = $this->vcs($app, $dbForPlatform, $vcsFactory, $installationTokens);
@@ -1046,6 +1049,59 @@ class Builds extends Action
         $this->broadcast($queueForRealtime, $project, $build, self::BUILD_EVENT);
 
         return $build;
+    }
+
+    /**
+     * A build created while the store's latest version code was unknown reads it under the store lock it is created
+     * with, so its code never repeats one the store already has. Null while another submission holds the store or the
+     * store cannot answer, for the next reconcile to try again. Once no Google claim can still be held, or when the
+     * store refuses the read, the code stands, and the upload refuses it if the store has passed it.
+     */
+    private function confirm(Database $dbForProject, Document $build, DistributionBuilds $distributionBuilds, callable $locks, DistributionSubmissions $submissions): ?Document
+    {
+        if ($build->getAttribute('versionPending') !== true) {
+            return $build;
+        }
+
+        $target = $dbForProject->getDocument('distributionTargets', (string) $build->getAttribute('targetId', ''));
+        if ($target->isEmpty()) {
+            return $build;
+        }
+
+        $connectionId = (string) $target->getAttribute('connectionId', '');
+        $connection = $connectionId === '' ? new Document() : $dbForProject->getDocument('distributionConnections', $connectionId);
+        if ($connection->isEmpty()) {
+            return $distributionBuilds->confirm($build, $target, null);
+        }
+
+        $identifier = (string) $target->getAttribute('identifier', '');
+
+        try {
+            return $locks(DistributionSubmissions::storeLock($connection, $identifier), self::LOCK_TTL, function () use ($build, $target, $connection, $identifier, $distributionBuilds, $submissions): ?Document {
+                try {
+                    $latest = $submissions->latest($connection, $identifier);
+                } catch (Contention) {
+                    Span::add('build.version.contended', true);
+
+                    return null;
+                } catch (\Throwable $error) {
+                    Span::add('build.version.error', $error->getMessage());
+
+                    $refused = $error instanceof StoreException && !$error instanceof RateLimited && !$error instanceof Unavailable;
+                    if (!$refused && !$this->elapsed((string) $build->getCreatedAt(), DistributionSubmissions::HOLD)) {
+                        return null;
+                    }
+
+                    $latest = null;
+                }
+
+                return $distributionBuilds->confirm($build, $target, $latest);
+            }, self::LOCK_TIMEOUT);
+        } catch (Contention) {
+            Span::add('build.version.contended', true);
+
+            return null;
+        }
     }
 
     private function vcs(Document $app, Database $dbForPlatform, VcsFactory $vcsFactory, InstallationTokens $installationTokens): ?Git
@@ -1114,6 +1170,9 @@ class Builds extends Action
                 return;
             }
 
+            $occupancy = $payload->data['occupancySeconds'] ?? null;
+            $occupancy = \is_int($occupancy) || \is_float($occupancy) ? (float) $occupancy : null;
+
             try {
                 $event = match ($callback) {
                     CallbackEvent::Log => JobLog::fromArray($payload->data),
@@ -1129,7 +1188,7 @@ class Builds extends Action
                 $callback === CallbackEvent::Start => $this->onBuildStart($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime),
                 $event instanceof JobLog => $this->onLog($dbForProject, $project, $build, $event, $payload->id, $queueForRealtime),
                 $event instanceof JobArtifact => $this->onBuildArtifact($dbForProject, $project, $build, $event, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions),
-                $event instanceof JobExit => $this->onBuildExit($dbForProject, $project, $build, $event, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions),
+                $event instanceof JobExit => $this->onBuildExit($dbForProject, $project, $build, $event, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions, $occupancy),
                 $callback === CallbackEvent::Complete => $this->onBuildComplete($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions),
                 default => $build,
             };
@@ -1298,14 +1357,15 @@ class Builds extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         DistributionSubmissions $submissions,
+        ?float $occupancy = null,
     ): Document {
         if ($build->getAttribute('runner') === Runner::Pool->value && $exit->exitCode !== 0) {
-            return $this->leaseExit($dbForProject, $project, $build, $exit, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
+            return $this->leaseExit($dbForProject, $project, $build, $exit, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions, $occupancy);
         }
 
         Span::add('job.exit', $exit->exitCode);
 
-        $duration = $exit->durationSeconds !== null && $exit->durationSeconds > 0 ? (int) \round($exit->durationSeconds) : DistributionBuilds::runtime($build);
+        $duration = $this->duration($build, $exit, $occupancy);
 
         if ($exit->exitCode === 0) {
             $build = $this->stamp($dbForProject, $build, ['duration' => $duration]);
@@ -1400,7 +1460,7 @@ class Builds extends Action
         $dbForProject->updateDocuments('distributionBuilds', new Document([
             'status' => $success ? BuildStatus::Ready->value : BuildStatus::Failed->value,
             'errorCode' => $code,
-            'errorMessage' => $code === '' ? '' : (DistributionBuilds::message($code) ?: (self::MESSAGES[$code] ?? '')),
+            'errorMessage' => DistributionBuilds::message($code),
             'endedAt' => $build->getAttribute('endedAt') ?: DateTime::now(),
             'duration' => $build->getAttribute('duration') ?? DistributionBuilds::runtime($build),
         ]), [
@@ -1736,10 +1796,10 @@ class Builds extends Action
     ): void {
         Span::add('build.id', $id);
 
-        $locks(DistributionBuilds::lock((string) $project->getSequence(), $id), self::LOCK_TTL, function () use ($id, $project, $dbForProject, $dbForPlatform, $distributionBuilds, $jobsForDistribution, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions): void {
+        $locks(DistributionBuilds::lock((string) $project->getSequence(), $id), self::LOCK_TTL, function () use ($id, $project, $dbForProject, $dbForPlatform, $distributionBuilds, $jobsForDistribution, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $locks, $usage, $publisherForUsage, $submissions): void {
             $conclude = fn (Document $build, bool $success, string $code = ''): Document => $this->conclude($dbForProject, $project, $build, $success, $code, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
             $built = fn (Document $build): Document => $this->built($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
-            $submit = fn (Document $build): Document => $this->submit($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
+            $submit = fn (Document $build): Document => $this->submit($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $locks, $usage, $publisherForUsage, $submissions);
 
             $build = $dbForProject->getDocument('distributionBuilds', $id);
             if ($build->isEmpty()) {
@@ -1783,7 +1843,7 @@ class Builds extends Action
             }
 
             if ($build->getAttribute('runner') === Runner::Pool->value) {
-                $this->reconcileLease($build, $project, $dbForProject, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
+                $this->reconcileLease($build, $project, $dbForProject, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $locks, $usage, $publisherForUsage, $submissions);
 
                 return;
             }
@@ -2454,11 +2514,12 @@ class Builds extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         DistributionSubmissions $submissions,
+        ?float $occupancy = null,
     ): Document {
         Span::add('job.exit', $exit->exitCode);
         Span::add('job.exit.reason', (string) $exit->reason);
 
-        $duration = $exit->durationSeconds !== null && $exit->durationSeconds > 0 ? (int) \round($exit->durationSeconds) : DistributionBuilds::runtime($build);
+        $duration = $this->duration($build, $exit, $occupancy);
         $code = Leases::error($exit->reason, $exit->exitCode);
 
         if ($code === null && (int) $build->getAttribute('attempt', 1) < DistributionBuilds::MAX_ATTEMPTS) {
@@ -2479,11 +2540,24 @@ class Builds extends Action
     }
 
     /**
+     * A runner build is billed for the VM it held (RFC 17), which an agent
+     * older than the occupancy report leaves out of its exit.
+     */
+    private function duration(Document $build, JobExit $exit, ?float $occupancy): int
+    {
+        if ($build->getAttribute('runner') === Runner::Pool->value && $occupancy !== null && $occupancy > 0) {
+            return (int) \round($occupancy);
+        }
+
+        return $exit->durationSeconds !== null && $exit->durationSeconds > 0 ? (int) \round($exit->durationSeconds) : DistributionBuilds::runtime($build);
+    }
+
+    /**
      * A leased build has no job to ask, so its lease says what the runner did:
      * released or expired is a runner gone, queued for long with no runner that
      * has the labels is none coming (D-1). After a clean exit, an expired lease
-     * is lost only GRACE after the build ended, so a backlog of its last events
-     * still joins.
+     * ends the build in place of a complete event that never came, and is lost
+     * only GRACE after the build ended, so a backlog of its last events still joins.
      */
     private function reconcileLease(
         Document $build,
@@ -2500,6 +2574,7 @@ class Builds extends Action
         Event $queueForEvents,
         Webhook $queueForWebhooks,
         FunctionPublisher $publisherForFunctions,
+        callable $locks,
         Context $usage,
         UsagePublisher $publisherForUsage,
         DistributionSubmissions $submissions,
@@ -2530,7 +2605,7 @@ class Builds extends Action
         Span::add('lease.status', $lease->isEmpty() ? 'missing' : $status);
 
         if ($lease->isEmpty()) {
-            $this->submit($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
+            $this->submit($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $locks, $usage, $publisherForUsage, $submissions);
 
             return;
         }
@@ -2550,7 +2625,13 @@ class Builds extends Action
         }
 
         if ($build->getAttribute('duration') !== null) {
+            $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
+            $expired = Leases::isExpired($lease, $now);
             $lost = Leases::isLost($lease, $build, self::GRACE, $now);
+
+            if ($expired) {
+                $build = $this->stamp($dbForProject, $build, ['endedAt' => $ended ?: DateTime::now()]);
+            }
 
             try {
                 $build = $this->leased($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);

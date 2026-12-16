@@ -45,10 +45,12 @@ class DistributionArtifact extends Model
                 'example' => '5e5ea5c16897e',
             ])
             ->addRule('platform', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Platform of the binary. Empty until an uploaded binary is inspected, otherwise one of `' . \implode('`, `', Platform::values()) . '`.',
-                'default' => '',
+                'type' => self::TYPE_ENUM,
+                'description' => 'Platform of the binary, known from its file type at upload: `ios` for an IPA, `android` for an AAB.',
+                'default' => Platform::Android->value,
                 'example' => Platform::Android->value,
+                'enum' => Platform::values(),
+                'enumSDKName' => 'DistributionPlatform',
             ])
             ->addRule('type', [
                 'type' => self::TYPE_ENUM,

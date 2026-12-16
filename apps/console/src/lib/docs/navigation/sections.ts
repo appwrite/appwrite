@@ -403,6 +403,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/advanced/self-hosting/configuration/sites',
           },
           {
+            label: 'Distribution',
+            href: '/docs/advanced/self-hosting/configuration/distribution',
+          },
+          {
             label: 'Storage',
             href: '/docs/advanced/self-hosting/configuration/storage',
           },

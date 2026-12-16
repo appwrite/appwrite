@@ -101,6 +101,35 @@ trait DistributionBase
     }
 
     /**
+     * @return array<string, string> Server headers of a new project.
+     */
+    protected function otherProjectHeaders(): array
+    {
+        $other = $this->getProject(true);
+
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $other['$id'],
+            'x-appwrite-key' => $other['apiKey'],
+        ];
+    }
+
+    /**
+     * Creates an app with the same ID in the project of the headers, so its child routes find the app and look up only the child.
+     *
+     * @param array<string, string> $headers
+     */
+    protected function mirrorApp(string $appId, array $headers): void
+    {
+        $mirror = $this->client->call(Client::METHOD_POST, '/distribution/apps', $headers, [
+            'appId' => $appId,
+            'name' => 'Mirror ' . \uniqid(),
+            'framework' => 'flutter',
+        ]);
+        $this->assertSame(201, $mirror['headers']['status-code']);
+    }
+
+    /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>
      */

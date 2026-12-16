@@ -12,8 +12,10 @@ use Appwrite\Distribution\Submission\Step;
 use Appwrite\Distribution\Submissions;
 use Appwrite\Event\Publisher\DistributionSubmission as DistributionSubmissionPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Distribution\Fakes\LeaseRedis;
 use Tests\Unit\Distribution\Fakes\ObservedPublisher;
 use Tests\Unit\Distribution\Fakes\RecordingApple;
 use Tests\Unit\Distribution\Fakes\RecordingSchedules;
@@ -34,6 +36,9 @@ use Utopia\Distribution\Issue;
 use Utopia\Distribution\State;
 use Utopia\Distribution\Tests\Transport;
 use Utopia\Lock\Exception\Contention;
+use Utopia\Pools\Adapter\Stack;
+use Utopia\Pools\Group;
+use Utopia\Pools\Pool;
 use Utopia\Psr7\Response;
 use Utopia\Queue\Queue;
 use Utopia\Storage\Device\Local;
@@ -76,6 +81,14 @@ final class SubmissionsTest extends TestCase
 
     private Document $artifact;
 
+    private LeaseRedis $redis;
+
+    private Group $pools;
+
+    private SubmissionDatabase $neighbours;
+
+    private ScriptedStore $theirs;
+
     private string $directory = '';
 
     private string|false $key = false;
@@ -107,6 +120,10 @@ final class SubmissionsTest extends TestCase
         $this->store = new ScriptedStore();
         $this->schedules = new RecordingSchedules();
         $this->publisher = new MockPublisher();
+        $this->redis = new LeaseRedis();
+        $this->pools = (new Group())->add(new Pool(new Stack(), 'lock', 1, fn (): \Redis => $this->redis, 1.0));
+        $this->neighbours = new SubmissionDatabase();
+        $this->theirs = new ScriptedStore();
         $this->project = new Document(['$id' => 'project', '$sequence' => '7']);
 
         $this->app = $this->database->seed('distributionApps', ['$id' => 'app', 'name' => 'Example']);
@@ -471,17 +488,16 @@ final class SubmissionsTest extends TestCase
         $this->assertSame('attention', $this->stored('distributionReleases', 'release')->getAttribute('status'));
     }
 
-    public function testValidateRefusesATrackOfAnotherStore(): void
+    public function testValidateFailsATrackOfAnotherStore(): void
     {
         $submission = $this->submission(['track' => 'testflight']);
 
-        try {
-            $this->submissions()->validate($submission, $this->target, $this->artifact);
-            $this->fail('A track of another store must be refused.');
-        } catch (Exception $exception) {
-            $this->assertSame(Exception::DISTRIBUTION_TRACK_INVALID, $exception->getType());
-        }
+        $validated = $this->submissions()->validate($submission, $this->target, $this->artifact);
 
+        $this->assertSame('failed', $validated->getAttribute('status'));
+        $this->assertSame(Exception::DISTRIBUTION_CHECK_FAILED, $validated->getAttribute('errorCode'));
+        $this->assertSame("Track 'testflight' is not a valid track for android.", $validated->getAttribute('errorMessage'));
+        $this->assertNull($validated->getAttribute('step'));
         $this->assertSame([], $this->store->calls);
     }
 
@@ -529,7 +545,7 @@ final class SubmissionsTest extends TestCase
         $check = (new Checks($this->database, new ScriptedStores($this->store)))->run($this->app, $target, 'testflight', $artifact);
         $validated = $this->submissions()->validate($submission, $target, $artifact);
 
-        $this->assertSame([['signing_expired', 'warning']], \array_map(static fn (array $issue): array => [$issue['code'], $issue['severity']], $check['issues']));
+        $this->assertSame([['signing_expired', 'warning'], ['export_compliance_missing', 'warning']], \array_map(static fn (array $issue): array => [$issue['code'], $issue['severity']], $check['issues']));
         $this->assertStep('validated', 'validating', $validated);
         $this->assertNull($validated->getAttribute('errorCode'));
     }
@@ -744,6 +760,21 @@ final class SubmissionsTest extends TestCase
         $this->assertSame([], $this->store->calls);
     }
 
+    public function testAutomateRefusesATrackOfAnotherStoreAsAFailedCheck(): void
+    {
+        try {
+            $this->submissions()->automate($this->app, $this->automatic(['track' => 'testflight']), $this->build());
+            $this->fail('A track of another store must never be submitted to.');
+        } catch (Exception $exception) {
+            $this->assertSame(Exception::DISTRIBUTION_CHECK_FAILED, $exception->getType());
+            $this->assertSame("Track 'testflight' is not a valid track for android.", $exception->getMessage());
+        }
+
+        $this->assertSame([], $this->database->writes('distributionSubmissions'));
+        $this->assertSame([], $this->database->writes('distributionReleases'));
+        $this->assertSame([], $this->store->calls);
+    }
+
     public function testAutomateRefusesAVersionAlreadyOnTheTrack(): void
     {
         $this->submission(['key' => 'manual', 'track' => 'beta', 'status' => 'reviewing']);
@@ -846,6 +877,119 @@ final class SubmissionsTest extends TestCase
         $this->database->seed('distributionArtifacts', [...$this->artifact->getArrayCopy(), 'signed' => false]);
 
         $this->assertSame([], $this->submissions()->automate($this->app, $this->automatic(), $this->build()));
+    }
+
+    public function testAutomateSchedulesASubmissionLeftUnscheduled(): void
+    {
+        $this->submission(['key' => 'target:beta:88', 'track' => 'beta']);
+
+        $created = $this->submissions()->automate($this->app, $this->automatic(), $this->build());
+
+        $this->assertSame([], $created);
+        $this->assertSame([['write', 'submission', 2]], $this->schedules->calls->getArrayCopy());
+        $this->assertSame([], $this->database->writes('distributionSubmissions'));
+    }
+
+    public function testReplayLeavesAnActiveScheduleAlone(): void
+    {
+        $submission = $this->submission(['key' => 'target:beta:88', 'track' => 'beta']);
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission, 2);
+        $submissions = $this->submissions();
+
+        $this->assertSame([], $submissions->automate($this->app, $this->automatic(), $this->build()));
+        $submissions->schedule($submission);
+
+        $this->assertSame([['write', 'submission', 2]], $this->schedules->calls->getArrayCopy());
+    }
+
+    public function testReplayRestartsAStoppedSchedule(): void
+    {
+        $submission = $this->submission(['key' => 'target:beta:88', 'track' => 'beta']);
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission, 2);
+        $this->schedules->stop($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'submission');
+
+        $this->assertSame([], $this->submissions()->automate($this->app, $this->automatic(), $this->build()));
+
+        $this->assertSame([['write', 'submission', 2], ['stop', 'submission', 0], ['write', 'submission', 2]], $this->schedules->calls->getArrayCopy());
+    }
+
+    public function testAutomateHealsAfterACrashBeforeTheScheduleWrite(): void
+    {
+        $submissions = $this->submissions();
+        $this->schedules->crash();
+
+        try {
+            $submissions->automate($this->app, $this->automatic(), $this->build());
+            $this->fail('The crash before the schedule write must stop automate.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('The worker stopped before the schedule write.', $exception->getMessage());
+        }
+
+        $writes = $this->database->writes('distributionSubmissions');
+        $this->assertCount(1, $writes);
+        $this->assertSame([], $this->schedules->calls->getArrayCopy());
+
+        $this->assertSame([], $submissions->automate($this->app, $this->automatic(), $this->build()));
+
+        $this->assertCount(1, $this->database->writes('distributionSubmissions'));
+        $this->assertSame([['write', $writes[0]['id'], 2]], $this->schedules->calls->getArrayCopy());
+    }
+
+    public function testAutomateHealsAfterACrashBeforeTheSubmissionWrite(): void
+    {
+        $submissions = $this->submissions();
+        $this->database->seed('distributionArtifacts', [...$this->artifact->getArrayCopy(), 'versionName' => '2.0.0']);
+        $this->database->crash['distributionSubmissions'] = true;
+
+        try {
+            $submissions->automate($this->app, $this->automatic(), $this->build());
+            $this->fail('The crash before the submission write must stop automate.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('The worker stopped before the write to distributionSubmissions.', $exception->getMessage());
+        }
+
+        $drafted = $this->database->writes('distributionReleases');
+        $this->assertCount(1, $drafted);
+        $this->assertSame([], $this->database->writes('distributionSubmissions'));
+
+        $created = $submissions->automate($this->app, $this->automatic(), $this->build());
+
+        $this->assertCount(1, $created);
+        $this->assertSame($drafted[0]['id'], $created[0]->getAttribute('releaseId'));
+        $this->assertSame(['release', $drafted[0]['id']], $this->releases());
+        $this->assertCount(1, $this->database->writes('distributionSubmissions'));
+        $this->assertSame([['write', $created[0]->getId(), 2]], $this->schedules->calls->getArrayCopy());
+        $this->assertCount(1, $this->publisher->getEvents(self::QUEUE));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, float, list<array{string, string, int}>}>
+     */
+    public static function rescheduled(): \Iterator
+    {
+        yield 'waiting' => ['waiting', 1.0, [['write', 'submission', 2]]];
+        yield 'uploading' => ['uploading', 1.0, [['write', 'submission', 2]]];
+        yield 'reviewing' => ['reviewing', 1.0, [['write', 'submission', 15]]];
+        yield 'halted' => ['halted', 0.2, [['write', 'submission', 15]]];
+        yield 'staged rollout' => ['published', 0.2, [['write', 'submission', 60]]];
+        yield 'published' => ['published', 1.0, []];
+        yield 'rejected' => ['rejected', 1.0, []];
+        yield 'failed' => ['failed', 1.0, []];
+        yield 'canceled' => ['canceled', 1.0, []];
+    }
+
+    /**
+     * @param list<array{string, string, int}> $calls
+     */
+    #[DataProvider('rescheduled')]
+    public function testExistingSubmissionIsRescheduledOnlyWhileActive(string $status, float $rollout, array $calls): void
+    {
+        $submission = $this->submission(['status' => $status, 'rollout' => $rollout]);
+
+        $this->submissions()->schedule($submission);
+
+        $this->assertSame($calls, $this->schedules->calls->getArrayCopy());
+        $this->assertSame([], $this->database->writes('distributionSubmissions'));
     }
 
     public function testAutomateDefaultsToTheInternalTestingTrackOfGooglePlay(): void
@@ -1204,6 +1348,443 @@ final class SubmissionsTest extends TestCase
         $this->submissions()->locate($submission, $this->target, $this->connection);
 
         $this->assertSame([], $this->store->calls);
+    }
+
+    public function testClaimLockIsTheStoreLockOfTheEdit(): void
+    {
+        $this->assertSame(Submissions::storeLock($this->connection, self::PACKAGE) . ':claim', Submissions::claimLock($this->connection, self::PACKAGE));
+    }
+
+    public function testGoogleClaimOutlivesTheLongestWaitBetweenTicks(): void
+    {
+        for ($attempt = 1; ($delay = Submissions::backoff($attempt)) !== null; $attempt++) {
+            $this->assertGreaterThan($delay + Submissions::interval('processing', 1.0), Submissions::HOLD);
+        }
+
+        $this->assertLessThan(Submissions::HOLD, Submissions::PROBE);
+    }
+
+    public function testGoogleClaimIsExclusiveAcrossProjects(): void
+    {
+        $theirs = $this->neighbour();
+        $ours = $this->submissions(pools: $this->pools);
+
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $ours);
+
+        $lock = Submissions::lockOf($claimed->getAttribute('external'));
+        $key = Submissions::claimLock($this->connection, self::PACKAGE);
+        $this->assertNotNull($lock);
+        $this->assertSame($key, $lock['key']);
+        $this->assertSame($lock['token'], $this->redis->values[$key]);
+        $this->assertSame(Submissions::HOLD, $this->redis->ttls[$key]);
+
+        $this->assertNull($theirs->claim($this->theirs()));
+
+        $validated = $this->neighbours->seed('distributionSubmissions', [...$this->theirs()->getArrayCopy(), '$id' => 'validated', 'key' => 'validated', 'step' => 'validated']);
+        $this->assertSame($validated->getArrayCopy(), $theirs->locate($validated, $this->target, $this->connection)->getArrayCopy());
+
+        $waiting = $this->neighbours->seed('distributionSubmissions', [...$this->theirs()->getArrayCopy(), '$id' => 'waiting', 'key' => 'waiting', 'status' => 'waiting', 'step' => null]);
+        $this->assertStep('validated', 'validating', $theirs->validate($waiting, $this->target, $this->artifact));
+
+        $this->assertSame([], $this->theirs->calls);
+        $this->assertSame([$key], \array_keys($this->redis->values));
+    }
+
+    public function testSecondProjectIsRefusedBetweenRecordAndCommit(): void
+    {
+        $theirs = $this->neighbour();
+        $ours = $this->submissions(pools: $this->pools);
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $ours);
+
+        $recorded = $this->recorded($claimed, $ours);
+        $this->assertStep('uploaded', 'processing', $recorded);
+        $this->assertArrayNotHasKey('claim', $recorded->getAttribute('external'));
+        $this->assertNull($theirs->claim($this->theirs()));
+
+        $processed = $ours->process($recorded, $this->connection);
+        $this->assertNull($theirs->claim($this->theirs()));
+
+        $released = $ours->release($processed, $this->release, $this->target, $this->artifact, $this->connection);
+        $this->assertStep('released', 'processing', $released);
+
+        $this->assertInstanceOf(Document::class, $theirs->claim($this->theirs()));
+    }
+
+    public function testRetryWithAnOpenEditKeepsTheClaim(): void
+    {
+        $theirs = $this->neighbour();
+        $ours = $this->submissions(pools: $this->pools);
+        $this->store->uploaded = [...$this->store->uploaded, 'expiryTimeSeconds' => \time() + 3600];
+        $processed = $this->processed($ours);
+        $lock = Submissions::lockOf($processed->getAttribute('external'));
+        $this->assertNotNull($lock);
+
+        $retried = $ours->fail($processed, new Conflict('In review', [new Issue('CHANGES_ALREADY_IN_REVIEW', 'In review')]));
+
+        $this->assertSame(1, $retried->getAttribute('attempt'));
+        $this->assertSame($lock, Submissions::lockOf($retried->getAttribute('external')));
+        $this->assertSame($lock['token'], $this->redis->values[$lock['key']]);
+        $this->assertNull($theirs->claim($this->theirs()));
+
+        $this->redis->ttls[$lock['key']] = 1;
+        $refreshes = $this->redis->calls;
+        $released = $ours->release($retried, $this->release, $this->target, $this->artifact, $this->connection);
+
+        $this->assertSame($refreshes + 1, $this->redis->calls);
+        $this->assertStep('released', 'processing', $released);
+        $this->assertInstanceOf(Document::class, $theirs->claim($this->theirs()));
+    }
+
+    public function testCrashedClaimIsRetakenByItsOwnSubmission(): void
+    {
+        $theirs = $this->neighbour();
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $this->submissions(pools: $this->pools));
+        $lock = Submissions::lockOf($claimed->getAttribute('external'));
+        $this->assertNotNull($lock);
+        $this->expire($claimed->getId());
+        $this->redis->ttls[$lock['key']] = 1;
+
+        $retaken = $this->claimed($this->stored('distributionSubmissions', $claimed->getId()), $this->submissions(pools: $this->pools));
+
+        $this->assertNotSame(Submissions::claimOf($claimed), Submissions::claimOf($retaken));
+        $this->assertSame($lock, Submissions::lockOf($retaken->getAttribute('external')));
+        $this->assertSame(Submissions::HOLD, $this->redis->ttls[$lock['key']]);
+        $this->assertNull($theirs->claim($this->theirs()));
+    }
+
+    public function testLapsedClaimIsTakenAgainWhileNoOneHoldsIt(): void
+    {
+        $ours = $this->submissions(pools: $this->pools);
+        $processed = $this->processed($ours);
+        $lock = Submissions::lockOf($processed->getAttribute('external'));
+        $this->assertNotNull($lock);
+        $this->redis->values = [];
+
+        $released = $ours->release($processed, $this->release, $this->target, $this->artifact, $this->connection);
+
+        $this->assertStep('released', 'processing', $released);
+        $this->assertContains('release', $this->store->calls);
+    }
+
+    public function testEditIsLeftAloneWhileAnotherProjectHoldsTheLapsedClaim(): void
+    {
+        $ours = $this->submissions(pools: $this->pools);
+        $processed = $this->processed($ours);
+        $lock = Submissions::lockOf($processed->getAttribute('external'));
+        $this->assertNotNull($lock);
+        $this->redis->values[$lock['key']] = LeaseRedis::OTHER;
+        $writes = \count($this->database->writes('distributionSubmissions'));
+
+        $waiting = $ours->release($processed, $this->release, $this->target, $this->artifact, $this->connection);
+
+        $this->assertSame($processed->getArrayCopy(), $waiting->getArrayCopy());
+        $this->assertNotContains('release', $this->store->calls);
+        $this->assertCount($writes, $this->database->writes('distributionSubmissions'));
+    }
+
+    public function testCheckpointRefreshesTheGoogleClaim(): void
+    {
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $this->submissions(pools: $this->pools));
+        $lock = Submissions::lockOf($claimed->getAttribute('external'));
+        $this->assertNotNull($lock);
+        $this->redis->ttls[$lock['key']] = 1;
+
+        (new Checkpoint($this->database, $claimed->getId(), Submissions::claimOf($claimed), $this->pools))->save(['editId' => self::EDIT, 'offset' => 0]);
+
+        $this->assertSame(Submissions::HOLD, $this->redis->ttls[$lock['key']]);
+        $this->assertSame($lock, Submissions::lockOf($this->stored('distributionSubmissions', $claimed->getId())->getAttribute('external')));
+    }
+
+    public function testLostClaimAbortsTheCheckpoint(): void
+    {
+        $ours = $this->submissions(pools: $this->pools);
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $ours);
+        $lock = Submissions::lockOf($claimed->getAttribute('external'));
+        $this->assertNotNull($lock);
+        $this->redis->values[$lock['key']] = LeaseRedis::OTHER;
+        $this->store->progress = [['packageName' => self::PACKAGE, 'editId' => self::EDIT, 'offset' => 1024]];
+        $writes = \count($this->database->writes('distributionSubmissions'));
+
+        $this->assertNull($ours->upload($claimed, $this->artifact, $this->connection));
+
+        $this->assertNotContains('upload', $this->store->calls);
+        $this->assertCount($writes, $this->database->writes('distributionSubmissions'));
+        $this->assertArrayNotHasKey('checkpoint', $this->stored('distributionSubmissions', $claimed->getId())->getAttribute('external'));
+    }
+
+    /**
+     * @return \Iterator<string, array{string}>
+     */
+    public static function closings(): \Iterator
+    {
+        yield 'released' => ['released'];
+        yield 'committed' => ['committed'];
+        yield 'reupload' => ['reupload'];
+        yield 'terminate' => ['terminate'];
+        yield 'cancel' => ['cancel'];
+    }
+
+    #[DataProvider('closings')]
+    public function testClaimIsReleasedWhenTheEditCloses(string $closing): void
+    {
+        $theirs = $this->neighbour();
+        $ours = $this->submissions(pools: $this->pools);
+        $processed = $this->processed($ours);
+        $this->assertNull($theirs->claim($this->theirs()));
+
+        $closed = match ($closing) {
+            'released' => $ours->release($processed, $this->release, $this->target, $this->artifact, $this->connection),
+            'committed' => $ours->fail($processed, new NotFound('Committed', [new Issue('editAlreadyCommitted', 'Committed')])),
+            'reupload' => $ours->fail($processed, new NotFound('Gone', [new Issue('editNotFound', 'Edit not found')])),
+            'terminate' => $ours->fail($processed, new Invalid('Refused')),
+            'cancel' => $ours->control($processed, $this->connection, 'canceled'),
+            default => throw new \LogicException("Unknown closing {$closing}"),
+        };
+
+        $this->assertNull(Submissions::lockOf($closed->getAttribute('external')));
+        $this->assertSame([], $this->redis->values);
+        $this->assertInstanceOf(Document::class, $theirs->claim($this->theirs()));
+    }
+
+    public function testUnclaimOfADeletedSubmissionFreesTheEditForAnotherProject(): void
+    {
+        $theirs = $this->neighbour();
+        $processed = $this->processed($this->submissions(pools: $this->pools));
+        $this->assertNotNull(Submissions::lockOf($processed->getAttribute('external')));
+        $this->assertNull($theirs->claim($this->theirs()));
+
+        Submissions::unclaim($this->pools, $this->stored('distributionSubmissions', $processed->getId()));
+
+        $this->assertSame([], $this->redis->values);
+        $this->assertInstanceOf(Document::class, $theirs->claim($this->theirs()));
+    }
+
+    public function testUnclaimLeavesAClaimTakenSinceByAnotherHolder(): void
+    {
+        $processed = $this->processed($this->submissions(pools: $this->pools));
+        $lock = Submissions::lockOf($processed->getAttribute('external'));
+        $this->assertNotNull($lock);
+        $this->redis->values[$lock['key']] = LeaseRedis::OTHER;
+
+        Submissions::unclaim($this->pools, $processed);
+
+        $this->assertSame([$lock['key'] => LeaseRedis::OTHER], $this->redis->values);
+    }
+
+    public function testUnclaimOfASubmissionWithoutAClaimTouchesNothing(): void
+    {
+        $this->redis->values['distribution:store:google:held:claim'] = LeaseRedis::OTHER;
+
+        Submissions::unclaim($this->pools, $this->submission(['status' => 'failed', 'external' => ['claim' => ['id' => 'stale']]]));
+
+        $this->assertSame(['distribution:store:google:held:claim' => LeaseRedis::OTHER], $this->redis->values);
+    }
+
+    public function testProbeOfTheStoreLetsTheClaimGo(): void
+    {
+        $theirs = $this->neighbour();
+        $ours = $this->submissions(pools: $this->pools);
+        $submission = $this->submission(['status' => 'published', 'step' => 'released', 'rollout' => 0.2]);
+
+        $ours->reconcile($submission, $this->release, $this->connection);
+        $ours->control($this->stored('distributionSubmissions', $submission->getId()), $this->connection, 'halted');
+
+        $key = Submissions::claimLock($this->connection, self::PACKAGE);
+        $this->assertSame(['state', 'halt', 'state'], $this->store->calls);
+        $this->assertSame([[$key, Submissions::PROBE], [$key, Submissions::PROBE]], $this->redis->sets);
+        $this->assertSame([], $this->redis->values);
+        $this->assertInstanceOf(Document::class, $theirs->claim($this->theirs()));
+    }
+
+    #[DataProvider('storeOperations')]
+    public function testGoogleStoreIsLeftAloneWhileAnotherProjectHoldsTheClaim(string $operation): void
+    {
+        $theirs = $this->neighbour();
+        $this->assertInstanceOf(Document::class, $theirs->claim($this->theirs()));
+        $submission = $this->submission(['status' => 'published', 'step' => 'released', 'rollout' => 0.2]);
+
+        $this->operate($operation, $this->submissions(pools: $this->pools), $submission, $this->connection);
+
+        $this->assertSame([], $this->store->calls);
+    }
+
+    public function testAppleNeverClaimsInRedis(): void
+    {
+        $this->connection = $this->database->seed('distributionConnections', [...$this->connection->getArrayCopy(), 'provider' => 'apple']);
+        $ours = $this->submissions(pools: $this->pools);
+
+        $claimed = $this->claimed($this->submission(['platform' => 'ios', 'provider' => 'apple', 'status' => 'validating', 'step' => 'located']), $ours);
+        $ours->reconcile($this->submission(['$id' => 'live', 'key' => 'live', 'platform' => 'ios', 'provider' => 'apple', 'status' => 'reviewing', 'step' => 'released']), $this->release, $this->connection);
+
+        $this->assertNull(Submissions::lockOf($claimed->getAttribute('external')));
+        $this->assertSame([], $this->redis->values);
+        $this->assertSame([], $this->redis->ttls);
+    }
+
+    public function testGuardHoldsNoLockConnectionWhileTheStoreCallRuns(): void
+    {
+        $key = Submissions::claimLock($this->connection, self::PACKAGE);
+
+        $claimed = Submissions::guard($this->database, $this->pools, $this->connection, self::PACKAGE, fn (): bool => $this->pools->get('lock')->use(static fn (\Redis $redis): bool => $redis->get($key) !== false));
+
+        $this->assertTrue($claimed, 'The store call runs under the claim and can still pop the only lock connection.');
+        $this->assertSame([[$key, Submissions::PROBE]], $this->redis->sets);
+        $this->assertSame([], $this->redis->values);
+    }
+
+    public function testStoreLockAndClaimHoldOneLockConnectionDuringTheStoreCall(): void
+    {
+        $pools = (new Group())->add(new Pool(new Stack(), 'lock', 2, fn (): \Redis => $this->redis, 0.0));
+        $locks = Locks::using($pools);
+
+        $popped = $locks(
+            Submissions::storeLock($this->connection, self::PACKAGE),
+            Submissions::PROBE,
+            fn (): string => Submissions::guard($this->database, $pools, $this->connection, self::PACKAGE, static fn (): string => $pools->get('lock')->use(static fn (): string => 'popped')),
+        );
+
+        $this->assertSame('popped', $popped);
+        $this->assertSame([], $this->redis->values);
+    }
+
+    /**
+     * @return \Iterator<string, array{array<string, mixed>, string}>
+     */
+    public static function heldEdits(): \Iterator
+    {
+        yield 'claim in redis' => [[], LeaseRedis::OTHER];
+        yield 'edit in the database' => [['editId' => self::EDIT], ''];
+    }
+
+    /**
+     * @param array<string, mixed> $external
+     */
+    #[DataProvider('heldEdits')]
+    public function testGuardIsRefusedWhileAnotherSubmissionHoldsTheEdit(array $external, string $holder): void
+    {
+        if ($external !== []) {
+            $this->sibling($external);
+        }
+
+        if ($holder !== '') {
+            $this->redis->values[Submissions::claimLock($this->connection, self::PACKAGE)] = $holder;
+        }
+
+        $called = false;
+
+        try {
+            Submissions::guard($this->database, $this->pools, $this->connection, self::PACKAGE, static function () use (&$called): void {
+                $called = true;
+            });
+            $this->fail('The guard ran the store call while another submission holds the edit.');
+        } catch (Contention) {
+            $this->assertFalse($called);
+        }
+    }
+
+    public function testAppleStoreCallsNeverTouchTheClaimKey(): void
+    {
+        $apple = $this->database->seed('distributionConnections', [...$this->connection->getArrayCopy(), 'provider' => 'apple']);
+        $this->redis->down = true;
+
+        $this->assertSame('called', Submissions::guard($this->database, $this->pools, $apple, self::PACKAGE, static fn (): string => 'called'));
+        $this->assertSame([], $this->redis->sets);
+    }
+
+    /**
+     * @return \Iterator<string, array{string}>
+     */
+    public static function unreachableLocks(): \Iterator
+    {
+        yield 'redis' => ['redis'];
+        yield 'pool' => ['pool'];
+    }
+
+    #[DataProvider('unreachableLocks')]
+    public function testGuardOfAnUnreachableLockPoolIsContended(string $failure): void
+    {
+        $pools = $this->exhaustible();
+        $this->unreachable($failure, $pools);
+
+        $this->expectException(Contention::class);
+
+        Submissions::guard($this->database, $pools, $this->connection, self::PACKAGE, static fn (): string => 'called');
+    }
+
+    #[DataProvider('unreachableLocks')]
+    public function testClaimWaitsWhileTheLockPoolIsUnreachable(string $failure): void
+    {
+        $pools = $this->exhaustible();
+        $submission = $this->submission(['status' => 'validating', 'step' => 'located']);
+        $this->unreachable($failure, $pools);
+        $writes = \count($this->database->writes('distributionSubmissions'));
+
+        $this->assertNull($this->submissions(pools: $pools)->claim($submission));
+
+        $this->assertCount($writes, $this->database->writes('distributionSubmissions'));
+        $this->assertSame(0, (int) $this->stored('distributionSubmissions', $submission->getId())->getAttribute('attempt', 0));
+    }
+
+    #[DataProvider('unreachableLocks')]
+    public function testOpenEditWaitsWhileTheLockPoolIsUnreachable(string $failure): void
+    {
+        $pools = $this->exhaustible();
+        $ours = $this->submissions(pools: $pools);
+        $processed = $this->processed($ours);
+        $this->unreachable($failure, $pools);
+        $writes = \count($this->database->writes('distributionSubmissions'));
+
+        $waiting = $ours->release($processed, $this->release, $this->target, $this->artifact, $this->connection);
+
+        $this->assertSame($processed->getArrayCopy(), $waiting->getArrayCopy());
+        $this->assertNotContains('release', $this->store->calls);
+        $this->assertCount($writes, $this->database->writes('distributionSubmissions'));
+    }
+
+    #[DataProvider('unreachableLocks')]
+    public function testStoreProbeWaitsWhileTheLockPoolIsUnreachable(string $failure): void
+    {
+        $pools = $this->exhaustible();
+        $submission = $this->submission(['status' => 'published', 'step' => 'released', 'rollout' => 0.2]);
+        $this->unreachable($failure, $pools);
+
+        $reconciled = $this->submissions(pools: $pools)->reconcile($submission, $this->release, $this->connection);
+
+        $this->assertSame($submission->getArrayCopy(), $reconciled->getArrayCopy());
+        $this->assertSame([], $this->store->calls);
+    }
+
+    #[DataProvider('unreachableLocks')]
+    public function testCheckpointWaitsWhileTheLockPoolIsUnreachable(string $failure): void
+    {
+        $pools = $this->exhaustible();
+        $ours = $this->submissions(pools: $pools);
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $ours);
+        $this->unreachable($failure, $pools);
+        $this->store->progress = [['packageName' => self::PACKAGE, 'editId' => self::EDIT, 'offset' => 1024]];
+        $writes = \count($this->database->writes('distributionSubmissions'));
+
+        $this->assertNull($ours->upload($claimed, $this->artifact, $this->connection));
+
+        $this->assertNotContains('upload', $this->store->calls);
+        $this->assertCount($writes, $this->database->writes('distributionSubmissions'));
+    }
+
+    public function testChangedClaimKeyLetsTheOldClaimGo(): void
+    {
+        $ours = $this->submissions(pools: $this->pools);
+        $processed = $this->processed($ours);
+        $held = Submissions::lockOf($processed->getAttribute('external'));
+        $this->assertNotNull($held);
+        $this->connection = $this->database->seed('distributionConnections', [...$this->connection->getArrayCopy(), 'account' => ['email' => 'rotated@appwrite-test.iam.gserviceaccount.com']]);
+        $key = Submissions::claimLock($this->connection, self::PACKAGE);
+        $this->assertNotSame($held['key'], $key);
+
+        $released = $ours->release($processed, $this->release, $this->target, $this->artifact, $this->connection);
+
+        $this->assertStep('released', 'processing', $released);
+        $this->assertContains([$key, Submissions::HOLD], $this->redis->sets);
+        $this->assertSame([], $this->redis->values, 'Neither the old claim nor the new one outlives the closed edit.');
     }
 
     public function testUploadChecksTheStoreVersionOnlyBeforeAnEditExists(): void
@@ -2255,6 +2836,8 @@ final class SubmissionsTest extends TestCase
         yield 'approved' => [['provider' => 'google', 'status' => 'approved', 'rollout' => 0.2], 0.5, $released];
         yield 'rejected' => [['provider' => 'google', 'status' => 'rejected', 'rollout' => 0.2], 0.5, $released];
         yield 'apple' => [['provider' => 'apple', 'status' => 'published', 'rollout' => 0.2], 1.0, $released];
+        yield 'rolled out with a halt parked' => [['provider' => 'google', 'status' => 'published', 'rollout' => 1.0, 'external' => ['control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 0]]], 1.0, $released];
+        yield 'rejected with a halt parked' => [['provider' => 'google', 'status' => 'rejected', 'rollout' => 0.2, 'external' => ['control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 0]]], 0.5, $released];
     }
 
     /**
@@ -2384,6 +2967,7 @@ final class SubmissionsTest extends TestCase
     public function testControlTheStoreCannotReachIsDeferred(\Throwable $error): void
     {
         $this->store->failures['halt'] = $error;
+        $this->store->state = new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.2);
         $submission = $this->submission(['status' => 'published', 'step' => 'released', 'rollout' => 0.2, 'external' => ['editId' => self::EDIT, 'committed' => true, 'control' => ['status' => 'halted', 'attempt' => 2]]]);
 
         $controlled = $this->submissions()->control($submission, $this->connection, 'halted');
@@ -2394,7 +2978,7 @@ final class SubmissionsTest extends TestCase
         $this->assertSame(['editId' => self::EDIT, 'committed' => true, 'control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 3]], $controlled->getAttribute('external'));
         $this->assertEqualsWithDelta(\strtotime($this->at(900)), \strtotime((string) $controlled->getAttribute('retryAt')), 5);
         $this->assertNull($this->publisher->getEvents(self::QUEUE), 'The retry waits for the schedule instead of the queue.');
-        $this->assertSame(['halt'], $this->store->calls);
+        $this->assertSame(['halt', 'state'], $this->store->calls, 'The deferred control still reads the store state.');
     }
 
     public function testControlRefusedByTheStoreSurvivesTheNextReconcile(): void
@@ -2429,7 +3013,7 @@ final class SubmissionsTest extends TestCase
     public function testRateLimitedControlIsReplayedByTheNextReconcile(): void
     {
         $this->store->failures['halt'] = new RateLimited('Slow down');
-        $this->store->state = new State(State::STATUS_HALTED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.2);
+        $this->store->state = new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.2);
         $submission = $this->submission(['status' => 'published', 'step' => 'released', 'rollout' => 0.2]);
         $submissions = $this->submissions();
 
@@ -2437,9 +3021,10 @@ final class SubmissionsTest extends TestCase
 
         $this->assertSame(['control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 1]], $deferred->getAttribute('external'));
         $this->assertEqualsWithDelta(\strtotime($this->at(60)), \strtotime((string) $deferred->getAttribute('retryAt')), 5);
-        $this->assertSame(['halt'], $this->store->calls);
+        $this->assertSame(['halt', 'state'], $this->store->calls);
 
         unset($this->store->failures['halt']);
+        $this->store->state = new State(State::STATUS_HALTED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.2);
         $reconciled = $submissions->reconcile($this->stored('distributionSubmissions', $submission->getId()), $this->release, $this->connection);
 
         $this->assertStep('released', 'halted', $reconciled);
@@ -2447,7 +3032,7 @@ final class SubmissionsTest extends TestCase
         $this->assertNull($reconciled->getAttribute('retryAt'));
         $this->assertNull($reconciled->getAttribute('errorCode'));
         $this->assertNull($reconciled->getAttribute('errorMessage'));
-        $this->assertSame(['halt', 'halt', 'state'], $this->store->calls);
+        $this->assertSame(['halt', 'state', 'halt', 'state'], $this->store->calls);
         $this->assertNull($this->publisher->getEvents(self::QUEUE));
     }
 
@@ -2499,20 +3084,67 @@ final class SubmissionsTest extends TestCase
     public function testRateLimitedRolloutIsReplayedByTheNextReconcile(): void
     {
         $this->store->failures['rollout'] = new RateLimited('Slow down');
-        $this->store->state = new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.5);
+        $this->store->state = new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.2);
         $submission = $this->submission(['status' => 'published', 'step' => 'released', 'track' => 'production', 'rollout' => 0.2]);
         $submissions = $this->submissions();
 
         $deferred = $submissions->control($submission, $this->connection, 'published', 0.5);
 
         $this->assertSame(['control' => ['status' => 'published', 'rollout' => 0.5, 'attempt' => 1]], $deferred->getAttribute('external'));
+        $this->assertSame(['rollout', 'state'], $this->store->calls);
 
         unset($this->store->failures['rollout']);
+        $this->store->state = new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.5);
         $reconciled = $submissions->reconcile($this->stored('distributionSubmissions', $submission->getId()), $this->release, $this->connection);
 
         $this->assertSame([0.5, 0.5], \array_column($this->store->rollouts, 'fraction'));
         $this->assertEqualsWithDelta(0.5, $reconciled->getAttribute('rollout'), PHP_FLOAT_EPSILON);
         $this->assertSame([], $reconciled->getAttribute('external'));
+    }
+
+    /**
+     * @return \Iterator<string, array{State|null, string, float, string|null, bool}>
+     */
+    public static function deferredReads(): \Iterator
+    {
+        yield 'state read' => [new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.5), 'released', 0.5, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', true];
+        yield 'state failing too' => [null, 'released', 0.2, null, true];
+        yield 'rolled out to everyone' => [new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED'), 'settled', 1.0, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', false];
+    }
+
+    #[DataProvider('deferredReads')]
+    public function testDeferredControlStillReadsTheStoreState(?State $state, string $step, float $rollout, ?string $storeStatus, bool $parked): void
+    {
+        $this->store->failures['halt'] = new Unavailable('Down');
+
+        if ($state === null) {
+            $this->store->failures['state'] = new Unavailable('Down');
+        } else {
+            $this->store->state = $state;
+        }
+
+        $external = ['editId' => self::EDIT, 'committed' => true];
+        $submission = $this->submission(['status' => 'published', 'step' => 'released', 'track' => 'production', 'rollout' => 0.2, 'retryAt' => $this->at(-1), 'external' => [...$external, 'control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 1]]]);
+
+        $reconciled = $this->submissions()->reconcile($submission, $this->release, $this->connection);
+
+        $this->assertSame(['halt', 'state'], $this->store->calls, 'A deferred control still reads the store state.');
+        $this->assertStep($step, 'published', $reconciled);
+        $this->assertEqualsWithDelta($rollout, $reconciled->getAttribute('rollout'), PHP_FLOAT_EPSILON);
+        $this->assertSame($storeStatus, $reconciled->getAttribute('storeStatus'));
+        $this->assertSame(Exception::DISTRIBUTION_STORE_UNAVAILABLE, $reconciled->getAttribute('errorCode'), 'The control error stays reported.');
+        $this->assertSame(0, $reconciled->getAttribute('attempt'), 'A failed state read never spends the submission\'s own retry budget.');
+        $this->assertSame($parked ? [...$external, 'control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 2]] : $external, $reconciled->getAttribute('external'), $parked ? 'The control stays parked for its retry.' : 'A settled submission drops its parked control.');
+        $this->assertSame($parked ? [] : [['stop', $submission->getId(), 0]], $this->schedules->calls->getArrayCopy());
+
+        if ($parked) {
+            $this->assertEqualsWithDelta(\strtotime($this->at(300)), \strtotime((string) $reconciled->getAttribute('retryAt')), 5, 'The retry keeps the control backoff.');
+        } else {
+            $this->assertNull($reconciled->getAttribute('retryAt'));
+        }
+
+        $this->assertSame($reconciled->getArrayCopy(), $this->stored('distributionSubmissions', $submission->getId())->getArrayCopy());
+        $this->assertNull($this->publisher->getEvents(self::QUEUE), 'Nothing is requeued.');
     }
 
     /**
@@ -2614,6 +3246,38 @@ final class SubmissionsTest extends TestCase
         $this->assertSame($busy ? [] : ['halt', 'state'], $this->store->calls);
         $this->assertStep('released', $busy ? 'published' : 'halted', $controlled);
         $this->assertSame($busy ? ['control' => ['status' => 'halted', 'rollout' => null, 'attempt' => 0]] : [], $controlled->getAttribute('external'));
+    }
+
+    #[DataProvider('packages')]
+    public function testStaleRaiseKeepsAParkedResume(bool $busy): void
+    {
+        if ($busy) {
+            $this->sibling(['editId' => self::EDIT]);
+        }
+
+        $this->store->state = new State(State::STATUS_PUBLISHED, 'RELEASE_LIFECYCLE_STATE_PUBLISHED', 0.2);
+        $control = ['status' => 'published', 'rollout' => null, 'attempt' => $busy ? 0 : 1];
+        $submission = $this->submission(['status' => 'halted', 'step' => 'released', 'track' => 'production', 'rollout' => 0.2, 'external' => ['control' => $control], 'retryAt' => $busy ? null : $this->at(60)]);
+        $submissions = $this->submissions();
+
+        $raised = $submissions->control($submission, $this->connection, 'published', 0.5);
+        $stored = $this->stored('distributionSubmissions', $submission->getId());
+
+        $this->assertSame([], $this->store->calls, 'A raise of a halted rollout never reaches the store.');
+        $this->assertStep('released', 'halted', $raised);
+        $this->assertSame(['control' => $control], $stored->getAttribute('external'), 'The parked resume is kept.');
+        $this->assertSame($submission->getAttribute('retryAt'), $stored->getAttribute('retryAt'), 'The parked resume keeps its retry.');
+        $this->assertSame([], $this->database->writes('distributionSubmissions'));
+
+        if ($busy) {
+            $this->database->updateDocument('distributionSubmissions', 'sibling', new Document(['external' => ['editId' => self::EDIT, 'committed' => true]]));
+        }
+
+        $reconciled = $submissions->reconcile($stored, $this->release, $this->connection);
+
+        $this->assertSame(['resume', 'state'], $this->store->calls);
+        $this->assertStep('released', 'published', $reconciled);
+        $this->assertSame([], $reconciled->getAttribute('external'));
     }
 
     public function testControlRetriesStopAfterTheLastAttempt(): void
@@ -2765,7 +3429,7 @@ final class SubmissionsTest extends TestCase
         return $this->database->seed('distributionArtifacts', [...$this->artifact->getArrayCopy(), '$id' => 'older', '$sequence' => null, 'versionCode' => $versionCode]);
     }
 
-    private function submissions(?Stores $stores = null): Submissions
+    private function submissions(?Stores $stores = null, ?Group $pools = null): Submissions
     {
         return new Submissions(
             $this->database,
@@ -2774,15 +3438,76 @@ final class SubmissionsTest extends TestCase
             $this->schedules,
             new Local($this->directory),
             new DistributionSubmissionPublisher($this->publisher, new Queue(self::QUEUE)),
+            $pools,
         );
+    }
+
+    /**
+     * Another project on the host, whose target ships the same package through the same service account, and its
+     * submission waiting to upload.
+     */
+    private function neighbour(): Submissions
+    {
+        $account = ['email' => 'play@appwrite-test.iam.gserviceaccount.com'];
+        $this->connection = $this->database->seed('distributionConnections', [...$this->connection->getArrayCopy(), 'account' => $account]);
+
+        foreach (['distributionApps' => $this->app, 'distributionConnections' => $this->connection, 'distributionTargets' => $this->target, 'distributionArtifacts' => $this->artifact, 'distributionReleases' => $this->release] as $collection => $document) {
+            $this->neighbours->seed($collection, $document->getArrayCopy());
+        }
+
+        $this->submission(['$id' => 'theirs', 'key' => 'theirs', 'status' => 'validating', 'step' => 'located'], $this->neighbours);
+
+        return new Submissions(
+            $this->neighbours,
+            new Document(['$id' => 'neighbour', '$sequence' => '8']),
+            new ScriptedStores($this->theirs),
+            new RecordingSchedules(),
+            new Local($this->directory),
+            new DistributionSubmissionPublisher($this->publisher, new Queue(self::QUEUE)),
+            $this->pools,
+        );
+    }
+
+    /**
+     * A lock pool of one connection that fails at once when it is taken.
+     */
+    private function exhaustible(): Group
+    {
+        return (new Group())->add(new Pool(new Stack(), 'lock', 1, fn (): \Redis => $this->redis, 0.0));
+    }
+
+    private function unreachable(string $failure, Group $pools): void
+    {
+        match ($failure) {
+            'redis' => $this->redis->down = true,
+            'pool' => $pools->get('lock')->pop(),
+            default => throw new \LogicException("Unknown lock failure {$failure}"),
+        };
+    }
+
+    private function theirs(): Document
+    {
+        return $this->neighbours->getDocument('distributionSubmissions', 'theirs');
+    }
+
+    /**
+     * Our submission claimed, uploaded and processed: its edit is open and waits to be released.
+     */
+    private function processed(Submissions $submissions): Document
+    {
+        $claimed = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']), $submissions);
+        $processed = $submissions->process($this->recorded($claimed, $submissions), $this->connection);
+        $this->assertStep('processed', 'processing', $processed);
+
+        return $processed;
     }
 
     /**
      * @param array<string, mixed> $attributes
      */
-    private function submission(array $attributes = []): Document
+    private function submission(array $attributes = [], ?SubmissionDatabase $database = null): Document
     {
-        return $this->database->seed('distributionSubmissions', [
+        return ($database ?? $this->database)->seed('distributionSubmissions', [
             '$id' => 'submission',
             'appId' => 'app',
             'appInternalId' => $this->app->getSequence(),

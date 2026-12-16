@@ -1,0 +1,166 @@
+---
+layout: article
+title: Distribution
+description: Build, sign and submit iOS and Android apps from your self-hosted Appwrite instance. Enable Distribution, configure the jobs and signing planes, and enrol macOS runners.
+---
+
+Distribution builds, signs and submits iOS and Android apps to the App Store and Google Play. Android builds and signing run as jobs on the open-runtimes orchestrator that ships with Appwrite. iOS builds run on macOS runners that you enrol yourself.
+
+Distribution is optional and stays off until you enable it. Before you enable it on a production instance, read the [Distribution threat model](https://github.com/appwrite/appwrite/blob/main/docs/distribution-threat-model.md) and the [Docker trust limitation](#docker-trust) below.
+
+# Enable Distribution {% #enable %}
+
+Set `_APP_DISTRIBUTION` to `enabled` in your `.env` file. While it is `disabled`, the default, every Distribution API route answers that the service is disabled, and the internal routes that runners and build jobs call reject every request.
+
+```bash
+_APP_DISTRIBUTION=enabled
+```
+
+Distribution relies on two secrets that every production instance should already set to unique values:
+
+- `_APP_OPENSSL_KEY_V1` signs runner tokens. Without it, no runner can enrol.
+- `_APP_JOBS_SECRET` authenticates Appwrite with the orchestrator, and the callback keys of both planes are derived from it unless you set them yourself. While it is empty or the public `your-secret-key` placeholder, Appwrite rejects every build job callback.
+
+Pull the build images ahead of the first build, so the first job does not wait for a multi-gigabyte download:
+
+```bash
+docker pull appwrite/distribution-android:1.0.0
+docker pull appwrite/distribution-tools:1.0.0
+```
+
+{% partial file="update-variables.md" /%}
+
+Distribution runs in the `appwrite-worker` and `appwrite-task-scheduler` containers of the default combined [topology](/docs/advanced/self-hosting/configuration/topologies). The separate topology runs it in `appwrite-worker-distribution-builds`, `appwrite-worker-distribution-submissions` and `appwrite-task-scheduler-distribution`.
+
+# Images {% #images %}
+
+| Image | Variable | Default | Role |
+|-------|----------|---------|------|
+| Android | `_APP_DISTRIBUTION_IMAGE_ANDROID` | `appwrite/distribution-android:1.0.0` | Builds Android apps from your repository. It runs customer code, so it is untrusted and runs on the jobs plane. |
+| Tools | `_APP_DISTRIBUTION_IMAGE_TOOLS` | `appwrite/distribution-tools:1.0.0` | Inspects uploaded and built app binaries and signs Android app bundles. It runs a fixed command on validated input, so it is trusted and runs on the signing plane. |
+| Orchestrator | - | `ghcr.io/open-runtimes/orchestrator/orchestrator:6.1.1` | The `orchestrator` service in `docker-compose.yml`, which runs the jobs of both planes on the Docker backend. |
+
+The orchestrator only attaches the volumes named in its `ALLOWED_VOLUMES` environment variable, which must include `_APP_DISTRIBUTION_VOLUME` (default `appwrite-distribution`). The bundled service already lists it. Jobs mount sub-paths of that named volume, which needs Docker Engine 26 or newer.
+
+Appwrite's test suite replaces the Android image with `appwrite/distribution-fixture`, which does not build real apps. Never set it as `_APP_DISTRIBUTION_IMAGE_ANDROID` on a production instance.
+
+# Jobs and signing planes {% #planes %}
+
+Distribution splits its jobs between two planes, so untrusted code never shares credentials with the jobs that handle signing keys.
+
+| Plane | Runs | Orchestrator host | Orchestrator secret | Callback secret |
+|-------|------|-------------------|---------------------|-----------------|
+| Jobs | Android builds, with the Android image | `_APP_DISTRIBUTION_JOBS_HOST`, then `_APP_JOBS_HOST` | `_APP_DISTRIBUTION_JOBS_SECRET`, then `_APP_JOBS_SECRET` | `_APP_DISTRIBUTION_CALLBACK_SECRET` |
+| Signing | Binary inspection and Android signing, with the tools image | `_APP_DISTRIBUTION_SIGNING_JOBS_HOST`, then the jobs plane's host | `_APP_DISTRIBUTION_SIGNING_JOBS_SECRET`, then the jobs plane's secret | `_APP_DISTRIBUTION_SIGNING_CALLBACK_SECRET` |
+
+By default both planes use the bundled orchestrator at `_APP_JOBS_HOST`, which authenticates Appwrite with `_APP_JOBS_SECRET`. If you set an orchestrator secret for a plane, it must match the `API_KEY` of the orchestrator that plane points at.
+
+Jobs report back to `POST /v1/distribution/events` on `_APP_JOBS_ENDPOINT` (default `http://appwrite`), the internal address the orchestrator uses to reach the API over the Docker network. Each event is signed with its plane's callback secret. Appwrite accepts an inspection or signing event only when it carries the signing plane's signature, so a job on the jobs plane cannot forge a signing result. Events older than 15 minutes are ignored.
+
+When a callback secret is empty, Appwrite derives a separate key for each plane from `_APP_JOBS_SECRET`. If you set the callback secrets yourself, give the two planes different values and keep both secret.
+
+To run signing on its own Docker host, point `_APP_DISTRIBUTION_SIGNING_JOBS_HOST` and `_APP_DISTRIBUTION_SIGNING_JOBS_SECRET` at an orchestrator on that host. That host must reach `_APP_JOBS_ENDPOINT`, and your instance must use an S3-compatible [storage device](/docs/advanced/self-hosting/configuration/storage): with local storage, jobs mount the `appwrite-distribution` volume, which exists only on the Appwrite host.
+
+# Docker trust limitation {% #docker-trust %}
+
+{% info title="Builds are not isolated from your instance" %}
+On the Docker backend, the orchestrator mounts the Docker socket and attaches every job container to the `appwrite` network (`ORCHESTRATOR_NETWORK`). An untrusted Android build can therefore reach your database, Redis and every other service on that network, as function and site builds already can. Builds are isolated from each other by containers only.
+
+On a single host, untrusted builds also share a Docker daemon with the trusted signing jobs. Treat access to the Docker socket as access to every signing key that passes through a job, and on a shared instance only build repositories you trust. The [threat model](https://github.com/appwrite/appwrite/blob/main/docs/distribution-threat-model.md) describes what each plane can reach.
+{% /info %}
+
+# macOS runners {% #runners %}
+
+iOS builds run on Apple silicon Macs that run the Distribution agent, `distribution-agent`, from the [appwrite/distribution-runner](https://github.com/appwrite/distribution-runner) repository. The agent enrols the host, sends a heartbeat every 30 seconds, claims iOS build leases, and runs each build in a single-use virtual machine cloned from a golden image. It only makes outbound calls, so a runner can sit behind NAT.
+
+## Enrol a runner {% #enrol %}
+
+Runner enrolment is closed while `_APP_DISTRIBUTION_RUNNER_SECRET` is empty. Set it to a long random value, such as the output of `openssl rand -hex 32`, keep it secret, and recreate your stack:
+
+```bash
+_APP_DISTRIBUTION_RUNNER_SECRET=<runner secret>
+```
+
+Then start the agent on the Mac with the same secret. The agent reads the secret only to enrol, stores the runner ID and token it receives in its state file, and authenticates with that token from then on.
+
+```bash
+echo "<runner secret>" > ~/distribution-secret
+chmod 600 ~/distribution-secret
+
+distribution-agent \
+    --endpoint=https://appwrite.example.com/v1 \
+    --secret-file="$HOME/distribution-secret" \
+    --labels=xcode-27.2 \
+    --golden=<golden image> \
+    --ssh-key="$HOME/.ssh/distribution"
+```
+
+Every flag also has an environment variable, and the flag wins.
+
+| Flag | Environment variable | Description |
+|------|----------------------|-------------|
+| `--endpoint` | `DISTRIBUTION_AGENT_ENDPOINT` | Your Appwrite endpoint, including `/v1`. It must use HTTPS unless `--allow-http` is set. Required. |
+| `--secret-file` | `DISTRIBUTION_AGENT_SECRET_FILE` | A file holding the enrolment secret. `DISTRIBUTION_AGENT_SECRET` works too. Read only while the state file holds no credentials. |
+| `--state` | `DISTRIBUTION_AGENT_STATE` | The file holding the runner ID and token, written with mode `0600`. Defaults to `~/Library/Application Support/appwrite-distribution/agent.json`. |
+| `--name` | `DISTRIBUTION_AGENT_NAME` | The runner name. Defaults to the host name. |
+| `--labels` | `DISTRIBUTION_AGENT_LABELS` | Comma-separated labels, such as `xcode-27.2`. |
+| `--capacity` | `DISTRIBUTION_AGENT_CAPACITY` | How many builds run at once, `1` or `2`. Defaults to `1`, and the `lume` backend only accepts `1`. |
+| `--vm` | `DISTRIBUTION_AGENT_VM` | The virtual machine backend. Defaults to `lume`. `fake` runs leases without a virtual machine, for local drills only, and needs `--allow-http`. |
+| `--golden` | `DISTRIBUTION_AGENT_GOLDEN` | The golden lume image every build is cloned from. Required for `lume`. |
+| `--ssh-key` | `DISTRIBUTION_AGENT_SSH_KEY` | The private key the guest account authorizes. Required for `lume`. |
+| `--ssh-user` | `DISTRIBUTION_AGENT_SSH_USER` | The guest account. Defaults to `lume`. |
+| `--lume` | `DISTRIBUTION_AGENT_LUME` | The lume executable. Defaults to `lume` on `PATH`. |
+| `--directory` | `DISTRIBUTION_AGENT_DIRECTORY` | The host scratch directory. Defaults to `$TMPDIR/distribution-agent`. |
+| `--allow-http` | `DISTRIBUTION_AGENT_ALLOW_HTTP` | Allows plain HTTP endpoints, for local development only. Defaults to `false`. |
+| `--version` | - | Prints the agent version and exits. |
+
+A target that sets an Xcode version only builds on a runner labelled `xcode-<version>`. When no runner with the target's labels has sent a heartbeat in the last 5 minutes, the first attempt of an iOS build fails at once with `distribution_runner_unavailable` instead of waiting. A later attempt, queued again after a runner lost its lease, waits queued for up to 5 minutes (`Runners::SEEN`, 300 seconds) for a runner to claim it, then fails with the same code when no runner with the target's labels is available.
+
+## Lease endpoint {% #lease-endpoint %}
+
+The agent enrols, sends heartbeats and claims leases at `--endpoint`. Every call for a claimed lease, such as the source download, build events and the IPA upload, goes to the endpoint stored on the lease instead:
+
+```text
+{http|https}://_APP_DOMAIN/v1
+```
+
+The scheme is `http` only when `_APP_OPTIONS_FORCE_HTTPS` is `disabled`, and `https` otherwise. The endpoint is built from `_APP_DOMAIN` alone and never carries a port, so runners cannot reach an API served on a non-default port. `_APP_DOMAIN` must answer on port 443 (or 80 over HTTP) from every runner, even when `--endpoint` names a different address.
+
+## Revoke a runner {% #revoke %}
+
+To revoke one runner, delete it with the enrolment secret. Its ID is the `runnerId` in the agent's state file, and the agent logs it when it starts.
+
+```bash
+curl -X DELETE https://appwrite.example.com/v1/distribution/runners/<RUNNER_ID> \
+    -H "Authorization: Bearer <runner secret>"
+```
+
+Appwrite deletes the runner and releases the leases it holds, so their builds are queued again for another runner. The agent stops once the server refuses its token. Then rotate `_APP_DISTRIBUTION_RUNNER_SECRET`, since the revoked host held the enrolment secret, and recreate your stack. Runners that are already enrolled keep working, because they authenticate with their own tokens.
+
+Runner tokens are signed with a key derived from `_APP_OPENSSL_KEY_V1`, so changing that key revokes every runner at once. Only do this as a last resort: `_APP_OPENSSL_KEY_V1` also encrypts your existing data, and changing it makes passwords, OAuth secrets, API keys and other encrypted data unreadable. See [production security](/docs/advanced/self-hosting/production/security). Each runner then has to enrol again: remove its state file and restart the agent.
+
+# Store webhooks {% #webhooks %}
+
+Appwrite registers App Store Connect webhooks at `/v1/distribution/webhooks/apple` on the base URL in `_APP_VCS_WEBHOOK_URL`. When it is empty, Appwrite uses `https://_APP_DOMAIN`, or `http://` when `_APP_OPTIONS_FORCE_HTTPS` is `disabled`. A trailing `/v1` on the base URL is ignored. Repository webhooks from self-hosted Git providers use the same base URL, and App Store Connect must be able to reach it from the public internet.
+
+# Test store endpoints {% #test-endpoints %}
+
+`_APP_DISTRIBUTION_APPLE_ENDPOINT` and `_APP_DISTRIBUTION_GOOGLE_ENDPOINT` point Distribution at a fake App Store Connect or Google Play API, for tests. They are refused in production: while `_APP_ENV` is `production`, the default, setting either one makes every store call fail with a server error. Appwrite's own mock store routes under `/v1/mock/distribution` only answer when `_APP_ENV` is `development`. Leave both variables empty on a production instance.
+
+# Limits, storage and queues {% #limits %}
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `_APP_DISTRIBUTION_BUILD_TIMEOUT` | `3600` | The longest a build may take, in seconds. A target's own timeout cannot exceed it. |
+| `_APP_DISTRIBUTION_BUILD_SPECIFICATION` | `d-4vcpu-8gb` | The CPU and memory of Android build jobs when a target sets none: `d-4vcpu-8gb` or `d-8vcpu-16gb`. |
+| `_APP_DISTRIBUTION_SIZE_LIMIT` | `4000000000` | The largest app binary, in bytes, that can be uploaded or built. |
+| `_APP_DISTRIBUTION_LOGS_LIMIT` | `50000000` | The most build log output kept per build, in bytes. Past it, one truncation marker is written and the rest is dropped. |
+| `_APP_DISTRIBUTION_ARTIFACT_RETENTION` | `7776000` | How long an app binary is kept, in seconds. Maintenance deletes expired binaries, except one a submission in progress still uses. |
+| `_APP_DISTRIBUTION_VOLUME` | `appwrite-distribution` | The Docker volume mounted at `/storage/distribution`. Jobs attach it by name, so it must match the volume in `docker-compose.yml` and the orchestrator's `ALLOWED_VOLUMES`. |
+| `_APP_DISTRIBUTION_IOS_SIGNING` | `inject` | Reserved, and not read yet. iOS builds are always signed inside the build virtual machine on the runner (`inject`), whatever its value. |
+| `_APP_DISTRIBUTION_BUILDS_QUEUE_NAME` | `v1-distribution-builds` | The queue the builds worker reads. |
+| `_APP_DISTRIBUTION_SUBMISSIONS_QUEUE_NAME` | `v1-distribution-submissions` | The queue the submissions worker reads. |
+
+Every Distribution variable is also listed in the [environment variables reference](/docs/advanced/self-hosting/configuration/environment-variables#distribution).
+
+{% partial file="update-variables.md" /%}

@@ -80,20 +80,41 @@ readonly class Runners
     /**
      * The runner a verified token names, as long as the token is the one its enrolment issued.
      *
+     * A revoked runner is refused as unauthorized, the only answer that stops its agent.
+     *
      * @throws Exception When the runner is missing, or the token is not its current one
      */
     public function held(Token $verified, #[\SensitiveParameter] string $token): Document
     {
         $runner = $this->dbForPlatform->getDocument('distributionRunners', $verified->runnerId);
-        if ($runner->isEmpty()) {
-            throw new Exception(Exception::DISTRIBUTION_RUNNER_NOT_FOUND);
-        }
-
-        if (!\hash_equals((string) $runner->getAttribute('secret', ''), Leases::hash($token))) {
+        if ($runner->isEmpty() || !\hash_equals((string) $runner->getAttribute('secret', ''), Leases::hash($token))) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
         return $runner;
+    }
+
+    /**
+     * Deletes the runner and releases every lease it holds, so reconcile queues their builds again.
+     *
+     * @return list<Document> The released leases
+     * @throws Exception When the runner is missing
+     */
+    public function revoke(string $runnerId): array
+    {
+        $runner = $this->dbForPlatform->getDocument('distributionRunners', $runnerId);
+        if ($runner->isEmpty()) {
+            throw new Exception(Exception::DISTRIBUTION_RUNNER_NOT_FOUND);
+        }
+
+        $leases = new Leases($this->dbForPlatform);
+        $released = $this->release($leases, $runner);
+        $this->dbForPlatform->deleteDocument('distributionRunners', $runner->getId());
+
+        // A claim that read the runner before the delete can still lease a row after the first pass.
+        \array_push($released, ...$this->release($leases, $runner));
+
+        return $released;
     }
 
     /**
@@ -147,5 +168,22 @@ readonly class Runners
         ]);
 
         return \array_any($runners, fn (Document $runner): bool => Leases::isSubset($labels, $runner->getAttribute('labels', [])));
+    }
+
+    /**
+     * @return list<Document>
+     */
+    private function release(Leases $leases, Document $runner): array
+    {
+        $released = [];
+
+        while (($leased = $leases->leased($runner)) !== []) {
+            foreach ($leased as $lease) {
+                $leases->release($lease);
+                $released[] = $lease;
+            }
+        }
+
+        return $released;
     }
 }
