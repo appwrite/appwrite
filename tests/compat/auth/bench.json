@@ -1,0 +1,62 @@
+{
+  "lib": "auth",
+  "environment": {
+    "date": "2026-12-16T22:07:55Z",
+    "commit": "28bea5c258",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.12",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "prompts.parse",
+      "description": "Parse and serialize a repeated OIDC prompt list",
+      "php": {
+        "ns": 936.4217068981105,
+        "min": 915.2911129192659,
+        "max": 978.0398246089866,
+        "samples": 15,
+        "calls": 22122,
+        "cpu": 940.270620498448,
+        "peak": 3008.0,
+        "retained": 0.001133110327577374,
+        "rss": 34107392.0
+      },
+      "rust": {
+        "ns": 140.5149928045608,
+        "min": 138.4936693972436,
+        "max": 150.34832844412466,
+        "samples": 15,
+        "calls": 144536,
+        "cpu": 141.63966162985923,
+        "rss": 12455936.0,
+        "allocations": 4.000005073707127,
+        "bytes": 132.0013067102083,
+        "peak": 1658.0,
+        "retained": 0.0007665910223058615
+      },
+      "speedup": 6.664212040351871,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}
