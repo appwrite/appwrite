@@ -270,3 +270,27 @@ async fn fast2sms_timeout_text_without_return_never_replays() {
     assert!(matches!(result.results[0].status, Status::Unconfirmed(_)));
     assert_eq!(mock.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn typed_twilio_and_sender_share_php_request_bytes() {
+    use utopia_messaging::sms::{Twilio, TwilioConfig};
+    let mock = MockClient::new(vec![MockClient::json(201, "{}"), MockClient::json(201, "{}")]);
+    let typed = Twilio::new(TwilioConfig {
+        account_sid: "demo".into(),
+        auth_token: "test".into(),
+        from: None,
+        service_sid: None,
+    })
+    .unwrap()
+    .with_client(Client::with_adapter(mock.clone()));
+    let legacy = sender(twilio(), &mock);
+    let adapters: [&dyn Adapter<Sms>; 2] = [&typed, &legacy];
+    for adapter in adapters {
+        assert_eq!(adapter.max_messages_per_request(), 1);
+        assert_eq!(send(adapter, &sms(), &["+91000".into()]).await.unwrap().delivered_to(), 1);
+    }
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    let (a, b) = (&requests[0], &requests[1]);
+    assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+}
