@@ -81,7 +81,7 @@ impl Email {
         Ok(Self { transport, limit, sender: Recipient::named(text(o, "fromEmail"), text(o, "fromName")), reply })
     }
 
-    pub fn build(&self, data: &Value, to: &[String], copies: &Copies) -> Mail {
+    fn build(&self, data: &Value, to: &[String], copies: &Copies, include_copies: bool) -> Mail {
         let html = data["html"].as_bool().unwrap_or(false);
         let content = text(data, "content");
         let mut mail = Mail::single(
@@ -90,10 +90,11 @@ impl Email {
             text(data, "subject"),
             if html { content } else { "" },
         )
-        .with_cc(copies.cc.clone())
-        .with_bcc(copies.bcc.clone())
         .with_attachments(copies.attachments.clone())
         .with_origin("external");
+        if include_copies {
+            mail = mail.with_cc(copies.cc.clone()).with_bcc(copies.bcc.clone());
+        }
         mail.to = to.iter().map(Recipient::new).collect();
         if !html {
             mail.text = Some(content.into());
@@ -113,14 +114,29 @@ impl Email {
         mail
     }
 
-    pub async fn send(&self, data: &Value, to: &[String], copies: &Copies) -> Outcomes {
+    pub async fn send(&self, data: &Value, to: &[String], copies: &Copies, include_copies: bool) -> Outcomes {
+        if !include_copies || to.len() <= 1 {
+            return self.send_group(data, to, copies, include_copies).await;
+        }
+        // Some providers expand a batch into a message per To. Scope copies
+        // to the first primary and retain one usage event for the whole batch.
+        let first = self.send_group(data, &to[..1], copies, true).await;
+        let mut rest = self.send_group(data, &to[1..], copies, false).await;
+        rest.statuses.insert(0, first.statuses[0]);
+        for index in &mut rest.exception {
+            *index += 1;
+        }
+        rest
+    }
+
+    async fn send_group(&self, data: &Value, to: &[String], copies: &Copies, include_copies: bool) -> Outcomes {
         let mut exception = Vec::new();
         let mailer = Mailer::without_unsubscribe(self.transport.clone());
         let mut statuses = vec![Status::Unconfirmed("Unconfirmed delivery"); to.len()];
         let mut pending: Vec<usize> = (0..to.len()).collect();
         for attempt in 0..5 {
             let recipients: Vec<_> = pending.iter().map(|&i| to[i].clone()).collect();
-            let mail = self.build(data, &recipients, copies);
+            let mail = self.build(data, &recipients, copies, include_copies);
             let mut retry = Vec::new();
             match mailer.send(&mail).await {
                 Ok(response) => {
@@ -140,11 +156,7 @@ impl Email {
                             }
                             DeliveryStatus::Failed => {
                                 // A copy may have succeeded. Never include it in a second send.
-                                if !r.permanent
-                                    && matches!(r.code, None | Some(400 | 429 | 503))
-                                    && copies.cc.is_empty()
-                                    && copies.bcc.is_empty()
-                                {
+                                if !r.permanent && matches!(r.code, None | Some(400 | 429 | 503)) && !include_copies {
                                     retry.push(i);
                                 }
                                 refused()

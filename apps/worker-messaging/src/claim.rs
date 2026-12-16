@@ -44,27 +44,22 @@ pub async fn complete(db: &Database, claimed: &Document, fields: &Value) -> Resu
     .await
 }
 
-#[derive(Clone, Copy)]
-pub struct SmsJob<'a> {
-    pub pid: &'a str,
-    pub timestamp: i64,
-    pub retention: u64,
-}
-
-impl SmsJob<'_> {
-    // Cleanup is by access time. A receipt can never be older than the job.
-    pub fn eligible(&self) -> bool {
-        let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else { return false };
-        let Ok(timestamp) = u64::try_from(self.timestamp) else { return false };
-        !self.pid.is_empty() && now.as_secs().saturating_sub(timestamp) < self.retention
+/// Both publishers use Id::unique() for the token, challenge or invitation
+/// message. Its first eight hex digits are the original Unix seconds. Redis
+/// may replace both envelope PID and time, and NATS resets the attempt count.
+pub fn eligible(id: &str, retention: u64) -> bool {
+    if id.len() != 20 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
     }
+    let Ok(created) = u64::from_str_radix(&id[..8], 16) else { return false };
+    let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else { return false };
+    now.as_secs().saturating_sub(created) < retention
 }
 
-/// Internal SMS has no message row. Use a unique insert in the project's
-/// database-backed cache index, never an in-process or evictable Redis lock.
-/// The broker PID is stable across redelivery. No address or message is stored.
-pub async fn reserve_sms(db: &Database, pid: &str) -> Result<bool> {
-    let id = format!("sms-{:x}", Md5::digest(pid.as_bytes()));
+/// A unique insert in the project's database cache index arbitrates between
+/// PHP and Rust consumers. No address or message is stored.
+pub async fn reserve_sms(db: &Database, message_id: &str) -> Result<bool> {
+    let id = format!("sms-{:x}", Md5::digest(message_id.as_bytes()));
     let doc = Document::from_pairs([
         ("$id", Field::from(id.as_str())),
         ("resourceType", Field::from("messaging")),

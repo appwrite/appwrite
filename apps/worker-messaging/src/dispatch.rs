@@ -61,6 +61,7 @@ struct Batch<'a> {
     route: Arc<Route>,
     to: Vec<String>,
     wake: bool,
+    include_copies: bool,
 }
 
 struct Campaign<'a, E> {
@@ -75,7 +76,7 @@ impl<E: Effects> Campaign<'_, E> {
     async fn send(&self, batch: &Batch<'_>) -> Outcomes {
         let to = &batch.to;
         let result = match batch.route.as_ref() {
-            Route::Email(mail) => return mail.send(&self.data, to, &self.copies).await,
+            Route::Email(mail) => return mail.send(&self.data, to, &self.copies, batch.include_copies).await,
             Route::Sms(adapter, from) => {
                 let sms = Sms {
                     content: text(&self.data, "content").into(),
@@ -146,6 +147,7 @@ impl<E: Effects> Campaign<'_, E> {
 #[derive(Default)]
 struct Plan {
     clients: HashMap<String, Arc<Route>>,
+    copies_pending: bool,
     seen: HashSet<(bool, bool, String)>,
     addressed: HashSet<String>,
     totals: Totals,
@@ -229,7 +231,9 @@ impl Plan {
                 let broker = matches!(route.as_ref(), Route::Mqtt(_));
                 recipients.retain(|address| self.seen.insert((broker, wake, address.clone())));
                 for chunk in recipients.chunks(route.limit()) {
-                    batches.push(Batch { provider, route: route.clone(), to: chunk.to_vec(), wake });
+                    let include_copies =
+                        matches!(route.as_ref(), Route::Email(_)) && std::mem::take(&mut self.copies_pending);
+                    batches.push(Batch { provider, route: route.clone(), to: chunk.to_vec(), wake, include_copies });
                 }
             }
         }
@@ -248,14 +252,33 @@ pub async fn external(
         return Ok(accounting::failure("No enabled provider found."));
     };
     let data = message.json("data").unwrap_or_default();
-    let copies = if message.string_or_empty("providerType") == "email" {
+    let mut copies = if message.string_or_empty("providerType") == "email" {
         Copies::load(db, text(effects.project(), "$id"), key, &data).await?
     } else {
         Copies::default()
     };
-    let campaign = Campaign { db, message, effects, data, copies };
     let mut plan =
         Plan { addressed: targets.addressed().await.map_err(|_| "Recipient lookup failed")?, ..Default::default() };
+    if !copies.cc.is_empty() || !copies.bcc.is_empty() {
+        // A primary on a later page still takes precedence over a copy.
+        // Scan only jobs with copies and retain just the copy candidates.
+        targets
+            .pages(async |page, _| {
+                for group in page.groups.values() {
+                    copies.cc.retain(|r| !group.contains_key(&r.email));
+                    copies.bcc.retain(|r| !group.contains_key(&r.email));
+                }
+                Ok(())
+            })
+            .await?;
+        // Never promote a blind copy to a visible copy. Reserve each address
+        // before any sends, including against a concurrent audience change.
+        for list in [&mut copies.bcc, &mut copies.cc] {
+            list.retain(|r| plan.seen.insert((false, false, r.email.clone())));
+        }
+        plan.copies_pending = !copies.cc.is_empty() || !copies.bcc.is_empty();
+    }
+    let campaign = Campaign { db, message, effects, data, copies };
     targets
         .pages(async |page, resolver| {
             let batches = plan.page(page, resolver, dns, effects, false).await?;

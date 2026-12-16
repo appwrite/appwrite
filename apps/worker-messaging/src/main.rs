@@ -150,7 +150,7 @@ impl Runner {
         let span = span(&self.config, ACTION);
         span.set("message.attempt", d.attempts as i64 + 1);
         let result = match serde_json::from_value(d.envelope.payload.clone()) {
-            Ok(job) => self.process(job, &span, &d.envelope).await,
+            Ok(job) => self.process(job, &span).await,
             Err(_) => Err(queue::Failure::Permanent),
         };
         if result.is_err() {
@@ -161,7 +161,7 @@ impl Runner {
         result
     }
 
-    async fn process(&self, job: Job, span: &Span, envelope: &queue::Envelope) -> Result<(), queue::Failure> {
+    async fn process(&self, job: Job, span: &Span) -> Result<(), queue::Failure> {
         use queue::Failure::{Permanent, Retry};
         let reference = match &job {
             Job::External { project, .. } | Job::Internal { project, .. } => project,
@@ -187,11 +187,7 @@ impl Runner {
                 let db = self.state.databases.project(&project, Databases::unchecked()).map_err(|_| Retry)?;
                 worker_messaging::internal(
                     &db,
-                    worker_messaging::claim::SmsJob {
-                        pid: &envelope.pid,
-                        timestamp: envelope.timestamp,
-                        retention: self.config.receipt_retention,
-                    },
+                    self.config.receipt_retention,
                     adapter,
                     &project.id,
                     self.config.from.expose(),

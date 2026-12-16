@@ -163,7 +163,7 @@ async fn replay() -> Result<(), String> {
     let php: Value = serde_json::from_slice(&fs::read("/tmp/recording.json").unwrap()).unwrap();
     let dns = PublicHostname::new(utopia_client::PublicInternet::new(), RecursiveLookup::new(&["127.0.0.1"]).unwrap());
     let fixtures = php["fixtures"].as_object().unwrap();
-    assert_eq!(fixtures.len(), 28, "incomplete PHP recording");
+    assert_eq!(fixtures.len(), 35, "incomplete PHP recording");
     for (name, fixture) in fixtures {
         eprintln!("replaying {name}");
         let rows = &fixture["rows"];
@@ -199,19 +199,41 @@ async fn replay() -> Result<(), String> {
             }
             Job::Internal { message, recipients, project } => {
                 let adapter = worker_messaging::providers::internal("sms://mock", "Example").unwrap();
-                let job = worker_messaging::claim::SmsJob {
-                    pid: fixture["job"]["pid"].as_str().unwrap(),
-                    timestamp: fixture["job"]["timestamp"].as_i64().unwrap(),
-                    retention: 2592000,
+                let send = async |db: &Database, message: &Value| {
+                    worker_messaging::internal(db, 2592000, &adapter, &project.id, "Example", message, &recipients)
+                        .await
                 };
-                let expired = worker_messaging::claim::SmsJob { timestamp: 1, ..job };
-                assert!(!expired.eligible());
-                let send = async |db: &Database| {
-                    worker_messaging::internal(db, job, &adapter, &project.id, "Example", &message, &recipients).await
-                };
-                let (a, b) = tokio::join!(send(&db), send(&other));
-                assert!(a.is_ok() && b.is_ok());
-                send(&other).await.unwrap();
+                let redrive = &fixture["redrive"];
+                let next = &redrive["payload"]["message"];
+                if name == "redis-requeue" {
+                    assert!(
+                        redrive["pid"] != fixture["job"]["pid"] && redrive["timestamp"] != fixture["job"]["timestamp"]
+                    );
+                }
+                if name == "expired-requeue" {
+                    assert!(matches!(send(&db, next).await, Err(utopia_queue::Failure::Permanent)));
+                } else {
+                    let (a, b) = tokio::join!(send(&db, &message), send(&other, next));
+                    assert!(a.is_ok() && b.is_ok());
+                    send(&other, next).await.unwrap();
+                    if name == "nats-redrive" {
+                        assert!(redrive["attempts"] == 0);
+                        let receipts = db.find("cache", vec![], utopia_database::PermissionType::Read).await.unwrap();
+                        assert!(receipts.len() == 1 && receipts[0].id() == fixture["receipt"]);
+                        // The shell passes this actual Rust receipt back to PHP.
+                        fs::write(
+                            "/tmp/rust-receipt.json",
+                            json!({"receipt":receipts[0].id(),"job":redrive}).to_string(),
+                        )
+                        .unwrap();
+                    }
+                    if name == "redis-requeue" {
+                        // Switch from PHP after acceptance and replay Redis's replacement.
+                        let (switched, _) = connect("/tmp/switched.sqlite").await;
+                        populate(&switched, &php["schema"], &json!({"cache":[{"$id":fixture["receipt"]}]})).await;
+                        send(&switched, next).await.unwrap();
+                    }
+                }
                 "msg".into()
             }
         };
@@ -232,11 +254,44 @@ async fn replay() -> Result<(), String> {
             .collect();
         let mut expected = fixture["requests"].clone();
         let mut usage = fixture["events"].clone();
-        if matches!(name.as_str(), "claimed" | "internal-claimed") {
+        if matches!(name.as_str(), "claimed" | "internal-claimed" | "expired-requeue") {
             assert!(requests.is_empty() && usage.as_array().unwrap().is_empty());
         }
-        if matches!(name.as_str(), "failed-write" | "independent") {
+        if matches!(name.as_str(), "failed-write" | "independent" | "scheduled-race") {
             assert!(requests.len() == 1 && usage.as_array().unwrap().len() == 1);
+        }
+        if matches!(name.as_str(), "redis-requeue" | "nats-redrive" | "internal") {
+            assert!(requests.len() == 1);
+        }
+        if name == "distinct-sms" {
+            assert!(requests.len() == 2);
+        }
+        if matches!(name.as_str(), "copies" | "copy-overlap") {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            // PHP puts identical copy lists on every personalization. Retain the
+            // primary bytes and scope the two unique copies to the first one.
+            let mut isolated = vec![];
+            for request in expected.as_array().unwrap() {
+                let body = STANDARD.decode(request[3].as_str().unwrap()).unwrap();
+                let messages: Vec<Value> = serde_json::from_slice(&body).unwrap();
+                for mut item in messages {
+                    assert!(item["cc"].is_array() && item["bcc"].is_array());
+                    if isolated.is_empty() {
+                        item["cc"] = json!(["cc@example.org"]);
+                        item["bcc"] = json!(["blind@example.org"]);
+                    } else {
+                        let map = item.as_object_mut().unwrap();
+                        map.shift_remove("cc");
+                        map.shift_remove("bcc");
+                    }
+                    let mut post = request.clone();
+                    post[3] =
+                        json!(STANDARD.encode(php_std::json::to_vec(&[item], php_std::json::Flags::NONE).unwrap()));
+                    isolated.push(post);
+                }
+            }
+            assert!(isolated.len() == if name == "copies" { 2 } else { 3 });
+            expected = Value::Array(isolated);
         }
         if name == "overlap" {
             assert!(expected.as_array().unwrap().len() == 4 && usage.as_array().unwrap().len() == 4);

@@ -19,6 +19,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Lock\Semaphore;
@@ -132,15 +133,10 @@ class Messaging extends Action
 
         switch ($type) {
             case MESSAGE_SEND_TYPE_INTERNAL:
-                // Preserve ownership on a redelivery after switching consumers.
-                if ($message->getAttempts() > 0 && !$dbForProject->getDocument('cache', 'sms-' . md5($message->getPid()))->isEmpty()) {
-                    Span::add('message.skipped', 'already_processed');
-                    break;
-                }
                 $message = new Document($payload['message'] ?? []);
                 $recipients = $payload['recipients'] ?? [];
 
-                $this->sendInternalSMSMessage($message, $project, $recipients, $adapterForSMS);
+                $this->sendInternalSMSMessage($message, $project, $recipients, $adapterForSMS, $dbForProject);
                 break;
             case MESSAGE_SEND_TYPE_EXTERNAL:
                 // The project was deleted after the job was queued; dbForProject would be the platform database.
@@ -1393,7 +1389,7 @@ class Messaging extends Action
         return $data;
     }
 
-    private function sendInternalSMSMessage(Document $message, Document $project, array $recipients, ?SMSAdapter $adapterForSMS): void
+    private function sendInternalSMSMessage(Document $message, Document $project, array $recipients, ?SMSAdapter $adapterForSMS, Database $dbForProject): void
     {
         if ($adapterForSMS === null) {
             throw new \Exception('SMS adapter is not set.');
@@ -1425,6 +1421,27 @@ class Messaging extends Action
         // Attach the project ID so the SMS provider's delivery logs and
         // webhooks can be attributed back to the originating project.
         $sms->setMetadata([MetadataParameter::UUID->value => $project->getId()]);
+
+        // A broker can replace its PID, timestamp and attempt count. Both
+        // publishers use Id::unique() for each intended SMS. The first eight
+        // hex digits encode Unix seconds and survive a requeue.
+        $id = $message->getId();
+        $retention = (int) System::getEnv('_APP_MAINTENANCE_RETENTION_CACHE', '2592000');
+        if (strlen($id) !== 20 || !ctype_xdigit($id) || max(0, time() - hexdec(substr($id, 0, 8))) >= $retention) {
+            throw new \Utopia\Queue\PermanentFailure('Missing or expired SMS identity');
+        }
+
+        try {
+            $dbForProject->createDocument('cache', new Document([
+                '$id' => 'sms-' . md5($id),
+                'resourceType' => 'messaging',
+                'resource' => 'internal-sms',
+                'accessedAt' => DateTime::now(),
+            ]));
+        } catch (Duplicate) {
+            Span::add('message.skipped', 'already_processed');
+            return;
+        }
 
         $adapterForSMS->send($sms);
     }

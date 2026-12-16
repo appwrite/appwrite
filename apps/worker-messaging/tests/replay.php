@@ -212,6 +212,19 @@ function record(): void
     $rsa = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
     openssl_pkey_export($rsa, $private);
     file_put_contents('/tmp/account.json', json_encode(['private_key' => $private, 'project_id' => 'demo', 'client_email' => 'fixture@example.org']));
+    if (is_file('/tmp/rust-receipt.json')) {
+        // Redrive at attempt zero into PHP using the receipt written by Rust.
+        $record = json_decode(file_get_contents('/tmp/rust-receipt.json'), true, flags: JSON_THROW_ON_ERROR);
+        $db = database($schema, ['cache' => [['$id' => $record['receipt']]]]);
+        $sms = (new Appwrite\Messaging\Provider(new NoTelemetry(), new PublicHostname(new Anywhere(), $lookup)))->internalSMS();
+        file_put_contents('/tmp/requests.jsonl', '');
+        (new FixtureWorker())->action(new Message($record['job']), $project, $db, new Local('/tmp'), new Recorder(new ArrayObject()), new NoTelemetry(), new Group(), $sms, new PublicHostname(new Anywhere(), $lookup));
+        if (file_get_contents('/tmp/requests.jsonl') !== '') {
+            throw new LogicException('Repeated SMS on consumer switch');
+        }
+        echo "PHP redrive skipped\n";
+        return;
+    }
     $fixtures = [];
     foreach ([
         'internal' => ['processing', 'sms', ['+12025550123']],
@@ -225,6 +238,13 @@ function record(): void
         'missing-provider' => ['processing', 'sms', ['+12025550123']],
         'scheduled' => ['scheduled', 'sms', ['+12025550123', '+12025550124']],
         'claimed' => ['processing', 'sms', ['+12025550123']],
+        'redis-requeue' => ['processing', 'sms', ['+12025550123']],
+        'nats-redrive' => ['processing', 'sms', ['+12025550123']],
+        'expired-requeue' => ['processing', 'sms', ['+12025550123']],
+        'distinct-sms' => ['processing', 'sms', ['+12025550123']],
+        'scheduled-race' => ['scheduled', 'sms', ['+12025550123']],
+        'copies' => ['processing', 'email', ['one@example.org', 'two@example.org', 'cc@example.org', 'blind@example.org']],
+        'copy-overlap' => ['processing', 'email', ['one@example.org', 'two@example.org', 'cc@example.org', 'blind@example.org', 'later@example.org']],
         'internal-claimed' => ['processing', 'sms', ['+12025550123']],
         'independent' => ['processing', 'sms', ['+12025550123']],
         'failed-write' => ['scheduled', 'sms', ['+12025550123']],
@@ -279,8 +299,18 @@ function record(): void
         if ($case === 'claimed') {
             $rows['messages'][0]['deliveryErrors'] = ['Delivery unconfirmed. Reconcile before resending.'];
         }
+        $smsId = $case === 'expired-requeue' ? str_repeat('1', 20) : Utopia\Database\Id::unique();
+        if ($case === 'copies' || $case === 'copy-overlap') {
+            $rows['messages'][0]['data']['cc'] = ['t2'];
+            $rows['messages'][0]['data']['bcc'] = ['t3'];
+            if ($case === 'copy-overlap') {
+                $rows['messages'][0]['data']['cc'] = ['t0', 't2', 't3', 't4'];
+                $rows['messages'][0]['data']['bcc'] = ['t1', 't3'];
+                $rows['messages'][0]['data']['emails'] = ['later@example.org'];
+            }
+        }
         if ($case === 'internal-claimed') {
-            $rows['cache'] = [['$id' => 'sms-' . md5('fixture'), 'resourceType' => 'messaging', 'resource' => 'internal-sms']];
+            $rows['cache'] = [['$id' => 'sms-' . md5($smsId), 'resourceType' => 'messaging', 'resource' => 'internal-sms']];
         }
         if ($case === 'missing-provider') {
             $rows['targets'][0]['providerId'] = 'removed';
@@ -308,18 +338,33 @@ function record(): void
         }
         $db = database($schema, $rows);
         $publisher = new Recorder(new ArrayObject());
-        $internal = in_array($case, ['internal', 'internal-claimed'], true);
+        $internal = in_array($case, ['internal', 'internal-claimed', 'redis-requeue', 'nats-redrive', 'expired-requeue', 'distinct-sms'], true);
         $sms = $internal ? (new Appwrite\Messaging\Provider(new NoTelemetry(), new PublicHostname(new Anywhere(), $lookup)))->internalSMS() : null;
         $payload = $internal
-            ? (new Payload('internal', $project, message: new Document(['data' => $data]), recipients: $addresses))->toArray()
+            ? (new Payload('internal', $project, message: new Document(['$id' => $smsId, 'data' => $data]), recipients: $addresses, providerType: 'sms'))->toArray()
             : (new Payload('external', $project, 'msg', providerType: $type))->toArray();
-        $job = ['pid' => 'fixture', 'attempts' => $case === 'internal-claimed' ? 1 : 0, 'timestamp' => time(), 'queue' => 'v1-messaging', 'payload' => $payload];
+        $job = ['pid' => 'fixture', 'attempts' => 0, 'timestamp' => time(), 'queue' => 'v1-messaging', 'payload' => $payload];
         file_put_contents('/tmp/requests.jsonl', '');
         $worker = new FixtureWorker();
         $worker->broker = new Broker();
-        for ($i = 0; $i < ($internal ? 1 : 2); $i++) {
-            $worker->action(new Message($job), $project, $db, new Local('/tmp'), $publisher, new NoTelemetry(), new Group(), $sms, new PublicHostname(new Anywhere(), $lookup));
+        $redrive = $job;
+        if ($case === 'redis-requeue') {
+            $redrive['pid'] = 'replacement';
+            $redrive['timestamp']++;
+            $redrive['attempts'] = 1;
+        } elseif ($case === 'distinct-sms') {
+            $redrive['payload']['message']['$id'] = Utopia\Database\Id::unique();
         }
+        foreach ([$job, $redrive] as $delivery) {
+            try {
+                $worker->action(new Message($delivery), $project, $db, new Local('/tmp'), $publisher, new NoTelemetry(), new Group(), $sms, new PublicHostname(new Anywhere(), $lookup));
+            } catch (Utopia\Queue\PermanentFailure $e) {
+                if ($case !== 'expired-requeue') {
+                    throw $e;
+                }
+            }
+        }
+        $receipt = $internal ? $db->getDocument('cache', 'sms-' . md5($smsId))->getId() : null;
         $message = $db->getDocument('messages', 'msg');
         $state = [];
         foreach (['status', 'search', 'deliveredTotal', 'deliveryErrors'] as $field) {
@@ -331,7 +376,7 @@ function record(): void
         $ledger = array_map(fn (Document $row) => array_intersect_key($row->getArrayCopy(), $schema['pushLedger']), $db->find('pushLedger'));
         $events = $publisher->events->getArrayCopy();
         $requests = array_map(fn ($line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR), file('/tmp/requests.jsonl'));
-        $fixtures[$case] = compact('job', 'rows', 'state', 'expired', 'events', 'requests', 'broker', 'ledger');
+        $fixtures[$case] = compact('job', 'redrive', 'receipt', 'rows', 'state', 'expired', 'events', 'requests', 'broker', 'ledger');
     }
     echo json_encode(compact('schema', 'fixtures'), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
 }

@@ -91,17 +91,18 @@ pub async fn external(
 
 pub async fn internal(
     db: &utopia_database::Database,
-    job: claim::SmsJob<'_>,
+    retention: u64,
     adapter: &providers::SmsRoute,
     project: &str,
     from: &str,
     message: &Value,
     to: &[String],
 ) -> Result<(), Failure> {
-    if !job.eligible() {
+    let id = text(message, "$id");
+    if !claim::eligible(id, retention) {
         return Err(Failure::Permanent);
     }
-    if !claim::reserve_sms(db, job.pid).await.map_err(|_| Failure::Retry)? {
+    if !claim::reserve_sms(db, id).await.map_err(|_| Failure::Retry)? {
         return Ok(());
     }
     let mut sms = utopia_messaging::Sms {
