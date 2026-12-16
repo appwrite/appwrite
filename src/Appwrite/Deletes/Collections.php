@@ -4,7 +4,6 @@ namespace Appwrite\Deletes;
 
 use Appwrite\Database\Factory;
 use RuntimeException;
-use Utopia\Console\Console;
 use Utopia\Abuse\Adapter\TimeLimit\Database as AbuseDatabase;
 use Utopia\Database\Database;
 use Utopia\Database\Query;
@@ -44,7 +43,6 @@ final readonly class Collections
             foreach ($database->cursor(Database::METADATA, batchSize: 25) as $collection) {
                 $id = $collection->getId();
                 $owner = $collection->getTenant();
-                Console::info('[collections-debug] tenant=' . $this->tenant . ' namespace=' . $database->getNamespace() . ' id=' . $id . ' owner=' . \var_export($owner, true));
 
                 if ($id === Database::METADATA || ($owner !== null && (string) $owner !== $this->tenant)) {
                     continue;
@@ -58,11 +56,9 @@ final readonly class Collections
 
                 $database->deleteCollection($id);
                 $dropped[] = $id;
-                Console::info('[collections-debug] dropped ' . $id . ' exists=' . \var_export($database->collectionExists($id), true) . ' definition=' . \var_export(!$database->getDocument(Database::METADATA, $id)->isEmpty(), true));
             }
 
             // An edition's deleteCollection may drop the table and keep its definition row.
-            Console::info('[collections-debug] loop done tenant=' . $this->tenant . ' dropped=' . \implode(',', $dropped));
             foreach ($dropped as $id) {
                 if (!$database->getDocument(Database::METADATA, $id)->isEmpty()) {
                     $database->deleteDocument(Database::METADATA, $id);
