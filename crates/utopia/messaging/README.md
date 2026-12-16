@@ -1,0 +1,27 @@
+# utopia-messaging
+
+Async SMS, push and Discord message types and delivery outcomes for Rust.
+Email delivery lives in `utopia-emails`.
+
+`send` handles one batch and rejects oversized input before contacting a provider.
+`deliver` deduplicates a page of destinations, splits it at the adapter limit and
+tries each batch up to five times with exponential backoff and jitter. Only
+explicit transient failures enter the next request. Results follow the first
+occurrence of each destination. Treat `Unconfirmed` as a possible delivery.
+Reconcile it with the provider before deciding whether to send again.
+
+Discord uses the destination in the webhook itself. Each call makes one POST.
+
+```rust,no_run
+use utopia_messaging::chat::{Discord, Message};
+
+async fn notify(webhook: &str) -> Result<usize, utopia_messaging::Error> {
+    let chat = Discord::new(webhook)?;
+    let message = Message { content: "Build complete".into(), ..Default::default() };
+    Ok(chat.send(&message).await?.delivered_to())
+}
+```
+
+Use the default client for public endpoints. When injecting a client, disable
+redirects and automatic retries. Keep request tracing and body logging off.
+Run `cargo test -p utopia-messaging` to replay the local fixtures.

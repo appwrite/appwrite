@@ -1,0 +1,28 @@
+[package]
+name = "utopia-messaging"
+description = "Async SMS, push and chat delivery with per-recipient outcomes."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+php-std.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+utopia-async.workspace = true
+utopia-client.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[package.metadata.utopia]
+category = "messaging"
+php-sync = "4ee583224b34386397c801d584615335fc39a2e6"
+
+[lints]
+workspace = true
