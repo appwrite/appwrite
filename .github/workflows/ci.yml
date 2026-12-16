@@ -1054,7 +1054,9 @@ jobs:
 
   spec-parity:
     name: Tests / Rust SDK specs
-    needs: [build, build-rust]
+    needs: [changes, build, build-rust]
+    # Like build-rust, this job consumes images from the internal runners' registry.
+    if: needs.changes.outputs.gcrunner == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 10
     permissions:
