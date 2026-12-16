@@ -46,6 +46,12 @@
       "expect": null
     },
     {
+      "name": "unknown requested enum value",
+      "op": "prompts.contains",
+      "args": {"prompt": "login", "requested": "unknown"},
+      "expect": {"$error": {"class": "ValueError", "message": "\"unknown\" is not a valid backing value for enum Utopia\\Auth\\Enums\\Prompt"}}
+    },
+    {
       "name": "contains requested prompt",
       "op": "prompts.contains",
       "args": {"prompt": "login consent", "requested": "consent"},

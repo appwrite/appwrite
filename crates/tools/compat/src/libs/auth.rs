@@ -35,8 +35,13 @@ pub fn call(op: &str, args: &Value) -> OpResult {
                 Ok(prompts) => prompts,
                 Err(error) => return Ok(Outcome::err_bytes(error.php_class(), error.message_bytes())),
             };
-            let requested = Prompt::from_name(requested.as_bytes());
-            Ok(Outcome::ok(requested.is_some_and(|p| prompts.contains(p))))
+            let Some(prompt) = Prompt::from_name(requested.as_bytes()) else {
+                return Ok(Outcome::err(
+                    "ValueError",
+                    format!("\"{requested}\" is not a valid backing value for enum Utopia\\Auth\\Enums\\Prompt"),
+                ));
+            };
+            Ok(Outcome::ok(prompts.contains(prompt)))
         }
         _ => Err(Fault::new(format!("auth: unknown operation `{op}`"))),
     }
