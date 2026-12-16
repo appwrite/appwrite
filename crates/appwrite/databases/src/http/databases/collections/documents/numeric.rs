@@ -97,14 +97,11 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
     let bound = (!bound.is_null()).then(|| number(&bound));
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
     if !transaction_id.is_null() {
         return Err(refuse(context, Unported::Transaction));
     }
-    let Some(store) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let store = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     store.add_hook(Hook::decorator(Arc::new(Metadata::new(&database_id, api.context_attribute(), graph))))?;
 
