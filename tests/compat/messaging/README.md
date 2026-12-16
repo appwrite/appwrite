@@ -5,7 +5,7 @@ drivers. With PHP dependencies installed, run each command three times.
 Keep each run's bench.json before the next overwrites it.
 
 ```sh
-export COMPAT_PHP="php tests/compat/php/driver.php"
+export COMPAT_PHP="php -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.jit_buffer_size=64M -d opcache.jit=tracing tests/compat/php/driver.php"
 bin/compat bench messaging --host --write
 bin/compat bench emails --host --write
 ```

@@ -5,7 +5,7 @@ use php_std::json::{self, Flags};
 use serde_json::{Value, json};
 use utopia_client::Client;
 
-use super::{content, outcome, public_client, report, validate_batch};
+use super::{content, http_outcome, public_client, report, validate_batch};
 use crate::{Mail, Recipient, SendOutcome, Transport, TransportError};
 
 const MAX_BYTES: usize = 20_000_000;
@@ -180,7 +180,7 @@ impl Transport for BirdTransport {
                 }
                 let error =
                     (!(200..300).contains(&status)).then(|| format!("Bird answered with HTTP status {status}."));
-                results.push(outcome(recipient, error.as_deref()));
+                results.push(http_outcome(recipient, error.as_deref(), Some(status)));
             }
         }
         Ok(report(results))

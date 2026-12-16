@@ -41,21 +41,6 @@ fn validate_batch(mail: &Mail, limit: usize) -> Result<(), TransportError> {
     mail.validate().map_err(|_| TransportError::Rejected("Invalid email".into()))
 }
 
-fn outcome(recipient: &Recipient, error: Option<&str>) -> RecipientOutcome {
-    RecipientOutcome {
-        recipient: recipient.email.clone(),
-        status: if error.is_none() { DeliveryStatus::Success } else { DeliveryStatus::Failed },
-        error: error.map(str::to_owned),
-        code: None,
-        permanent: false,
-    }
-}
-
-fn report(results: Vec<RecipientOutcome>) -> SendOutcome {
-    let delivered = results.iter().filter(|r| r.status == DeliveryStatus::Success).count();
-    SendOutcome { delivered, results }
-}
-
 fn request_error(error: utopia_client::Error, multi: bool) -> TransportError {
     use utopia_client::Error;
     // The existing one-recipient worker retries Delivery but acknowledges Unconfirmed.
@@ -63,14 +48,11 @@ fn request_error(error: utopia_client::Error, multi: bool) -> TransportError {
         return TransportError::Delivery(DeliveryFailure::new(error.to_string(), false, 0));
     }
     match error {
-        Error::Dns(_)
-        | Error::Destination(_)
-        | Error::InvalidUri(_)
-        | Error::InvalidRequest(_)
-        | Error::Tls(_)
-        | Error::Proxy(_) => TransportError::Delivery(DeliveryFailure::new("Email request was not sent", false, 0)),
-        // Connection and Timeout cover both dialing and a lost reply. The
-        // client does not expose the phase. Never infer it from error text.
+        Error::Dns(_) | Error::Destination(_) | Error::InvalidUri(_) | Error::InvalidRequest(_) => {
+            TransportError::Delivery(DeliveryFailure::new("Email request was not sent", false, 0))
+        }
+        // A TLS alert can arrive after writing the request. Proxy, connection
+        // and timeout errors also give no reliable dispatch phase.
         _ => TransportError::Unconfirmed("Email delivery unconfirmed".into()),
     }
 }
@@ -85,21 +67,29 @@ fn http_outcome(recipient: &Recipient, error: Option<&str>, code: Option<u16>) -
     }
 }
 
+fn report(results: Vec<RecipientOutcome>) -> SendOutcome {
+    let delivered = results.iter().filter(|r| r.status == DeliveryStatus::Success).count();
+    SendOutcome { delivered, results }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use utopia_client::Error;
 
     #[test]
-    fn batch_handshake_failures_are_retryable_without_provider_details() {
+    fn batch_tls_and_proxy_errors_do_not_prove_the_request_was_unsent() {
         for error in [Error::Tls("private".into()), Error::Proxy("private".into())] {
-            let TransportError::Delivery(failure) = request_error(error, true) else {
-                panic!("handshake failed before dispatch");
+            let TransportError::Unconfirmed(message) = request_error(error, true) else {
+                panic!("a lost reply must not cause another send");
             };
-            assert!(!failure.permanent);
-            assert_eq!(failure.code, 0);
-            assert!(!failure.message.contains("private"));
+            assert!(!message.contains("private"));
         }
+        let TransportError::Delivery(failure) = request_error(Error::Tls("private".into()), false) else {
+            panic!("preserve the single-recipient worker's retry");
+        };
+        assert!(!failure.permanent);
+        assert_eq!(failure.code, 0);
     }
 
     #[test]

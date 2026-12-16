@@ -233,3 +233,72 @@ async fn ses_and_bird_isolate_primary_recipients() {
     isolated(&ses["BulkEmailEntries"]);
     isolated(&bird["messages"]);
 }
+
+#[tokio::test]
+async fn ses_template_failure_is_retryable_before_acceptance() {
+    for code in [429, 503, 0] {
+        let mut replies = vec![MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"TEMPLATE_NOT_FOUND"}]}"#)];
+        if code != 0 {
+            replies.push(MockClient::json(code, r#"{"message":"private"}"#));
+        }
+        let mock = MockClient::new(replies);
+        let Err(TransportError::Delivery(failure)) = ses(&mock).send(&mail()).await else {
+            panic!("template failure must allow a retry");
+        };
+        assert!(!failure.permanent);
+        assert_eq!(failure.code, code);
+        assert!(!failure.message.contains("private"));
+        let requests = mock.requests();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].uri.ends_with("/templates"));
+    }
+}
+
+#[tokio::test]
+async fn ses_template_failure_preserves_accepted_entries() {
+    for code in [429, 503, 0] {
+        let mut replies = vec![MockClient::json(
+            200,
+            r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"},{"Status":"TEMPLATE_NOT_FOUND"}]}"#,
+        )];
+        if code != 0 {
+            replies.push(MockClient::json(code, "{}"));
+        }
+        let mock = MockClient::new(replies);
+        let mut message = mail();
+        message.to.push(Recipient::new("b@example.org"));
+        let result = ses(&mock).send(&message).await.unwrap();
+        assert_eq!(result.delivered, 1);
+        assert_eq!(result.results[0].status, DeliveryStatus::Success);
+        assert_eq!(result.results[1].status, DeliveryStatus::Failed);
+        assert!(!result.results[1].permanent);
+        assert_eq!(mock.requests().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn ses_oversized_second_mime_does_not_hide_or_stop_other_sends() {
+    let mock = MockClient::new(vec![MockClient::json(200, "{}"), MockClient::json(200, "{}")]);
+    let mut message = mail().with_attachments(vec![Attachment::new("file.txt", "text/plain", "hi")]);
+    message.to.push(Recipient::named("b@example.org", "test ".repeat(2 * 1024 * 1024)));
+    message.to.push(Recipient::new("c@example.org"));
+    let result = ses(&mock).send(&message).await.unwrap();
+    assert_eq!(result.delivered, 2);
+    assert_eq!(result.results[0].status, DeliveryStatus::Success);
+    assert_eq!(result.results[1].status, DeliveryStatus::Failed);
+    assert!(result.results[1].permanent);
+    assert_eq!(result.results[1].error.as_deref(), Some("MIME message exceeds SES limit"));
+    assert_eq!(result.results[2].status, DeliveryStatus::Success);
+    assert_eq!(mock.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn ses_batch_refusal_keeps_http_status_without_response_text() {
+    let mock = MockClient::new(vec![MockClient::json(422, r#"{"message":"private"}"#)]);
+    let mut message = mail();
+    message.to.push(Recipient::new("b@example.org"));
+    let result = ses(&mock).send(&message).await.unwrap();
+    assert_eq!(result.results.len(), 2);
+    assert!(result.results.iter().all(|r| r.permanent && r.code == Some(422)));
+    assert!(!format!("{result:?}").contains("private"));
+}
