@@ -188,18 +188,18 @@ final class SwooleRequestTest extends TestCase
 
     public function testSizeCountsRequestHeaders(): void
     {
-        $base = ['POST / HTTP/1.1', 'Host: localhost', 'Content-Type: application/json', 'Content-Length: 2'];
+        // Use the header map seen by the adapter. Swoole versions differ in
+        // whether parsing cookies also leaves the original header in the map.
         foreach ([
             'guest' => [[], 66],
-            'session' => [['Cookie: a_session_p=abc%2Fdef; theme=dark'], 108],
-            'key' => [['X-Appwrite-Key: fixture'], 90],
-            'repeated cookies' => [['Cookie: a=b', 'cookie: c=d'], 83],
-            'empty cookie' => [['Cookie: '], 75],
-            'other headers' => [['X-Test: first', 'X-Test: second', 'User-Agent: agent', 'User-Agent: test'], 105],
+            'session' => [['cookie' => 'a_session_p=abc%2Fdef; theme=dark'], 108],
+            'key' => [['x-appwrite-key' => 'fixture'], 90],
+            'repeated cookies' => [['cookie' => ['a=b', 'c=d']], 83],
+            'empty cookie' => [['cookie' => ''], 75],
+            'other headers' => [['x-test' => ['first', 'second'], 'user-agent' => 'test'], 105],
         ] as $name => [$headers, $size]) {
-            $request = SwooleRequest::create();
-            \assert($request instanceof SwooleRequest);
-            $request->parse(\implode("\r\n", [...$base, ...$headers, '', '{}']));
+            $request = $this->swooleRequest('{}');
+            $request->header = ($request->header ?? []) + $headers;
             $this->assertSame($size, (new Request($request))->getSize(), $name);
         }
     }
