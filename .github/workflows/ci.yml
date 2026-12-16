@@ -1536,7 +1536,7 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback \
+            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
               /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
@@ -1570,6 +1570,11 @@ jobs:
             delete fields
           }' | sort > "$RUNNER_TEMP/actual"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
