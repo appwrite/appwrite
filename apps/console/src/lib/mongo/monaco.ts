@@ -283,6 +283,119 @@ export const MONGO_SHELL_CURSOR_METHODS = [
   'explain',
 ] as const
 
+/**
+ * Methods after `aggregate()`: the ones the shell accepts on an aggregation
+ * cursor. `sort`, `skip` and `hint` belong in the pipeline or its options.
+ */
+export const MONGO_SHELL_AGGREGATION_CURSOR_METHODS = [
+  'toArray',
+  'pretty',
+  'batchSize',
+  'explain',
+] as const
+
+function isIdentifierChar(char: string): boolean {
+  return (
+    (char >= 'a' && char <= 'z') ||
+    (char >= 'A' && char <= 'Z') ||
+    (char >= '0' && char <= '9') ||
+    char === '_' ||
+    char === '$'
+  )
+}
+
+function isSpace(char: string): boolean {
+  return char === ' ' || char === '\t' || char === '\n' || char === '\r'
+}
+
+/**
+ * The names of the calls chained into the expression that ends `text`, such
+ * as `['getCollection', 'aggregate']` for
+ * `db.getCollection('a-b').aggregate([ … ]).`. Strings and comments are
+ * skipped, so brackets inside them do not count.
+ */
+function chainedCalls(text: string): string[] {
+  // Per open bracket depth: the calls chained so far at that depth.
+  const chains: string[][] = [[]]
+  // Per open bracket: the call it belongs to, or null for `[` / `{`.
+  const open: (string | null)[] = []
+  // The last character outside strings, comments and spaces.
+  let previous = ''
+  let index = 0
+  while (index < text.length) {
+    const char = text[index]
+    const next = text[index + 1]
+    if (char === '/' && next === '/') {
+      const end = text.indexOf('\n', index)
+      index = end === -1 ? text.length : end
+      continue
+    }
+    if (char === '/' && next === '*') {
+      const end = text.indexOf('*/', index + 2)
+      index = end === -1 ? text.length : end + 2
+      continue
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      index++
+      while (index < text.length && text[index] !== char) {
+        index += text[index] === '\\' ? 2 : 1
+      }
+      index++
+      previous = char
+      continue
+    }
+    if (char === '(' || char === '[' || char === '{') {
+      let nameEnd = index
+      while (nameEnd > 0 && isSpace(text[nameEnd - 1])) nameEnd--
+      let nameStart = nameEnd
+      while (nameStart > 0 && isIdentifierChar(text[nameStart - 1])) nameStart--
+      open.push(char === '(' ? text.slice(nameStart, nameEnd) : null)
+      chains.push([])
+      previous = char
+      index++
+      continue
+    }
+    if (char === ')' || char === ']' || char === '}') {
+      if (open.length > 0) {
+        const name = open.pop() ?? null
+        chains.pop()
+        if (name) chains[chains.length - 1].push(name)
+      }
+      previous = char
+      index++
+      continue
+    }
+    if (isSpace(char)) {
+      index++
+      continue
+    }
+    // Anything but a member access ends the chain, and so does a name right
+    // after a call, which starts the next statement.
+    const closed = previous === ')' || previous === ']' || previous === '}'
+    if (char !== '.' && (!isIdentifierChar(char) || closed)) {
+      chains[chains.length - 1] = []
+    }
+    previous = char
+    index++
+  }
+  return chains[chains.length - 1]
+}
+
+/**
+ * What a `.` after a call opens in the shell: collection helpers after
+ * `db.getCollection('…')`, aggregation cursor methods after `aggregate()`,
+ * and find cursor methods after any other call. `text` is the script up to
+ * the cursor.
+ */
+export function mongoShellCallMembers(
+  text: string,
+): 'collection' | 'aggregation' | 'cursor' {
+  const calls = chainedCalls(text)
+  if (calls[calls.length - 1] === 'getCollection') return 'collection'
+  if (calls.includes('aggregate')) return 'aggregation'
+  return 'cursor'
+}
+
 export type MongoshContext = {
   /** Field paths, for completion inside documents and filters. */
   fields?: string[]
@@ -478,20 +591,31 @@ export function registerMongoshLanguage(monaco: typeof Monaco): void {
         }
       }
 
-      // `db.collection.` lists collection helpers; `).` lists cursor methods.
-      if (
-        /\bdb\.[^\s(]+\.[A-Za-z]*$/.test(before) ||
-        /\)\s*\.[A-Za-z]*$/.test(before)
-      ) {
-        const afterCall = /\)\s*\.[A-Za-z]*$/.test(before)
-        const names = afterCall
-          ? MONGO_SHELL_CURSOR_METHODS
-          : MONGO_SHELL_COLLECTION_METHODS
+      // `db.collection.` and `db.getCollection('…').` list collection
+      // helpers; `).` after any other call lists that call's cursor methods.
+      const afterCall = /\)\s*\.[A-Za-z]*$/.test(before)
+      if (/\bdb\.[^\s(]+\.[A-Za-z]*$/.test(before) || afterCall) {
+        const members = afterCall
+          ? mongoShellCallMembers(
+              model.getValueInRange({
+                startLineNumber: 1,
+                startColumn: 1,
+                endLineNumber: position.lineNumber,
+                endColumn: position.column,
+              }),
+            )
+          : 'collection'
+        const names =
+          members === 'collection'
+            ? MONGO_SHELL_COLLECTION_METHODS
+            : members === 'aggregation'
+              ? MONGO_SHELL_AGGREGATION_CURSOR_METHODS
+              : MONGO_SHELL_CURSOR_METHODS
         return {
           suggestions: names.map((name) => ({
             label: name,
             kind: monaco.languages.CompletionItemKind.Method,
-            detail: afterCall ? 'Cursor' : 'Collection',
+            detail: members === 'collection' ? 'Collection' : 'Cursor',
             insertText: `${name}($0)`,
             insertTextRules:
               monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,

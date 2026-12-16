@@ -70,7 +70,6 @@ import {
   DEDICATED_DATABASE_IOPS_DESCRIPTION,
   DEDICATED_DATABASE_MEMORY_DESCRIPTION,
   DEDICATED_DATABASE_NETWORK_DESCRIPTION,
-  DEDICATED_DATABASE_QPS_DESCRIPTION,
   DEDICATED_DATABASE_STORAGE_DESCRIPTION,
   getDatabaseChartPoints,
   getDedicatedDatabaseGaugeHeadline,
@@ -105,6 +104,10 @@ const MONITOR_SCROLL_MARGIN =
 
 /** Shown in a chart's frame while its series loads, instead of a skeleton. */
 const CHART_LOADING_MESSAGE = 'Loading metrics...'
+
+/** MongoDB counts operations (opcounters), not SQL queries. */
+const MONGO_OPS_DESCRIPTION =
+  'Operations per second handled by this database instance.'
 
 function getUsageTone(
   percentage: number | null,
@@ -235,7 +238,7 @@ const NAV_GROUPS: MonitorNavGroup[] = [
     items: [
       { id: 'cpu', label: 'CPU', icon: Cpu },
       { id: 'memory', label: 'Memory', icon: MemoryStick },
-      { id: 'qps', label: 'Queries per second', icon: Zap },
+      { id: 'qps', label: 'Operations per second', icon: Zap },
       { id: 'iops', label: 'Disk IOPS', icon: HardDrive },
       { id: 'network', label: 'Network', icon: Network },
     ],
@@ -335,7 +338,6 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
     server,
     lastRecordedAt,
     isLoading: operationsLoading,
-    isDatabaseStatsLoading,
     isFetching,
     error,
     refresh,
@@ -741,9 +743,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     value={
                       databaseStats
                         ? formatCompactCount(databaseStats.objects)
-                        : isDatabaseStatsLoading
-                          ? '-'
-                          : '0'
+                        : '-'
                     }
                     subValue={
                       databaseStats && databaseStats.objects > 0
@@ -863,9 +863,9 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     )}
                   />
                   <MysqlMetricKpiCard
-                    label={t('Queries per second')}
+                    label={t('Operations per second')}
                     value={qpsPoints.length > 0 ? qpsLatest.toFixed(1) : '-'}
-                    description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
+                    description={t(MONGO_OPS_DESCRIPTION)}
                   />
                   <MysqlMetricKpiCard
                     label={t('Disk IOPS')}
@@ -943,9 +943,9 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     id="qps"
                     monitorMetric="dedicatedDatabases.qps"
                     monitorResource={instance}
-                    title={t('Queries per second')}
-                    description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
-                    unit="qps"
+                    title={t('Operations per second')}
+                    description={t(MONGO_OPS_DESCRIPTION)}
+                    unit="ops/s"
                     data={qpsSeries}
                     formatY={(value) => value.toFixed(1)}
                     isLoading={false}
@@ -953,7 +953,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     onDateRangeChange={setDateRange}
                     emptyMessage={monitorChartEmptyMessage(
                       qpsChartLoading,
-                      'No QPS metrics for this date range',
+                      'No operation metrics for this date range',
                     )}
                   />
 
@@ -1101,7 +1101,10 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                             String(MONGO_LONG_RUNNING_SECONDS),
                           ),
                           description: t(
-                            'Operations from client connections that have been running for more than 5 seconds.',
+                            'Operations from client connections that have been running for more than {seconds} seconds.',
+                          ).replace(
+                            '{seconds}',
+                            String(MONGO_LONG_RUNNING_SECONDS),
                           ),
                         },
                         {

@@ -224,6 +224,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
+                        self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),
                             document: document.clone(),

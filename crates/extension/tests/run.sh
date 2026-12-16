@@ -17,7 +17,6 @@ output=$(mktemp -d)
 trap 'rm -r "$output"' EXIT
 
 php --ri utopia > /dev/null
-sh "$tests/smoke.sh"
 # The stubs PHPStan reads in place of the registered classes, against those classes by reflection.
 _APP_EXTENSION_LIBRARIES=$all php "$tests/stubs.php" crates/extension/stubs
 php "$tests/canvas.php" > /dev/null

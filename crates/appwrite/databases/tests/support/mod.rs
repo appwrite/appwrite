@@ -659,8 +659,19 @@ pub fn column(attribute: Attribute, kind: &'static str) -> Column {
 
 /// A two-way relationship attribute `key` to the collection `related` (a public ID).
 pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, side: &str) -> Column {
+    relationship_column(key, related, kind, two_way_key, side, true)
+}
+
+pub fn relationship_column(
+    key: &str,
+    related: &str,
+    kind: &str,
+    two_way_key: &str,
+    side: &str,
+    two_way: bool,
+) -> Column {
     let options = format!(
-        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":true,"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
+        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":{two_way},"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
     );
     let options = php_std::json::decode(options.as_bytes(), Some(true), 512, php_std::json::Flags::NONE).unwrap();
     Column {
@@ -1008,10 +1019,21 @@ pub async fn stack_of(test: &str, size: usize) -> Stack {
 
 /// [`stack`] over `pools` and `cache`.
 pub async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
+    stack_for_edition(pools, cache, "self-hosted").await
+}
+
+/// Single writes with edition-specific guards and receipts enabled.
+pub async fn cloud_stack(test: &str) -> Stack {
+    stack_for_edition(pools(test).await, Arc::new(Memory::new()), "cloud").await
+}
+
+async fn stack_for_edition(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>, edition: &str) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform(&pools, cache, redis, None).await;
+    let platform = platform_with(&pools, cache, redis, None, edition, Arc::new(DefaultHooks))
+        .await
+        .module(&appwrite_databases::Databases);
     Stack { platform, seeded, sent }
 }
 

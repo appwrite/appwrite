@@ -31,6 +31,7 @@ import {
   findCommand,
   hideIndexCommand,
   insertCommand,
+  isKillOpUnauthorized,
   killOpCommand,
   listCollectionsCommand,
   listIndexesCommand,
@@ -53,6 +54,7 @@ import {
   updateProfilerCommand,
   updateValidationCommand,
   validateCollectionCommand,
+  isValidateBeforeCheckpoint,
   type CreateCollectionInput,
   type CreateIndexInput,
   type MongoCollectionInfo,
@@ -74,6 +76,7 @@ import {
   type EJson,
   type EJsonObject,
 } from '@/lib/mongo/ejson'
+import { translate } from '@/lib/i18n/translate'
 import { DEFAULT_STALE_TIME } from './constants'
 import {
   executeMongoCommand,
@@ -371,7 +374,16 @@ export function useValidateMongoCollection(
         projectId!,
         databaseId!,
         validateCollectionCommand(collection, full),
-      ),
+      ).catch((error: unknown) => {
+        // A collection created since the last checkpoint is checked in the
+        // foreground instead.
+        if (full || !isValidateBeforeCheckpoint(error)) throw error
+        return runMongoCommand(
+          projectId!,
+          databaseId!,
+          validateCollectionCommand(collection, false, false),
+        )
+      }),
   })
 }
 
@@ -962,15 +974,28 @@ export function useKillMongoOp(
 ) {
   const queryClient = useQueryClient()
   const scope = { projectId, databaseId }
+  const refreshOps = () =>
+    queryClient.invalidateQueries({ queryKey: dataKey(scope, 'current-ops') })
   return useMutation({
-    mutationFn: (opid: EJson) => {
+    mutationFn: async (opid: EJson) => {
       requireOperationalDatabase(queryClient, projectId!, databaseId!)
-      return runMongoCommand(projectId!, databaseId!, killOpCommand(opid))
+      try {
+        return await runMongoCommand(
+          projectId!,
+          databaseId!,
+          killOpCommand(opid),
+        )
+      } catch (error) {
+        // Without the killop privilege, MongoDB answers a kill of an
+        // operation that has already ended (an unknown opid) as unauthorized.
+        if (!isKillOpUnauthorized(error)) throw error
+        await refreshOps()
+        throw new Error(translate('The operation already finished.'), {
+          cause: error,
+        })
+      }
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: dataKey(scope, 'current-ops'),
-      }),
+    onSuccess: () => refreshOps(),
   })
 }
 

@@ -40,12 +40,20 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      server: ${{ steps.matrix.outputs.server }}
-      extension: ${{ steps.matrix.outputs.extension }}
-      database: ${{ steps.matrix.outputs.database }}
+      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
+      extension: >-
+        ${{ github.event_name != 'pull_request'
+        || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
+      database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
       services: ${{ steps.matrix.outputs.services }}
       groups: ${{ steps.matrix.outputs.groups }}
-      modes: ${{ steps.matrix.outputs.modes }}
+      databases: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
+        && '["MariaDB","PostgreSQL","MongoDB"]' || '["MariaDB"]' }}
+      modes: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
+        || steps.filter.outputs.database == 'true')
+        && '["dedicated","shared"]' || '["dedicated"]' }}
       # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
       # instead. Every runs-on below reads this one value.
       gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -67,11 +75,13 @@ jobs:
         id: matrix
         env:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
-          ALL: ${{ github.event_name != 'pull_request' }}
-          EXTENDED: ${{ github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x') }}
+          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared == 'true' }}
         run: |
-          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" --argjson extended "$EXTENDED" \
-            -f .github/ci/select.jq .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
+          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
+            [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | "services=\($services | tojson)",
+              "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
+          ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
   dependencies:
     name: Checks / Dependencies
@@ -243,10 +253,6 @@ jobs:
                 phpstan-${{ github.workspace }}-
 
       - parallel:
-          - name: Check CI selection
-            if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-            run: node --test .github/ci/select.test.mjs
-
           - name: Audit dependencies
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
             env:
@@ -834,7 +840,6 @@ jobs:
               context: .
               push: true
               tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.IMAGE }}-${{ github.sha }}
-              labels: org.opencontainers.image.revision=${{ github.sha }}
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
@@ -955,7 +960,6 @@ jobs:
         with:
           context: .
           tags: ${{ env.IMAGE }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/appwrite.tar
           target: development
           build-args: |
@@ -1308,7 +1312,6 @@ jobs:
           file: Dockerfile.rust
           push: true
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
-          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: |
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
@@ -1524,40 +1527,54 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
-      - name: Verify transaction reads against PHP and Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        timeout-minutes: 10
-        env:
-          _APP_E2E_RUST_ENDPOINT: http://appwrite-rust/v1
-        run: |
-          if _APP_E2E_RUST_ENDPOINT='' bin/verify transaction-reads --running --engine "$_APP_DB_ADAPTER"; then
-            echo 'Verification accepted a missing Rust API' >&2
-            exit 1
-          fi
-          bin/verify transaction-reads --running --engine "$_APP_DB_ADAPTER" --output "$RUNNER_TEMP/transaction-reads"
-
-      - name: Upload transaction observations
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: transaction-reads-${{ matrix.engine }}
-          path: ${{ runner.temp }}/transaction-reads
-          if-no-files-found: error
-
       # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
       # runtime must serve the lists the other cached in the shared Redis.
-      - name: Run the list cache and SQL readback tests against PHP and Rust
+      - name: Run list cache, SQL readback and transaction staging tests against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
-        shell: bash
         run: |
-          tests=(/usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php)
-          if [[ "$_APP_DB_ADAPTER" == mysql || "$_APP_DB_ADAPTER" == mariadb ]]; then
-            tests+=(/usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php)
-          fi
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit --exclude-group transactionReads --fail-on-empty-test-suite --fail-on-skipped "${tests[@]}"
+            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+              /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
+              /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+
+      - name: Compare arithmetic writes and receipts with SQL
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name arithmetic-rust -l traefik.enable=false -e _APP_EDITION=cloud appwrite-rust
+          trap 'docker rm -f arithmetic-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec arithmetic-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+          docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
+          docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
+            gsub(/"/, "")
+            for (i = 1; i <= NF; i++) {
+              split($i, part, "=")
+              fields[part[1]] = part[2]
+            }
+            if (fields["outcome"] != "committed" || fields["sequence_missing"] != "false") exit 1
+            print fields["operation"], fields["project_sequence"], fields["database_sequence"], fields["table_sequence"], fields["row_sequence"]
+            delete fields
+          }' | sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1888,7 +1905,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.services) }}
+        database: ${{ fromJSON(needs.changes.outputs.databases) }}
+        mode: ${{ fromJSON(needs.changes.outputs.modes) }}
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
     env:
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728

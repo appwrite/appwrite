@@ -3,8 +3,6 @@
 namespace Utopia\Migration;
 
 use Psr\Http\Client\ClientExceptionInterface;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\ResponseInterface;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
 use Utopia\Client\Destinations;
@@ -157,6 +155,7 @@ abstract class Target
      * @param  array<string, string>  $headers
      * @param  array<string, mixed>  $params
      * @param  array<string, string>  $responseHeaders
+     * @param  bool  $raw  Return the body as received, even when it is JSON (file downloads)
      * @return array<mixed>|string
      *
      * @throws \Exception
@@ -166,33 +165,9 @@ abstract class Target
         string $path = '',
         array $headers = [],
         array $params = [],
-        array &$responseHeaders = []
+        array &$responseHeaders = [],
+        bool $raw = false
     ): array|string {
-        return $this->decode($this->send($method, $path, $headers, $params, $responseHeaders));
-    }
-
-    /**
-     * File content is opaque, including a JSON file or a range within it.
-     *
-     * @param  array<string, string>  $headers
-     * @param  array<string, string>  $responseHeaders
-     */
-    protected function download(string $path, array $headers = [], array &$responseHeaders = []): string
-    {
-        $response = $this->send('GET', $path, $headers, [], $responseHeaders);
-        $bytes = (string) $response->getBody();
-        $this->checkStatus($response->getStatusCode(), $bytes);
-
-        return $bytes;
-    }
-
-    /**
-     * @param  array<string, string>  $headers
-     * @param  array<string, mixed>  $params
-     * @param  array<string, string>  $responseHeaders
-     */
-    protected function send(string $method, string $path, array $headers, array $params, array &$responseHeaders = []): ResponseInterface
-    {
         $headers = \array_merge($this->headers, $headers);
         $contentType = $headers['Content-Type'] ?? '';
         unset($headers['Content-Type']);
@@ -224,49 +199,35 @@ abstract class Target
             $responseHeaders[\strtolower($name)] = $response->getHeaderLine($name);
         }
 
-        return $response;
-    }
+        $responseBody = (string) $response->getBody();
+        $responseStatus = $response->getStatusCode();
 
-    /**
-     * @return array<mixed>|string
-     */
-    protected function decode(ResponseInterface $response): array|string
-    {
-        $body = (string) $response->getBody();
-        if (\str_starts_with(\strtolower($response->getHeaderLine('Content-Type')), ContentType::JSON)) {
-            $decoded = \json_decode($body, true);
-            if (\is_array($decoded) || \is_string($decoded)) {
-                $body = $decoded;
+        if (! $raw && \str_starts_with(\strtolower($response->getHeaderLine('Content-Type')), ContentType::JSON)) {
+            $responseBody = \json_decode($responseBody, true);
+        }
+
+        if (! $this->followRedirects && $responseStatus >= 300 && $responseStatus < 400) {
+            throw new \Exception($responseStatus.': Redirects are not followed', $responseStatus);
+        }
+
+        if ($responseStatus >= 400) {
+            if (\is_array($responseBody)) {
+                throw new \Exception(\json_encode($responseBody), $responseStatus);
             }
+
+            throw new \Exception($responseStatus.': '.$responseBody, $responseStatus);
         }
 
-        $this->checkStatus($response->getStatusCode(), $body);
-
-        return $body;
+        return $responseBody;
     }
 
     /**
-     * @param  array<mixed>|string  $body
-     */
-    private function checkStatus(int $status, array|string $body): void
-    {
-        if (! $this->followRedirects && $status >= 300 && $status < 400) {
-            throw new \Exception($status.': Redirects are not followed', $status);
-        }
-
-        if ($status >= 400) {
-            $message = \is_array($body) ? \json_encode($body, JSON_THROW_ON_ERROR) : $status.': '.$body;
-            throw new \Exception($message, $status);
-        }
-    }
-
-    /**
-     * The HTTP client for {@see send()}, built once per target so connections are
+     * The HTTP client for {@see call()}, built once per target so connections are
      * reused. A request pinned to resolved addresses gets a client of its own.
      *
      * @param  array<string>|null  $resolve
      */
-    protected function client(?array $resolve = null): ClientInterface
+    protected function client(?array $resolve = null): Client
     {
         if ($resolve === null) {
             return $this->client ??= $this->createClient([]);
@@ -313,7 +274,7 @@ abstract class Target
     /**
      * Get Errors
      *
-     * @return array<Exception>
+     * @returns array<Exception>
      */
     public function getErrors(): array
     {

@@ -7,6 +7,7 @@ import {
   useQuery,
   useQueryClient,
   queryOptions,
+  keepPreviousData,
   type QueryClient,
 } from '@tanstack/react-query'
 import { Query } from '@appwrite.io/console' // pragma: allowlist secret
@@ -15,8 +16,10 @@ import { sdk } from '@/lib/appwrite/sdk' // pragma: allowlist secret
 import { DEFAULT_STALE_TIME, GRID_DEFAULT_PAGE_SIZE } from './constants'
 import { refetchProjectDatabaseLists } from './databases'
 import {
+  DEDICATED_BACKUPS_POLL_INTERVAL_MS,
   dedicatedBackupPoliciesQueryOptions,
   fetchDedicatedBackupPolicies,
+  fetchDedicatedLatestPolicyBackups,
 } from './dedicated-database-backups'
 import { mongoDatabaseQueryOptions } from './mongo-databases'
 
@@ -86,6 +89,44 @@ export function mongoBackupsQueryOptions(
   })
 }
 
+/** Each policy's latest restorable backup, whichever page it is on. */
+export function mongoLatestPolicyBackupsQueryOptions(
+  projectId: string | null | undefined,
+  databaseId: string | null | undefined,
+  policies: Pick<Models.BackupPolicy, '$id' | '$createdAt'>[],
+) {
+  return queryOptions({
+    // Under the backups key, so whatever refetches backups refetches this.
+    queryKey: [
+      'mongo-backups',
+      'project',
+      projectId,
+      databaseId,
+      'latest',
+      policies.map((policy) => policy.$id),
+    ],
+    queryFn: () =>
+      fetchDedicatedLatestPolicyBackups(
+        projectId!,
+        databaseId!,
+        'mongodb',
+        policies,
+      ),
+    enabled: !!projectId && !!databaseId && policies.length > 0,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // A new policy keeps the others' backups shown while this refetches.
+    placeholderData: keepPreviousData,
+    // Follow a policy's backup that is queued or running until it finishes.
+    refetchInterval: (query) =>
+      query.state.data?.inFlight ? DEDICATED_BACKUPS_POLL_INTERVAL_MS : false,
+    gcTime: projectId && databaseId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 export function useMongoBackupPolicies(
   projectId: string | null | undefined,
   databaseId: string | null | undefined,
@@ -100,6 +141,16 @@ export function useMongoBackups(
   limit: number = MONGO_BACKUPS_PAGE_SIZE,
 ) {
   return useQuery(mongoBackupsQueryOptions(projectId, databaseId, page, limit))
+}
+
+export function useMongoLatestPolicyBackups(
+  projectId: string | null | undefined,
+  databaseId: string | null | undefined,
+  policies: Pick<Models.BackupPolicy, '$id' | '$createdAt'>[],
+) {
+  return useQuery(
+    mongoLatestPolicyBackupsQueryOptions(projectId, databaseId, policies),
+  )
 }
 
 // --------------------------------------------------------------- mutations --

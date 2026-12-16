@@ -6,8 +6,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ScanSearch, XCircle } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, Loader2, ScanSearch, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { RefreshButton } from '@/components/global/shared/RefreshButton'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,7 @@ import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
+  mongoBuildInfoQueryOptions,
   mongoSchemaQueryOptions,
   useMongoCollection,
   useMongoDocuments,
@@ -105,6 +106,14 @@ const ACTIONS: {
   },
 ]
 
+/** `errorAndLog` arrived in MongoDB 8.1; older servers reject it. */
+function supportsErrorAndLog(version: string | null | undefined): boolean {
+  if (!version) return false
+  const [major, minor] = version.split('.').map((part) => Number(part))
+  if (!Number.isFinite(major) || !Number.isFinite(minor)) return false
+  return major > 8 || (major === 8 && minor >= 1)
+}
+
 function parseRules(text: string): EJsonObject | null {
   try {
     return parseShellDocument(text)
@@ -178,6 +187,15 @@ export function MongoValidationView({
     ),
   })
   const updateValidation = useUpdateMongoValidation(projectId, databaseId)
+  const buildInfo = useQuery(mongoBuildInfoQueryOptions(projectId, databaseId))
+  // Offer errorAndLog only where the server accepts it, or where it is
+  // already saved.
+  const actions = ACTIONS.filter(
+    (item) =>
+      item.value !== 'errorAndLog' ||
+      saved.action === 'errorAndLog' ||
+      supportsErrorAndLog(buildInfo.data?.version),
+  )
 
   const [text, setText] = useState(savedText || EMPTY_RULES)
   const [level, setLevel] = useState<MongoValidation['level']>(saved.level)
@@ -265,11 +283,18 @@ export function MongoValidationView({
     void generateRules().then(() => onGenerated?.())
   }, [generate, generateRules, isLoading, onGenerated])
 
+  // The starter template shown for a collection without rules is not a
+  // change until the user edits it.
+  const untouched =
+    text === (savedText || EMPTY_RULES) &&
+    level === saved.level &&
+    action === saved.action
   const dirty =
-    serializeCommand({ v: rules ?? {} }) !==
+    !untouched &&
+    (serializeCommand({ v: rules ?? {} }) !==
       serializeCommand({ v: saved.validator ?? {} }) ||
-    level !== saved.level ||
-    action !== saved.action
+      level !== saved.level ||
+      action !== saved.action)
   const parseError = rules === null
 
   const handleSave = async () => {
@@ -320,11 +345,12 @@ export function MongoValidationView({
         : ''
       : failingTotal === 0
         ? t('Every existing document passes these rules.')
-        : `${failingTotal.toLocaleString()}${failingCount.data?.estimated ? '+' : ''} ${
-            failingTotal === 1
-              ? t('existing document fails these rules.')
-              : t('existing documents fail these rules.')
-          }`
+        : failingTotal === 1 && !failingCount.data?.estimated
+          ? t('1 existing document fails these rules.')
+          : t('{count} existing documents fail these rules.').replace(
+              '{count}',
+              `${failingTotal.toLocaleString()}${failingCount.data?.estimated ? '+' : ''}`,
+            )
 
   const saveDisabledReason = !canWrite
     ? writeTooltip
@@ -357,10 +383,12 @@ export function MongoValidationView({
                 onClick={() => void generateRules()}
                 disabled={generating}
               >
-                <ScanSearch className="h-3.5 w-3.5" />
-                {generating
-                  ? t('Sampling documents…')
-                  : t('Generate from documents')}
+                {generating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ScanSearch className="h-3.5 w-3.5" />
+                )}
+                {t('Generate from documents')}
               </Button>
             </div>
             <div className="border-t border-border" />
@@ -387,7 +415,7 @@ export function MongoValidationView({
                       setLevel(value as MongoValidation['level'])
                     }
                   >
-                    <SelectTrigger className="h-9 text-[13px]">
+                    <SelectTrigger className="h-9 w-full text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -419,11 +447,11 @@ export function MongoValidationView({
                       setAction(value as MongoValidation['action'])
                     }
                   >
-                    <SelectTrigger className="h-9 text-[13px]">
+                    <SelectTrigger className="h-9 w-full text-[13px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {ACTIONS.map((item) => (
+                      {actions.map((item) => (
                         <SelectItem
                           key={item.value}
                           value={item.value}

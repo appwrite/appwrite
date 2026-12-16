@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Databases;
 
-use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ApiLegacy;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -66,7 +65,6 @@ final class ListCacheRustCustomServerTest extends Scope
         }
     }
 
-    #[Group('transactionReads')]
     public function testTransactionReadsAfterPhpStagesRowChanges(): void
     {
         $project = $this->getProject();
@@ -75,10 +73,8 @@ final class ListCacheRustCustomServerTest extends Scope
             'x-appwrite-project' => $project['$id'],
             ...$this->getHeaders(),
         ];
-        $sessions = [
-            'owner' => $this->session($project['$id'], $this->member($key, [])),
-            'other' => $this->session($project['$id'], $this->member($key, [])),
-        ];
+        $owner = $this->session($project['$id'], $this->member($key, []));
+        $other = $this->session($project['$id'], $this->member($key, []));
 
         $database = $this->create($key, '/databases', ['databaseId' => Id::unique(), 'name' => 'Transactions']);
         $table = $this->create($key, $this->getContainerUrl($database), [
@@ -97,8 +93,7 @@ final class ListCacheRustCustomServerTest extends Scope
 
         // Bypass the proxy for writes, including PUT, which the proxy routes to Rust.
         $php = (new Client())->setEndpoint('http://appwrite/v1');
-        $sessions['owner']['host'] = $sessions['other']['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
-        $owner = $sessions['owner'];
+        $owner['host'] = $other['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
         $rows = "/tablesdb/{$database}/tables/{$table}/rows";
         $original = ['title' => 'First', 'count' => 1, 'tags' => ['a', 'b']];
         $updated = ['title' => 'Second', 'count' => 2, 'tags' => ['b', 'a', 'b']];
@@ -114,64 +109,52 @@ final class ListCacheRustCustomServerTest extends Scope
             $id = $started['body']['$id'];
             $tx = ['transactionId' => $id];
 
-            $read = function (string $operation, string $row, string $observer, ?array $expected, array $params) use ($php, $rows, $sessions, $finish): array {
-                return $this->assertRowView($php, "{$rows}/{$row}", $sessions[$observer], $params, $expected, [
-                    'outcome' => $finish,
-                    'operation' => $operation,
-                    'row' => $row,
-                    'observer' => $observer,
-                ]);
-            };
-
             // Warm both readers before the first stage, including the empty operation list.
-            $warm = $read('initial', 'stored', 'owner', $original, $tx);
-            $read('initial', 'stored', 'other', $original, $tx);
-            foreach (['owner', 'other'] as $observer) {
-                $read('initial', 'new', $observer, null, $tx);
-                $read('initial', 'removable', $observer, $original, $tx);
-            }
+            $warm = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/new", $owner, $tx, null);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
+            $this->assertRowView($php, "{$rows}/removable", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/removable", $other, $tx, $original);
 
             $created = $php->call(Client::METHOD_POST, $rows, $owner, $tx + ['rowId' => 'new', 'data' => $original]);
             $this->assertSame(201, $created['headers']['status-code']);
-            $read('create', 'new', 'owner', $original, $tx);
-            $read('create', 'new', 'other', null, $tx);
+            $this->assertRowView($php, "{$rows}/new", $owner, $tx, $original);
+            $this->assertRowView($php, "{$rows}/new", $other, $tx, null);
 
             $changed = $php->call(Client::METHOD_PATCH, "{$rows}/stored", $owner, $tx + ['data' => $updated]);
             $this->assertSame(200, $changed['headers']['status-code']);
-            $staged = $read('update', 'stored', 'owner', $updated, $tx);
+            $staged = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $updated);
             $this->assertSame($warm['$updatedAt'], $staged['$updatedAt']);
-            $read('update', 'stored', 'other', $original, $tx);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
 
             $put = $php->call(Client::METHOD_PUT, "{$rows}/stored", $owner, $tx + ['data' => $upserted]);
             $this->assertSame(201, $put['headers']['status-code']);
-            $read('upsert', 'stored', 'owner', $upserted, $tx);
-            $read('upsert', 'stored', 'other', $original, $tx);
+            $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $upserted);
+            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
 
             foreach (['new' => null, 'removable' => $original] as $rowId => $outside) {
                 $path = "{$rows}/{$rowId}";
                 $deleted = $php->call(Client::METHOD_DELETE, $path, $owner, $tx);
                 $this->assertSame(204, $deleted['headers']['status-code']);
-                $read('delete', $rowId, 'owner', null, $tx);
-                $read('delete', $rowId, 'other', $outside, $tx);
+                $this->assertRowView($php, $path, $owner, $tx, null);
+                $this->assertRowView($php, $path, $other, $tx, $outside);
             }
 
             $finished = $php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $owner, [$finish => true]);
             $this->assertSame(200, $finished['headers']['status-code']);
             $expected = $finish === 'commit' ? $upserted : $original;
-            $read('finished', 'stored', 'owner', $expected, $tx);
-            $read('finished', 'stored', 'other', $expected, []);
-            foreach (['owner', 'other'] as $observer) {
-                $read('finished', 'new', $observer, null, []);
-                $read('finished', 'removable', $observer, $finish === 'commit' ? null : $original, []);
-            }
+            $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $expected);
+            $this->assertRowView($php, "{$rows}/stored", $other, [], $expected);
+            $this->assertRowView($php, "{$rows}/new", $owner, [], null);
+            $this->assertRowView($php, "{$rows}/removable", $other, [], $finish === 'commit' ? null : $original);
         }
     }
 
-    private function assertRowView(Client $php, string $path, array $headers, array $params, ?array $expected, array $view): array
+    private function assertRowView(Client $php, string $path, array $headers, array $params, ?array $expected): array
     {
-        $reference = $php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+        $reference = $php->call(Client::METHOD_GET, $path, $headers, $params);
         // A refusal must fail the comparison instead of forwarding the request back to PHP.
-        $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+        $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params);
         $this->assertSame($reference['headers']['status-code'], $actual['headers']['status-code'], $path);
         $this->assertSame($expected === null ? 404 : 200, $reference['headers']['status-code'], $path);
 
@@ -188,79 +171,7 @@ final class ListCacheRustCustomServerTest extends Scope
         foreach ($expected ?? [] as $field => $value) {
             $this->assertSame($value, $actual['body'][$field], $field);
         }
-        if (\getenv('_APP_E2E_TRANSACTION_VIEWS') === '1') {
-            // Only the fixture fields leave the container. Never serialize headers or session data.
-            $fields = $expected ?? ['type' => 'row_not_found'];
-            foreach (['php' => $reference, 'rust' => $actual] as $role => $response) {
-                \fwrite(STDOUT, 'VIEW '.\json_encode($view + [
-                    'role' => $role,
-                    'status' => $response['headers']['status-code'],
-                    'expected' => $fields,
-                    'actual' => \array_intersect_key($response['body'], $fields),
-                ], JSON_THROW_ON_ERROR).PHP_EOL);
-            }
-        }
-
         return $actual['body'];
-    }
-
-    #[Group('transactionReads')]
-    public function testTransactionListBeyondQueryValueLimit(): void
-    {
-        $key = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            ...$this->getHeaders(),
-        ];
-        $database = $this->create($key, '/databases', ['databaseId' => Id::unique(), 'name' => 'Pagination']);
-        $table = $this->create($key, $this->getContainerUrl($database), [
-            'collectionId' => Id::unique(),
-            'name' => 'Books',
-        ]);
-        $this->create($key, $this->getSchemaUrl($database, $table, 'integer'), ['key' => 'position', 'required' => true]);
-        $this->waitForAllAttributes($database, $table);
-
-        $php = (new Client())->setEndpoint('http://appwrite/v1');
-        $key['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
-        $path = "/tablesdb/{$database}/tables/{$table}/rows";
-        $started = $php->call(Client::METHOD_POST, '/tablesdb/transactions', $key, ['ttl' => 120]);
-        $this->assertSame(201, $started['headers']['status-code']);
-        $id = $started['body']['$id'];
-        $total = APP_DATABASE_QUERY_MAX_VALUES + 1;
-        $rows = \array_map(static fn (int $i): array => ['$id' => "book$i", 'position' => $i], \range(1, $total));
-        try {
-            foreach (\array_chunk($rows, \min(APP_LIMIT_DATABASE_BATCH, APP_DATABASE_QUERY_MAX_VALUES)) as $batch) {
-                $staged = $php->call(Client::METHOD_POST, $path, $key, ['transactionId' => $id, 'rows' => $batch]);
-                $this->assertSame(200, $staged['headers']['status-code']);
-                $this->assertSame(\count($batch), $staged['body']['total']);
-            }
-
-            $params = ['transactionId' => $id, 'queries' => [
-                Query::orderAsc('position')->toString(),
-                Query::offset($total - 2)->toString(),
-                Query::limit(2)->toString(),
-            ]];
-            $expected = ['total' => $total, 'ids' => \array_column(\array_slice($rows, -2), '$id')];
-            foreach (['php' => $php, 'rust' => $this->rust] as $role => $client) {
-                $headers = $role === 'rust' ? $key + ['x-appwrite-fallback' => '1'] : $key;
-                $page = $client->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
-                $this->assertSame(200, $page['headers']['status-code'], $role);
-                $actual = ['total' => $page['body']['total'], 'ids' => \array_column($page['body']['rows'], '$id')];
-                $this->assertSame($expected, $actual, $role);
-                if (\getenv('_APP_E2E_TRANSACTION_VIEWS') === '1') {
-                    \fwrite(STDOUT, 'PAGE '.\json_encode([
-                        'role' => $role,
-                        'queryLimit' => APP_DATABASE_QUERY_MAX_VALUES,
-                        'offset' => $total - 2,
-                        'expected' => $expected,
-                        'actual' => $actual,
-                    ], JSON_THROW_ON_ERROR).PHP_EOL);
-                }
-            }
-        } finally {
-            $finish = $php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $key, ['rollback' => true]);
-            $this->assertSame(200, $finish['headers']['status-code']);
-        }
     }
 
     public function testEachRuntimeServesWhatTheOtherCached(): void

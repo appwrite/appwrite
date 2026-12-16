@@ -29,6 +29,7 @@ import {
   useMongoBackupPolicies,
   useMongoBackups,
   useMongoDatabase,
+  useMongoLatestPolicyBackups,
   useOrganizationPlan,
   useProject,
   useProjectDedicatedDatabases,
@@ -73,6 +74,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
@@ -80,6 +86,7 @@ import { Pagination } from '@/components/global/shared/Pagination'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { cn } from '@/lib/utils'
+import { getDateFnsLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { toByteCount } from '@/lib/utils/byte-display-unit'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -359,7 +366,7 @@ function describeRetention(retention: number, t: Translate) {
   if (retention >= FOREVER_RETENTION_DAYS) return t('Retained forever')
   if (retention === 7) return t('Retained for 1 week')
   if (retention === 1) return t('Retained for 1 day')
-  return `${t('Retained for')} ${retention} ${t('days')}`
+  return t('Retained for {count} days').replace('{count}', String(retention))
 }
 
 // ------------------------------------------------------------------ view --
@@ -401,14 +408,20 @@ export function View({ projectId, databaseId }: ViewProps) {
     useState<Models.DedicatedDatabaseBackup | null>(null)
   const [selectedBackups, setSelectedBackups] = useState<Set<string>>(new Set())
 
-  const { data: policiesData, isLoading: policiesLoading } =
-    useMongoBackupPolicies(projectId, databaseId)
-  const { data: backupsData, isLoading: backupsLoading } = useMongoBackups(
-    projectId,
-    databaseId,
-    backupsPage - 1,
-    backupsPageSize,
-  )
+  const {
+    data: policiesData,
+    isLoading: policiesLoading,
+    error: policiesError,
+    isFetching: policiesFetching,
+    refetch: refetchPolicies,
+  } = useMongoBackupPolicies(projectId, databaseId)
+  const {
+    data: backupsData,
+    isLoading: backupsLoading,
+    error: backupsError,
+    isFetching: backupsFetching,
+    refetch: refetchBackups,
+  } = useMongoBackups(projectId, databaseId, backupsPage - 1, backupsPageSize)
 
   const createPoliciesMutation = useCreateMongoBackupPolicies(
     projectId,
@@ -425,6 +438,11 @@ export function View({ projectId, databaseId }: ViewProps) {
 
   const policies: Models.BackupPolicy[] = policiesData?.policies || []
   const backups: Models.DedicatedDatabaseBackup[] = backupsData?.backups || []
+  const { data: latestPolicyBackups } = useMongoLatestPolicyBackups(
+    projectId,
+    databaseId,
+    policies,
+  )
   const backupsTotal =
     typeof backupsData?.total === 'bigint'
       ? Number(backupsData.total)
@@ -443,16 +461,16 @@ export function View({ projectId, databaseId }: ViewProps) {
     policiesLoading && policies.length === 0 && !policiesData
   const isBackupsActuallyLoading =
     backupsLoading && backups.length === 0 && !backupsData
+  // A failed load shows its error in place of the list, not an empty state.
+  const policiesLoadFailed = !!policiesError && !policiesData
+  const backupsLoadFailed = !!backupsError && !backupsData
   const showsFirstRunEmptyState =
     !isPoliciesActuallyLoading &&
     !isBackupsActuallyLoading &&
+    !policiesLoadFailed &&
+    !backupsLoadFailed &&
     policies.length === 0 &&
     backupsTotal === 0
-
-  const getPreviousBackup = (policyId: string) =>
-    backups.find(
-      (backup) => backup.policyId === policyId && isRestorableBackup(backup),
-    )
 
   useEffect(() => {
     setSelectedBackups(new Set())
@@ -690,6 +708,13 @@ export function View({ projectId, databaseId }: ViewProps) {
                       {t('Loading policies...')}
                     </div>
                   </div>
+                ) : policiesLoadFailed ? (
+                  <LoadError
+                    title={t('Backup policies could not be loaded')}
+                    error={policiesError}
+                    retrying={policiesFetching}
+                    onRetry={() => void refetchPolicies()}
+                  />
                 ) : policies.length === 0 ? (
                   <EmptyState
                     icon={Archive}
@@ -705,7 +730,8 @@ export function View({ projectId, databaseId }: ViewProps) {
                 ) : (
                   <div className="space-y-3">
                     {policies.map((policy) => {
-                      const previousBackup = getPreviousBackup(policy.$id)
+                      const previousBackup =
+                        latestPolicyBackups?.backups[policy.$id]
                       const paused = policy.enabled === false
                       const nextBackup = paused
                         ? null
@@ -720,7 +746,7 @@ export function View({ projectId, databaseId }: ViewProps) {
                             <div className="min-w-0 flex-1">
                               <div className="mb-1 flex items-center gap-2">
                                 <h4 className="truncate text-[14px] font-medium text-foreground">
-                                  {policy.name || t('Unnamed Policy')}
+                                  {policy.name || t('Unnamed policy')}
                                 </h4>
                                 {paused ? (
                                   <Badge
@@ -785,13 +811,15 @@ export function View({ projectId, databaseId }: ViewProps) {
                                       date={previousBackup.$createdAt}
                                     />
                                   </>
-                                ) : (
+                                ) : latestPolicyBackups ? (
                                   <>
                                     <div className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground" />
                                     <span className="text-foreground">
                                       {t('No backups yet')}
                                     </span>
                                   </>
+                                ) : (
+                                  <span className="text-foreground">-</span>
                                 )}
                               </div>
                             </div>
@@ -848,6 +876,13 @@ export function View({ projectId, databaseId }: ViewProps) {
                       {t('Loading backups...')}
                     </div>
                   </div>
+                ) : backupsLoadFailed ? (
+                  <LoadError
+                    title={t('Backups could not be loaded')}
+                    error={backupsError}
+                    retrying={backupsFetching}
+                    onRetry={() => void refetchBackups()}
+                  />
                 ) : backups.length === 0 ? (
                   <EmptyState
                     icon={Archive}
@@ -962,7 +997,7 @@ export function View({ projectId, databaseId }: ViewProps) {
                                 <TableCell className="px-4 py-3">
                                   {policy ? (
                                     <span className="text-[12px] text-foreground">
-                                      {policy.name || t('Unnamed Policy')}
+                                      {policy.name || t('Unnamed policy')}
                                     </span>
                                   ) : isManualBackup(backup) ? (
                                     <span className="text-[12px] text-muted-foreground">
@@ -1051,13 +1086,15 @@ export function View({ projectId, databaseId }: ViewProps) {
         )}
 
         {selectedBackups.size > 0 ? (
-          <div className="fixed bottom-4 start-1/2 z-50 -translate-x-1/2">
-            <div className="mx-auto flex min-w-[400px] items-center justify-between gap-3 rounded-lg border border-border bg-background px-6 py-3">
+          <div className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-[calc(100vw-2rem)]">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-6 py-3">
               <Badge variant="secondary" className="h-6 px-2.5">
-                {selectedBackups.size}{' '}
                 {selectedBackups.size > 1
-                  ? t('backups selected')
-                  : t('backup selected')}
+                  ? t('{count} backups selected').replace(
+                      '{count}',
+                      String(selectedBackups.size),
+                    )
+                  : t('1 backup selected')}
               </Badge>
               <div className="flex items-center gap-2">
                 <Button
@@ -1090,7 +1127,7 @@ export function View({ projectId, databaseId }: ViewProps) {
           onOpenChange={setBulkDeleteDialogOpen}
         >
           <DialogContent className="p-0 sm:max-w-md">
-            <DialogHeader className="px-6 pb-4 pt-6 text-left">
+            <DialogHeader className="px-6 pb-4 pt-6 text-start">
               <DialogTitle>{t('Delete backups')}</DialogTitle>
               <DialogDescription className="mt-2 text-[13px]">
                 {selectedBackups.size > 1
@@ -1190,6 +1227,42 @@ export function View({ projectId, databaseId }: ViewProps) {
   )
 }
 
+/** A list that failed to load, with its error and a way to load it again. */
+function LoadError({
+  title,
+  error,
+  retrying,
+  onRetry,
+}: {
+  title: string
+  error: unknown
+  retrying: boolean
+  onRetry: () => void
+}) {
+  const t = useT()
+  return (
+    <EmptyState
+      icon={AlertCircle}
+      title={title}
+      description={getErrorMessage(error, t('Something went wrong'))}
+      variant="card"
+      iconSize="md"
+      className="flex h-full min-h-[280px] flex-col items-center justify-center"
+      action={
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 text-[12px]"
+          onClick={onRetry}
+          disabled={retrying}
+        >
+          {t('Retry')}
+        </Button>
+      }
+    />
+  )
+}
+
 /** A write action in a row menu, disabled with its reason when writes are off. */
 function MenuAction({
   reason,
@@ -1279,7 +1352,7 @@ function PolicyScheduleFields({
       {schedule.frequency === 'weekly' ? (
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-day-of-week`} className="text-[13px]">
-            {t('Day of Week')}
+            {t('Day of week')}
           </Label>
           <Select
             value={String(schedule.dayOfWeek)}
@@ -1306,7 +1379,7 @@ function PolicyScheduleFields({
       {schedule.frequency === 'monthly' ? (
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-day-of-month`} className="text-[13px]">
-            {t('Day of Month')}
+            {t('Day of month')}
           </Label>
           <Select
             value={schedule.dayOfMonth}
@@ -1411,11 +1484,11 @@ function PolicyNameField({
   return (
     <div className="space-y-2">
       <Label htmlFor={`${idPrefix}-name`} className="text-[13px]">
-        {t('Policy Name')}
+        {t('Policy name')}
       </Label>
       <Input
         id={`${idPrefix}-name`}
-        placeholder={DEFAULT_POLICY_NAMES[frequency]}
+        placeholder={t(DEFAULT_POLICY_NAMES[frequency])}
         value={name}
         onChange={(e) => onChange(e.target.value)}
         className="h-9 text-[13px]"
@@ -1540,7 +1613,7 @@ function CreatePolicyDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-2xl">
-        <DialogHeader className="px-6 pb-4 pt-6 text-left">
+        <DialogHeader className="px-6 pb-4 pt-6 text-start">
           <DialogTitle>{t('Create backup policy')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {supportsCustomPolicies
@@ -1553,7 +1626,7 @@ function CreatePolicyDialog({
         <div className="border-t border-border" />
         <div className="space-y-6 px-6 py-4">
           <div className="space-y-3">
-            <Label className="text-[13px]">{t('Preset Policies')}</Label>
+            <Label className="text-[13px]">{t('Preset policies')}</Label>
             <div className="space-y-2">
               {presets.map((preset) => {
                 const checked = selectedPresets.includes(preset.id)
@@ -1599,7 +1672,7 @@ function CreatePolicyDialog({
           {supportsCustomPolicies ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <Label className="text-[13px]">{t('Custom Policies')}</Label>
+                <Label className="text-[13px]">{t('Custom policies')}</Label>
                 <DisabledReason
                   reason={canAddAnother ? undefined : limitReason}
                 >
@@ -1630,22 +1703,34 @@ function CreatePolicyDialog({
                 >
                   <div className="flex items-center justify-between px-6 py-4">
                     <h4 className="text-[14px] font-medium text-foreground">
-                      {t('Custom Policy')} {index + 1}
+                      {t('Custom policy {number}').replace(
+                        '{number}',
+                        String(index + 1),
+                      )}
                     </h4>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      aria-label={t('Remove custom policy')}
-                      onClick={() =>
-                        setCustomPolicies((current) =>
-                          current.filter((_, itemIndex) => itemIndex !== index),
-                        )
-                      }
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-muted-foreground hover:text-foreground"
+                          aria-label={t('Remove custom policy')}
+                          onClick={() =>
+                            setCustomPolicies((current) =>
+                              current.filter(
+                                (_, itemIndex) => itemIndex !== index,
+                              ),
+                            )
+                          }
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-xs">
+                        <p className="text-xs">{t('Remove custom policy')}</p>
+                      </TooltipContent>
+                    </Tooltip>
                   </div>
                   <div className="border-t border-border" />
                   <div className="space-y-4 px-6 py-4">
@@ -1755,7 +1840,7 @@ function UpdatePolicyDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-xl">
-        <DialogHeader className="px-6 pb-4 pt-6 text-left">
+        <DialogHeader className="px-6 pb-4 pt-6 text-start">
           <DialogTitle>{t('Update policy')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(
@@ -1854,7 +1939,7 @@ function CreateManualBackupDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="p-0 sm:max-w-md">
-        <DialogHeader className="px-6 pb-4 pt-6 text-left">
+        <DialogHeader className="px-6 pb-4 pt-6 text-start">
           <DialogTitle>{t('Create manual backup')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(
@@ -2021,7 +2106,7 @@ function RestoreBackupDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-2xl">
-        <DialogHeader className="px-6 pb-4 pt-6 text-left">
+        <DialogHeader className="px-6 pb-4 pt-6 text-start">
           <DialogTitle>{t('Restore backup')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(
@@ -2066,6 +2151,7 @@ function RestoreBackupDialog({
                 <span className="text-foreground">
                   {formatDistanceToNow(new Date(backup.$createdAt), {
                     addSuffix: true,
+                    locale: getDateFnsLocale(),
                   })}
                 </span>
               </div>
@@ -2108,7 +2194,7 @@ function RestoreBackupDialog({
                       disabled={disabled}
                     />
                     <div className="min-w-0 flex-1 space-y-2">
-                      <span className="text-[13px] font-semibold text-foreground">
+                      <span className="block text-[13px] font-semibold text-foreground">
                         {option.label}
                       </span>
                       <p className="text-[12px] font-normal leading-snug text-muted-foreground">
@@ -2233,11 +2319,11 @@ function DeletePolicyDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="p-0 sm:max-w-md">
-        <DialogHeader className="px-6 pb-4 pt-6 text-left">
+        <DialogHeader className="px-6 pb-4 pt-6 text-start">
           <DialogTitle>{t('Delete policy')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t('Are you sure you want to delete the policy')}{' '}
-            <strong>{policy.name || t('Unnamed Policy')}</strong>?{' '}
+            <strong>{policy.name || t('Unnamed policy')}</strong>?{' '}
             {t('This action cannot be undone.')}
           </DialogDescription>
         </DialogHeader>
@@ -2294,7 +2380,7 @@ function DeleteBackupDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="p-0 sm:max-w-md">
-        <DialogHeader className="px-6 pb-4 pt-6 text-left">
+        <DialogHeader className="px-6 pb-4 pt-6 text-start">
           <DialogTitle>{t('Delete backup')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t('Are you sure you want to delete the backup from')}{' '}

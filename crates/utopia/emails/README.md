@@ -65,6 +65,8 @@ assert!(!lists.is_disposable(b"appwrite.io", b"appwrite.io"));
 
 Every `Mailer<T, U>` pairs a `Transport` (`SmtpTransport` over [`utopia-smtp`](https://docs.rs/utopia-smtp), `ResendTransport`, `MailgunTransport`, `SendGridTransport`, or `MockTransport`) with an `Unsubscribe` policy (`NoUnsubscribe`, `ConditionalUnsubscribe`, or `OneClickPolicy`). Validation and unsubscribe enforcement always run before any transport is invoked.
 
+Resend and SendGrid keep the existing single-recipient behavior, including the count of To, Cc and Bcc and retryable client errors. With multiple primary recipients, each result and the delivered count refer to To addresses only. Explicit Cc and Bcc lists apply to every copy. Resend sends attachments separately and continues after a lost reply. Check each result and never automatically resend a recipient marked `DeliveryStatus::Unconfirmed`. A lost batch reply returns `TransportError::Unconfirmed`. For batch transport errors, only `SendError::NotSent` permits retry. For multiple recipients, HTTP 429 and 503 are retryable refusals. Other 5xx replies leave delivery unconfirmed. In a successful Resend batch response, indexed errors mark refused recipients. Each remaining recipient needs a message ID in order, otherwise that delivery is unconfirmed.
+
 ```rust
 use std::sync::Arc;
 use utopia_emails::{Mail, Mailer, MockTransport, NoUnsubscribe, Recipient};
@@ -100,3 +102,20 @@ cargo fmt --all --check
 ## License
 
 BSD-3-Clause. See [LICENSE](LICENSE).
+
+### SES and Bird
+
+With the `mail` feature, pass a `SesTransport` or `BirdTransport` to the same
+`Mailer` used for other transports. Set Reply-To explicitly when the sender
+should receive replies. Both transports report primary recipients only.
+
+- SES takes at most 50 primary recipients. It creates a content-addressed
+  template on a missing-template rejection and retries only rejected entries.
+  Attachments use a separate raw MIME request for each recipient.
+- Bird takes at most 100 primary recipients. The key prefix selects the region.
+  Batches split by estimated bytes and fall back to individual messages only
+  on a batch validation error for the To field.
+
+An unconfirmed send can include accepted recipients. Reconcile it before any
+manual retry. Run the offline fixtures with
+`cargo test -p utopia-emails --features mail --test providers`.

@@ -51,6 +51,9 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// An HTTP action.
 pub type Action = for<'a> fn(&'a mut Context) -> BoxFuture<'a, Result<Response>>;
 
+/// A route's authenticated check before rate limiting.
+pub type BeforeAbuse = for<'a> fn(&'a mut Context) -> BoxFuture<'a, Result<()>>;
+
 /// A route's [`Labels::read_ahead`]: starts the cache loads its action will make, as far as
 /// they can be told before the request is authenticated, with
 /// [`Database::read_ahead_document`]. A guess that turns out wrong costs a load run alongside,
@@ -223,6 +226,8 @@ pub struct Labels {
     pub read_ahead: Option<ReadAheadFn>,
     /// Decline a path PHP owns before applying this route's authentication and scopes.
     pub before_auth: Option<fn(&mut Context) -> Result<()>>,
+    /// Decline requests that need the resolved project and caller before taking a rate-limit hit.
+    pub before_abuse: Option<BeforeAbuse>,
 }
 
 impl Labels {
@@ -244,6 +249,7 @@ impl Labels {
         usage_resource: "",
         read_ahead: None,
         before_auth: None,
+        before_abuse: None,
     };
 }
 

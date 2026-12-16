@@ -43,7 +43,6 @@
     "require-dev": {
         "ext-pdo": "*",
         "ext-pdo_pgsql": "*",
-        "ext-pdo_sqlite": "*",
         "vlucas/phpdotenv": "5.*"
     },
     "config": {
