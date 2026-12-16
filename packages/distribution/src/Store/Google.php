@@ -127,6 +127,8 @@ class Google extends Store
 
     private const string IMAGE = 'image/*';
 
+    private const string AI_GENERATED_STATE_UNSPECIFIED = 'aiGeneratedStateUnspecified';
+
     private const array LISTING_FIELDS = [
         Listing::FIELD_NAME => 'title',
         Listing::FIELD_SHORT_DESCRIPTION => 'shortDescription',
@@ -1138,7 +1140,7 @@ class Google extends Store
     }
 
     /**
-     * @return array<string, non-empty-list<array{set: string, path: string, size: int<1, max>, width: int, height: int, digest: string}>>
+     * @return array<string, non-empty-list<array{set: string, path: string, size: int<1, max>, width: int, height: int, digest: string, aiGeneratedState?: string}>>
      */
     private function sets(Listing $listing): array
     {
@@ -1155,7 +1157,7 @@ class Google extends Store
     }
 
     /**
-     * @param array<string, non-empty-list<array{set: string, path: string, size: int<1, max>, width: int, height: int, digest: string}>> $sets
+     * @param array<string, non-empty-list<array{set: string, path: string, size: int<1, max>, width: int, height: int, digest: string, aiGeneratedState?: string}>> $sets
      */
     private function write(string $packageName, string $editId, Listing $listing, array $sets): void
     {
@@ -1189,7 +1191,7 @@ class Google extends Store
     }
 
     /**
-     * @param non-empty-list<array{set: string, path: string, size: int<1, max>, width: int, height: int, digest: string}> $screenshots
+     * @param non-empty-list<array{set: string, path: string, size: int<1, max>, width: int, height: int, digest: string, aiGeneratedState?: string}> $screenshots
      */
     private function illustrate(string $packageName, string $editId, Listing $listing, string $type, array $screenshots): void
     {
@@ -1203,12 +1205,22 @@ class Google extends Store
         $current = [];
         foreach ($this->list($this->call($this->factory->createRequest(Method::GET, $uri)), 'images') as $image) {
             $sha256 = \is_array($image) ? ($image['sha256'] ?? null) : null;
-            $current[] = \is_string($sha256) ? strtolower($sha256) : '';
+            $state = \is_array($image) ? ($image['aiGeneratedState'] ?? null) : null;
+            $current[] = [
+                \is_string($sha256) ? strtolower($sha256) : '',
+                \is_string($state) ? $state : self::AI_GENERATED_STATE_UNSPECIFIED,
+            ];
         }
 
-        $digests = array_map(static fn (array $screenshot): string => strtolower($screenshot['digest']), $screenshots);
+        $wanted = [];
+        foreach ($screenshots as $index => $screenshot) {
+            $wanted[] = [
+                strtolower($screenshot['digest']),
+                $screenshot['aiGeneratedState'] ?? $current[$index][1] ?? self::AI_GENERATED_STATE_UNSPECIFIED,
+            ];
+        }
 
-        if ($current === $digests) {
+        if ($current === $wanted) {
             return;
         }
 
@@ -1217,8 +1229,14 @@ class Google extends Store
         $upload = $this->listings($packageName, $editId, $listing->locale, self::UPLOAD) . '/' . rawurlencode($type);
 
         foreach ($screenshots as $screenshot) {
+            $query = ['uploadType' => self::MEDIA];
+
+            if (isset($screenshot['aiGeneratedState'])) {
+                $query['aiGeneratedState'] = $screenshot['aiGeneratedState'];
+            }
+
             $this->call(
-                $this->factory->query(Method::POST, $upload, ['uploadType' => self::MEDIA], [
+                $this->factory->query(Method::POST, $upload, $query, [
                     Header::CONTENT_TYPE => self::IMAGE,
                     Header::CONTENT_LENGTH => (string) $screenshot['size'],
                 ])->withBody($device->read($screenshot['path'], 0, $screenshot['size'])),
