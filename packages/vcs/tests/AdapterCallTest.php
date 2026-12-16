@@ -131,6 +131,16 @@ final class AdapterCallTest extends TestCase
         $adapter->getCommit('owner', 'repository', 'abc1234');
     }
 
+    public function testGetCommitReportsGitHubUnprocessableCommitAsNotFound(): void
+    {
+        $this->serve('server-unprocessable.php');
+        $adapter = $this->adapter('github');
+
+        $this->expectException(RepositoryNotFound::class);
+
+        $adapter->getCommit('owner', 'repository', 'abc1234');
+    }
+
     #[DataProvider('providers')]
     public function testGetCommitKeepsAProviderFailureApartFromNotFound(string $provider): void
     {
