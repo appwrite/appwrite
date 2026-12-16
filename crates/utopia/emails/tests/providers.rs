@@ -195,3 +195,41 @@ impl std::fmt::Debug for MockClient {
         f.write_str("MockClient")
     }
 }
+
+fn pair() -> Mail {
+    let mut message = mail();
+    message.to.push(Recipient::new("b@example.org"));
+    message
+}
+
+fn isolated(entries: &Value) {
+    let entries = entries.as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for (entry, own, other) in
+        [(&entries[0], "a@example.org", "b@example.org"), (&entries[1], "b@example.org", "a@example.org")]
+    {
+        let text = entry.to_string();
+        assert!(text.contains(own));
+        assert!(!text.contains(other));
+    }
+}
+
+#[tokio::test]
+async fn ses_and_bird_isolate_primary_recipients() {
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"BulkEmailEntryResults":[{"Status":"SUCCESS"},{"Status":"SUCCESS"}]}"#),
+        MockClient::json(202, "{}"),
+    ]);
+    ses(&mock).send(&pair()).await.unwrap();
+    BirdTransport::new("bk_eu1_test")
+        .unwrap()
+        .with_client(Client::with_adapter(mock.clone()))
+        .send(&pair())
+        .await
+        .unwrap();
+    let requests = mock.requests();
+    let ses: Value = serde_json::from_str(&requests[0].body).unwrap();
+    let bird: Value = serde_json::from_str(&requests[1].body).unwrap();
+    isolated(&ses["BulkEmailEntries"]);
+    isolated(&bird["messages"]);
+}
