@@ -85,16 +85,9 @@ class Update extends CollectionAction
             throw new Exception(Exception::DATABASE_NOT_FOUND);
         }
 
-        $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
-            throw new Exception($this->getNotFoundException());
-        }
-
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
-        // Omitted settings stay out of the update, which keeps the ones the row it locks holds. The ones read above could
-        // undo another update: bring back removed permissions, turn document security off or re-enable the collection.
         $updates = \array_filter([
             'name' => $name,
             'dimension' => $dimensions,
@@ -104,20 +97,27 @@ class Update extends CollectionAction
             'enabled' => $enabled,
         ], static fn (mixed $value): bool => $value !== null);
 
-        $updated = $dbForProject->updateDocument(
-            'database_' . $database->getSequence(),
-            $collectionId,
-            new Document([
-                ...$updates,
-                'search' => \implode(' ', [
-                    $collectionId,
-                    $name ?? $collection->getAttribute('name'),
-                    $description ?? $collection->getAttribute('description', ''),
-                ]),
-            ])
-        );
+        $updated = $dbForProject->withTransaction(function () use ($dbForProject, $database, $collectionId, $name, $description, $updates): Document {
+            $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId, forUpdate: true);
+            if ($collection->isEmpty()) {
+                throw new Exception($this->getNotFoundException());
+            }
 
-        $dbForDatabases = $getDatabasesDB($database, $collection);
+            return $dbForProject->updateDocument(
+                'database_' . $database->getSequence(),
+                $collectionId,
+                new Document([
+                    ...$updates,
+                    'search' => \implode(' ', [
+                        $collectionId,
+                        $name ?? $collection->getAttribute('name'),
+                        $description ?? $collection->getAttribute('description', ''),
+                    ]),
+                ])
+            );
+        });
+
+        $dbForDatabases = $getDatabasesDB($database, $updated);
         $dbForDatabases->updateCollection('database_' . $database->getSequence() . '_collection_' . $updated->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $documentSecurity));
 
         $queueForEvents

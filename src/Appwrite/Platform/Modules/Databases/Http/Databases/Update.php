@@ -70,30 +70,32 @@ class Update extends Action
 
     public function action(string $databaseId, ?string $name, ?bool $enabled, ?string $description, UtopiaResponse $response, Database $dbForProject, Event $queueForEvents): void
     {
-        $database = $dbForProject->getDocument('databases', $databaseId);
+        $database = $dbForProject->withTransaction(function () use ($dbForProject, $databaseId, $name, $description, $enabled): Document {
+            $database = $dbForProject->getDocument('databases', $databaseId, forUpdate: true);
 
-        if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
-            throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
-        }
+            if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
+                throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
+            }
 
-        $updates = new Document();
+            $updates = new Document();
 
-        if ($name) {
-            $updates->setAttribute('name', $name);
-        }
+            if ($name) {
+                $updates->setAttribute('name', $name);
+            }
 
-        if (!\is_null($description)) {
-            $updates->setAttribute('description', $description);
-        }
+            if (!\is_null($description)) {
+                $updates->setAttribute('description', $description);
+            }
 
-        if (!\is_null($enabled)) {
-            $updates->setAttribute('enabled', $enabled);
-        }
+            if (!\is_null($enabled)) {
+                $updates->setAttribute('enabled', $enabled);
+            }
 
-        $searchName = $name ?? $database->getAttribute('name');
+            $searchName = $name ?: $database->getAttribute('name');
 
-        $database = $dbForProject->updateDocument('databases', $databaseId, $updates
-            ->setAttribute('search', implode(' ', [$databaseId, $searchName, $description ?? $database->getAttribute('description', '')])));
+            return $dbForProject->updateDocument('databases', $databaseId, $updates
+                ->setAttribute('search', implode(' ', [$databaseId, $searchName, $description ?? $database->getAttribute('description', '')])));
+        });
 
         $queueForEvents
             ->setParam('databaseId', $database->getId())

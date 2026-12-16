@@ -49,17 +49,19 @@ class Update extends Action
             $uniqueNumbers[$number['phone']] = $number['otp'];
         }
 
-        $project = $dbForPlatform->getDocument('projects', $projectId);
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectId, $numbers): Document {
+            $project = $dbForPlatform->getDocument('projects', $projectId, forUpdate: true);
 
-        if ($project->isEmpty()) {
-            throw new Exception(Exception::PROJECT_NOT_FOUND);
-        }
+            if ($project->isEmpty()) {
+                throw new Exception(Exception::PROJECT_NOT_FOUND);
+            }
 
-        $auths = $project->getAttribute('auths', []);
+            $auths = $project->getAttribute('auths', []);
 
-        $auths['mockNumbers'] = $numbers;
+            $auths['mockNumbers'] = $numbers;
 
-        $project = $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['auths' => $auths]));
+            return $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['auths' => $auths]));
+        });
 
         $response->dynamic($project, Response::MODEL_PROJECT);
     }

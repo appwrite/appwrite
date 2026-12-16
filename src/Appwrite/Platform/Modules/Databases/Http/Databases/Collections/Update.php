@@ -88,19 +88,9 @@ class Update extends Action
             throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
         }
 
-        $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
-            throw new Exception($this->getNotFoundException(), params: [$collectionId]);
-        }
-
-        $searchName = $name ?? $collection->getAttribute('name');
-        $searchDescription = $description ?? $collection->getAttribute('description', '');
-
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
-        // Omitted settings stay out of the update, which keeps the ones the row it locks holds. The ones read above could
-        // undo another update: bring back removed permissions, turn document security off or re-enable the collection.
         $updates = \array_filter([
             'name' => $name ?: null,
             'description' => $description,
@@ -109,14 +99,24 @@ class Update extends Action
             'enabled' => $enabled,
         ], static fn (mixed $value): bool => $value !== null);
 
-        $collection = $dbForProject->updateDocument(
-            'database_' . $database->getSequence(),
-            $collectionId,
-            new Document([
-                ...$updates,
-                'search' => \implode(' ', [$collectionId, $searchName, $searchDescription]),
-            ])
-        );
+        $collection = $dbForProject->withTransaction(function () use ($dbForProject, $database, $collectionId, $name, $description, $updates): Document {
+            $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId, forUpdate: true);
+            if ($collection->isEmpty()) {
+                throw new Exception($this->getNotFoundException(), params: [$collectionId]);
+            }
+
+            $searchName = $name ?: $collection->getAttribute('name');
+            $searchDescription = $description ?? $collection->getAttribute('description', '');
+
+            return $dbForProject->updateDocument(
+                'database_' . $database->getSequence(),
+                $collectionId,
+                new Document([
+                    ...$updates,
+                    'search' => \implode(' ', [$collectionId, $searchName, $searchDescription]),
+                ])
+            );
+        });
 
         $dbForDatabases = $getDatabasesDB($database, $collection);
         $dbForDatabases->updateCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $documentSecurity));

@@ -46,15 +46,17 @@ class Delete extends Action
     {
         $locale = $locale ?: System::getEnv('_APP_LOCALE', 'en');
 
-        $project = $dbForPlatform->getDocument('projects', $projectId);
-        if ($project->isEmpty()) {
-            throw new Exception(Exception::PROJECT_NOT_FOUND);
-        }
+        $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectId, $type, $locale): Document {
+            $project = $dbForPlatform->getDocument('projects', $projectId, forUpdate: true);
+            if ($project->isEmpty()) {
+                throw new Exception(Exception::PROJECT_NOT_FOUND);
+            }
 
-        $templates = $project->getAttribute('templates', []);
-        unset($templates['email.' . $type . '-' . $locale]);
+            $templates = $project->getAttribute('templates', []);
+            unset($templates['email.' . $type . '-' . $locale]);
 
-        $project = $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['templates' => $templates]));
+            return $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['templates' => $templates]));
+        });
 
         $response->noContent();
     }

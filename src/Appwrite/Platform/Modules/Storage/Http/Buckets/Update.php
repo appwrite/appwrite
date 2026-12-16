@@ -99,17 +99,9 @@ class Update extends Action
         Database $dbForProject,
         Event $queueForEvents
     ) {
-        $bucket = $dbForProject->getDocument('buckets', $bucketId);
-
-        if ($bucket->isEmpty()) {
-            throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
-        }
-
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
-        // Omitted settings stay out of the update, which keeps the ones the row it locks holds. The ones read above could
-        // undo another update: bring back removed permissions, turn file security off or re-enable the bucket.
         $updates = \array_filter([
             '$permissions' => $permissions,
             'fileSecurity' => $fileSecurity,
@@ -124,11 +116,19 @@ class Update extends Action
             'stripMetadata' => $stripMetadata,
         ], static fn (mixed $value): bool => $value !== null);
 
-        $bucket = $dbForProject->updateDocument('buckets', $bucket->getId(), new Document([
-            ...$updates,
-            'name' => $name,
-            'search' => implode(' ', [$bucket->getId(), $name, $description ?? $bucket->getAttribute('description', '')]),
-        ]));
+        $bucket = $dbForProject->withTransaction(function () use ($dbForProject, $bucketId, $name, $description, $updates): Document {
+            $bucket = $dbForProject->getDocument('buckets', $bucketId, forUpdate: true);
+
+            if ($bucket->isEmpty()) {
+                throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
+            }
+
+            return $dbForProject->updateDocument('buckets', $bucket->getId(), new Document([
+                ...$updates,
+                'name' => $name,
+                'search' => implode(' ', [$bucket->getId(), $name, $description ?? $bucket->getAttribute('description', '')]),
+            ]));
+        });
 
         $dbForProject->updateCollection('bucket_' . $bucket->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $fileSecurity));
 
