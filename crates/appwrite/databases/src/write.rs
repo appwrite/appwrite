@@ -163,6 +163,14 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     if context.state.config.edition != "cloud" || context.state.is_shadow() {
         return Ok(());
     }
+    // With no fallback an empty update reaches the action for missing-payload validation.
+    // An empty permissions list clears grants, and numeric PATCHes default to a change of one.
+    if matches!(context.route.name, "updateDocument" | "updateRow")
+        && context.param("data").is_none()
+        && context.param("permissions").is_none()
+    {
+        return Ok(());
+    }
     let delete = context.route.method == http::Method::DELETE;
     let create = context.route.method == http::Method::POST;
     let body = context.request.payload_params();

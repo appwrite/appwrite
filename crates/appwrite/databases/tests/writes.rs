@@ -314,6 +314,7 @@ async fn excluded_writes_reach_php_before_effects() {
             ("POST", remote.to_owned(), json!({singular:"new"})),
             ("PATCH", format!("{remote}/{id}"), update.clone()),
             ("PATCH", format!("{remote}/{id}"), grant.clone()),
+            ("PATCH", format!("{remote}/{id}"), json!({"permissions":[]})),
             ("PATCH", format!("{remote}/{id}/pages/increment"), json!({"value":2,"max":100})),
             ("PATCH", format!("{remote}/{id}/pages/decrement"), json!({"value":3,"min":0})),
         ] {
@@ -324,6 +325,7 @@ async fn excluded_writes_reach_php_before_effects() {
         }
         cases.extend([
             ("DELETE", format!("{remote}/{id}"), json!({}), "dedicatedDatabase"),
+            ("PATCH", format!("{remote}/{id}"), json!({}), "writeShape"),
             ("POST", base.to_owned(), json!({singular:"new","data":{}}), "writeShape"),
             ("POST", base.to_owned(), json!({singular:"new"}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{"pages":operator.to_string()}}), "operator"),
@@ -607,6 +609,22 @@ async fn a_key_updates_a_document() {
     assert_eq!(published[0]["roles"], json!(["users"]));
     assert_eq!(data["payload"]["title"], "Dune Messiah");
     remove_databases("update-document");
+}
+
+#[utopia_async::test]
+async fn empty_updates_without_fallback_validate_before_opening_the_database() {
+    let test = "empty-update-remote";
+    let stack = support::cloud_stack(test).await;
+    for (path, kind) in [
+        ("/v1/databases/remote/collections/books/documents/b1", "document_missing_payload"),
+        ("/v1/tablesdb/remote/tables/books/rows/b1", "row_missing_payload"),
+    ] {
+        let answer = keyed(&stack, "PATCH", path, json!({})).await;
+        assert_eq!((answer.status, answer.kind()), (400, kind), "{}", answer.raw);
+        let clear = keyed(&stack, "PATCH", path, json!({"permissions":[]})).await;
+        assert_eq!(clear.headers["x-appwrite-unported-reason"], "dedicatedDatabase");
+    }
+    remove_databases(test);
 }
 
 /// `Update.php:111-115` and `147-149`: nothing to change, and a missing document.
