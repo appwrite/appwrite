@@ -13,6 +13,7 @@ use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Http\Account\LockedUser;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -31,6 +32,7 @@ use Utopia\Platform\Scope\HTTP;
 class Update extends Action
 {
     use HTTP;
+    use LockedUser;
 
     public static function getName(): string
     {
@@ -142,15 +144,15 @@ class Update extends Action
             throw new Exception(Exception::USER_TARGET_ALREADY_EXISTS);
         }
 
-        $user
-            ->setAttribute('phone', $phone)
-            ->setAttribute('phoneVerification', false) // After this user needs to confirm phone number again
-        ;
+        $updates = new Document([
+            'phone' => $phone,
+            'phoneVerification' => false, // After this user needs to confirm phone number again
+        ]);
 
         if (empty($passwordUpdate)) {
             $newPassword = $proofForPassword->hash($password);
             $historyLimit = $project->getAttribute('auths', [])['passwordHistory'] ?? 0;
-            $user
+            $updates
                 ->setAttribute('password', $newPassword)
                 ->setAttribute('passwordHistory', $historyLimit > 0 ? [$newPassword] : [])
                 ->setAttribute('passwordPwned', $passwordPwned)
@@ -160,19 +162,17 @@ class Update extends Action
         }
 
         try {
-            $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $phone, $passwordUpdate) {
-                $current = $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
-                if ($current->isEmpty()) {
-                    throw new Exception(Exception::USER_NOT_FOUND);
-                }
+            $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $phone, $password, $passwordUpdate) {
+                $current = $this->lockUser($dbForProject, $authorization, $user->getId(), $password, (string) $user->getAttribute('password', ''));
 
                 $lockedPhone = $current->getAttribute('phone');
 
-                $user = $dbForProject->updateDocument('users', $user->getId(), $user);
+                $user = $dbForProject->updateDocument('users', $user->getId(), $updates);
                 $oldTarget = \array_find($user->getAttribute('targets', []), static fn (Document $target): bool => $target->getAttribute('identifier') === $lockedPhone);
 
                 if ($oldTarget instanceof Document && !$oldTarget->isEmpty()) {
-                    $authorization->skip(fn () => $dbForProject->updateDocument('targets', $oldTarget->getId(), $oldTarget->setAttribute('identifier', $phone)));
+                    $authorization->skip(fn () => $dbForProject->updateDocument('targets', $oldTarget->getId(), new Document(['identifier' => $phone])));
+                    $oldTarget->setAttribute('identifier', $phone);
                 }
 
                 $sequence = $user->getSequence();

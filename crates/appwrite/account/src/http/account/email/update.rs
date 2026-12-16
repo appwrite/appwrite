@@ -63,9 +63,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
 
-    let user = match change_address(&db, &user, "email", &email, updates, first).await {
-        Ok(Some(user)) => user,
-        Ok(None) => return Err(Error::new(ErrorType::UserNotFound)),
+    let user = match change_address(&db, &user, &password, "email", &email, updates, first).await {
+        Ok(user) => user?,
         Err(e) if e.is_a(utopia_database::Kind::Duplicate) => return Err(Error::new(ErrorType::GeneralBadRequest)),
         Err(e) => return Err(e.into()),
     };
