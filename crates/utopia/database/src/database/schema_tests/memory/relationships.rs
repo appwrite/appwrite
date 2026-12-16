@@ -1,71 +1,48 @@
-//! PHP: `Relationships\RelationshipSchemaTest`: its Memory cases, its
-//! cases across Memory and SQLite (`adapters()`, `acrossAdapters()`), and
-//! the Memory versions of the stub tests that needed integer sequences.
-//!
-//! PHP's anonymous `Memory` and `Database` subclasses that fail or record a
-//! call become [`Intercepted`] handlers on the engine call the overridden
-//! method makes; a failing `purgeCachedCollection()` becomes a failing
-//! [`ObservedCache`].
+//! PHP: the Memory cases of `Relationships\RelationshipSchemaTest` that need
+//! an intercepting adapter or read Memory's own storage (those that run on
+//! Memory and SQLite alike are in `tests/index_shrink.rs`), and the Memory
+//! versions of the stub tests that needed integer sequences.
+//! `testAOneWayFlipWhoseFailedRenameCannotBeInspectedRestoresTheChildIndexes`
+//! runs on SQLite in PHP; here it runs on Memory with schema introspection.
+//! `an_engine_error_inspecting_a_failed_rename_is_reported_and_restores_the_child_indexes`
+//! has no PHP test: it proves an engine error from the schema read is
+//! reported, as PHP's `\Error` escapes the `catch (Exception)` of
+//! `relationshipColumnsLeft()`.
+//! `testAFailedJunctionPurgeWhoseSchemaRenameCannotBeReversedIsAnIncompleteRollback`
+//! is ported as a failed write of the junction's second definition, the
+//! step before the purge, since a cache purge cannot be aimed at the
+//! junction because the cache sees only hashed keys.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use utopia_query::OrderDirection;
 
-use super::{attribute_keys, collection, index_keys, memory};
-use crate::adapter::sql::{self, Sql};
-use crate::attribute::{self, Attribute};
+use super::attributes::indexed_attributes;
+use super::{attribute_keys, collection, index_keys, lists, memory, runtime};
+use crate::adapter::memory::Memory;
+use crate::adapter::memory::store::key_text;
+use crate::adapter::{Adapter as _, Relationships as _};
+use crate::attribute::Attribute;
 use crate::capability::Capability;
 use crate::collection::Collection;
-use crate::database::fixtures::ObservedCache;
 use crate::database::testing::{Call, Reply, block_on};
 use crate::database::testing_intercepted::Intercepted;
-use crate::database::testing_memory::database_on;
 use crate::database::{Database, Hook, METADATA};
 use crate::document::{self, Document};
-use crate::error::{Error, Kind, Result};
+use crate::error::{Error, Kind};
+use crate::event::Event;
 use crate::hook::relationships::Relationships;
 use crate::index::Index;
 use crate::permission::Permission;
-use crate::relationship::{Relationship, RelationshipSide, RelationshipType, Update};
+use crate::relationship::{Relationship, RelationshipSide, Update};
 use crate::role::Role;
 use crate::value::{Array, Str, Value};
 
-const RELATIONSHIP_PREFIX: &str = "_index_";
-
-/// The engines PHP's `adapters()` provider runs a case on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Engine {
-    Memory,
-    Sqlite,
-}
-
-const ENGINES: [Engine; 2] = [Engine::Memory, Engine::Sqlite];
-
-/// `database($adapter())`: `books` and `authors` with the relationships
-/// hook, on `engine`.
-async fn database(engine: Engine) -> Database {
-    match engine {
-        Engine::Memory => library().await.1,
-        Engine::Sqlite => {
-            let adapter = Sql::connect(sql::Engine::Sqlite, sql::driver::Config::memory()).await.expect("SQLite");
-            let database = database_on(Arc::new(adapter), "relationship_schema").await;
-            prepare(&database).await;
-            database
-        }
-    }
-}
-
 /// `books` and `authors` with the relationships hook (`prepare()`).
 async fn library() -> (Arc<Intercepted>, Database) {
-    let (adapter, database) = memory().await;
-    prepare(&database).await;
-    (adapter, database)
-}
-
-async fn prepare(database: &Database) {
-    database.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    let (adapter, db) = memory().await;
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
     let any = Role::any();
     let permissions =
         vec![Permission::create(&any), Permission::read(&any), Permission::update(&any), Permission::delete(&any)];
@@ -80,8 +57,9 @@ async fn prepare(database: &Database) {
             Array::new(),
         )
         .unwrap();
-        database.create_collection(definition).await.unwrap();
+        db.create_collection(definition).await.unwrap();
     }
+    (adapter, db)
 }
 
 fn many_to_one() -> Relationship {
@@ -95,13 +73,13 @@ async fn relationship(db: &Database, collection: &str, key: &str) -> Relationshi
         .attributes()
         .unwrap()
         .iter()
-        .find(|a| a.key == key)
-        .and_then(|a| a.relationship.clone())
+        .find(|attribute| attribute.key == key)
+        .and_then(|attribute| attribute.relationship.clone())
         .unwrap_or_else(|| panic!("{collection} has no relationship {key}"))
 }
 
 async fn index(db: &Database, collection: &str, key: &str) -> Option<Index> {
-    db.get_collection(collection).await.unwrap().indexes().unwrap().iter().find(|i| i.key == key).cloned()
+    db.get_collection(collection).await.unwrap().indexes().unwrap().iter().find(|index| index.key == key).cloned()
 }
 
 fn rename(key: &str) -> Update {
@@ -114,158 +92,6 @@ fn doc(pairs: &[(&str, &str)]) -> Document {
         document.set(*key, Value::Str(Str::from(*value))).unwrap();
     }
     document
-}
-
-fn runtime(message: &str) -> Error {
-    Error::new(Kind::Runtime, message)
-}
-
-/// The attributes of the index `key`, which must exist
-/// (`indexAttributes()`).
-async fn index_attributes(database: &Database, collection: &str, key: &str) -> Vec<String> {
-    index(database, collection, key).await.unwrap_or_else(|| panic!("{collection} has no index {key}")).attributes
-}
-
-/// The indexes as stored, in order (`indexDefinitions()`).
-async fn index_definitions(database: &Database, collection: &str) -> Vec<Index> {
-    database.get_collection(collection).await.unwrap().indexes().unwrap().to_vec()
-}
-
-/// The generated relationship indexes and their attributes, by key
-/// (`relationshipIndexes()`).
-async fn relationship_indexes(database: &Database, collection: &str) -> BTreeMap<String, Vec<String>> {
-    index_definitions(database, collection)
-        .await
-        .into_iter()
-        .filter(|index| index.key.starts_with(RELATIONSHIP_PREFIX))
-        .map(|index| (index.key, index.attributes))
-        .collect()
-}
-
-/// The names of the indexes the engine holds, sorted (`schemaIndexIds()`).
-async fn schema_index_ids(database: &Database, collection: &str) -> Vec<String> {
-    let mut ids: Vec<String> =
-        database.schema_indexes(collection).await.unwrap().into_iter().map(|index| index.name).collect();
-    ids.sort();
-    ids
-}
-
-/// The columns of the engine's index `key`, `None` when the engine holds
-/// none (`schemaColumns()`).
-async fn schema_columns(database: &Database, collection: &str, key: &str) -> Option<Vec<String>> {
-    database
-        .schema_indexes(collection)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|index| index.name == key)
-        .map(|index| index.columns)
-}
-
-/// The engine's generated relationship indexes and their columns, by name
-/// (`relationshipSchemaIndexes()`).
-async fn relationship_schema_indexes(database: &Database, collection: &str) -> BTreeMap<String, Vec<String>> {
-    database
-        .schema_indexes(collection)
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|index| index.name.starts_with(RELATIONSHIP_PREFIX))
-        .map(|index| (index.name, index.columns))
-        .collect()
-}
-
-/// `ada` and `grace` (`seedAuthors()`).
-async fn seed_authors(database: &Database) {
-    for (id, name) in [("ada", "Ada"), ("grace", "Grace")] {
-        database.create_document("authors", doc(&[(document::ID, id), ("name", name)])).await.unwrap();
-    }
-}
-
-/// The change is refused as a duplicate (`assertDuplicateRefused()`).
-fn assert_duplicate_refused<T: std::fmt::Debug>(case: &str, change: Result<T>) {
-    match change {
-        Ok(value) => panic!("{case}: a duplicate must be refused, got {value:?}"),
-        Err(error) => assert!(
-            error.is_a(Kind::Duplicate),
-            "{case}: the refusal is a duplicate, got {:?}: {}",
-            error.kind(),
-            error.message()
-        ),
-    }
-}
-
-fn one_to_one_library() -> Relationship {
-    Relationship::one_to_one("authors").two_way(true).key("library").two_way_key("owner")
-}
-
-fn one_to_one_author() -> Relationship {
-    Relationship::one_to_one("authors").two_way(true).key("author").two_way_key("book")
-}
-
-fn many_to_many_writers() -> Relationship {
-    Relationship::many_to_many("authors").two_way(true).key("writers").two_way_key("works")
-}
-
-fn desc() -> Option<OrderDirection> {
-    Some(OrderDirection::Desc)
-}
-
-fn asc() -> Option<OrderDirection> {
-    Some(OrderDirection::Asc)
-}
-
-/// `_<books sequence>_<authors sequence>` (`junction()`).
-async fn junction(database: &Database) -> String {
-    let sequence = |collection: Collection| collection.sequence().map(crate::value::to_text).unwrap();
-    let books = sequence(database.get_collection("books").await.unwrap());
-    let authors = sequence(database.get_collection("authors").await.unwrap());
-    format!("_{books}_{authors}")
-}
-
-/// The attribute keys of each definition, as the metadata collection
-/// holds them, so a handler can tell which attribute a definition write
-/// replaces (`replacedAttribute()`).
-struct Definitions(Mutex<BTreeMap<String, Vec<String>>>);
-
-impl Definitions {
-    async fn of(database: &Database, collections: &[&str]) -> Arc<Self> {
-        let mut stored = BTreeMap::new();
-        for collection in collections {
-            stored.insert((*collection).to_owned(), attribute_keys(database, collection).await);
-        }
-        Arc::new(Definitions(Mutex::new(stored)))
-    }
-
-    /// The key of the one stored attribute `definition` replaces in the
-    /// stored definition `id`, or `None` when the write adds, removes or
-    /// renames no attribute.
-    fn replaced(&self, id: &str, definition: &Document) -> Option<String> {
-        let written = written_keys(definition);
-        let stored = self.0.lock().unwrap();
-        let stored = stored.get(id)?;
-        if stored.len() != written.len() {
-            return None;
-        }
-        stored.iter().find(|key| !written.contains(key)).cloned()
-    }
-
-    /// Records the definition `id` the engine now holds.
-    fn write(&self, id: &str, definition: &Document) {
-        self.0.lock().unwrap().insert(id.to_owned(), written_keys(definition));
-    }
-}
-
-fn written_keys(definition: &Document) -> Vec<String> {
-    Collection::from_document(definition)
-        .ok()
-        .and_then(|collection| {
-            collection
-                .attributes()
-                .ok()
-                .map(|attributes| attributes.iter().map(|attribute| attribute.key.clone()).collect())
-        })
-        .unwrap_or_default()
 }
 
 #[test]
@@ -289,7 +115,7 @@ fn renaming_a_relationship_whose_index_is_gone_keeps_the_old_key() {
         db.delete_index("books", "_index_author").await.unwrap();
         let error = db.update_relationship("books", "author", rename("writer")).await.unwrap_err();
         assert_eq!(error.message(), "Failed to update relationship indexes for 'author': Index not found");
-        assert!(error.previous().is_some_and(|p| p.is_a(Kind::NotFound)));
+        assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
         let keys = attribute_keys(&db, "books").await;
         assert!(keys.contains(&"author".to_owned()) && !keys.contains(&"writer".to_owned()));
         assert_eq!(relationship(&db, "authors", "books").await.two_way_key.as_deref(), Some("author"));
@@ -424,7 +250,7 @@ fn renaming_from_the_child_side_of_a_one_to_many_renames_its_index() {
             .find("books", vec![crate::query::Query::equal("writer", ["ada"])], crate::permission::PermissionType::Read)
             .await
             .unwrap();
-        assert_eq!(found.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>(), ["notes"]);
+        assert_eq!(found.iter().map(|document| document.id().to_owned()).collect::<Vec<_>>(), ["notes"]);
     });
 }
 
@@ -522,7 +348,7 @@ fn a_drop_the_adapter_does_not_make_keeps_the_relationship_its_indexes_and_its_j
                 .sequence()
                 .map(crate::value::to_text)
                 .zip(db.get_collection("authors").await.unwrap().sequence().map(crate::value::to_text))
-                .map(|(b, a)| format!("_{b}_{a}"))
+                .map(|(books, authors)| format!("_{books}_{authors}"))
                 .unwrap();
             let mut junction_keys = attribute_keys(&db, &junction).await;
             junction_keys.sort();
@@ -531,45 +357,238 @@ fn a_drop_the_adapter_does_not_make_keeps_the_relationship_its_indexes_and_its_j
     });
 }
 
+/// Whether a metadata write of `id` leaves out the attribute `key`.
+fn drops_from(call: &Call, id: &str, key: &str) -> bool {
+    match call {
+        Call::UpdateDocument { collection, id: written, document, .. }
+            if collection.id() == METADATA && written == id =>
+        {
+            !Collection::from_document(document)
+                .ok()
+                .and_then(|definition| {
+                    definition
+                        .attributes()
+                        .ok()
+                        .map(|attributes| attributes.iter().any(|attribute| attribute.key == key))
+                })
+                .unwrap_or(true)
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn restoring_the_indexes_of_a_failed_drop_fires_no_index_events() {
+    block_on(async {
+        for (refuse, expected) in [(true, Kind::Refused), (false, Kind::Runtime)] {
+            let (adapter, db) = library().await;
+            db.create_relationship("books", many_to_one()).await.unwrap();
+            let recorder = crate::database::testing_memory::Recorder::new();
+            db.add_hook(Hook::lifecycle(recorder.clone())).unwrap();
+            adapter.on(move |call| {
+                matches!(call, Call::DeleteRelationship { .. }).then(|| {
+                    if refuse { Reply::Bool(false) } else { Reply::Error(runtime("the engine failed the drop")) }
+                })
+            });
+
+            let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+            assert_eq!(error.kind(), expected);
+            assert!(
+                recorder.received(Event::IndexCreate).is_empty(),
+                "the restore fired an index_create with no matching index_delete"
+            );
+            assert!(recorder.received(Event::IndexDelete).is_empty());
+            assert_eq!(index(&db, "books", "_index_author").await.unwrap().attributes, ["author"]);
+        }
+    });
+}
+
+#[test]
+fn a_failed_definition_write_on_delete_keeps_its_error_when_the_rollback_fails() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let many = Relationship::many_to_many("authors").two_way(true).key("writers").two_way_key("works");
+        db.create_relationship("books", many).await.unwrap();
+        adapter.on(|call| match call {
+            call if drops_from(call, "books", "writers") => {
+                Some(Reply::Error(runtime("the definitions could not be written")))
+            }
+            Call::CreateRelationship { .. } => Some(Reply::Error(runtime("the relationship could not be recreated"))),
+            Call::CreateDocument { collection, .. } if collection.id() == METADATA => {
+                Some(Reply::Error(runtime("the junction definition could not be restored")))
+            }
+            _ => None,
+        });
+
+        let error = db.delete_relationship("books", "writers").await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (
+                Kind::Database,
+                "Failed to persist metadata after retries for relationship deletion 'writers': the definitions could not be written"
+            )
+        );
+        assert_eq!(
+            error.previous().map(|previous| (previous.kind(), previous.message())),
+            Some((Kind::Runtime, "the definitions could not be written"))
+        );
+        adapter.off();
+        assert!(attribute_keys(&db, "books").await.contains(&"writers".to_owned()));
+    });
+}
+
 #[test]
 fn a_failed_definition_write_on_delete_reports_the_indexes_it_cannot_restore() {
     block_on(async {
         let (adapter, db) = library().await;
         db.create_relationship("books", many_to_one()).await.unwrap();
-        let armed = Arc::new(AtomicBool::new(true));
-        let flag = armed.clone();
-        adapter.on(move |call| {
-            if !flag.load(Ordering::SeqCst) {
-                return None;
+        adapter.on(|call| match call {
+            call if drops_from(call, "books", "author") => {
+                Some(Reply::Error(runtime("the definitions could not be written")))
             }
-            match call {
-                Call::UpdateDocument { collection, id, document, .. }
-                    if collection.id() == METADATA
-                        && id == "books"
-                        && !written_keys(document).contains(&"author".to_owned()) =>
-                {
-                    Some(Reply::Error(runtime("the definitions could not be written")))
-                }
-                Call::CreateIndex { .. } => Some(Reply::Error(runtime("the index could not be restored"))),
-                _ => None,
-            }
+            Call::CreateIndex { .. } => Some(Reply::Error(runtime("the index could not be restored"))),
+            _ => None,
         });
+
         let error = db.delete_relationship("books", "author").await.unwrap_err();
+
         let metadata = "Failed to persist metadata after retries for relationship deletion 'author': the definitions could not be written";
+        assert_eq!(error.kind(), Kind::Database);
         assert_eq!(
             error.message(),
             format!(
                 "Failed to restore the indexes of 'books' (rollback incomplete): the index could not be restored | Cause: {metadata}"
             )
         );
-        assert!(error.is_a(Kind::Database));
-        let previous = error.previous().expect("the metadata failure is the cause");
-        assert!(previous.is_a(Kind::Database));
-        assert_eq!(previous.message(), metadata);
-        let failure = previous.previous().expect("the failed write is the metadata failure's cause");
-        assert_eq!((failure.kind(), failure.message()), (Kind::Runtime, "the definitions could not be written"));
-        armed.store(false, Ordering::SeqCst);
+        let previous = error.previous().expect("the metadata failure is chained");
+        assert_eq!((previous.kind(), previous.message()), (Kind::Database, metadata));
+        assert_eq!(
+            previous.previous().map(|cause| (cause.kind(), cause.message())),
+            Some((Kind::Runtime, "the definitions could not be written"))
+        );
+        adapter.off();
         assert!(attribute_keys(&db, "books").await.contains(&"author".to_owned()));
+    });
+}
+
+/// `testAFailedDeleteLeavesEveryIndexAsItWas()`: the `skipped`-th call of
+/// `method` after the setup fails.
+async fn a_failed_delete_leaves_every_index_as_it_was(method: &'static str, skipped: usize) {
+    let (adapter, db) = library().await;
+    db.create_relationship("books", many_to_one()).await.unwrap();
+    let ordered = |key: &str, attributes: [&str; 2], lengths, orders| Index::key(key, attributes, lengths, orders);
+    db.create_index(
+        "books",
+        Index::key("by_author", ["author"], Vec::new(), vec![Some(OrderDirection::Desc)]).unwrap(),
+    )
+    .await
+    .unwrap();
+    db.create_index("books", Index::unique("title_author", ["title", "author"], Vec::new(), Vec::new()).unwrap())
+        .await
+        .unwrap();
+    let author_title = ordered(
+        "author_title",
+        ["author", "title"],
+        vec![None, Some(32)],
+        vec![Some(OrderDirection::Asc), Some(OrderDirection::Desc)],
+    );
+    db.create_index("books", author_title.unwrap()).await.unwrap();
+    seed_authors(&db).await;
+    for (id, author) in [("notes", "ada"), ("letters", "grace")] {
+        db.create_document("books", doc(&[(document::ID, id), ("title", "Notes"), ("author", author)])).await.unwrap();
+    }
+    let indexes = db.get_collection("books").await.unwrap().indexes().unwrap().to_vec();
+    let failure = runtime(&format!("the engine failed {method}"));
+    let thrown = failure.clone();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let calls = seen.clone();
+    adapter.on(move |call| {
+        (call.method() == method && calls.fetch_add(1, Ordering::SeqCst) == skipped)
+            .then(|| Reply::Error(thrown.clone()))
+    });
+
+    let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+    adapter.off();
+    assert!(seen.load(Ordering::SeqCst) > skipped, "{method}: the failure was injected");
+    assert!(error.message().contains(failure.message()), "{method}: {}", error.message());
+    assert!(attribute_keys(&db, "books").await.contains(&"author".to_owned()), "{method}");
+    assert!(attribute_keys(&db, "authors").await.contains(&"books".to_owned()), "{method}");
+    assert_eq!(
+        db.get_collection("books").await.unwrap().indexes().unwrap(),
+        indexes.as_slice(),
+        "{method}: every index is back as it was, in its place"
+    );
+    let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada")]);
+    let refused = db.create_document("books", copy).await.unwrap_err();
+    assert!(refused.is_a(Kind::Duplicate), "{method}: the unique index is back in the engine, got {refused:?}");
+}
+
+#[test]
+fn a_failed_rebuild_of_a_pruned_index_leaves_every_index_as_it_was() {
+    block_on(a_failed_delete_leaves_every_index_as_it_was("createIndex", 0));
+}
+
+#[test]
+fn a_failed_drop_of_the_second_pruned_index_leaves_every_index_as_it_was() {
+    block_on(a_failed_delete_leaves_every_index_as_it_was("deleteIndex", 1));
+}
+
+#[test]
+fn a_failed_drop_of_the_relationship_leaves_every_index_as_it_was() {
+    block_on(a_failed_delete_leaves_every_index_as_it_was("deleteRelationship", 0));
+}
+
+#[test]
+fn a_failed_reread_on_delete_restores_the_shrunk_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", many_to_one()).await.unwrap();
+        db.create_index("books", Index::unique("title_author", ["title", "author"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        seed_authors(&db).await;
+        for (id, author) in [("notes", "ada"), ("letters", "grace")] {
+            db.create_document("books", doc(&[(document::ID, id), ("title", "Notes"), ("author", author)]))
+                .await
+                .unwrap();
+        }
+        let indexes = db.get_collection("books").await.unwrap().indexes().unwrap().to_vec();
+        let failure = runtime("the definition could not be reread");
+        let thrown = failure.clone();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let reread = Arc::new(AtomicBool::new(false));
+        let (dropping, rereading) = (dropped.clone(), reread.clone());
+        adapter.on(move |call| match call {
+            Call::DeleteIndex { .. } => {
+                dropping.store(true, Ordering::SeqCst);
+                None
+            }
+            Call::GetDocument { collection, id, .. }
+                if collection.id() == METADATA
+                    && id == "books"
+                    && dropping.load(Ordering::SeqCst)
+                    && !rereading.swap(true, Ordering::SeqCst) =>
+            {
+                Some(Reply::Error(thrown.clone()))
+            }
+            _ => None,
+        });
+
+        let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+        adapter.off();
+        assert!(dropped.load(Ordering::SeqCst), "an index was dropped before the reread");
+        assert!(reread.load(Ordering::SeqCst), "the reread failed");
+        assert_eq!((error.kind(), error.message()), (failure.kind(), failure.message()));
+        assert!(attribute_keys(&db, "books").await.contains(&"author".to_owned()));
+        assert!(attribute_keys(&db, "authors").await.contains(&"books".to_owned()));
+        assert_eq!(db.get_collection("books").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada")]);
+        let refused = db.create_document("books", copy).await.unwrap_err();
+        assert!(refused.is_a(Kind::Duplicate), "the shrunk unique index is back in the engine, got {refused:?}");
     });
 }
 
@@ -586,759 +605,239 @@ fn deleting_a_relationship_drops_its_index_storage_and_both_definitions() {
     });
 }
 
-type UpdateCall = (Option<String>, Option<String>, Option<String>, Option<String>, Option<bool>);
-
-#[test]
-fn a_failed_index_rename_after_a_one_way_flip_undoes_exactly_the_schema_rename() {
-    block_on(async {
-        let (adapter, database) = library().await;
-        let calls: Arc<Mutex<Vec<UpdateCall>>> = Arc::default();
-        let recorded = calls.clone();
-        adapter.on(move |call| {
-            if let Call::UpdateRelationship { relationship, update, .. } = call {
-                recorded.lock().unwrap().push((
-                    relationship.key.clone(),
-                    relationship.two_way_key.clone(),
-                    update.key.clone(),
-                    update.two_way_key.clone(),
-                    update.two_way,
-                ));
-            }
-            None
-        });
-        database.create_relationship("books", one_to_one_library()).await.unwrap();
-        database.delete_index("books", "_index_library").await.unwrap();
-
-        let update = Update {
-            key: Some("shelf".to_owned()),
-            two_way_key: Some("keeper".to_owned()),
-            two_way: Some(false),
-            ..Update::default()
-        };
-        let error = database.update_relationship("books", "library", update).await.unwrap_err();
-        assert!(error.is_a(Kind::Database));
-        assert_eq!(error.message(), "Failed to update relationship indexes for 'library': Index not found");
-
-        let call = |key: &str, two_way_key: &str, new_key: &str, new_two_way_key: &str| {
-            (
-                Some(key.to_owned()),
-                Some(two_way_key.to_owned()),
-                Some(new_key.to_owned()),
-                Some(new_two_way_key.to_owned()),
-                Some(false),
-            )
-        };
-        assert_eq!(
-            *calls.lock().unwrap(),
-            [call("library", "owner", "shelf", "keeper"), call("shelf", "keeper", "library", "owner")],
-            "the undo reverses the forward rename with the same direction, so it moves no field the forward call left"
-        );
-        assert!(relationship(&database, "books", "library").await.two_way);
-    });
-}
-
-#[test]
-fn a_schema_rename_the_adapter_refuses_to_reverse_is_an_incomplete_rollback() {
-    block_on(async {
-        let (adapter, database) = library().await;
-        let calls = Arc::new(AtomicUsize::new(0));
-        let counted = calls.clone();
-        adapter.on(move |call| {
-            (matches!(call, Call::UpdateRelationship { .. }) && counted.fetch_add(1, Ordering::SeqCst) + 1 > 1)
-                .then_some(Reply::Bool(false))
-        });
-        database.create_relationship("books", one_to_one_library()).await.unwrap();
-        database.delete_index("books", "_index_library").await.unwrap();
-
-        let error = database.update_relationship("books", "library", rename("shelf")).await.unwrap_err();
-        assert!(error.is_a(Kind::Database));
-        assert_eq!(
-            error.message(),
-            "Failed to restore relationship 'library' (rollback incomplete): Failed to rename relationship 'shelf' back to 'library' | Cause: Index not found"
-        );
-        assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-    });
-}
-
-#[test]
-fn an_index_restore_that_fails_after_a_refused_undo_is_reported_with_it() {
-    block_on(async {
-        let (adapter, database) = library().await;
-        let calls = Arc::new(AtomicUsize::new(0));
-        let armed = Arc::new(AtomicBool::new(false));
-        let (counted, flag) = (calls.clone(), armed.clone());
-        adapter.on(move |call| match call {
-            Call::UpdateRelationship { .. } => {
-                (counted.fetch_add(1, Ordering::SeqCst) + 1 > 1).then_some(Reply::Bool(false))
-            }
-            Call::CreateIndex { index, .. } if flag.load(Ordering::SeqCst) && index.key == "name_owner" => {
-                Some(Reply::Error(runtime("the unique index could not be rebuilt")))
-            }
-            _ => None,
-        });
-        database.create_relationship("books", one_to_one_library()).await.unwrap();
-        database
-            .create_index("authors", Index::unique("name_owner", ["name", "owner"], Vec::new(), Vec::new()).unwrap())
-            .await
-            .unwrap();
-        database.delete_index("books", "_index_library").await.unwrap();
-        armed.store(true, Ordering::SeqCst);
-
-        let update = Update { key: Some("shelf".to_owned()), two_way: Some(false), ..Update::default() };
-        let error = database.update_relationship("books", "library", update).await.unwrap_err();
-        assert!(error.is_a(Kind::Database));
-        assert_eq!(
-            error.message(),
-            "Failed to restore relationship 'library' (rollback incomplete): Failed to rename relationship 'shelf' back to 'library' | Failed to restore the indexes of 'authors' (rollback incomplete): the unique index could not be rebuilt | Cause: Index not found"
-        );
-        let previous = error.previous().expect("the index failure is the cause");
-        assert_eq!((previous.kind(), previous.message()), (Kind::NotFound, "Index not found"));
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-    });
-}
-
-#[test]
-fn a_unique_index_over_a_relationship_refuses_a_duplicate() {
-    block_on(async {
-        for engine in ENGINES {
-            for (row, attributes) in [
-                ("over two relationships", ["author", "editor"]),
-                ("over a relationship and a string", ["author", "title"]),
-            ] {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database
-                    .create_relationship("books", Relationship::many_to_one("authors").key("author"))
-                    .await
-                    .expect(case);
-                database
-                    .create_relationship(
-                        "books",
-                        Relationship::many_to_one("authors").key("editor").two_way_key("edited"),
-                    )
-                    .await
-                    .expect(case);
-                database
-                    .create_index("books", Index::unique("pair", attributes, Vec::new(), Vec::new()).unwrap())
-                    .await
-                    .expect(case);
-                seed_authors(&database).await;
-
-                for [id, title, author, editor] in [
-                    ["notes", "Notes", "ada", "grace"],
-                    ["letters", "Letters", "ada", "ada"],
-                    ["essays", "Notes", "grace", "grace"],
-                ] {
-                    let book = doc(&[(document::ID, id), ("title", title), ("author", author), ("editor", editor)]);
-                    database.create_document("books", book).await.expect(case);
-                }
-
-                let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada"), ("editor", "grace")]);
-                assert_duplicate_refused(case, database.create_document("books", copy).await);
-            }
-        }
-    });
-}
-
-/// The index or collection a case of
-/// [`an_index_on_a_relationship_without_a_column_is_refused`] creates.
-async fn create_unindexable(database: &Database, case: usize) -> Result<()> {
-    match case {
-        0 => database
-            .create_index("authors", Index::key("by_books", ["books"], Vec::new(), Vec::new())?)
-            .await
-            .map(|_| ()),
-        1 => database
-            .create_index("authors", Index::unique("name_books", ["name", "books"], Vec::new(), Vec::new())?)
-            .await
-            .map(|_| ()),
-        2 => database
-            .create_index("books", Index::key("by_editors", ["editors"], Vec::new(), Vec::new())?)
-            .await
-            .map(|_| ()),
-        3 => database
-            .create_index("authors", Index::unique("edited_name", ["edited", "name"], Vec::new(), Vec::new())?)
-            .await
-            .map(|_| ()),
-        _ => {
-            let writers = Attribute::relationship(
-                "writers",
-                Relationship::many_to_many("authors").two_way_key("shelves"),
-                RelationshipSide::Parent,
-            )?;
-            let shelves = collection(
-                "shelves",
-                vec![Attribute::string("label", 64), writers],
-                vec![Index::key("by_writers", ["label", "writers"], Vec::new(), Vec::new())?],
-            );
-            database.create_collection(shelves).await.map(|_| ())
-        }
+async fn seed_authors(db: &Database) {
+    for (id, name) in [("ada", "Ada"), ("grace", "Grace")] {
+        db.create_document("authors", doc(&[(document::ID, id), ("name", name)])).await.unwrap();
     }
 }
 
-#[test]
-fn an_index_on_a_relationship_without_a_column_is_refused() {
-    block_on(async {
-        let related =
-            |key: &str| format!("Cannot index relationship \"{key}\": its value is stored on the related collection.");
-        let junction =
-            |key: &str| format!("Cannot index relationship \"{key}\": its value is stored in a junction collection.");
-        let rows = [
-            ("the child of a one-way relationship", related("books")),
-            ("a unique over the child of a one-way relationship", related("books")),
-            ("the parent of a many-to-many", junction("editors")),
-            ("a unique over the child of a many-to-many", junction("edited")),
-            ("a new collection", junction("writers")),
-        ];
-        for engine in ENGINES {
-            for (position, (row, message)) in rows.iter().enumerate() {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database
-                    .create_relationship(
-                        "books",
-                        Relationship::many_to_one("authors").key("author").two_way_key("books"),
-                    )
-                    .await
-                    .expect(case);
-                database
-                    .create_relationship(
-                        "books",
-                        Relationship::many_to_many("authors").two_way(true).key("editors").two_way_key("edited"),
-                    )
-                    .await
-                    .expect(case);
-                let books = index_keys(&database, "books").await;
-                let authors = index_keys(&database, "authors").await;
-
-                let error = create_unindexable(&database, position)
-                    .await
-                    .err()
-                    .unwrap_or_else(|| panic!("{case}: the index must be refused with: {message}"));
-                assert!(error.is_a(Kind::Index), "{case}: {:?}: {}", error.kind(), error.message());
-                assert_eq!(error.message(), message, "{case}");
-
-                assert_eq!(index_keys(&database, "books").await, books, "{case}");
-                assert_eq!(index_keys(&database, "authors").await, authors, "{case}");
-                assert!(
-                    database.silent(database.find_collection("shelves")).await.expect(case).is_none(),
-                    "{case}: a refused collection is not created"
-                );
-            }
-        }
-    });
+async fn junction(db: &Database, parent: &str, child: &str) -> String {
+    let sequence = async |collection: &str| {
+        db.get_collection(collection).await.unwrap().sequence().map(crate::value::to_text).unwrap()
+    };
+    format!("_{}_{}", sequence(parent).await, sequence(child).await)
 }
 
 #[test]
-fn deleting_a_relationship_shrinks_the_indexes_of_both_sides_and_drops_the_unique_ones() {
+fn a_two_way_self_relationship_is_created_renamed_and_deleted_on_its_one_collection() {
     block_on(async {
-        let rows = [
-            ("from the parent", "books", "title", "books", "author"),
-            ("from the child", "books", "title", "authors", "book"),
-            ("self-referencing", "authors", "name", "authors", "author"),
+        let cases = [
+            (Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children"), true),
+            (Relationship::many_to_many("books").two_way(true).key("cites").two_way_key("cited"), false),
         ];
-        for engine in ENGINES {
-            for (row, parent, other, collection, key) in rows {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database.create_relationship(parent, one_to_one_author()).await.expect(case);
-                let indexes = [
-                    (parent, Index::key("by_author", ["author"], Vec::new(), vec![desc()])),
-                    (parent, Index::key("other_author", [other, "author"], vec![Some(32), None], vec![desc(), asc()])),
-                    (parent, Index::unique("author_other", ["author", other], Vec::new(), Vec::new())),
-                    ("authors", Index::key("name_book", ["name", "book"], Vec::new(), vec![asc(), desc()])),
-                    ("authors", Index::unique("book_name", ["book", "name"], Vec::new(), Vec::new())),
-                ];
-                for (target, index) in indexes {
-                    database.create_index(target, index.unwrap()).await.expect(case);
-                }
+        for (self_relationship, indexed) in cases {
+            let (_, db) = library().await;
+            let key = self_relationship.key.clone().unwrap();
+            let two_way_key = self_relationship.two_way_key.clone().unwrap();
+            let (new_key, new_two_way_key) = (format!("new_{key}"), format!("new_{two_way_key}"));
 
-                database.delete_relationship(collection, key).await.expect(case);
-
-                assert!(!attribute_keys(&database, parent).await.contains(&"author".to_owned()), "{case}");
-                assert!(!attribute_keys(&database, "authors").await.contains(&"book".to_owned()), "{case}");
-                let remaining: &[(&str, &[&str])] = if parent == "authors" {
-                    &[("authors", &["other_author", "name_book"])]
-                } else {
-                    &[("books", &["other_author"]), ("authors", &["name_book"])]
-                };
-                for (target, keys) in remaining {
-                    assert_eq!(
-                        index_keys(&database, target).await,
-                        *keys,
-                        "{case}: the relationship, emptied and unique indexes are dropped and the rest shrunk in place"
-                    );
-                }
-                let shrunk = index(&database, parent, "other_author").await.expect(case);
-                assert_eq!(shrunk.attributes, [other], "{case}");
-                assert_eq!(shrunk.lengths, [Some(32)], "{case}");
-                assert_eq!(shrunk.orders, [desc()], "{case}");
-                assert_eq!(index_attributes(&database, "authors", "name_book").await, ["name"], "{case}");
-                if engine == Engine::Sqlite {
-                    assert_eq!(
-                        schema_columns(&database, parent, "other_author").await,
-                        Some(vec![other.to_owned()]),
-                        "{case}"
-                    );
-                    assert_eq!(
-                        schema_columns(&database, "authors", "name_book").await,
-                        Some(vec!["name".to_owned()]),
-                        "{case}"
-                    );
-                    assert_eq!(schema_columns(&database, parent, "author_other").await, None, "{case}");
-                    assert_eq!(schema_columns(&database, "authors", "book_name").await, None, "{case}");
-                }
-
-                let mut targets = vec![(parent, other)];
-                if parent != "authors" {
-                    targets.push(("authors", "name"));
-                }
-                for (target, attribute) in targets {
-                    for id in ["first", "second"] {
-                        database
-                            .create_document(target, doc(&[(document::ID, id), (attribute, "Same")]))
-                            .await
-                            .expect(case);
-                    }
-                    assert_eq!(
-                        database.count(target, Vec::new(), None).await.expect(case),
-                        2,
-                        "{case}: no unique index is left on {target}.{attribute}"
-                    );
-                }
+            db.create_relationship("books", self_relationship.clone()).await.unwrap();
+            assert_eq!(attribute_keys(&db, "books").await, ["title", key.as_str(), two_way_key.as_str()]);
+            assert_eq!(relationship(&db, "books", &two_way_key).await.two_way_key.as_deref(), Some(key.as_str()));
+            assert_eq!(attribute_keys(&db, "authors").await, ["name"], "the other collection is untouched");
+            let junction = junction(&db, "books", "books").await;
+            if indexed {
+                assert_eq!(index(&db, "books", &format!("_index_{key}")).await.unwrap().attributes, [key.as_str()]);
+            } else {
+                let mut junction_keys = attribute_keys(&db, &junction).await;
+                junction_keys.sort();
+                assert_eq!(junction_keys, [two_way_key.as_str(), key.as_str()]);
             }
-        }
-    });
-}
 
-#[test]
-fn a_pruned_index_identical_to_a_relationship_index_is_deleted() {
-    block_on(async {
-        let many_to_one = Relationship::many_to_one("authors").key("author");
-        let rows = [
-            ("without orders", many_to_one.clone(), Vec::new(), true),
-            ("in ascending order", many_to_one.clone(), vec![asc(), asc()], true),
-            ("in descending order", many_to_one, vec![desc(), asc()], false),
-            (
-                "beside a unique relationship index",
-                Relationship::one_to_one("authors").key("author"),
-                Vec::new(),
-                false,
-            ),
-        ];
-        for engine in ENGINES {
-            for (row, relationship, orders, identical) in rows.clone() {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database.create_relationship("books", relationship).await.expect(case);
-                database
-                    .create_relationship(
-                        "books",
-                        Relationship::many_to_one("authors").key("editor").two_way_key("edited"),
-                    )
-                    .await
-                    .expect(case);
-                database
-                    .create_index(
-                        "books",
-                        Index::key("author_editor", ["author", "editor"], Vec::new(), orders.clone()).unwrap(),
-                    )
-                    .await
-                    .expect(case);
-                let kept = index(&database, "books", "_index_author").await;
-
-                database.delete_relationship("books", "editor").await.expect(case);
-
-                let expected: &[&str] =
-                    if identical { &["_index_author"] } else { &["_index_author", "author_editor"] };
-                assert_eq!(index_keys(&database, "books").await, expected, "{case}");
-                assert_eq!(
-                    index(&database, "books", "_index_author").await,
-                    kept,
-                    "{case}: the relationship index is kept as it was"
-                );
-                let pruned = index(&database, "books", "author_editor").await;
-                assert_eq!(
-                    pruned.as_ref().map(|index| index.attributes.clone()),
-                    (!identical).then(|| vec!["author".to_owned()]),
-                    "{case}"
-                );
-                assert_eq!(
-                    pruned.map(|index| index.orders),
-                    (!identical).then(|| orders.iter().take(1).copied().collect()),
-                    "{case}"
-                );
-                if engine == Engine::Sqlite {
-                    assert_eq!(
-                        schema_columns(&database, "books", "author_editor").await,
-                        (!identical).then(|| vec!["author".to_owned()]),
-                        "{case}"
-                    );
-                    assert_eq!(
-                        schema_columns(&database, "books", "_index_author").await,
-                        Some(vec!["author".to_owned()]),
-                        "{case}"
-                    );
-                }
-            }
-        }
-    });
-}
-
-#[test]
-fn renaming_a_relationship_renames_it_in_the_user_indexes() {
-    block_on(async {
-        let many_to_one = Relationship::many_to_one("authors").two_way(true).key("author").two_way_key("books");
-        let one_to_many = Relationship::one_to_many("books").two_way(true).key("books").two_way_key("author");
-        let two_way_key = Update { two_way_key: Some("writer".to_owned()), ..Update::default() };
-        let rows = [
-            ("the key from the parent", "books", many_to_one.clone(), "books", "author", rename("writer")),
-            ("the two-way key from the child", "books", many_to_one, "authors", "books", two_way_key.clone()),
-            ("the two-way key from the parent", "authors", one_to_many.clone(), "authors", "books", two_way_key),
-            ("the key from the child", "authors", one_to_many, "books", "author", rename("writer")),
-        ];
-        for engine in ENGINES {
-            for (row, owner, relationship, collection, key, update) in rows.clone() {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database.create_relationship(owner, relationship).await.expect(case);
-                database
-                    .create_index(
-                        "books",
-                        Index::unique("author_title", ["author", "title"], Vec::new(), Vec::new()).unwrap(),
-                    )
-                    .await
-                    .expect(case);
-                seed_authors(&database).await;
-
-                database.update_relationship(collection, key, update).await.expect(case);
-
-                assert_eq!(index_attributes(&database, "books", "author_title").await, ["writer", "title"], "{case}");
-                if engine == Engine::Sqlite {
-                    assert_eq!(
-                        schema_columns(&database, "books", "author_title").await,
-                        Some(vec!["writer".to_owned(), "title".to_owned()]),
-                        "{case}"
-                    );
-                }
-                database
-                    .create_document("books", doc(&[(document::ID, "notes"), ("title", "Notes"), ("writer", "ada")]))
-                    .await
-                    .expect(case);
-                let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("writer", "ada")]);
-                assert_duplicate_refused(case, database.create_document("books", copy).await);
-            }
-        }
-    });
-}
-
-/// A case of [`a_self_relationship_is_created_renamed_and_deleted_with_its_indexes`]:
-/// its name, the relationship, its key and two-way key each with its new
-/// key, and the keys that hold a value.
-type SelfRelationship = (&'static str, Relationship, [(&'static str, &'static str); 2], &'static [&'static str]);
-
-#[test]
-fn a_self_relationship_is_created_renamed_and_deleted_with_its_indexes() {
-    block_on(async {
-        let rows: [SelfRelationship; 3] = [
-            (
-                "one to one",
-                Relationship::one_to_one("nodes").two_way(true).key("next").two_way_key("previous"),
-                [("next", "successor"), ("previous", "predecessor")],
-                &["next", "previous"],
-            ),
-            (
-                "one to many",
-                Relationship::one_to_many("nodes").two_way(true).key("children").two_way_key("parent"),
-                [("children", "offspring"), ("parent", "ancestor")],
-                &["parent"],
-            ),
-            (
-                "many to one",
-                Relationship::many_to_one("nodes").two_way(true).key("parent").two_way_key("children"),
-                [("parent", "ancestor"), ("children", "offspring")],
-                &["parent"],
-            ),
-        ];
-        let others = ["name", "rank"];
-        let link = Update { key: Some("link".to_owned()), two_way_key: Some("link".to_owned()), ..Update::default() };
-        for engine in ENGINES {
-            for (row, relationship, renames, valued) in rows.clone() {
-                let case = &format!("{engine:?} {row}");
-                let renamed = |key: &str| renames.iter().find(|(from, _)| *from == key).map(|(_, to)| *to).unwrap();
-                let [(key, new_key), (two_way_key, new_two_way_key)] = renames;
-                let database = database(engine).await;
-                database
-                    .create_collection(collection(
-                        "nodes",
-                        vec![Attribute::string("name", 64), Attribute::integer("rank")],
-                        Vec::new(),
-                    ))
-                    .await
-                    .expect(case);
-
-                assert_duplicate_refused(case, database.create_relationship("nodes", relationship.apply(&link)).await);
-                assert_duplicate_refused(
-                    case,
-                    database.create_relationship("nodes", Relationship::many_to_one("nodes")).await,
-                );
-                database.create_relationship("nodes", relationship.clone()).await.expect(case);
-                assert_duplicate_refused(case, database.update_relationship("nodes", key, link.clone()).await);
-                assert_eq!(
-                    attribute_keys(&database, "nodes").await,
-                    ["name", "rank", key, two_way_key],
-                    "{case}: a refused relationship changes no attribute"
-                );
-                for (position, valued_key) in valued.iter().enumerate() {
-                    assert_eq!(
-                        index_attributes(&database, "nodes", &format!("_index_{valued_key}")).await,
-                        [*valued_key],
-                        "{case}"
-                    );
-                    let by =
-                        Index::key(format!("by_{valued_key}"), [*valued_key, others[position]], Vec::new(), Vec::new());
-                    database.create_index("nodes", by.unwrap()).await.expect(case);
-                }
-
-                let update = Update {
-                    key: Some(new_key.to_owned()),
-                    two_way_key: Some(new_two_way_key.to_owned()),
-                    ..Update::default()
-                };
-                database.update_relationship("nodes", key, update).await.expect(case);
-
-                assert_eq!(
-                    attribute_keys(&database, "nodes").await,
-                    ["name", "rank", new_key, new_two_way_key],
-                    "{case}"
-                );
-                for (position, valued_key) in valued.iter().enumerate() {
-                    let renamed = renamed(valued_key);
-                    let by = format!("by_{valued_key}");
-                    let generated = format!("_index_{renamed}");
-                    assert_eq!(index_attributes(&database, "nodes", &by).await, [renamed, others[position]], "{case}");
-                    assert_eq!(index_attributes(&database, "nodes", &generated).await, [renamed], "{case}");
-                    if engine == Engine::Sqlite {
-                        assert_eq!(
-                            schema_columns(&database, "nodes", &by).await,
-                            Some(vec![renamed.to_owned(), others[position].to_owned()]),
-                            "{case}"
-                        );
-                        assert_eq!(
-                            schema_columns(&database, "nodes", &generated).await,
-                            Some(vec![renamed.to_owned()]),
-                            "{case}"
-                        );
-                    }
-                }
-
-                database.delete_relationship("nodes", new_key).await.expect(case);
-
-                assert_eq!(attribute_keys(&database, "nodes").await, others, "{case}");
-                let by: Vec<String> = valued.iter().map(|valued_key| format!("by_{valued_key}")).collect();
-                assert_eq!(index_keys(&database, "nodes").await, by, "{case}");
-                for (position, by) in by.iter().enumerate() {
-                    assert_eq!(index_attributes(&database, "nodes", by).await, [others[position]], "{case}");
-                    if engine == Engine::Sqlite {
-                        assert_eq!(
-                            schema_columns(&database, "nodes", by).await,
-                            Some(vec![others[position].to_owned()]),
-                            "{case}"
-                        );
-                    }
-                }
-
-                database.create_relationship("nodes", relationship).await.expect(case);
-                database.delete_collection("nodes").await.expect(case);
-                assert!(database.silent(database.find_collection("nodes")).await.expect(case).is_none(), "{case}");
-            }
-        }
-    });
-}
-
-#[test]
-fn a_one_way_flip_of_a_one_to_one_shrinks_or_drops_the_child_user_indexes() {
-    block_on(async {
-        let one_way = Update { two_way: Some(false), ..Update::default() };
-        let renaming = |field: &str| {
-            let mut update = one_way.clone();
-            match field {
-                "key" => update.key = Some("work".to_owned()),
-                _ => update.two_way_key = Some("work".to_owned()),
-            }
-            update
-        };
-        let child: &[(&str, &str)] = &[("_index_book", "book")];
-        let self_referencing: &[(&str, &str)] = &[("_index_author", "author"), ("_index_book", "book")];
-        let rows = [
-            ("from the parent", "books", "books", "author", one_way.clone(), "book", child),
-            ("from the child", "books", "authors", "book", one_way.clone(), "book", child),
-            (
-                "from the parent renaming the child key",
-                "books",
-                "books",
-                "author",
-                renaming("two way key"),
-                "work",
-                child,
-            ),
-            ("from the child renaming its key", "books", "authors", "book", renaming("key"), "work", child),
-            ("of a self-relationship", "authors", "authors", "author", one_way.clone(), "book", self_referencing),
-            (
-                "of a self-relationship renaming the child key",
-                "authors",
-                "authors",
-                "author",
-                renaming("two way key"),
-                "work",
-                self_referencing,
-            ),
-        ];
-        for engine in ENGINES {
-            for (row, parent, collection, key, update, child, generated) in rows.clone() {
-                let case = &format!("{engine:?} {row}");
-                let generated: BTreeMap<String, Vec<String>> =
-                    generated.iter().map(|(index, column)| ((*index).to_owned(), vec![(*column).to_owned()])).collect();
-                let database = database(engine).await;
-                database.create_relationship(parent, one_to_one_author()).await.expect(case);
-                for index in [
-                    Index::key("by_name", ["name"], Vec::new(), vec![desc()]),
-                    Index::key("book_name", ["book", "name"], vec![None, Some(32)], vec![desc(), asc()]),
-                    Index::key("by_book", ["book"], Vec::new(), vec![desc()]),
-                    Index::unique("name_book", ["name", "book"], Vec::new(), Vec::new()),
-                ] {
-                    database.create_index("authors", index.unwrap()).await.expect(case);
-                }
-
-                database.update_relationship(collection, key, update).await.expect(case);
-
-                assert!(!relationship(&database, parent, "author").await.two_way, "{case}");
-                assert!(!relationship(&database, "authors", child).await.two_way, "{case}");
-                let user_indexes: Vec<String> = index_keys(&database, "authors")
-                    .await
-                    .into_iter()
-                    .filter(|index| !index.starts_with(RELATIONSHIP_PREFIX))
-                    .collect();
-                assert_eq!(
-                    user_indexes,
-                    ["by_name", "book_name"],
-                    "{case}: every user index on the child key is shrunk or dropped in its place"
-                );
-                let shrunk = index(&database, "authors", "book_name").await.expect(case);
-                assert_eq!(shrunk.attributes, ["name"], "{case}");
-                assert_eq!(shrunk.lengths, [Some(32)], "{case}");
-                assert_eq!(shrunk.orders, [asc()], "{case}");
-                assert_eq!(
-                    index_attributes(&database, parent, "_index_author").await,
-                    ["author"],
-                    "{case}: the parent keeps its relationship index"
-                );
-                assert_eq!(
-                    relationship_indexes(&database, "authors").await,
-                    generated,
-                    "{case}: the child keeps its relationship index on the column the flip leaves under its old key"
-                );
-                if engine == Engine::Sqlite {
-                    assert_eq!(relationship_schema_indexes(&database, "authors").await, generated, "{case}");
-                    assert_eq!(
-                        schema_columns(&database, "authors", "book_name").await,
-                        Some(vec!["name".to_owned()]),
-                        "{case}"
-                    );
-                    assert_eq!(schema_columns(&database, "authors", "by_book").await, None, "{case}");
-                    assert_eq!(schema_columns(&database, "authors", "name_book").await, None, "{case}");
-                }
-
-                let resized = database
-                    .update_attribute("authors", "name", attribute::Update { size: Some(128), ..Default::default() })
-                    .await
-                    .expect(case);
-                assert_eq!(
-                    resized.size,
-                    Some(128),
-                    "{case}: an attribute that shared an index with the child key can be altered"
-                );
-
-                let error = database
-                    .create_index("authors", Index::key("by_child", [child], Vec::new(), Vec::new()).unwrap())
-                    .await
-                    .expect_err("the child key of a one-way relationship cannot be indexed");
-                assert!(error.is_a(Kind::Index), "{case}: {:?}: {}", error.kind(), error.message());
-                assert_eq!(
-                    error.message(),
-                    format!("Cannot index relationship \"{child}\": its value is stored on the related collection."),
-                    "{case}"
-                );
-            }
-        }
-    });
-}
-
-#[test]
-fn a_failed_delete_leaves_every_index_as_it_was() {
-    block_on(async {
-        for (row, method, skipped) in [
-            ("rebuilding a pruned index", "createIndex", 0),
-            ("dropping the second pruned index", "deleteIndex", 1),
-            ("dropping the relationship", "deleteRelationship", 0),
-        ] {
-            let (adapter, database) = library().await;
-            let failure = format!("the engine failed {method}");
-            let armed = Arc::new(AtomicBool::new(false));
-            let skipped = Arc::new(AtomicUsize::new(skipped));
-            let (flag, message) = (armed.clone(), failure.clone());
-            adapter.on(move |call| {
-                if call.method() != method || !flag.load(Ordering::SeqCst) {
-                    return None;
-                }
-                if skipped.fetch_sub(1, Ordering::SeqCst) != 0 {
-                    return None;
-                }
-                flag.store(false, Ordering::SeqCst);
-                Some(Reply::Error(runtime(&message)))
-            });
-            database.create_relationship("books", many_to_one()).await.expect(row);
-            for index in [
-                Index::key("by_author", ["author"], Vec::new(), vec![desc()]),
-                Index::unique("title_author", ["title", "author"], Vec::new(), Vec::new()),
-                Index::key("author_title", ["author", "title"], vec![None, Some(32)], vec![asc(), desc()]),
-            ] {
-                database.create_index("books", index.unwrap()).await.expect(row);
-            }
-            seed_authors(&database).await;
-            for (id, author) in [("notes", "ada"), ("letters", "grace")] {
-                database
-                    .create_document("books", doc(&[(document::ID, id), ("title", "Notes"), ("author", author)]))
-                    .await
-                    .expect(row);
-            }
-            let indexes = index_definitions(&database, "books").await;
-            armed.store(true, Ordering::SeqCst);
-
-            let error =
-                database.delete_relationship("books", "author").await.expect_err("a delete the engine fails must fail");
-            assert!(error.message().contains(&failure), "{row}: {}", error.message());
-
-            assert!(!armed.load(Ordering::SeqCst), "{row}: the failure was injected");
-            assert!(attribute_keys(&database, "books").await.contains(&"author".to_owned()), "{row}");
-            assert!(attribute_keys(&database, "authors").await.contains(&"books".to_owned()), "{row}");
+            let update =
+                Update { key: Some(new_key.clone()), two_way_key: Some(new_two_way_key.clone()), ..Update::default() };
+            db.update_relationship("books", &key, update).await.unwrap();
+            assert_eq!(attribute_keys(&db, "books").await, ["title", new_key.as_str(), new_two_way_key.as_str()]);
             assert_eq!(
-                index_definitions(&database, "books").await,
-                indexes,
-                "{row}: every index is back as it was, in its place"
+                relationship(&db, "books", &new_two_way_key).await.two_way_key.as_deref(),
+                Some(new_key.as_str())
             );
-            let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada")]);
-            assert_duplicate_refused(row, database.create_document("books", copy).await);
+            if indexed {
+                let renamed = format!("_index_{new_key}");
+                assert_eq!(index(&db, "books", &renamed).await.unwrap().attributes, [new_key.as_str()]);
+                assert!(index(&db, "books", &format!("_index_{key}")).await.is_none());
+            }
+
+            db.delete_relationship("books", &new_key).await.unwrap();
+            assert_eq!(attribute_keys(&db, "books").await, ["title"]);
+            assert!(index_keys(&db, "books").await.is_empty());
+            assert!(db.find_collection(&junction).await.unwrap().is_none(), "the junction is dropped");
+
+            db.create_relationship("books", self_relationship).await.unwrap();
+            db.delete_collection("books").await.unwrap();
+            assert!(db.find_collection("books").await.unwrap().is_none());
         }
     });
 }
 
-/// Records each `updateRelationship()` as `<key>-><new key>`, and fails
-/// every one after the first, the undo, with `the schema rename could not
-/// be reversed`.
-fn failing_undo(renames: &Arc<Mutex<Vec<String>>>, call: &Call) -> Option<Reply> {
-    let Call::UpdateRelationship { relationship, update, .. } = call else { return None };
+#[test]
+fn equal_keys_of_a_self_relationship_are_refused_on_create_and_update() {
+    block_on(async {
+        let (_, db) = library().await;
+        let self_relationship = Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children");
+
+        for refused in [self_relationship.clone().key("link").two_way_key("LINK"), Relationship::many_to_one("books")] {
+            let error = db.create_relationship("books", refused).await.unwrap_err();
+            assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Related attribute already exists"));
+        }
+        assert_eq!(attribute_keys(&db, "books").await, ["title"], "a refused relationship adds no attribute");
+
+        db.create_relationship("books", self_relationship).await.unwrap();
+        let update = Update { key: Some("link".to_owned()), two_way_key: Some("Link".to_owned()), ..Update::default() };
+        let error = db.update_relationship("books", "parent", update).await.unwrap_err();
+        assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Related attribute already exists"));
+        assert_eq!(attribute_keys(&db, "books").await, ["title", "parent", "children"]);
+    });
+}
+
+#[test]
+fn deleting_a_self_referencing_collection_deletes_its_relationships_once() {
+    block_on(async {
+        for self_relationship in [
+            Relationship::one_to_one("books").two_way(true).key("next").two_way_key("previous"),
+            Relationship::one_to_many("books").two_way(true).key("children").two_way_key("parent"),
+            Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children"),
+            Relationship::many_to_many("books").two_way(true).key("cites").two_way_key("cited"),
+        ] {
+            let (adapter, db) = library().await;
+            db.create_relationship("books", self_relationship).await.unwrap();
+            let authored = Relationship::one_to_many("authors").two_way(true).key("authors").two_way_key("book");
+            db.create_relationship("books", authored).await.unwrap();
+
+            db.delete_collection("books").await.unwrap();
+
+            assert!(db.find_collection("books").await.unwrap().is_none());
+            assert_eq!(attribute_keys(&db, "authors").await, ["name"]);
+            assert!(index_keys(&db, "authors").await.is_empty());
+            assert_eq!(adapter.count("deleteRelationship"), 2);
+        }
+    });
+}
+
+#[test]
+fn renaming_a_relationship_key_in_memory_keeps_its_composite_unique_index_enforced() {
+    block_on(async {
+        let (adapter, _) = memory().await;
+        let memory = adapter.memory();
+        for (id, attribute) in [("books", "title"), ("authors", "name")] {
+            memory.create_collection(id, &[Attribute::string(attribute, 64)], &[]).await.unwrap();
+        }
+        memory.create_relationship("books", &many_to_one()).await.unwrap();
+        let unique = Index::unique("unique_author_title", ["author", "title"], Vec::new(), Vec::new()).unwrap();
+        memory.create_index("books", &unique, &[], &[]).await.unwrap();
+
+        memory.update_relationship("books", &many_to_one(), RelationshipSide::Parent, &rename("writer")).await.unwrap();
+        assert_eq!(
+            indexed_attributes(memory, "books", "unique_author_title"),
+            Some(vec!["writer".into(), "title".into()])
+        );
+
+        let books = collection("books", Vec::new(), Vec::new());
+        let book = |id: &str, title: &str| {
+            let mut book = doc(&[(document::ID, id), ("writer", "ada"), ("title", title)]);
+            book.set(document::PERMISSIONS, Value::Array(Array::new())).unwrap();
+            book
+        };
+        memory.create_document(&books, book("notes", "Notes")).await.unwrap();
+        memory.create_document(&books, book("sketches", "Sketches")).await.unwrap();
+        let error = memory.create_document(&books, book("copy", "Notes")).await.unwrap_err();
+        assert!(error.is_a(Kind::Duplicate), "the renamed key still holds the unique pair: {error:?}");
+    });
+}
+
+#[test]
+fn a_rolled_back_relationship_rename_restores_the_indexed_field_as_declared() {
+    block_on(async {
+        let (adapter, _) = memory().await;
+        let memory = adapter.memory();
+        for (id, attribute) in [("books", "title"), ("authors", "name")] {
+            memory.create_collection(id, &[Attribute::string(attribute, 64)], &[]).await.unwrap();
+        }
+        memory.create_relationship("books", &many_to_one()).await.unwrap();
+        let unique = Index::unique("unique_author_title", ["author", "title"], Vec::new(), Vec::new()).unwrap();
+        memory.create_index("books", &unique, &[], &[]).await.unwrap();
+        memory.start_transaction().await.unwrap();
+
+        memory.update_relationship("books", &many_to_one(), RelationshipSide::Parent, &rename("writer")).await.unwrap();
+        assert_eq!(
+            indexed_attributes(memory, "books", "unique_author_title"),
+            Some(vec!["writer".to_owned(), "title".to_owned()])
+        );
+        memory.rollback_transaction().await.unwrap();
+
+        assert_eq!(
+            indexed_attributes(memory, "books", "unique_author_title"),
+            Some(vec!["author".to_owned(), "title".to_owned()]),
+            "the rollback restores the relationship key as the index declared it"
+        );
+    });
+}
+
+/// The indexes Memory holds for `collection`, with their attributes, by key
+/// (`$this->data[$this->key($collection)]['indexes']`).
+pub(super) fn engine_indexes(memory: &Memory, collection: &str) -> Vec<(String, Vec<String>)> {
+    let data = memory.data();
+    let Some(Value::Array(stored)) = data.get_str(&memory.storage_key(collection)) else {
+        return Vec::new();
+    };
+    let Some(Value::Array(indexes)) = stored.get_str("indexes") else {
+        return Vec::new();
+    };
+    let mut held: Vec<(String, Vec<String>)> = indexes
+        .keys()
+        .map(key_text)
+        .map(|key| {
+            let attributes = indexed_attributes(memory, collection, &key).unwrap_or_default();
+            (key, attributes)
+        })
+        .collect();
+    held.sort();
+    held
+}
+
+#[test]
+fn a_one_way_flip_the_adapter_refuses_to_rename_keeps_the_child_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        db.create_relationship("books", one_to_one).await.unwrap();
+        db.create_index("authors", Index::key("name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        let indexes = db.get_collection("authors").await.unwrap().indexes().unwrap().to_vec();
+        let held = engine_indexes(adapter.memory(), "authors");
+        adapter.on(|call| matches!(call, Call::UpdateRelationship { .. }).then_some(Reply::Bool(false)));
+
+        let flip = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "author", flip).await.unwrap_err();
+
+        assert_eq!((error.kind(), error.message()), (Kind::Refused, "Failed to update relationship 'author'"));
+        adapter.off();
+        assert!(relationship(&db, "authors", "book").await.two_way);
+        assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
+    });
+}
+
+fn owned_library() -> Relationship {
+    Relationship::one_to_one("authors").two_way(true).key("library").two_way_key("owner")
+}
+
+fn written_works() -> Relationship {
+    Relationship::many_to_many("authors").two_way(true).key("writers").two_way_key("works")
+}
+
+fn authors_of() -> Update {
+    Update { key: Some("authors_of".to_owned()), two_way_key: Some("written".to_owned()), ..Update::default() }
+}
+
+/// What each `updateRelationship()` call renamed, as `relationship key ->
+/// update key` (PHP's `$renames`), and fails each one after the first with
+/// `the schema rename could not be reversed`.
+fn record_rename(call: &Call, renames: &Mutex<Vec<String>>) -> Option<Reply> {
+    let Call::UpdateRelationship { relationship, update, .. } = call else {
+        return None;
+    };
     let mut renames = renames.lock().unwrap();
     renames.push(format!(
         "{}->{}",
@@ -1348,595 +847,331 @@ fn failing_undo(renames: &Arc<Mutex<Vec<String>>>, call: &Call) -> Option<Reply>
     (renames.len() > 1).then(|| Reply::Error(runtime("the schema rename could not be reversed")))
 }
 
-/// PHP fails the third to fifth `purgeCachedCollection()` of the junction,
-/// the retries of the purge after its two definition writes. The second
-/// definition write and the purge that follows it each begin and finish a
-/// mutation of the junction's document cache epoch, loading its state once
-/// for each, so here every later load of that state fails until the next
-/// definition write, the first restore.
+/// The metadata write of `call`: the id of the collection written, and its
+/// definition.
+fn metadata_write(call: &Call) -> Option<(&str, &Document)> {
+    match call {
+        Call::UpdateDocument { collection, id, document, .. } if collection.id() == METADATA => {
+            Some((id.as_str(), document))
+        }
+        _ => None,
+    }
+}
+
 #[test]
-fn a_failed_junction_purge_whose_schema_rename_cannot_be_reversed_is_an_incomplete_rollback() {
+fn a_failed_index_rename_after_a_one_way_flip_undoes_exactly_the_schema_rename() {
     block_on(async {
-        let adapter = Intercepted::new();
-        let (cache, caches) = ObservedCache::new();
-        let database = Database::new(adapter.clone(), caches);
-        database.authorization().add_role("any");
-        database
-            .set_database("utopiaTests")
-            .set_namespace(&crate::database::cache_fixtures::unique("relationship_schema_"));
-        database.create(None).await.unwrap();
-        prepare(&database).await;
-        database.create_relationship("books", many_to_many_writers()).await.unwrap();
-        let junction = junction(&database).await;
-        let state = format!("{}#state", database.cache_base_keys(&junction, None).await.unwrap().0);
+        let (adapter, db) = library().await;
+        db.create_relationship("books", owned_library()).await.unwrap();
+        db.delete_index("books", "_index_library").await.unwrap();
+        adapter.clear_calls();
 
-        let renames: Arc<Mutex<Vec<String>>> = Arc::default();
-        let definitions = Definitions::of(&database, &["books", "authors", &junction]).await;
-        let junction_writes = Arc::new(AtomicUsize::new(0));
-        let purging = Arc::new(AtomicBool::new(false));
-        let loads = Arc::new(AtomicUsize::new(0));
-        let failure = "the junction cache could not be purged";
-        {
-            let (purging, loads, state) = (purging.clone(), loads.clone(), state.clone());
-            cache.intercept(move |operation, key| {
-                if !purging.load(Ordering::SeqCst) || !key.eq_ignore_ascii_case(&state) || operation != "loadVersioned"
-                {
-                    return Ok(());
-                }
-                match loads.fetch_add(1, Ordering::SeqCst) {
-                    0..=3 => Ok(()),
-                    _ => Err(failure.to_owned()),
-                }
-            });
-        }
-        {
-            let (renames, junction) = (renames.clone(), junction.clone());
-            adapter.on(move |call| {
-                if let Some(reply) = failing_undo(&renames, call) {
-                    return Some(reply);
-                }
-                let Call::UpdateDocument { collection, id, document, .. } = call else { return None };
-                if collection.id() != METADATA {
-                    return None;
-                }
-                purging.store(false, Ordering::SeqCst);
-                if *id == junction && junction_writes.fetch_add(1, Ordering::SeqCst) + 1 == 2 {
-                    purging.store(true, Ordering::SeqCst);
-                }
-                if id == "books" && definitions.replaced(id, document).as_deref() == Some("authors_of") {
-                    return Some(Reply::Error(runtime("the definition could not be restored")));
-                }
-                definitions.write(id, document);
-                None
-            });
-        }
+        let flip = Update {
+            key: Some("shelf".to_owned()),
+            two_way_key: Some("keeper".to_owned()),
+            two_way: Some(false),
+            ..Update::default()
+        };
+        let error = db.update_relationship("books", "library", flip).await.unwrap_err();
+        assert_eq!(error.message(), "Failed to update relationship indexes for 'library': Index not found");
 
-        let update =
-            Update { key: Some("authors_of".to_owned()), two_way_key: Some("written".to_owned()), ..Update::default() };
-        let error = database
-            .update_relationship("books", "writers", update)
+        let some = |key: &str| Some(key.to_owned());
+        let calls: Vec<_> = adapter
+            .calls_of("updateRelationship")
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::UpdateRelationship { relationship, update, .. } => {
+                    Some((relationship.key, relationship.two_way_key, update.key, update.two_way_key, update.two_way))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                (some("library"), some("owner"), some("shelf"), some("keeper"), Some(false)),
+                (some("shelf"), some("keeper"), some("library"), some("owner"), Some(false)),
+            ],
+            "the undo reverses the forward rename with the same direction, so it moves no field the forward call left"
+        );
+        assert!(relationship(&db, "books", "library").await.two_way);
+    });
+}
+
+#[test]
+fn a_schema_rename_the_adapter_refuses_to_reverse_is_an_incomplete_rollback() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", owned_library()).await.unwrap();
+        db.delete_index("books", "_index_library").await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        adapter.on(move |call| {
+            (matches!(call, Call::UpdateRelationship { .. }) && counted.fetch_add(1, Ordering::SeqCst) > 0)
+                .then_some(Reply::Bool(false))
+        });
+
+        let error = db.update_relationship("books", "library", rename("shelf")).await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (
+                Kind::Database,
+                "Failed to restore relationship 'library' (rollback incomplete): Failed to rename relationship 'shelf' back to 'library' | Cause: Index not found"
+            )
+        );
+        assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    });
+}
+
+#[test]
+fn an_index_restore_that_fails_after_a_refused_undo_is_reported_with_it() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", owned_library()).await.unwrap();
+        db.create_index("authors", Index::unique("name_owner", ["name", "owner"], Vec::new(), Vec::new()).unwrap())
             .await
-            .expect_err("a failed junction purge must fail the rename");
+            .unwrap();
+        db.delete_index("books", "_index_library").await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        adapter.on(move |call| match call {
+            Call::UpdateRelationship { .. } => {
+                (counted.fetch_add(1, Ordering::SeqCst) > 0).then_some(Reply::Bool(false))
+            }
+            Call::CreateIndex { index, .. } if index.key == "name_owner" => {
+                Some(Reply::Error(runtime("the unique index could not be rebuilt")))
+            }
+            _ => None,
+        });
+
+        let flip = Update { key: Some("shelf".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "library", flip).await.unwrap_err();
+
         assert_eq!(
             error.message(),
-            "Failed to restore relationship 'writers' (rollback incomplete): the schema rename could not be reversed | Cause: the junction cache could not be purged"
+            "Failed to restore relationship 'library' (rollback incomplete): Failed to rename relationship 'shelf' back to 'library' | Failed to restore the indexes of 'authors' (rollback incomplete): the unique index could not be rebuilt | Cause: Index not found"
         );
-        assert!(error.is_a(Kind::Database));
-        assert!(error.previous().is_some_and(|previous| previous.message() == failure));
+        let previous = error.previous().expect("the index rename failure is chained");
+        assert_eq!((previous.kind(), previous.message()), (Kind::NotFound, "Index not found"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    });
+}
 
-        adapter.off();
+#[test]
+fn a_one_way_flip_whose_failed_rename_cannot_be_inspected_restores_the_child_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        db.create_relationship("books", one_to_one).await.unwrap();
+        db.create_index(
+            "authors",
+            Index::unique("unique_name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap(),
+        )
+        .await
+        .unwrap();
+        let indexes = db.get_collection("authors").await.unwrap().indexes().unwrap().to_vec();
+        let held = engine_indexes(adapter.memory(), "authors");
+        adapter.support(Capability::SchemaIntrospection);
+        let unreadable = Arc::new(AtomicBool::new(false));
+        let flag = unreadable.clone();
+        adapter.on(move |call| match call {
+            Call::UpdateRelationship { .. } => {
+                flag.store(true, Ordering::SeqCst);
+                Some(Reply::Error(runtime("the engine failed the rename")))
+            }
+            Call::SchemaAttributes { .. } if flag.swap(false, Ordering::SeqCst) => {
+                Some(Reply::Error(runtime("the schema could not be read")))
+            }
+            _ => None,
+        });
+
+        let flip = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "author", flip).await.unwrap_err();
+
         assert_eq!(
-            *renames.lock().unwrap(),
-            ["writers->authors_of", "authors_of->writers"],
-            "the schema rename is undone once, and its failure is reported with the purge failure as its cause"
+            (error.kind(), error.message()),
+            (Kind::Database, "Failed to update relationship 'author': the engine failed the rename")
         );
-        let mut junction_keys = attribute_keys(&database, &junction).await;
-        junction_keys.sort();
-        assert_eq!(junction_keys, ["works", "writers"]);
-        assert!(attribute_keys(&database, "authors").await.contains(&"works".to_owned()));
-        assert!(!attribute_keys(&database, "authors").await.contains(&"written".to_owned()));
-        assert!(
-            attribute_keys(&database, "books").await.contains(&"authors_of".to_owned()),
-            "the one restore that failed leaves its definition; the others still run"
+        assert_eq!(error.previous().map(Error::message), Some("the engine failed the rename"));
+        adapter.off();
+        assert!(relationship(&db, "authors", "book").await.two_way);
+        assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
+    });
+}
+
+#[test]
+fn an_engine_error_inspecting_a_failed_rename_is_reported_and_restores_the_child_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        db.create_relationship("books", one_to_one).await.unwrap();
+        db.create_index(
+            "authors",
+            Index::unique("unique_name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap(),
+        )
+        .await
+        .unwrap();
+        let indexes = db.get_collection("authors").await.unwrap().indexes().unwrap().to_vec();
+        let held = engine_indexes(adapter.memory(), "authors");
+        adapter.support(Capability::SchemaIntrospection);
+        let unreadable = Arc::new(AtomicBool::new(false));
+        let flag = unreadable.clone();
+        adapter.on(move |call| match call {
+            Call::UpdateRelationship { .. } => {
+                flag.store(true, Ordering::SeqCst);
+                Some(Reply::Error(runtime("the engine failed the rename")))
+            }
+            Call::SchemaAttributes { .. } if flag.swap(false, Ordering::SeqCst) => {
+                Some(Reply::Error(Error::new(Kind::TypeError, "the schema read was given the wrong type")))
+            }
+            _ => None,
+        });
+
+        let flip = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "author", flip).await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Database, "Failed to update relationship 'author': the schema read was given the wrong type")
         );
+        let previous = error.previous().expect("the engine error is chained");
+        assert_eq!(
+            (previous.kind(), previous.message()),
+            (Kind::TypeError, "the schema read was given the wrong type")
+        );
+        adapter.off();
+        assert!(relationship(&db, "authors", "book").await.two_way);
+        assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
     });
 }
 
 #[test]
 fn a_failed_junction_index_rename_is_an_incomplete_rollback_when_every_rollback_step_fails() {
     block_on(async {
-        let (adapter, database) = library().await;
-        database.create_relationship("books", many_to_many_writers()).await.unwrap();
-        let junction = junction(&database).await;
-        database.delete_index(&junction, "_index_works").await.unwrap();
-
-        let renames: Arc<Mutex<Vec<String>>> = Arc::default();
-        let steps: Arc<Mutex<Vec<String>>> = Arc::default();
-        let definitions = Definitions::of(&database, &["books", "authors", &junction]).await;
-        {
-            let (renames, steps) = (renames.clone(), steps.clone());
-            adapter.on(move |call| {
-                if let Some(reply) = failing_undo(&renames, call) {
-                    return Some(reply);
+        let (adapter, db) = library().await;
+        db.create_relationship("books", written_works()).await.unwrap();
+        let junction = junction(&db, "books", "authors").await;
+        db.delete_index(&junction, "_index_works").await.unwrap();
+        let renames = Arc::new(Mutex::new(Vec::new()));
+        let rollbacks = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (recorded, failed) = (renames.clone(), rollbacks.clone());
+        adapter.on(move |call| {
+            if let Some(reply) = record_rename(call, &recorded) {
+                return Some(reply);
+            }
+            let rolling_back = recorded.lock().unwrap().len() > 1;
+            let step = match call {
+                Call::RenameIndex { old, new, .. } if rolling_back && new == "_index_writers" => {
+                    Some(format!("index {old}->{new}"))
                 }
-                match call {
-                    Call::RenameIndex { old, new, .. } => {
-                        steps.lock().unwrap().push(format!("index {old}->{new}"));
-                        (new == "_index_writers")
-                            .then(|| Reply::Error(runtime("the index rename could not be reversed")))
+                _ => match metadata_write(call) {
+                    Some(("books", document)) if rolling_back && !lists(document, "authors_of") => {
+                        Some("books authors_of".to_owned())
                     }
-                    Call::UpdateDocument { collection, id, document, .. } if collection.id() == METADATA => {
-                        let replaced = definitions.replaced(id, document);
-                        let Some(replaced) = replaced.filter(|key| key == "authors_of" || key == "written") else {
-                            definitions.write(id, document);
-                            return None;
-                        };
-                        let step = format!("{} {replaced}", if id.starts_with('_') { "junction" } else { id });
-                        let mut steps = steps.lock().unwrap();
-                        if steps.last() != Some(&step) {
-                            steps.push(step);
+                    Some(("authors", document)) if rolling_back && !lists(document, "written") => {
+                        Some("authors written".to_owned())
+                    }
+                    Some((id, document)) if rolling_back && id.starts_with('_') => {
+                        if !lists(document, "authors_of") {
+                            Some("junction authors_of".to_owned())
+                        } else if !lists(document, "written") {
+                            Some("junction written".to_owned())
+                        } else {
+                            None
                         }
-                        Some(Reply::Error(runtime("the definition could not be restored")))
                     }
                     _ => None,
-                }
-            });
-        }
+                },
+            };
+            let step = step?;
+            let mut failed = failed.lock().unwrap();
+            let reply = if step.starts_with("index ") {
+                runtime("the index rename could not be reversed")
+            } else {
+                runtime("the definition could not be restored")
+            };
+            if failed.last() != Some(&step) {
+                failed.push(step);
+            }
+            Some(Reply::Error(reply))
+        });
 
-        let update =
-            Update { key: Some("authors_of".to_owned()), two_way_key: Some("written".to_owned()), ..Update::default() };
-        let error = database
-            .update_relationship("books", "writers", update)
-            .await
-            .expect_err("a rename whose second junction index is gone must fail");
-        assert!(error.is_a(Kind::Database));
+        let error = db.update_relationship("books", "writers", authors_of()).await.unwrap_err();
+
         assert_eq!(
             error.message(),
             "Failed to restore relationship 'writers' (rollback incomplete): the schema rename could not be reversed | Cause: Index not found"
         );
         assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
-
         assert_eq!(*renames.lock().unwrap(), ["writers->authors_of", "authors_of->writers"]);
         assert_eq!(
-            *steps.lock().unwrap(),
+            *rollbacks.lock().unwrap(),
             [
-                "index _index_writers->_index_authors_of",
-                "index _index_authors_of->_index_writers",
-                "index _index_writers->_index_authors_of",
                 "index _index_authors_of->_index_writers",
                 "books authors_of",
                 "authors written",
                 "junction authors_of",
-                "junction written",
+                "junction written"
             ],
-            "after the forward index rename, the index is renamed back once, with the round trip completePriorIndexRename() makes when that fails, then every rollback step runs although each one fails"
+            "every rollback step runs although each one fails"
         );
     });
 }
 
 #[test]
-fn a_user_index_with_the_relationship_prefix_follows_a_rename() {
+fn a_failed_junction_definition_write_whose_schema_rename_cannot_be_reversed_is_an_incomplete_rollback() {
     block_on(async {
-        for engine in ENGINES {
-            let case = &format!("{engine:?}");
-            let database = database(engine).await;
-            database.create_relationship("books", many_to_one()).await.expect(case);
-            database
-                .create_index(
-                    "books",
-                    Index::key("_index_custom", ["author", "title"], Vec::new(), Vec::new()).unwrap(),
-                )
-                .await
-                .expect(case);
-
-            database.update_relationship("books", "author", rename("writer")).await.expect(case);
-
-            assert_eq!(index_attributes(&database, "books", "_index_custom").await, ["writer", "title"], "{case}");
-            assert_eq!(index_attributes(&database, "books", "_index_writer").await, ["writer"], "{case}");
-
-            database.delete_relationship("books", "writer").await.expect(case);
-            assert!(!attribute_keys(&database, "books").await.contains(&"writer".to_owned()), "{case}");
-        }
-    });
-}
-
-/// PHP fails the first `getCollection('books')` after an index is dropped;
-/// its metadata writes read the definition with `getDocument()` inside a
-/// transaction instead. Both reach the engine alike here, so the failure
-/// goes to the first read of the definition outside a transaction.
-#[test]
-fn a_failed_reread_on_delete_restores_the_shrunk_indexes() {
-    block_on(async {
-        let (adapter, database) = library().await;
-        let failure = "the definition could not be reread";
-        let armed = Arc::new(AtomicBool::new(false));
-        let rereading = Arc::new(AtomicBool::new(false));
-        let transactions = Arc::new(AtomicUsize::new(0));
-        {
-            let (armed, rereading) = (armed.clone(), rereading.clone());
-            adapter.on(move |call| match call {
-                Call::StartTransaction => {
-                    transactions.fetch_add(1, Ordering::SeqCst);
-                    None
-                }
-                Call::CommitTransaction | Call::RollbackTransaction => {
-                    transactions.fetch_sub(1, Ordering::SeqCst);
-                    None
-                }
-                Call::DeleteIndex { .. } => {
-                    if armed.swap(false, Ordering::SeqCst) {
-                        rereading.store(true, Ordering::SeqCst);
-                    }
-                    None
-                }
-                Call::GetDocument { collection, id, .. }
-                    if collection.id() == METADATA && id == "books" && transactions.load(Ordering::SeqCst) == 0 =>
-                {
-                    rereading.swap(false, Ordering::SeqCst).then(|| Reply::Error(runtime(failure)))
-                }
-                _ => None,
-            });
-        }
-        database.create_relationship("books", many_to_one()).await.unwrap();
-        database
-            .create_index("books", Index::unique("title_author", ["title", "author"], Vec::new(), Vec::new()).unwrap())
-            .await
-            .unwrap();
-        seed_authors(&database).await;
-        for (id, author) in [("notes", "ada"), ("letters", "grace")] {
-            database
-                .create_document("books", doc(&[(document::ID, id), ("title", "Notes"), ("author", author)]))
-                .await
-                .unwrap();
-        }
-        let indexes = index_definitions(&database, "books").await;
-        armed.store(true, Ordering::SeqCst);
-
-        let error =
-            database.delete_relationship("books", "author").await.expect_err("a delete whose reread fails must fail");
-        assert_eq!((error.kind(), error.message()), (Kind::Runtime, failure));
-
-        assert!(!armed.load(Ordering::SeqCst), "an index was dropped before the reread");
-        assert!(!rereading.load(Ordering::SeqCst), "the reread failed");
-        assert!(attribute_keys(&database, "books").await.contains(&"author".to_owned()));
-        assert!(attribute_keys(&database, "authors").await.contains(&"books".to_owned()));
-        assert_eq!(index_definitions(&database, "books").await, indexes);
-        let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada")]);
-        assert_duplicate_refused("the unique index is back", database.create_document("books", copy).await);
-    });
-}
-
-#[test]
-fn flipping_a_self_relationship_one_way_while_renaming_it_rebuilds_its_index_under_the_new_key() {
-    block_on(async {
-        for engine in ENGINES {
-            let case = &format!("{engine:?}");
-            let database = database(engine).await;
-            let sequel = Relationship::one_to_one("books").key("sequel").two_way(true).two_way_key("prequel");
-            database.create_relationship("books", sequel).await.expect(case);
-            database
-                .create_index("books", Index::key("series", ["sequel", "prequel"], Vec::new(), Vec::new()).unwrap())
-                .await
-                .expect(case);
-
-            let update = Update { key: Some("next".to_owned()), two_way: Some(false), ..Update::default() };
-            database.update_relationship("books", "sequel", update).await.expect(case);
-
-            assert_eq!(index_attributes(&database, "books", "series").await, ["next"], "{case}");
-            assert_eq!(index_attributes(&database, "books", "_index_next").await, ["next"], "{case}");
-            assert_eq!(index_attributes(&database, "books", "_index_prequel").await, ["prequel"], "{case}");
-            if engine == Engine::Sqlite {
-                assert_eq!(schema_columns(&database, "books", "series").await, Some(vec!["next".to_owned()]), "{case}");
+        let (adapter, db) = library().await;
+        db.create_relationship("books", written_works()).await.unwrap();
+        let junction = junction(&db, "books", "authors").await;
+        let renames = Arc::new(Mutex::new(Vec::new()));
+        let rolling_back = Arc::new(AtomicBool::new(false));
+        let (recorded, failed) = (renames.clone(), rolling_back.clone());
+        adapter.on(move |call| {
+            if let Some(reply) = record_rename(call, &recorded) {
+                return Some(reply);
             }
-        }
-    });
-}
-
-/// PHP runs this on Memory and on SQLite (`refusingUpdates()`); only
-/// Memory's relationship calls can be answered here.
-#[test]
-fn a_one_way_flip_the_adapter_refuses_to_rename_keeps_the_child_indexes() {
-    block_on(async {
-        let (adapter, database) = library().await;
-        adapter.on(|call| matches!(call, Call::UpdateRelationship { .. }).then_some(Reply::Bool(false)));
-        database.create_relationship("books", one_to_one_author()).await.unwrap();
-        database
-            .create_index("authors", Index::key("name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap())
-            .await
-            .unwrap();
-        let indexes = index_definitions(&database, "authors").await;
-        let schema_indexes = schema_index_ids(&database, "authors").await;
-
-        let update = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
-        let error = database
-            .update_relationship("books", "author", update)
-            .await
-            .expect_err("a rename the adapter refuses must fail the flip");
-        assert_eq!((error.kind(), error.message()), (Kind::Refused, "Failed to update relationship 'author'"));
-
-        assert!(relationship(&database, "authors", "book").await.two_way);
-        assert_eq!(index_definitions(&database, "authors").await, indexes);
-        assert_eq!(schema_index_ids(&database, "authors").await, schema_indexes);
-    });
-}
-
-/// PHP runs this on SQLite, whose schema can be read back; here Memory
-/// reports schema introspection so the update reads it.
-#[test]
-fn a_one_way_flip_whose_failed_rename_cannot_be_inspected_restores_the_child_indexes() {
-    block_on(async {
-        let (adapter, database) = library().await;
-        let unreadable = Arc::new(AtomicBool::new(false));
-        let cause = "the engine failed the rename";
-        {
-            let unreadable = unreadable.clone();
-            adapter.on(move |call| match call {
-                Call::UpdateRelationship { .. } => {
-                    unreadable.store(true, Ordering::SeqCst);
-                    Some(Reply::Error(runtime(cause)))
+            match metadata_write(call) {
+                Some((id, document)) if id.starts_with('_') && lists(document, "written") => {
+                    failed.store(true, Ordering::SeqCst);
+                    Some(Reply::Error(runtime("the junction definition could not be written")))
                 }
-                Call::SchemaAttributes { .. } => unreadable
-                    .swap(false, Ordering::SeqCst)
-                    .then(|| Reply::Error(runtime("the schema could not be read"))),
+                Some(("books", document)) if failed.load(Ordering::SeqCst) && !lists(document, "authors_of") => {
+                    Some(Reply::Error(runtime("the definition could not be restored")))
+                }
                 _ => None,
-            });
-        }
-        database.create_relationship("books", one_to_one_author()).await.unwrap();
-        database
-            .create_index(
-                "authors",
-                Index::unique("unique_name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap(),
+            }
+        });
+
+        let error = db.update_relationship("books", "writers", authors_of()).await.unwrap_err();
+
+        let cause = "Failed to persist metadata after retries for attribute metadata update 'works': the junction definition could not be written";
+        assert_eq!(
+            error.message(),
+            format!(
+                "Failed to restore relationship 'writers' (rollback incomplete): the schema rename could not be reversed | Cause: {cause}"
             )
-            .await
-            .unwrap();
-        adapter.support(Capability::SchemaIntrospection);
-        let indexes = index_definitions(&database, "authors").await;
-        let schema_indexes = schema_index_ids(&database, "authors").await;
-
-        let update = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
-        let error = database
-            .update_relationship("books", "author", update)
-            .await
-            .expect_err("a rename the adapter fails must fail the flip");
-        assert!(error.is_a(Kind::Database) && !error.is_a(Kind::Refused), "{:?}", error.kind());
-        assert_eq!(error.message(), "Failed to update relationship 'author': the engine failed the rename");
-        assert!(error.previous().is_some_and(|previous| previous.message() == cause));
-
-        assert!(relationship(&database, "authors", "book").await.two_way);
-        assert_eq!(index_definitions(&database, "authors").await, indexes);
-        assert_eq!(schema_index_ids(&database, "authors").await, schema_indexes);
-    });
-}
-
-#[test]
-fn a_two_way_key_flipped_one_way_and_back_can_be_renamed() {
-    block_on(async {
-        for engine in ENGINES {
-            let case = &format!("{engine:?}");
-            let database = database(engine).await;
-            database.create_relationship("books", one_to_one_author()).await.expect(case);
-            for two_way in [false, true] {
-                database
-                    .update_relationship("books", "author", Update { two_way: Some(two_way), ..Update::default() })
-                    .await
-                    .expect(case);
-            }
-
-            database
-                .update_relationship(
-                    "books",
-                    "author",
-                    Update { two_way_key: Some("x".to_owned()), ..Update::default() },
-                )
-                .await
-                .expect(case);
-
-            assert_eq!(relationship(&database, "books", "author").await.two_way_key.as_deref(), Some("x"), "{case}");
-            assert_eq!(index_attributes(&database, "authors", "_index_x").await, ["x"], "{case}");
-            assert!(index(&database, "authors", "_index_book").await.is_none(), "{case}");
-        }
-    });
-}
-
-#[test]
-fn deleting_a_collection_removes_its_relationships_and_shrinks_the_related_indexes() {
-    block_on(async {
-        let cascading = |kind: RelationshipType, two_way: bool, key: &str, two_way_key: &str| {
-            Relationship::new("authors", kind).key(key).two_way(two_way).two_way_key(two_way_key)
-        };
-        let mut rows: Vec<(String, Vec<Relationship>, RelationshipSide)> = Vec::new();
-        for deleted in RelationshipSide::CASES.iter().copied() {
-            for kind in RelationshipType::CASES.iter().copied() {
-                for two_way in [true, false] {
-                    let direction = if two_way { "two way" } else { "one way" };
-                    let row = format!("{} {direction} deleting the {}", kind.as_str(), deleted.as_str());
-                    rows.push((row, vec![cascading(kind, two_way, "author", "works")], deleted));
-                }
-            }
-            rows.push((
-                format!("two relationships into one collection deleting the {}", deleted.as_str()),
-                vec![
-                    cascading(RelationshipType::ManyToOne, true, "writer", "written"),
-                    cascading(RelationshipType::ManyToOne, true, "editor", "edited"),
-                ],
-                deleted,
-            ));
-        }
-        for engine in ENGINES {
-            for (row, relationships, deleted) in rows.clone() {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database.create_attribute("books", Attribute::integer("pages")).await.expect(case);
-                database.create_attribute("authors", Attribute::integer("born")).await.expect(case);
-                for relationship in &relationships {
-                    database.create_relationship("books", relationship.clone()).await.expect(case);
-                }
-                let (deleted_collection, survivor, side, first, second) = match deleted {
-                    RelationshipSide::Parent => ("books", "authors", RelationshipSide::Child, "name", "born"),
-                    RelationshipSide::Child => ("authors", "books", RelationshipSide::Parent, "title", "pages"),
-                };
-                let keys: Vec<String> = relationships
-                    .iter()
-                    .filter(|relationship| relationship.has_column(side))
-                    .map(|relationship| {
-                        if side == RelationshipSide::Parent {
-                            relationship.key.clone()
-                        } else {
-                            relationship.two_way_key.clone()
-                        }
-                    })
-                    .map(Option::unwrap_or_default)
-                    .collect();
-                if !keys.is_empty() {
-                    let attributes: Vec<String> = keys.iter().cloned().chain([second.to_owned()]).collect();
-                    let orders = keys.iter().map(|_| desc()).chain([asc()]).collect();
-                    database
-                        .create_index(
-                            survivor,
-                            Index::key("with_relationship", attributes, Vec::new(), orders).unwrap(),
-                        )
-                        .await
-                        .expect(case);
-                }
-                database
-                    .create_index(survivor, Index::key("by_first", [first], Vec::new(), Vec::new()).unwrap())
-                    .await
-                    .expect(case);
-                if !keys.is_empty() {
-                    let attributes: Vec<String> = [first.to_owned()].into_iter().chain(keys.iter().cloned()).collect();
-                    let lengths = [Some(32)].into_iter().chain(keys.iter().map(|_| None)).collect();
-                    database
-                        .create_index(
-                            survivor,
-                            Index::unique("unique_relationship", attributes, lengths, Vec::new()).unwrap(),
-                        )
-                        .await
-                        .expect(case);
-                }
-
-                database.delete_collection(deleted_collection).await.expect(case);
-
-                let collections = database.authorization().skip(database.list_collections(100, 0)).await.expect(case);
-                assert_eq!(
-                    collections.iter().map(|collection| collection.id().to_owned()).collect::<Vec<_>>(),
-                    [survivor],
-                    "{case}: the deleted collection and any junction are gone"
-                );
-                assert_eq!(
-                    attribute_keys(&database, survivor).await,
-                    [first, second],
-                    "{case}: the survivor keeps no relationship attribute"
-                );
-                let expected: &[&str] =
-                    if keys.is_empty() { &["by_first"] } else { &["with_relationship", "by_first"] };
-                assert_eq!(
-                    index_keys(&database, survivor).await,
-                    expected,
-                    "{case}: relationship and unique indexes over a removed key are deleted"
-                );
-                assert_eq!(index_attributes(&database, survivor, "by_first").await, [first], "{case}");
-
-                if !keys.is_empty() {
-                    let shrunk = index(&database, survivor, "with_relationship").await.expect(case);
-                    assert_eq!(shrunk.attributes, [second], "{case}");
-                    assert_eq!(shrunk.orders, [asc()], "{case}: the order of the remaining attribute is kept");
-                }
-
-                if engine == Engine::Sqlite {
-                    let kept: Vec<String> = schema_index_ids(&database, survivor)
-                        .await
-                        .into_iter()
-                        .filter(|id| !id.starts_with('_'))
-                        .collect();
-                    let expected: &[&str] =
-                        if keys.is_empty() { &["by_first"] } else { &["by_first", "with_relationship"] };
-                    assert_eq!(kept, expected, "{case}: the engine holds only the kept indexes");
-                    assert_eq!(
-                        schema_columns(&database, survivor, "with_relationship").await,
-                        (!keys.is_empty()).then(|| vec![second.to_owned()]),
-                        "{case}"
-                    );
-                }
-            }
-        }
-    });
-}
-
-#[test]
-fn deleting_a_self_referencing_collection_shrinks_only_the_other_collection() {
-    block_on(async {
-        let rows = [
-            ("one to one", Relationship::one_to_one("books").two_way(true).key("next").two_way_key("previous"), "next"),
-            (
-                "one to many",
-                Relationship::one_to_many("books").two_way(true).key("children").two_way_key("parent"),
-                "parent",
-            ),
-            (
-                "many to one",
-                Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children"),
-                "parent",
-            ),
-        ];
-        for engine in ENGINES {
-            for (row, relationship, valued) in rows.clone() {
-                let case = &format!("{engine:?} {row}");
-                let database = database(engine).await;
-                database.create_relationship("books", relationship).await.expect(case);
-                database
-                    .create_relationship(
-                        "books",
-                        Relationship::one_to_many("authors").two_way(true).key("authors").two_way_key("book"),
-                    )
-                    .await
-                    .expect(case);
-                database
-                    .create_index(
-                        "books",
-                        Index::unique("link_title", [valued, "title"], Vec::new(), Vec::new()).unwrap(),
-                    )
-                    .await
-                    .expect(case);
-                database
-                    .create_index("authors", Index::key("book_name", ["book", "name"], Vec::new(), Vec::new()).unwrap())
-                    .await
-                    .expect(case);
-                for book in [
-                    doc(&[(document::ID, "root"), ("title", "Root")]),
-                    doc(&[(document::ID, "middle"), ("title", "Same"), (valued, "root")]),
-                    doc(&[(document::ID, "leaf"), ("title", "Same"), (valued, "middle")]),
-                ] {
-                    database.create_document("books", book).await.expect(case);
-                }
-                database
-                    .create_document("authors", doc(&[(document::ID, "ada"), ("name", "Ada"), ("book", "leaf")]))
-                    .await
-                    .expect(case);
-
-                database.delete_collection("books").await.expect(case);
-
-                assert!(
-                    database.silent(database.find_collection("books")).await.expect(case).is_none(),
-                    "{case}: the indexes of the deleted collection are never rebuilt into a duplicate"
-                );
-                assert_eq!(attribute_keys(&database, "authors").await, ["name"], "{case}");
-                assert_eq!(index_keys(&database, "authors").await, ["book_name"], "{case}");
-                assert_eq!(index_attributes(&database, "authors", "book_name").await, ["name"], "{case}");
-                assert_eq!(
-                    database.count("authors", Vec::new(), None).await.expect(case),
-                    1,
-                    "{case}: the related documents are kept"
-                );
-
-                if engine == Engine::Sqlite {
-                    assert_eq!(
-                        schema_columns(&database, "authors", "book_name").await,
-                        Some(vec!["name".to_owned()]),
-                        "{case}"
-                    );
-                    assert_eq!(schema_columns(&database, "authors", "_index_book").await, None, "{case}");
-                }
-            }
-        }
+        );
+        assert_eq!(error.previous().map(Error::message), Some(cause));
+        adapter.off();
+        assert_eq!(
+            *renames.lock().unwrap(),
+            ["writers->authors_of", "authors_of->writers"],
+            "the schema rename is undone once, and its failure is reported with the junction write failure as its cause"
+        );
+        let mut junction_keys = attribute_keys(&db, &junction).await;
+        junction_keys.sort();
+        assert_eq!(junction_keys, ["works", "writers"], "the junction's renamed definition is restored");
+        let authors = attribute_keys(&db, "authors").await;
+        assert!(authors.contains(&"works".to_owned()));
+        assert!(!authors.contains(&"written".to_owned()));
+        assert!(
+            attribute_keys(&db, "books").await.contains(&"authors_of".to_owned()),
+            "the one restore that failed leaves its definition; the others still run"
+        );
     });
 }

@@ -79,6 +79,7 @@ impl Database {
                         let result =
                             authorization.skip(self.inner.adapter.delete_document(collection, &stored)).await?;
                         if result {
+                            self.observe_written(collection.id(), &document);
                             self.join(Event::DocumentDelete, || Domain::DocumentDeleted {
                                 collection: collection.id().to_owned(),
                                 document: document.clone(),

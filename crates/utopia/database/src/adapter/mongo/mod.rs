@@ -86,40 +86,42 @@ const WRITE_CONFLICT_RETRIES: u32 = 20;
 /// again (`WRITE_CONFLICT_SLEEP`, 5 ms).
 const WRITE_CONFLICT_SLEEP: Duration = Duration::from_micros(5_000);
 
-/// MongoDB's `TypeMismatch` code.
+/// MongoDB's `TypeMismatch` code (`TYPE_MISMATCH`).
 const TYPE_MISMATCH: i64 = 14;
 
-/// MongoDB's `IndexNotFound` code.
+/// MongoDB's `IndexNotFound` code (`INDEX_NOT_FOUND`).
 const INDEX_NOT_FOUND: i64 = 27;
 
-/// MongoDB's `NamespaceExists` code.
+/// MongoDB's `NamespaceExists` code (`NAMESPACE_EXISTS`).
 const NAMESPACE_EXISTS: i64 = 48;
 
-/// MongoDB's `MaxTimeMSExpired` code.
+/// MongoDB's `MaxTimeMSExpired` code (`MAXIMUM_TIME_EXPIRED`).
 const MAXIMUM_TIME_EXPIRED: i64 = 50;
 
-/// MongoDB's `IndexOptionsConflict` code.
+/// MongoDB's `IndexOptionsConflict` code (`INDEX_OPTIONS_CONFLICT`).
 const INDEX_OPTIONS_CONFLICT: i64 = 85;
 
-/// MongoDB's `WriteConflict` code.
+/// MongoDB's `WriteConflict` code (`WRITE_CONFLICT`).
 const WRITE_CONFLICT: i64 = 112;
 
-/// MongoDB's `NoSuchTransaction` code.
+/// MongoDB's `NoSuchTransaction` code (`NO_SUCH_TRANSACTION`).
 const NO_SUCH_TRANSACTION: i64 = 251;
 
-/// MongoDB's `ExceededTimeLimit` code.
+/// MongoDB's `ExceededTimeLimit` code (`EXCEEDED_TIME_LIMIT`).
 const EXCEEDED_TIME_LIMIT: i64 = 262;
 
-/// MongoDB's `DuplicateKey` code.
+/// MongoDB's `DuplicateKey` code (`DUPLICATE_KEY`).
 const DUPLICATE_KEY: i64 = 11000;
 
-/// The duplicate key error of an update on servers before 2.6.
+/// The duplicate key error of an update on servers before 2.6
+/// (`DUPLICATE_KEY_ON_UPDATE`).
 const DUPLICATE_KEY_ON_UPDATE: i64 = 11001;
 
-/// MongoDB's value out of range code.
+/// MongoDB's code of a value out of range (`VALUE_OUT_OF_RANGE`).
 const VALUE_OUT_OF_RANGE: i64 = 28764;
 
-/// MongoDB's invalid regular expression code.
+/// MongoDB's code of an invalid regular expression
+/// (`INVALID_REGULAR_EXPRESSION`).
 const INVALID_REGULAR_EXPRESSION: i64 = 51091;
 
 /// How many times a commit whose result is unknown is sent again
@@ -915,7 +917,7 @@ impl Adapter for Mongo {
         Ok(true)
     }
 
-    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
         self.shared_indexes_impl(collection, owner).await
     }
 

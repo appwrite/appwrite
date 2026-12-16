@@ -23,12 +23,12 @@ const SPATIAL_TYPES: [ColumnType; 3] = [ColumnType::Point, ColumnType::Linestrin
 const BIG_INTEGER_SIZE: i64 = 8;
 
 /// An index definition the collection can take: a type the adapter
-/// supports, on existing attributes (or paths into object attributes) and
-/// on relationships only where their value is stored, without duplicates,
-/// within the length limits, under a key that is not reserved, and with
-/// the constraints of its type (fulltext, array, spatial, vector, object,
-/// trigram and TTL indexes), not identical to an existing index where the
-/// adapter refuses that.
+/// supports, on existing attributes (or paths into object attributes),
+/// relationships only on a side that holds their column, without
+/// duplicates, within the length limits, under a key that is not
+/// reserved, and with the constraints of its type (fulltext, array,
+/// spatial, vector, object, trigram and TTL indexes), not identical to an
+/// existing index where the adapter refuses that.
 ///
 /// Failures are invalid, not errors; the description says why.
 ///
@@ -117,14 +117,21 @@ impl IndexDefinition {
     /// [`IndexDefinition::check_document`]; anything else is invalid
     /// (`Value must be an index`).
     pub fn is_valid(&self, value: &Value) -> Result<bool> {
-        self.validate(value, true)
+        self.validate_value(value, true)
     }
 
-    /// `isValidStored($value)`: [`IndexDefinition::is_valid`] without
-    /// [`IndexDefinition::check_identical_indexes`], for an index the
-    /// collection already holds.
+    /// `isValidStored($value)` of any value: an index document as
+    /// [`IndexDefinition::check_document_stored`]; anything else is invalid
+    /// (`Value must be an index`).
     pub fn is_valid_stored(&self, value: &Value) -> Result<bool> {
-        self.validate(value, false)
+        self.validate_value(value, false)
+    }
+
+    fn validate_value(&self, value: &Value, identical: bool) -> Result<bool> {
+        match value {
+            Value::Ext(Ext::Document(d)) => self.validate_document(d, identical),
+            _ => Ok(self.fail("Value must be an index")),
+        }
     }
 
     /// `isValid($document)`: the stored type must be an index type and a
@@ -136,18 +143,19 @@ impl IndexDefinition {
         self.validate_document(index, true)
     }
 
-    fn validate(&self, value: &Value, identical: bool) -> Result<bool> {
-        match value {
-            Value::Ext(Ext::Document(d)) => self.validate_document(d, identical),
-            _ => Ok(self.fail("Value must be an index")),
-        }
+    /// `isValidStored($document)`: [`IndexDefinition::check_document`]
+    /// without [`IndexDefinition::check_identical_indexes`].
+    ///
+    /// Fails as [`Index::from_document`] and [`IndexDefinition::check_stored`] do.
+    pub fn check_document_stored(&self, index: &Document) -> Result<bool> {
+        self.validate_document(index, false)
     }
 
     fn validate_document(&self, index: &Document, identical: bool) -> Result<bool> {
         if !self.check_stored_definition(index) {
             return Ok(false);
         }
-        self.validate_index(&Index::from_document(index)?, identical)
+        self.validate(&Index::from_document(index)?, identical)
     }
 
     /// `checkStoredDefinition()`.
@@ -171,19 +179,21 @@ impl IndexDefinition {
     /// Fails ([`crate::Kind::Error`]) only where PHP fails reading a
     /// missing attribute ([`IndexDefinition::check_index_lengths`]).
     pub fn check(&self, index: &Index) -> Result<bool> {
-        self.validate_index(index, true)
+        self.validate(index, true)
     }
 
-    /// `isValidStored($index)`: [`IndexDefinition::check`] without
-    /// [`IndexDefinition::check_identical_indexes`], for an index the
-    /// collection already holds.
+    /// `isValidStored($index)`: every check but
+    /// [`IndexDefinition::check_identical_indexes`], for an index already
+    /// stored, which a column leaving the collection may have left
+    /// identical to another.
     ///
     /// Fails as [`IndexDefinition::check`] does.
     pub fn check_stored(&self, index: &Index) -> Result<bool> {
-        self.validate_index(index, false)
+        self.validate(index, false)
     }
 
-    fn validate_index(&self, index: &Index, identical: bool) -> Result<bool> {
+    /// `validate($index, $identical)`.
+    fn validate(&self, index: &Index, identical: bool) -> Result<bool> {
         Ok(self.check_valid_index(index)
             && self.check_valid_attributes(index)
             && self.check_relationship_indexes(index)
@@ -271,29 +281,30 @@ impl IndexDefinition {
     }
 
     /// `checkRelationshipIndexes($index)`: a relationship attribute only on
-    /// the side that stores the related id, with
-    /// [`Capability::DefinedAttributes`].
+    /// a side that holds its column, with [`Capability::DefinedAttributes`].
     pub fn check_relationship_indexes(&self, index: &Index) -> bool {
         if !self.profile.supports(Capability::DefinedAttributes) {
             return true;
         }
         for name in &index.attributes {
-            let Some(attribute) = self.find(name).filter(|candidate| candidate.kind == ColumnType::Relationship) else {
+            let Some(attribute) = self.find(name).filter(|attribute| attribute.kind == ColumnType::Relationship) else {
                 continue;
             };
-            let key = &attribute.key;
             let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
-                return self
-                    .fail(format!("Cannot index relationship \"{key}\": its relationship definition is missing."));
+                return self.fail(format!(
+                    "Cannot index relationship \"{}\": its relationship definition is missing.",
+                    attribute.key
+                ));
             };
             if relationship.has_column(side) {
                 continue;
             }
-            return self.fail(if relationship.kind == RelationshipType::ManyToMany {
-                format!("Cannot index relationship \"{key}\": its value is stored in a junction collection.")
+            let reason = if relationship.kind == RelationshipType::ManyToMany {
+                "its value is stored in a junction collection."
             } else {
-                format!("Cannot index relationship \"{key}\": its value is stored on the related collection.")
-            });
+                "its value is stored on the related collection."
+            };
+            return self.fail(format!("Cannot index relationship \"{}\": {reason}", attribute.key));
         }
         true
     }

@@ -823,6 +823,7 @@ export function NotificationCenterPopover() {
       </Tooltip>
       <PopoverContent
         align="end"
+        collisionPadding={16}
         tabIndex={-1}
         // Focus the panel, not its first button, so no tooltip opens with it.
         onOpenAutoFocus={(event) => {

@@ -113,7 +113,7 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
         let database_sequence = parents.database_sequence();
         context.resource_metric(METRIC_READS, reads, "database", parents.database.id(), &database_sequence);
         context.response_headers.push(("x-debug-operations", reads.to_string()));
-        return Ok(model::document(context, api, document));
+        return model::document(context, api, document);
     }
     let graph = Graph::load(&db, &parents, !selects.is_empty()).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
@@ -129,5 +129,5 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
     let database_sequence = parents.database_sequence();
     context.resource_metric(METRIC_READS, reads, "database", parents.database.id(), &database_sequence);
     context.response_headers.push(("x-debug-operations", reads.to_string()));
-    Ok(model::document(context, api, document))
+    model::document(context, api, document)
 }

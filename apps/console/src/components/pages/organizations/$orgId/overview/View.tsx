@@ -184,6 +184,11 @@ import { CommandCenter } from '@/components/global/shared/CommandCenter'
 import { PhotoAvatar, TeamAvatar } from '@/components/global/shared/Avatar'
 import { OrganizationPhoto } from './_components/OrganizationPhoto'
 import { cn } from '@/lib/utils'
+import {
+  SERVICE_HEADER_CONTAINER,
+  serviceHeaderIconOnlyButton,
+  serviceHeaderShowLabel,
+} from '@/components/pages/projects/$projectId/shared/service-header-container'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { isPaymentAuthentication } from '@/lib/billing/addons'
 import { registerCommandCenterOpener } from '@/lib/command-center/opener-bridge'
@@ -2988,7 +2993,12 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                         >
                         {/* Toolbar: Search + Filters + Create */}
                         {!showsFirstRunProjectsEmptyState && (
-                        <div className="mb-4 flex items-center gap-3">
+                        <div
+                          className={cn(
+                            SERVICE_HEADER_CONTAINER,
+                            'mb-4 flex min-w-0 items-center gap-2 @[640px]:gap-3',
+                          )}
+                        >
                           <div className="relative min-w-0 flex-1 @[640px]:max-w-xs">
                             <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                             <Input
@@ -2999,12 +3009,14 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                             />
                           </div>
 
-                          <ServiceListViewToggle
-                            viewMode={projectsViewMode}
-                            onViewModeChange={setProjectsViewMode}
-                          />
+                          <div className="hidden shrink-0 @[480px]:block">
+                            <ServiceListViewToggle
+                              viewMode={projectsViewMode}
+                              onViewModeChange={setProjectsViewMode}
+                            />
+                          </div>
 
-                          <div className="ms-auto flex shrink-0 items-center gap-2">
+                          <div className="ms-auto flex shrink-0 items-center gap-1.5 @[640px]:gap-2">
                           {isDebugModeOpen && (
                             <LightningCollectorTrigger
                               open={lightningCollectorOpen}
@@ -3023,12 +3035,18 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       <span>
                                         <Button
                                           variant="brandCta"
-                                          className="h-9 gap-2 text-[13px] font-medium opacity-50 cursor-not-allowed"
+                                          className={cn(
+                                            serviceHeaderIconOnlyButton,
+                                            'text-[13px] font-medium opacity-50 cursor-not-allowed',
+                                          )}
                                           disabled
+                                          aria-label={t('Create project')}
                                           {...analyticsAttrs('create-project')}
                                         >
                                           <Plus className="h-4 w-4" />
-                                          {t('Create project')}
+                                          <span className={serviceHeaderShowLabel}>
+                                            {t('Create project')}
+                                          </span>
                                         </Button>
                                       </span>
                                     </TooltipTrigger>
@@ -3051,14 +3069,20 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                               return (
                                 <Button
                                   variant="brandCta"
-                                  className="h-9 gap-2 text-[13px] font-medium"
+                                  className={cn(
+                                    serviceHeaderIconOnlyButton,
+                                    'text-[13px] font-medium',
+                                  )}
                                   onClick={() =>
                                     setCreateProjectDialogOpen(true)
                                   }
+                                  aria-label={t('Create project')}
                                   {...analyticsAttrs('create-project')}
                                 >
                                   <Plus className="h-4 w-4" />
-                                  {t('Create project')}
+                                  <span className={serviceHeaderShowLabel}>
+                                    {t('Create project')}
+                                  </span>
                                 </Button>
                               )
                             }
@@ -3083,15 +3107,21 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     <div>
                                       <Button
                                         variant="brandCta"
-                                        className="h-9 gap-2 text-[13px] font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                                        className={cn(
+                                          serviceHeaderIconOnlyButton,
+                                          'text-[13px] font-medium disabled:opacity-50 disabled:cursor-not-allowed',
+                                        )}
                                         disabled={isAtLimit}
                                         onClick={() =>
                                           setCreateProjectDialogOpen(true)
                                         }
+                                        aria-label={t('Create project')}
                                         {...analyticsAttrs('create-project')}
                                       >
                                         <Plus className="h-4 w-4" />
-                                        {t('Create project')}
+                                        <span className={serviceHeaderShowLabel}>
+                                          {t('Create project')}
+                                        </span>
                                       </Button>
                                     </div>
                                   </TooltipTrigger>

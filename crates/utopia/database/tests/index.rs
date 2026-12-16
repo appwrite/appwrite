@@ -1,6 +1,6 @@
 #![cfg(feature = "engine")]
 //! Ported from utopia-php/database 8.1.3 `tests/unit/Model/IndexTest.php` and
-//! `Model/IndexFactoryTest.php`, with the `withAttributes()` case of 10.5.1.
+//! `Model/IndexFactoryTest.php`.
 //!
 //! Not ported:
 //! - `testConstructorIsPrivate`, `testPropertiesAreReadonly`: PHP visibility
@@ -168,7 +168,6 @@ fn test_from_document_reads_a_seven_x_junction_index_by_its_id() {
     )
     .unwrap();
     assert_eq!(index.key, "_index_tags");
-    assert!(index.key.starts_with(Index::RELATIONSHIP_PREFIX));
     let index =
         Index::from_document(&document! {"$id" => "x", "key" => "y", "type" => "key", "attributes" => list!["a"]})
             .unwrap();
@@ -278,11 +277,10 @@ fn test_with_key_returns_a_renamed_copy() {
     assert_eq!(index.key, "by_age");
 }
 
-/// PHP: `testWithAttributesReturnsACopyWithNewAttributes`.
 #[test]
 fn test_with_attributes_returns_a_copy_with_new_attributes() {
     let index = Index::unique("by_city", ["city", "name"], vec![Some(32), None], vec![DESC, None]).unwrap();
-    let changed = index.with_attributes(["town", "name"]);
+    let changed = index.with_attributes(vec!["town".to_owned(), "name".to_owned()]);
     assert_eq!(changed.attributes, ["town", "name"]);
     assert_eq!(changed.key, "by_city");
     assert_eq!(changed.kind, IndexType::Unique);

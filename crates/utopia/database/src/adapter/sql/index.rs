@@ -3,10 +3,10 @@
 //! PHP: `createIndex()`, `deleteIndex()`, `renameIndex()` of `SQL` and its
 //! subclasses; MariaDB `compileIndexColumn()`; Postgres `getIndexName()`,
 //! `getCollectionCreators()`, `anyIndexExists()`; SQLite `getSqlIndex()`,
-//! `createFulltextIndex()`, `getTenantSqlLiteral()`, `holdsIndexOn()`,
+//! `createFulltextIndex()`, `getTenantSqlLiteral()`,
 //! `dropFulltextIndexById()`, `resolveFulltextTableById()`,
 //! `getFulltextTablesByIndexId()`, `findFulltextTables()`,
-//! `escapeLikePattern()`.
+//! `escapeLikePattern()`; MariaDB `getSharedIndexes()`.
 
 use utopia_query::schema::{ColumnType, IndexOptions, IndexType};
 
@@ -444,6 +444,33 @@ impl Sql {
         self.execute(&mut prepared).await
     }
 
+    /// MariaDB `getSharedIndexes()`: the lowercased keys of the indexes the
+    /// stored definitions of `collection` list for every tenant but `owner`,
+    /// under shared tables; empty otherwise, and on Postgres and SQLite.
+    #[cfg(feature = "mariadb")]
+    pub(crate) async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.engine.is_mariadb_family() || !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} = ? AND NOT ({} <=> ?)",
+            self.quote(crate::collection::INDEXES),
+            self.table(database::METADATA),
+            self.quote(storage::UID),
+            self.quote(storage::TENANT)
+        );
+        let mut prepared = self.prepare_statement(&sql, Some(Event::IndexDelete)).await?;
+        prepared.bind_value(1, string(collection), ParamType::Str)?;
+        prepared.bind_value(2, owner.clone(), ParamType::Str)?;
+        let definitions = async {
+            self.execute(&mut prepared).await?;
+            prepared.column(0)
+        }
+        .await
+        .map_err(|e| self.process_exception(e))?;
+        Ok(definitions.iter().flat_map(crate::adapter::index_keys).collect())
+    }
+
     /// `deleteIndex()`
     pub(crate) async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         self.delete_index_with_event(collection, key, Event::IndexDelete).await
@@ -619,26 +646,9 @@ impl Sql {
         Ok(!found.is_empty())
     }
 
-    /// SQLite `holdsIndexOn()`: whether the engine still holds `index` over
-    /// `column`; the stored definition still lists an index the caller has
-    /// already rebuilt without the column it drops.
-    pub(crate) async fn holds_index_on(&self, collection: &str, index: &Index, column: &str) -> Result<bool> {
-        if !index.attributes.iter().any(|attribute| attribute == column) {
-            return Ok(false);
-        }
-        if index.kind == IndexType::Fulltext {
-            let internal: Vec<String> =
-                index.attributes.iter().map(|attribute| storage::column(attribute).to_owned()).collect();
-            let table = self.fulltext_table_name(collection, &internal);
-            return Ok(self.find_fulltext_tables(collection).await?.contains(&table));
-        }
-        let name = format!("{}_{}_{collection}_{}", self.namespace(), self.tenant_segment(), self.filter(&index.key));
-        Ok(self.sqlite_index_columns(&name).await?.iter().any(|indexed| indexed == column))
-    }
-
     /// SQLite `dropFulltextIndexById()`: drops the FTS5 table backing index
-    /// `id` and its triggers; `false` when the collection has none, or none
-    /// the stored metadata leaves unmapped.
+    /// `id` and its triggers; `false` when the collection has none, or every
+    /// one serves another index of the stored definition.
     pub(crate) async fn drop_fulltext_index_by_id(&self, collection: &str, id: &str, event: Event) -> Result<bool> {
         let tables = self.find_fulltext_tables(collection).await?;
         if tables.is_empty() {
@@ -648,13 +658,11 @@ impl Sql {
             Some(table) => table,
             None => {
                 let mapped = self.fulltext_tables_by_index_id(collection).await?;
-                let mut unmapped: Vec<String> = tables
-                    .into_iter()
-                    .filter(|table| mapped.iter().all(|(_, mapped_table)| mapped_table != table))
-                    .collect();
+                let mut unmapped: Vec<String> =
+                    tables.into_iter().filter(|table| !mapped.iter().any(|(_, served)| served == table)).collect();
                 match unmapped.len() {
                     0 => return Ok(false),
-                    1 => unmapped.swap_remove(0),
+                    1 => unmapped.remove(0),
                     count => {
                         return Err(Error::database(format!(
                             "Cannot resolve fulltext index '{id}' on '{collection}': {count} FTS5 tables exist and metadata does not match any of them."

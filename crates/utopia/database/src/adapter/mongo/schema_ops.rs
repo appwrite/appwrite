@@ -3,15 +3,13 @@
 //! PHP: `Mongo::update`, `getCollectionNames`, `getDatabaseNames`,
 //! `collectionExists`, `list`, `createCollection`, `adoptCollection`,
 //! `createCollectionIndexes`, `indexCreationError`, `dropCreatedCollection`,
-//! `getSizeOfCollection`, `createIndex`, `renameIndex`,
+//! `getSizeOfCollection`, `createIndex`, `getSharedIndexes`, `renameIndex`,
 //! `getPartialFilterExpression`, `getMongoTypeCode`, `indexedColumnType`,
 //! `updateRelationship`, `getDefinition`, `renameFields`, `restoreField`,
 //! `ownedBy`, `rebuildIndexes`, `renameIndexed`, `indexTypes`,
 //! `compensateRelationshipUpdate`, `restoreIndex`, `dropIndexIfPresent`,
-//! `deleteRelationship`, `getJunctionName`, `getJunctionId`, `junctionId`,
-//! `getSharedIndexes`.
+//! `deleteRelationship`, `getJunctionName`, `getJunctionId`, `junctionId`.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use utopia_mongo::bson::{Bson, Document as BsonDocument, doc};
@@ -109,46 +107,68 @@ fn first_batch(reply: &Reply) -> Option<Vec<Value>> {
     }
 }
 
-/// `$object->$name ?? null` of a decoded object.
-fn property<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
-    match value {
-        Value::Object(a) | Value::Array(a) => a.get_str(name).filter(|v| !matches!(v, Value::Null)),
-        _ => None,
+/// The fields `updateRelationship()` renames, by collection id
+/// (`$renames`): a later rename of a field replaces an earlier one.
+#[derive(Default)]
+struct Renames(Vec<(String, Vec<(String, String)>)>);
+
+impl Renames {
+    fn add(&mut self, collection: &str, from: &str, to: &str) {
+        let position = match self.0.iter().position(|(id, _)| id == collection) {
+            Some(position) => position,
+            None => {
+                self.0.push((collection.to_owned(), Vec::new()));
+                self.0.len() - 1
+            }
+        };
+        rename_field(&mut self.0[position].1, from, to);
     }
 }
 
-/// The renamed field of each original, in the order they were set.
-type Renames = Vec<(String, String)>;
-
-/// A compensating action of a relationship update's undo log.
-enum Undo {
-    /// `restoreField($name, $original, $renamed, $owner)`.
-    Field { name: String, original: String, renamed: String, owner: Option<Value> },
-    /// `restoreIndex($collection, $index, $types)`.
-    Index { collection: String, index: Index, types: Vec<(String, ColumnType)> },
-}
-
-fn assign(renames: &mut Renames, from: &str, to: &str) {
-    match renames.iter_mut().find(|(original, _)| original == from) {
-        Some(entry) => entry.1 = to.to_owned(),
-        None => renames.push((from.to_owned(), to.to_owned())),
+/// `$fields[$from] = $to`: a later rename of a field replaces an earlier
+/// one in place.
+fn rename_field(fields: &mut Vec<(String, String)>, from: &str, to: &str) {
+    match fields.iter_mut().find(|(field, _)| field == from) {
+        Some(field) => field.1 = to.to_owned(),
+        None => fields.push((from.to_owned(), to.to_owned())),
     }
 }
 
-fn entry<'a>(renames: &'a mut Vec<(String, Renames)>, collection: &str) -> &'a mut Renames {
-    let position = match renames.iter().position(|(id, _)| id == collection) {
-        Some(position) => position,
-        None => {
-            renames.push((collection.to_owned(), Renames::new()));
-            renames.len() - 1
-        }
-    };
-    &mut renames[position].1
+/// The undo log of `updateRelationship()` (`$undo`): the collection id and
+/// compensating step of each write, in the order the writes ran.
+#[derive(Default)]
+struct Undo(Vec<(String, Compensation)>);
+
+impl Undo {
+    /// Logs `compensation` for a write to `collection`, before it runs.
+    fn push(&mut self, collection: &str, compensation: Compensation) {
+        self.0.push((collection.to_owned(), compensation));
+    }
+}
+
+/// A compensating step of the undo log.
+enum Compensation {
+    /// `restoreField()` of each `(original, renamed)` pair, in order, on the
+    /// owner's documents (every document when the owner is null).
+    Fields { owner: Value, pairs: Vec<(String, String)> },
+    /// `restoreIndex()`: the index as the engine held it before its rebuild,
+    /// with the types of its attributes.
+    Index { index: Index, types: Vec<(String, ColumnType)> },
+}
+
+/// `ownedBy($owner)`: the filter of the owner's documents, none when the
+/// owner is null.
+fn owned_by(owner: &Value) -> Result<BsonDocument> {
+    let mut filters = BsonDocument::new();
+    if !matches!(owner, Value::Null) {
+        filters.insert(storage::TENANT, bson::value(owner)?);
+    }
+    Ok(filters)
 }
 
 /// `renameIndexed($attributes, $renames)`: the indexed attributes with each
 /// attribute, or the attribute an object path starts with, renamed.
-fn rename_indexed(attributes: &[String], renames: &Renames) -> Vec<String> {
+fn rename_indexed(attributes: &[String], renames: &[(String, String)]) -> Vec<String> {
     attributes
         .iter()
         .map(|attribute| {
@@ -156,9 +176,9 @@ fn rename_indexed(attributes: &[String], renames: &Renames) -> Vec<String> {
                 Some((base, path)) => (base, Some(path)),
                 None => (attribute.as_str(), None),
             };
-            match (renames.iter().find(|(original, _)| original == base), path) {
-                (Some((_, renamed)), Some(path)) => format!("{renamed}.{path}"),
-                (Some((_, renamed)), None) => renamed.clone(),
+            match (renames.iter().rev().find(|(from, _)| from == base), path) {
+                (Some((_, to)), Some(path)) => format!("{to}.{path}"),
+                (Some((_, to)), None) => to.clone(),
                 (None, _) => attribute.clone(),
             }
         })
@@ -167,14 +187,44 @@ fn rename_indexed(attributes: &[String], renames: &Renames) -> Vec<String> {
 
 /// `indexTypes($attributes, $types)`: the type of each indexed attribute,
 /// by the attribute or object path it indexes.
-fn index_types(attributes: &[String], types: &HashMap<String, ColumnType>) -> Vec<(String, ColumnType)> {
+fn index_types(attributes: &[String], types: &[(String, ColumnType)]) -> Vec<(String, ColumnType)> {
     attributes
         .iter()
         .filter_map(|attribute| {
-            let base = attribute.split_once('.').map_or(attribute.as_str(), |(base, _)| base);
-            types.get(base).map(|kind| (attribute.clone(), *kind))
+            let base = attribute.split('.').next().unwrap_or_default();
+            types.iter().find(|(key, _)| key == base).map(|(_, kind)| (attribute.clone(), *kind))
         })
         .collect()
+}
+
+/// `junctionId($collection, $relatedCollection, $side)`: the collection id
+/// of a many-to-many relationship's junction, named after the parent's
+/// sequence first.
+///
+/// Fails ([`Kind::Database`]) when a definition is empty.
+fn junction(collection: &Document, related: &Document, side: RelationshipSide) -> Result<String> {
+    if collection.is_empty() || related.is_empty() {
+        return Err(Error::database("Collection or related collection not found"));
+    }
+    let sequence = |document: &Document| document.sequence().map(super::filters::stringify).unwrap_or_default();
+    let (first, second) = match side {
+        RelationshipSide::Parent => (sequence(collection), sequence(related)),
+        RelationshipSide::Child => (sequence(related), sequence(collection)),
+    };
+    Ok(format!("_{}_{}", String::from_utf8_lossy(first.as_bytes()), String::from_utf8_lossy(second.as_bytes())))
+}
+
+/// The metadata collection (`new Document(['$id' => Database::METADATA])`).
+fn metadata_collection() -> Result<Collection> {
+    Collection::from_document(&Document::from_pairs([(crate::document::ID, text(database::METADATA))])?)
+}
+
+/// `$object->$name ?? null` of a decoded object.
+fn property<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    match value {
+        Value::Object(a) | Value::Array(a) => a.get_str(name).filter(|v| !matches!(v, Value::Null)),
+        _ => None,
+    }
 }
 
 impl Mongo {
@@ -605,14 +655,47 @@ impl Mongo {
         })
     }
 
-    fn metadata_collection() -> Result<Collection> {
-        Collection::from_document(&Document::from_pairs([(crate::document::ID, text(database::METADATA))])?)
-    }
-
     /// The metadata document of a collection (`getDocument()` of the
     /// metadata collection).
     async fn metadata_of(&self, collection: &str) -> Result<Document> {
-        self.get_document_impl(&Self::metadata_collection()?, collection, &[]).await
+        self.get_document_impl(&metadata_collection()?, collection, &[]).await
+    }
+
+    /// `getSharedIndexes($collection, $owner)`: the keys the definitions of
+    /// `collection` held by a tenant other than `owner` list, read from the
+    /// metadata collection a batch at a time; none without shared tables.
+    pub(crate) async fn shared_indexes_impl(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let name = self.name(database::METADATA);
+        let filters = map([(storage::UID, text(collection)), (storage::TENANT, assoc([("$ne", owner.clone())]))]);
+        let fields = doc! {
+            "projection": { crate::collection::INDEXES: 1 },
+            "batchSize": utopia_mongo::client::int(BATCH_SIZE),
+        };
+        let reply = self
+            .driver
+            .find(&name, bson::document(&filters)?, self.options(fields))
+            .await
+            .map_err(|e| self.mongo(e))?;
+        let (mut rows, mut cursor) = batch(&reply, "firstBatch");
+        let mut keys = Vec::new();
+        loop {
+            for row in &rows {
+                let indexes = match row {
+                    Value::Object(fields) | Value::Array(fields) => fields.get_str(crate::collection::INDEXES),
+                    _ => None,
+                };
+                keys.extend(index_keys(indexes.unwrap_or(&Value::Null)));
+            }
+            let Some(id) = cursor.filter(|_| !rows.is_empty()) else {
+                break;
+            };
+            let more = self.driver.get_more(id, &name, BATCH_SIZE).await.map_err(|e| self.mongo(e))?;
+            (rows, cursor) = batch(&more, "nextBatch");
+        }
+        Ok(keys)
     }
 
     /// `renameIndex($collection, $old, $new)`: the index dropped and created
@@ -646,43 +729,31 @@ impl Mongo {
     }
 
     /// `getJunctionName($collection, $relatedCollection, $side)`: the
-    /// junction collection of a many-to-many relationship, named after the
-    /// parent's sequence first.
+    /// junction collection of a many-to-many relationship, from the
+    /// collections' documents.
     async fn junction_name(&self, collection: &str, related: &str, side: RelationshipSide) -> Result<String> {
-        let id = Self::junction_id_of(&self.metadata_of(collection).await?, &self.metadata_of(related).await?, side)?;
-        Ok(self.name(&id))
+        let document = self.metadata_of(collection).await?;
+        let related = self.metadata_of(related).await?;
+        Ok(self.name(&junction(&document, &related, side)?))
     }
 
     /// `getJunctionId($collection, $relatedCollection, $side)`: the
     /// collection id of a many-to-many relationship's junction, from the
     /// definitions [`Self::definition`] reads.
     async fn junction_id(&self, collection: &str, related: &str, side: RelationshipSide) -> Result<String> {
-        Self::junction_id_of(&self.definition(collection).await?, &self.definition(related).await?, side)
-    }
-
-    /// `junctionId($collection, $relatedCollection, $side)`.
-    ///
-    /// Fails ([`Kind::Database`]) when a definition is empty.
-    fn junction_id_of(collection: &Document, related: &Document, side: RelationshipSide) -> Result<String> {
-        if collection.is_empty() || related.is_empty() {
-            return Err(Error::database("Collection or related collection not found"));
-        }
-        let sequence = |definition: &Document| definition.sequence().map(super::filters::stringify).unwrap_or_default();
-        let (first, second) = match side {
-            RelationshipSide::Parent => (sequence(collection), sequence(related)),
-            RelationshipSide::Child => (sequence(related), sequence(collection)),
-        };
-        Ok(format!("_{}_{}", String::from_utf8_lossy(first.as_bytes()), String::from_utf8_lossy(second.as_bytes())))
+        let document = self.definition(collection).await?;
+        let related = self.definition(related).await?;
+        junction(&document, &related, side)
     }
 
     /// `getDefinition($collection)`: the definition of a collection. Under
     /// shared tables it is the row of the adapter's tenant, else the row
     /// without a tenant, whichever order the engine returns them in.
     ///
-    /// Fails ([`Kind::Database`], `Collection not found`) when tables are
-    /// shared and neither row exists.
+    /// Fails ([`Kind::Database`]) when tables are shared and neither row
+    /// exists.
     async fn definition(&self, collection: &str) -> Result<Document> {
-        let metadata = Self::metadata_collection()?;
+        let metadata = metadata_collection()?;
         let name = self.name(database::METADATA);
         let filters = self.apply_tenant_filter(map([(storage::UID, text(collection))]), database::METADATA);
         let reply = self
@@ -712,80 +783,41 @@ impl Mongo {
 
     /// `$this->getClient()->update($name, updates: $update, multi: true)`.
     async fn update_all(&self, name: &str, update: BsonDocument) -> Result<()> {
-        self.driver.update(name, BsonDocument::new(), update, Options::new(), true).await.map_err(from_client)?;
-        Ok(())
+        self.update_matching(name, BsonDocument::new(), update).await
     }
 
-    /// `ownedBy($owner)`: the filter of the owner's documents, every
-    /// document's when the owner is `None`.
-    fn owned_by(owner: Option<&Value>) -> Result<BsonDocument> {
-        let mut filter = BsonDocument::new();
-        if let Some(owner) = owner {
-            filter.insert(storage::TENANT, bson::value(owner)?);
-        }
-        Ok(filter)
-    }
-
-    /// `renameFields($name, $renames, $owner)`: renames the fields of the
-    /// owner's documents, or of every document when the owner is `None`.
-    async fn rename_fields(&self, name: &str, renames: &Renames, owner: Option<&Value>) -> Result<()> {
-        let mut fields = BsonDocument::new();
-        for (from, to) in renames {
-            fields.insert(Self::escape_field_name(from), Self::escape_field_name(to));
-        }
-        self.driver
-            .update(name, Self::owned_by(owner)?, doc! { "$rename": fields }, Options::new(), true)
-            .await
-            .map_err(from_client)?;
-        Ok(())
-    }
-
-    /// `restoreField($name, $original, $renamed, $owner)`: renames a field
-    /// back on the owner's documents that hold the renamed field and not
-    /// the original, so it can run again and never overwrites a document
-    /// the forward rename did not reach.
-    async fn restore_field(&self, name: &str, original: &str, renamed: &str, owner: Option<&Value>) -> Result<()> {
-        let original = Self::escape_field_name(original);
-        let renamed = Self::escape_field_name(renamed);
-        let mut filter = BsonDocument::new();
-        filter.insert(renamed.clone(), doc! { "$exists": true });
-        filter.insert(original.clone(), doc! { "$exists": false });
-        for (field, value) in Self::owned_by(owner)? {
-            if !filter.contains_key(&field) {
-                filter.insert(field, value);
-            }
-        }
-        let mut fields = BsonDocument::new();
-        fields.insert(renamed, original);
-        self.driver
-            .update(name, filter, doc! { "$rename": fields }, Options::new(), true)
-            .await
-            .map_err(from_client)?;
+    /// `$this->getClient()->update($name, $filters, $update, multi: true)`.
+    async fn update_matching(&self, name: &str, filters: BsonDocument, update: BsonDocument) -> Result<()> {
+        self.driver.update(name, filters, update, Options::new(), true).await.map_err(from_client)?;
         Ok(())
     }
 
     /// `updateRelationship($collection, $relationship, $side, $update)`:
-    /// renames the stored relationship fields and rebuilds the user indexes
-    /// over them.
-    ///
-    /// Each collection the rename touches, the junction of a many-to-many
+    /// the stored keys renamed in the collections that hold them, and the
+    /// user indexes over a renamed key rebuilt on the new field. Each
+    /// collection the rename touches, the junction of a many-to-many
     /// relationship or else this collection then the related one, has its
-    /// fields renamed, then each user index over a renamed field dropped
-    /// and created on the new field. The junction's indexes are not rebuilt
-    /// and relationship indexes are left to `rename_index`.
+    /// fields renamed and then each user index over a renamed field dropped
+    /// and created on the new field; the junction's indexes are not rebuilt
+    /// and relationship indexes are left to `renameIndex`.
     ///
-    /// Every definition is read before any write. Under shared tables the
-    /// definition's tenant owns its collection's rename: only that tenant's
-    /// documents move, or every document when the definition has no tenant;
-    /// a user index another tenant's definition lists stays as it is.
+    /// The definition of every collection renamed is read once, before any
+    /// write, as are a many-to-many relationship's two collections to name
+    /// its junction. Under shared tables a definition is the row of the
+    /// adapter's tenant, else the row without a tenant, else the update
+    /// fails before any write. The definition's tenant owns its collection's
+    /// rename: only that tenant's documents move, or every document when the
+    /// definition has no tenant. A user index another tenant's definition
+    /// lists is neither dropped nor rebuilt.
     ///
-    /// Each write joins an undo log before it runs. On failure the log is
-    /// walked in strict reverse, every step attempted although another
-    /// fails, and the error returned unchanged.
+    /// Each write is added to an [`Undo`] log before it runs. On failure the
+    /// log is walked in strict reverse, every step attempted although
+    /// another fails, and with every step done the error is returned
+    /// unchanged.
     ///
-    /// Fails ([`Kind::Database`]) when a step of the undo fails, naming the
-    /// collections of the failed steps, with the error as its previous; or
-    /// under shared tables when a definition is missing.
+    /// Fails ([`Kind::Database`]) when a step of the rollback fails, naming
+    /// the collection ids of the failed steps, with the error as its
+    /// previous; or under shared tables when a definition is missing.
     pub(crate) async fn update_relationship_impl(
         &self,
         collection: &str,
@@ -794,129 +826,160 @@ impl Mongo {
         update: &relationship::Update,
     ) -> Result<bool> {
         let related = relationship.related_collection.as_str();
-        let key = relationship.key.clone().unwrap_or_default();
-        let two_way_key = relationship.two_way_key.clone().unwrap_or_default();
+        let old_key = relationship.key.as_deref().unwrap_or_default();
+        let old_two_way_key = relationship.two_way_key.as_deref().unwrap_or_default();
         let two_way = update.two_way.unwrap_or(relationship.two_way);
-        let new_key = update.key.as_deref().filter(|new| *new != key);
-        let new_two_way_key = update.two_way_key.as_deref().filter(|new| *new != two_way_key);
-        let mut renames: Vec<(String, Renames)> = Vec::new();
-        let mut junction = Renames::new();
+        let new_key = update.key.as_deref().filter(|new| *new != old_key);
+        let new_two_way_key = update.two_way_key.as_deref().filter(|new| *new != old_two_way_key);
+        let parent = side == RelationshipSide::Parent;
+        let mut renames = Renames::default();
+        let mut renames_junction = false;
         match relationship.kind {
             RelationshipType::OneToOne => {
-                if (two_way || side == RelationshipSide::Parent)
-                    && let Some(new) = new_key
-                {
-                    assign(entry(&mut renames, collection), &key, new);
+                if let Some(new) = new_key.filter(|_| two_way || parent) {
+                    renames.add(collection, old_key, new);
                 }
-                if (two_way || side == RelationshipSide::Child)
-                    && let Some(new) = new_two_way_key
-                {
-                    assign(entry(&mut renames, related), &two_way_key, new);
+                if let Some(new) = new_two_way_key.filter(|_| two_way || !parent) {
+                    renames.add(related, old_two_way_key, new);
                 }
             }
-            RelationshipType::OneToMany | RelationshipType::ManyToOne => {
-                let related_side = match relationship.kind {
-                    RelationshipType::OneToMany => RelationshipSide::Parent,
-                    _ => RelationshipSide::Child,
-                };
-                if side == related_side {
+            RelationshipType::OneToMany => {
+                if parent {
                     if let Some(new) = new_two_way_key {
-                        assign(entry(&mut renames, related), &two_way_key, new);
+                        renames.add(related, old_two_way_key, new);
                     }
                 } else if let Some(new) = new_key {
-                    assign(entry(&mut renames, collection), &key, new);
+                    renames.add(collection, old_key, new);
+                }
+            }
+            RelationshipType::ManyToOne => {
+                if !parent {
+                    if let Some(new) = new_two_way_key {
+                        renames.add(related, old_two_way_key, new);
+                    }
+                } else if let Some(new) = new_key {
+                    renames.add(collection, old_key, new);
                 }
             }
             RelationshipType::ManyToMany => {
+                let mut fields = Vec::new();
                 if let Some(new) = new_key {
-                    assign(&mut junction, &key, new);
+                    rename_field(&mut fields, old_key, new);
                 }
                 if let Some(new) = new_two_way_key {
-                    assign(&mut junction, &two_way_key, new);
+                    rename_field(&mut fields, old_two_way_key, new);
                 }
-                if !junction.is_empty() {
-                    renames.push((self.junction_id(collection, related, side).await?, junction.clone()));
+                if !fields.is_empty() {
+                    let id = self.junction_id(collection, related, side).await?;
+                    renames.0.push((id, fields));
+                    renames_junction = true;
                 }
             }
         }
-        let mut definitions = Vec::with_capacity(renames.len());
-        for (id, _) in &renames {
+        let mut definitions = Vec::with_capacity(renames.0.len());
+        for (id, _) in &renames.0 {
             definitions.push(self.definition(id).await?);
         }
-        let mut undo: Vec<(String, Vec<Undo>)> = Vec::new();
-        let outcome: Result<()> = async {
-            for ((id, fields), definition) in renames.iter().zip(&definitions) {
-                let owner = if self.shared_tables() { definition.tenant() } else { None };
-                let name = self.name(id);
-                let restores = fields
-                    .iter()
-                    .map(|(original, renamed)| Undo::Field {
-                        name: name.clone(),
-                        original: original.clone(),
-                        renamed: renamed.clone(),
-                        owner: owner.clone(),
-                    })
-                    .collect();
-                undo.push((id.clone(), restores));
-                self.rename_fields(&name, fields, owner.as_ref()).await?;
-                if junction.is_empty() {
-                    self.rebuild_indexes(id, definition, fields, owner, &mut undo).await?;
-                }
-            }
-            Ok(())
-        }
-        .await;
-        match outcome {
+        let mut undo = Undo::default();
+        match self.rename_relationship(&renames, &definitions, renames_junction, &mut undo).await {
             Ok(()) => Ok(true),
             Err(error) => Err(self.compensate_relationship_update(undo, error).await),
         }
     }
 
+    /// The forward writes of `updateRelationship()`: each collection's
+    /// fields renamed on its owner's documents, then, but for a junction,
+    /// its user indexes rebuilt; each write added to `undo` before it runs.
+    async fn rename_relationship(
+        &self,
+        renames: &Renames,
+        definitions: &[Document],
+        renames_junction: bool,
+        undo: &mut Undo,
+    ) -> Result<()> {
+        for ((id, fields), definition) in renames.0.iter().zip(definitions) {
+            let owner = if self.shared_tables() { definition.tenant().unwrap_or(Value::Null) } else { Value::Null };
+            undo.push(id, Compensation::Fields { owner: owner.clone(), pairs: fields.clone() });
+            self.rename_fields(&self.name(id), fields, &owner).await?;
+            if !renames_junction {
+                self.rebuild_indexes(id, definition, fields, &owner, undo).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `renameFields($name, $renames, $owner)`: one `$rename` of every
+    /// field, on the owner's documents, or on every document when the owner
+    /// is null.
+    async fn rename_fields(&self, name: &str, renames: &[(String, String)], owner: &Value) -> Result<()> {
+        let mut fields = BsonDocument::new();
+        for (from, to) in renames {
+            fields.insert(Self::escape_field_name(from), Self::escape_field_name(to));
+        }
+        self.update_matching(name, owned_by(owner)?, doc! { "$rename": fields }).await
+    }
+
+    /// `restoreField($name, $original, $renamed, $owner)`: a field renamed
+    /// back on the owner's documents that have the renamed field and not the
+    /// original, so it can run again and never overwrites a document the
+    /// forward rename did not reach.
+    async fn restore_field(&self, name: &str, original: &str, renamed: &str, owner: &Value) -> Result<()> {
+        let original = Self::escape_field_name(original);
+        let renamed = Self::escape_field_name(renamed);
+        let mut filters = BsonDocument::new();
+        filters.insert(renamed.clone(), doc! { "$exists": true });
+        filters.insert(original.clone(), doc! { "$exists": false });
+        filters.extend(owned_by(owner)?);
+        let mut fields = BsonDocument::new();
+        fields.insert(renamed, original);
+        self.update_matching(name, filters, doc! { "$rename": fields }).await
+    }
+
     /// `rebuildIndexes($collection, $definition, $renames, $owner, $undo)`:
-    /// rebuilds each user index of the definition whose fields the renames
-    /// move.
-    ///
-    /// The metadata may name either side of a rename: the original field
-    /// going forward, the renamed one when the database reverses a rename
+    /// each user index of the definition whose fields the renames move. The
+    /// metadata may name either side of a rename: the original field going
+    /// forward, the renamed one when the Database layer reverses a rename
     /// after restoring the metadata. So the index the engine holds is the
     /// one the metadata lists with each renamed field mapped back to its
     /// original, and the index rebuilt is the one with each original mapped
-    /// to its renamed field; an index whose two match is left as it is, as
-    /// is one another tenant's definition lists. Each rebuild joins the
-    /// undo log before its index is dropped.
+    /// to its renamed field; an index whose two match is left as it is. An
+    /// index another tenant's definition lists is neither dropped nor
+    /// rebuilt. Each rebuild is added to `undo` before its index is dropped.
     async fn rebuild_indexes(
         &self,
         collection: &str,
         definition: &Document,
-        renames: &Renames,
-        owner: Option<Value>,
-        undo: &mut Vec<(String, Vec<Undo>)>,
+        renames: &[(String, String)],
+        owner: &Value,
+        undo: &mut Undo,
     ) -> Result<()> {
-        let shared = self.shared_indexes(collection, owner).await?;
-        let mut originals = Renames::new();
-        for (original, renamed) in renames {
-            assign(&mut originals, renamed, original);
-        }
+        let shared = self.shared_indexes_impl(collection, owner).await?;
+        let originals: Vec<(String, String)> =
+            renames.iter().map(|(original, renamed)| (renamed.clone(), original.clone())).collect();
         let definition = Collection::from_document(definition)?;
-        let mut types: HashMap<String, ColumnType> =
-            definition.attributes()?.iter().map(|attribute| (attribute.key.clone(), attribute.kind)).collect();
-        for (renamed, original) in &originals {
-            if let Some(kind) = types.get(original).or_else(|| types.get(renamed)).copied() {
-                types.entry(original.clone()).or_insert(kind);
-                types.entry(renamed.clone()).or_insert(kind);
+        let mut types: Vec<(String, ColumnType)> = Vec::new();
+        for attribute in definition.attributes()? {
+            match types.iter_mut().find(|(key, _)| *key == attribute.key) {
+                Some(entry) => entry.1 = attribute.kind,
+                None => types.push((attribute.key.clone(), attribute.kind)),
             }
         }
-        let generated: Vec<String> = renames
-            .iter()
-            .flat_map(|(original, renamed)| {
-                [
-                    format!("{}{original}", Index::RELATIONSHIP_PREFIX),
-                    format!("{}{renamed}", Index::RELATIONSHIP_PREFIX),
-                ]
+        for (renamed, original) in &originals {
+            let typed = |field: &str| types.iter().find(|(key, _)| key == field).map(|(_, kind)| *kind);
+            let Some(kind) = typed(original).or_else(|| typed(renamed)) else { continue };
+            for field in [original, renamed] {
+                if !types.iter().any(|(key, _)| key == field) {
+                    types.push((field.clone(), kind));
+                }
+            }
+        }
+        let generated = |key: &str| {
+            renames.iter().any(|(original, renamed)| {
+                [original, renamed].iter().any(|field| key == format!("{}{field}", Index::RELATIONSHIP_PREFIX))
             })
-            .collect();
+        };
         for index in definition.indexes()? {
-            if generated.contains(&index.key) || shared.contains(&index.key.to_ascii_lowercase()) {
+            if generated(&index.key) || shared.contains(&index.key.to_ascii_lowercase()) {
                 continue;
             }
             let held = rename_indexed(&index.attributes, &originals);
@@ -924,33 +987,41 @@ impl Mongo {
             if held == rebuilt {
                 continue;
             }
-            let restore = Undo::Index {
-                collection: collection.to_owned(),
-                types: index_types(&held, &types),
-                index: index.with_attributes(held),
-            };
-            undo.push((collection.to_owned(), vec![restore]));
+            let held_types = index_types(&held, &types);
+            let rebuilt_types = index_types(&rebuilt, &types);
+            undo.push(collection, Compensation::Index { index: index.with_attributes(held), types: held_types });
             self.delete_index(collection, &index.key).await?;
-            let types = index_types(&rebuilt, &types);
-            self.create_index_impl(collection, &index.with_attributes(rebuilt), &types, false).await?;
+            self.create_index_impl(collection, &index.with_attributes(rebuilt), &rebuilt_types, false).await?;
         }
         Ok(())
     }
 
-    /// `compensateRelationshipUpdate($undo, $error)`: walks the undo log of
-    /// a relationship update in strict reverse, every compensating action
-    /// attempted although another fails; the error itself when every one
-    /// succeeds.
-    async fn compensate_relationship_update(&self, undo: Vec<(String, Vec<Undo>)>, error: Error) -> Error {
+    /// `compensateRelationshipUpdate($undo, $error)`: the undo log of a
+    /// relationship update walked in strict reverse, the actions of each
+    /// step in order, every action attempted although another fails.
+    /// `error` as it is when every action succeeds, else a database error
+    /// naming the collection ids of the failed steps with `error` as its
+    /// previous.
+    async fn compensate_relationship_update(&self, undo: Undo, error: Error) -> Error {
         let mut failed: Vec<String> = Vec::new();
         let mut failure: Option<Error> = None;
-        for (collection, actions) in undo.iter().rev() {
-            for action in actions {
-                if let Err(undo_failure) = self.compensate(action).await {
-                    if !failed.contains(collection) {
-                        failed.push(collection.clone());
+        let mut record = |collection: &str, outcome: Result<()>| {
+            let Err(exception) = outcome else { return };
+            if !failed.iter().any(|id| id == collection) {
+                failed.push(collection.to_owned());
+            }
+            failure.get_or_insert(exception);
+        };
+        for (collection, compensation) in undo.0.into_iter().rev() {
+            match compensation {
+                Compensation::Fields { owner, pairs } => {
+                    let name = self.name(&collection);
+                    for (original, renamed) in &pairs {
+                        record(&collection, self.restore_field(&name, original, renamed, &owner).await);
                     }
-                    failure.get_or_insert(undo_failure);
+                }
+                Compensation::Index { index, types } => {
+                    record(&collection, self.restore_index(&collection, &index, &types).await);
                 }
             }
         }
@@ -959,22 +1030,13 @@ impl Mongo {
             "Failed to restore the fields and indexes of '{}' (rollback incomplete): {} | Cause: {}",
             failed.join("', '"),
             failure.message(),
-            error.message()
+            error.message(),
         ))
         .with_previous(error)
     }
 
-    async fn compensate(&self, action: &Undo) -> Result<()> {
-        match action {
-            Undo::Field { name, original, renamed, owner } => {
-                self.restore_field(name, original, renamed, owner.as_ref()).await
-            }
-            Undo::Index { collection, index, types } => self.restore_index(collection, index, types).await,
-        }
-    }
-
-    /// `restoreIndex($collection, $index, $types)`: drops the index if the
-    /// engine holds it and creates it as given; a drop that fails otherwise
+    /// `restoreIndex($collection, $index, $types)`: the index dropped if the
+    /// engine holds it and created as given; a drop that fails otherwise
     /// skips the create.
     async fn restore_index(&self, collection: &str, index: &Index, types: &[(String, ColumnType)]) -> Result<()> {
         self.drop_index_if_present(collection, &index.key).await?;
@@ -988,38 +1050,6 @@ impl Mongo {
             Err(error) if !(is_mongo(&error) && error.code() == INDEX_NOT_FOUND) => Err(error),
             _ => Ok(()),
         }
-    }
-
-    /// `getSharedIndexes($collection, $owner)`: the lowercased ids of the
-    /// indexes the collection's definitions of every tenant but `owner`
-    /// list, read through every cursor batch; none without shared tables.
-    pub(crate) async fn shared_indexes_impl(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
-        if !self.shared_tables() {
-            return Ok(Vec::new());
-        }
-        let name = self.name(database::METADATA);
-        let filters =
-            map([(storage::UID, text(collection)), (storage::TENANT, assoc([("$ne", owner.unwrap_or(Value::Null))]))]);
-        let fields = doc! {
-            "projection": { crate::collection::INDEXES: 1 },
-            "batchSize": utopia_mongo::client::int(BATCH_SIZE),
-        };
-        let reply = self
-            .driver
-            .find(&name, bson::document(&filters)?, self.options(fields))
-            .await
-            .map_err(|error| self.mongo(error))?;
-        let (mut rows, mut cursor) = batch(&reply, "firstBatch");
-        let mut keys = Vec::new();
-        loop {
-            for row in &rows {
-                keys.extend(index_keys(property(row, crate::collection::INDEXES).unwrap_or(&Value::Null)));
-            }
-            let Some(id) = cursor.filter(|_| !rows.is_empty()) else { break };
-            let more = self.driver.get_more(id, &name, BATCH_SIZE).await.map_err(|error| self.mongo(error))?;
-            (rows, cursor) = batch(&more, "nextBatch");
-        }
-        Ok(keys)
     }
 
     /// `deleteRelationship($collection, $relationship, $side)`: the stored

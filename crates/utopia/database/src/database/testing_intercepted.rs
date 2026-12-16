@@ -364,7 +364,7 @@ impl Adapter for Intercepted {
         )
     }
 
-    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
         self.inner.shared_indexes(collection, owner).await
     }
 

@@ -54,9 +54,9 @@ enum Stored<'a> {
 }
 
 impl Index {
-    /// The prefix of the key of the index generated for a relationship
+    /// The key prefix of the index a relationship keeps on its column
     /// (`RELATIONSHIP_PREFIX`).
-    pub const RELATIONSHIP_PREFIX: &str = "_index_";
+    pub const RELATIONSHIP_PREFIX: &'static str = "_index_";
 
     /// `Index::key($key, $attributes, $lengths, $orders)`.
     ///
@@ -279,10 +279,10 @@ impl Index {
         Index { key: key.into(), ..self.clone() }
     }
 
-    /// A copy with `attributes` (`withAttributes()`).
+    /// A copy over `attributes` (`withAttributes()`).
     #[must_use]
-    pub fn with_attributes<S: Into<String>>(&self, attributes: impl IntoIterator<Item = S>) -> Self {
-        Index { attributes: strings(attributes), ..self.clone() }
+    pub fn with_attributes(&self, attributes: Vec<String>) -> Self {
+        Index { attributes, ..self.clone() }
     }
 
     /// A copy with `lengths` (`withLengths()`).

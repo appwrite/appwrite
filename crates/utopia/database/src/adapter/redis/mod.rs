@@ -944,12 +944,12 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         self.drop_index(collection, key).await
     }
 
-    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
-        self.shared_index_keys(collection, owner).await
-    }
-
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         self.rename_index_keys(collection, old, new).await
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.shared_index_keys(collection, owner).await
     }
 
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {

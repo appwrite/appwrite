@@ -244,6 +244,9 @@ pub struct Config {
     /// Cloud sets it with Cloud PHP's `Cloud\Cache::codec()`, which reads the
     /// same variable. CE PHP always writes igbinary, so leave it unset on CE.
     pub cache_codec: String,
+    /// Milliseconds after a dedicated database purge during which Redis refuses leased refills.
+    /// CE PHP leaves this at zero. All peers sharing a cache should agree.
+    pub dedicated_cache_lease_grace_ms: i64,
     /// Whether a database's cache keys carry the host of its connections
     /// instead of its pool's name. CE's factory names each pooled adapter
     /// after its pool; Cloud's does not, so its keys carry the DSN's host.
@@ -288,7 +291,8 @@ pub struct Config {
     /// `_APP_RUST_FALLBACK_RETIRED`: modules (`users`) and routes (`GET /v1/users/:userId`)
     /// whose declined requests this process answers itself rather than sending to the
     /// fallback, comma-separated as `_APP_RUST_ROUTES_DISABLED`: a route family past its
-    /// fallback's expiry ([`crate::fallback`]). Empty, the default, retires nothing.
+    /// fallback's expiry ([`crate::fallback`]). A request declined for its host is still sent on.
+    /// Empty, the default, retires nothing.
     pub fallback_retired: Vec<String>,
     /// `_APP_RUST_ROUTES_DISABLED`: modules (`databases`) and routes
     /// (`GET /v1/functions/:functionId`) declined as not implemented
@@ -297,6 +301,8 @@ pub struct Config {
     /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
     /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
     pub profiling: Option<crate::profiling::Settings>,
+    pub queue_executions: String,
+    pub executions_limit_on_route: bool,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -487,6 +493,7 @@ impl Config {
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
             cache_codec: env_or("_APP_CACHE_CODEC", "").into_owned(),
+            dedicated_cache_lease_grace_ms: 0,
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
@@ -508,6 +515,8 @@ impl Config {
             fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
             profiling: crate::profiling::Settings::from_env(),
+            queue_executions: env_or("_APP_EXECUTIONS_QUEUE_NAME", "v1-executions").into_owned(),
+            executions_limit_on_route: env_or("_APP_EXECUTIONS_LIMIT_ON_ROUTE", "disabled") == "enabled",
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),

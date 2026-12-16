@@ -51,7 +51,7 @@ use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
 pub(crate) mod documents;
-mod operators;
+pub(crate) mod operators;
 pub(crate) mod query;
 mod schema;
 pub(crate) mod store;
@@ -435,14 +435,14 @@ impl Adapter for Memory {
         Ok(true)
     }
 
-    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
-        let context = self.ctx();
-        Ok(self.store().shared_indexes(&context, collection, &owner.unwrap_or(Value::Null)))
-    }
-
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         let ctx = self.ctx();
         self.store().rename_index(&ctx, collection, old, new)
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let ctx = self.ctx();
+        Ok(self.store().shared_indexes(&ctx, collection, owner))
     }
 
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {

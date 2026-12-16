@@ -7,7 +7,6 @@ use std::sync::Arc;
 use php_std::value::Number;
 use utopia_query::schema::{ColumnType, IndexType};
 
-use super::indexes::Shrink;
 use super::retry::Rollback;
 use super::{Database, MAX_VECTOR_DIMENSIONS, METADATA};
 use crate::adapter::{self, Feature};
@@ -358,16 +357,15 @@ impl Database {
         Ok(true)
     }
 
-    /// Removes an attribute (`deleteAttribute()`): the indexes that name it
-    /// shrunk as [`Database::shrink_indexes`] does, then its column, then
-    /// its definition. When a step fails, the shrunk indexes are restored.
+    /// Removes an attribute (`deleteAttribute()`): the indexes over it
+    /// shrunk, or dropped when unique, left on no attribute or identical to
+    /// another, then its column, then its definition; a failure puts the
+    /// indexes and the column back.
     ///
     /// Fails ([`crate::Kind::NotFound`]) for a missing attribute,
-    /// ([`crate::Kind::Database`]) for a relationship or an incomplete
-    /// rollback, ([`crate::Kind::Dependency`]) for an indexed array,
-    /// ([`crate::Kind::Duplicate`]) when the engine already holds an index
-    /// rebuilt without the attribute, and ([`crate::Kind::Refused`]) when
-    /// the adapter does not drop the column.
+    /// ([`crate::Kind::Database`]) for a relationship,
+    /// ([`crate::Kind::Dependency`]) for an indexed array, and
+    /// ([`crate::Kind::Refused`]) when the adapter does not drop the column.
     pub async fn delete_attribute(&self, collection: &str, key: &str) -> Result<()> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(parts.delete_attribute(collection, key)).await;
@@ -385,26 +383,26 @@ impl Database {
             return Err(Error::database("Cannot delete relationship as an attribute"));
         }
 
-        let indexes = definition.indexes()?.to_vec();
         let adapter = &self.inner.adapter;
 
         if self.is_validating() {
-            let validator = IndexDependency::new(indexes.clone(), adapter.supports(Capability::IndexArrayCast));
+            let validator =
+                IndexDependency::new(definition.indexes()?.to_vec(), adapter.supports(Capability::IndexArrayCast));
             if !validator.check(&attribute) {
                 return Err(Error::dependency(validator.description()));
             }
         }
 
-        let shrunk = self.shrink_indexes(&[(id.clone(), vec![key.to_owned()])], Shrink::default()).await?;
+        let shrink = self.shrink_indexes(&[(id.clone(), vec![key.to_owned()])], None, &[], false, false).await?;
 
         attributes.remove(position);
         write_attributes(&mut definition, &attributes)?;
-        write_indexes(&mut definition, shrunk.indexes(&id))?;
+        write_indexes(&mut definition, shrink.of(&id))?;
 
         let deleted_in_schema = match self.delete_attribute_from_schema(&id, key).await {
             Ok(deleted) => deleted,
             Err(error) => {
-                self.restore_indexes(&shrunk, Some(&error)).await?;
+                self.restore_indexes(shrink, Some(&error)).await?;
                 return Err(error);
             }
         };
@@ -414,7 +412,7 @@ impl Database {
             Rollback::Silent(Box::pin(async {
                 let failure =
                     if deleted_in_schema { adapter.create_attribute(&id, &attribute).await.err() } else { None };
-                self.restore_indexes(&shrunk, failure.as_ref()).await?;
+                self.restore_indexes(shrink, failure.as_ref()).await?;
                 failure.map_or(Ok(()), Err)
             })),
             true,
@@ -956,16 +954,20 @@ fn replacing(attributes: &[Attribute], key: &str, replacement: &Attribute) -> Ve
     attributes.iter().map(|a| if a.key == key { replacement.clone() } else { a.clone() }).collect()
 }
 
-/// Every index on `old`, whatever its case, pointed at `new`
+/// Every index on `old`, in any case, pointed at `new`
 /// (`renameIndexedAttribute()`).
 pub(super) fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Vec<Index> {
     indexes
         .iter()
         .map(|index| {
-            if index.attributes.iter().any(|attribute| attribute.eq_ignore_ascii_case(old)) {
-                index.with_attributes(index.attributes.iter().map(|attribute| {
-                    if attribute.eq_ignore_ascii_case(old) { new.to_owned() } else { attribute.clone() }
-                }))
+            if index.attributes.iter().any(|key| key.eq_ignore_ascii_case(old)) {
+                index.with_attributes(
+                    index
+                        .attributes
+                        .iter()
+                        .map(|key| if key.eq_ignore_ascii_case(old) { new.to_owned() } else { key.clone() })
+                        .collect(),
+                )
             } else {
                 index.clone()
             }
@@ -973,13 +975,13 @@ pub(super) fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) 
         .collect()
 }
 
-/// Whether the index names `key`, or a path under it, whatever its case
+/// Whether the index names the attribute or a path into it, in any case
 /// (`indexesAttribute()`).
 fn indexes_attribute(index: &Index, key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     index.attributes.iter().any(|indexed| {
         let indexed = indexed.to_ascii_lowercase();
-        indexed == key || indexed.strip_prefix(&key).is_some_and(|rest| rest.starts_with('.'))
+        indexed == key || indexed.strip_prefix(key.as_str()).is_some_and(|rest| rest.starts_with('.'))
     })
 }
 

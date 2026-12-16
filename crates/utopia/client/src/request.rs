@@ -9,7 +9,7 @@ use http::response::Parts as ResponseParts;
 use http::{HeaderMap, Method, Request, Response, Uri};
 
 use crate::adapter::BoxError;
-use crate::{Client, Error};
+use crate::{Client, Error, SendError};
 
 /// Fluent builder returned by [`Client::get`], [`Client::post`],
 /// [`Client::request`], and friends.
@@ -121,6 +121,15 @@ impl<'a> RequestBuilder<'a> {
         let timeout = self.timeout;
         let request = self.build()?;
         client.send_with_timeout(request, timeout).await
+    }
+
+    /// Send once, retaining proof of failure before dispatch when available.
+    /// Only [SendError::NotSent] rules out delivery, even for TLS or timeout errors.
+    pub async fn send_tracked(self) -> Result<Response<Bytes>, SendError> {
+        let client = self.client;
+        let timeout = self.timeout;
+        let request = self.build().map_err(SendError::NotSent)?;
+        client.send_tracked(request, timeout).await
     }
 
     /// Builds and sends the request, streaming each body chunk into `sink`.

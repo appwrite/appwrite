@@ -653,7 +653,7 @@ impl Adapter for Spy {
         call!(self, Seen::of("deleteIndex").named(collection), self.inner.delete_index(collection, key))
     }
 
-    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
         call!(self, Seen::of("getSharedIndexes").named(collection), self.inner.shared_indexes(collection, owner))
     }
 

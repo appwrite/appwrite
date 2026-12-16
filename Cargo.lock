@@ -236,6 +236,7 @@ dependencies = [
  "serde_json",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
@@ -243,6 +244,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 
@@ -252,10 +254,12 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-runtimes",
  "bytes",
  "http-body-util",
  "serde_json",
  "tower",
+ "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
@@ -302,6 +306,13 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
 ]
 
 [[package]]
@@ -402,6 +413,7 @@ dependencies = [
 name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
+ "appwrite-account",
  "appwrite-core",
  "appwrite-logging",
  "async-trait",
@@ -1130,9 +1142,12 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-circuit-breaker",
+ "utopia-client",
  "utopia-compression",
  "utopia-database",
+ "utopia-domains",
  "utopia-mongo",
+ "utopia-mqtt",
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
@@ -1674,9 +1689,9 @@ dependencies = [
 
 [[package]]
 name = "ext-php-rs"
-version = "0.16.5"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1d72e0a34c9c88383f784dc538404d5ed1b3a3451245fe7a3c05b78a859c8f1"
+checksum = "6f1d7fa5290cf90bfe11a1d54cc7220caaf6601e2064bad9b8e65c43ad21387e"
 dependencies = [
  "anyhow",
  "bindgen",
@@ -1698,18 +1713,19 @@ dependencies = [
 
 [[package]]
 name = "ext-php-rs-build"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5f815ea2c4c677aecd7d74a6078ad56dd2a63d6d58aa87b75fd44852f48777f"
+checksum = "67985f7bc2de9839a3a47c235de7d9f260c451260d3b08a0a43b4d272d6721a4"
 dependencies = [
  "anyhow",
+ "cc",
 ]
 
 [[package]]
 name = "ext-php-rs-derive"
-version = "0.12.5"
+version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a28870f7a35eada8b2571d2db76dda8d8ab786c9d645282cb8a8a6c9d9fd4855"
+checksum = "782ea5e6d4b97a6af8a785440fcd1632c1d367fca007a07b4e9a92709144d8e6"
 dependencies = [
  "convert_case",
  "darling",
@@ -3425,6 +3441,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pem"
+version = "3.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be"
+dependencies = [
+ "base64 0.22.1",
+ "serde_core",
+]
+
+[[package]]
 name = "pem-rfc7468"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3948,6 +3974,19 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
+]
+
+[[package]]
+name = "rcgen"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75e669e5202259b5314d1ea5397316ad400819437857b90861765f24c4cf80a2"
+dependencies = [
+ "pem",
+ "ring",
+ "rustls-pki-types",
+ "time",
+ "yasna",
 ]
 
 [[package]]
@@ -5548,7 +5587,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5612,8 +5651,18 @@ dependencies = [
 name = "utopia-domains"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "indexmap",
+ "quick-xml",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utopia-cache",
+ "utopia-client",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -5633,10 +5682,13 @@ dependencies = [
  "bytes",
  "hmac 0.12.1",
  "opentelemetry",
+ "rcgen",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "utopia-client",
  "utopia-domains",
  "utopia-php-std",
@@ -5769,6 +5821,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-messaging"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "rand 0.10.4",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "utopia-async",
+ "utopia-client",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-mongo"
 version = "0.1.0"
 dependencies = [
@@ -5786,8 +5854,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-mqtt"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "argon2",
  "blake2",
@@ -6342,6 +6417,15 @@ name = "y4m"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a5a4b21e1a62b67a2970e6831bc091d7b87e119e7f9791aef9702e3bef04448"
+
+[[package]]
+name = "yasna"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e17bb3549cc1321ae1296b9cdc2698e2b6cb1992adfa19a8c72e5b7a738f44cd"
+dependencies = [
+ "time",
+]
 
 [[package]]
 name = "yoke"

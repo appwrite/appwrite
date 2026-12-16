@@ -1399,6 +1399,13 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Expires tomorrow': '明日期限切れ',
   'Nameservers not pointed to Appwrite':
     'ネームサーバーが Appwrite を指していません',
+  'Registrant verification pending': '登録者の確認待ち',
+  'Registrant verification overdue': '登録者の確認期限切れ',
+  "Verify the registrant's email address": '登録者のメールアドレスを確認してください',
+  'A verification link was sent to {email}. Open it by {date}, or the domain can be suspended.':
+    '{email} に確認リンクを送信しました。{date} までに開かない場合、ドメインが停止されることがあります。',
+  'A verification link was sent to {email} and was due by {date}. The domain can be suspended until the link is opened.':
+    '{email} に送信した確認リンクの期限は {date} でした。リンクが開かれるまで、ドメインが停止されることがあります。',
   'Appwrite nameservers': 'Appwrite のネームサーバー',
   'External nameservers': '外部のネームサーバー',
   Network: 'ネットワーク',

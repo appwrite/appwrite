@@ -399,7 +399,7 @@ impl Adapter for Probe {
         self.inner.delete_index(collection, key).await
     }
 
-    async fn shared_indexes(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
         self.log("getSharedIndexes");
         self.inner.shared_indexes(collection, owner).await
     }

@@ -11,7 +11,6 @@ use super::{
 };
 use crate::adapter::{Adapter, filter, index_keys};
 use crate::attribute::Attribute;
-use crate::collection;
 use crate::database;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
@@ -296,37 +295,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         Ok(keys.into_iter().filter(|key| key.starts_with(&scope)).collect())
     }
 
-    /// `getSharedIndexes()`: under shared tables, the index keys of the
-    /// collection's definitions other tenants hold, every definition but the
-    /// one in the owner's bucket (`_` for none).
-    pub(super) async fn shared_index_keys(&self, collection: &str, owner: Option<Value>) -> Result<Vec<String>> {
-        if !self.shared_tables() {
-            return Ok(Vec::new());
-        }
-        let prefix = self.ns();
-        let metadata = filter(database::METADATA);
-        let id = lower(collection);
-        let owned = match owner {
-            None | Some(Value::Null) => "_".to_owned(),
-            Some(owner) => crate::value::to_text(&owner),
-        };
-        let definitions: Vec<String> = self
-            .tenant_buckets(&prefix, "doc", &Self::key(&[&metadata, &id]))
-            .await?
-            .into_iter()
-            .filter(|bucket| *bucket != owned)
-            .map(|bucket| Self::scoped_key(&prefix, "doc", Some(&bucket), &[&metadata, &id]))
-            .collect();
-        let mut keys = Vec::new();
-        for payload in self.mget(&definitions).await? {
-            if let Some(payload) = payload_of(Some(&payload)) {
-                let definition = Self::decode(&payload)?;
-                keys.extend(index_keys(definition.get(collection::INDEXES).unwrap_or(&Value::Null)));
-            }
-        }
-        Ok(keys)
-    }
-
     /// `tenantBuckets()`: the buckets holding a `{family}:t:{bucket}:{collection}` key.
     async fn tenant_buckets(&self, prefix: &str, family: &str, collection: &str) -> Result<Vec<String>> {
         let head = format!("{}{SEP}", Self::key(&[prefix, family, "t"]));
@@ -464,8 +432,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         Ok(true)
     }
 
-    /// `renameAttribute()`: the record and the index attributes naming it,
-    /// then the field of every document.
+    /// `renameAttribute()`: the record, then the field of every document.
     pub(super) async fn rename_attribute_keys(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         let collection = filter(collection);
         let old = filter(old);
@@ -490,8 +457,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             if touched {
                 self.write_meta_field(&meta, "attrs", &crate::value::list(attributes)).await?;
             }
-            let mut indexes = self.read_indexes(&meta).await?;
-            if rename_index_attributes(&mut indexes, &old, &new) {
+            if let Some(indexes) = renamed_index_attributes(&self.read_indexes(&meta).await?, &old, &new) {
                 self.write_meta_field(&meta, "indexes", &Value::Array(indexes)).await?;
             }
             Ok(())
@@ -851,30 +817,58 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         })
         .await
     }
+
+    /// `getSharedIndexes()`: under shared tables, the keys of the indexes
+    /// the definitions of the collection in every bucket but the owner's
+    /// list.
+    pub(super) async fn shared_index_keys(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let metadata = filter(database::METADATA);
+        let id = lower(collection);
+        let owned = if matches!(owner, Value::Null) { "_".to_owned() } else { crate::value::to_text(owner) };
+        let definitions: Vec<String> = self
+            .tenant_buckets(&self.ns(), "doc", &Self::key(&[&metadata, &id]))
+            .await?
+            .into_iter()
+            .filter(|bucket| *bucket != owned)
+            .map(|bucket| self.doc_key(&metadata, &id, Some(&string(bucket))))
+            .collect();
+        let mut keys = Vec::new();
+        for payload in self.mget(&definitions).await? {
+            if let Some(payload) = payload_of(Some(&payload)) {
+                let definition = Self::decode(&payload)?;
+                keys.extend(index_keys(definition.get(crate::collection::INDEXES).unwrap_or(&Value::Null)));
+            }
+        }
+        Ok(keys)
+    }
 }
 
-/// Renames to `new` each index attribute whose filtered name is `old`,
-/// leaving object paths (a `.` in the name) alone; whether any was renamed.
-fn rename_index_attributes(indexes: &mut Array, old: &str, new: &str) -> bool {
+/// The index records with every attribute that is not an object path and
+/// whose filtered name is `old` renamed to `new`, when any was.
+fn renamed_index_attributes(indexes: &Array, old: &str, new: &str) -> Option<Array> {
     let mut renamed = false;
-    indexes.for_each_value_mut(|index| {
-        let Value::Array(index) = index else {
-            return;
+    let indexes = indexes.map_values(|_, index| {
+        let Value::Array(record) = index else {
+            return index.clone();
         };
-        let Some(Value::Array(attributes)) = index.get_mut(&ArrayKey::from("attributes")) else {
-            return;
+        let Some(Value::Array(attributes)) = field(index, "attributes") else {
+            return index.clone();
         };
-        attributes.for_each_value_mut(|attribute| {
-            if let Value::Str(name) = attribute
-                && !name.as_bytes().contains(&b'.')
-                && filter(&utf8(name.as_bytes())) == old
-            {
-                *attribute = string(new);
+        let attributes = attributes.map_values(|_, attribute| match attribute {
+            Value::Str(name) if !name.as_bytes().contains(&b'.') && filter(&utf8(name.as_bytes())) == old => {
                 renamed = true;
+                string(new)
             }
+            _ => attribute.clone(),
         });
+        let mut record = record.clone();
+        record.set(ArrayKey::from("attributes"), Value::Array(attributes));
+        Value::Array(record)
     });
-    renamed
+    renamed.then_some(indexes)
 }
 
 /// Whether an index record's type is `unique` with attributes, and its

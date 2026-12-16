@@ -1,9 +1,8 @@
 //! Documents: reads, writes, upserts, counts, sums and sequences.
 //!
-//! PHP: `Mongo::getDocument`, `documentFromRow`, `createDocument`,
-//! `createDocuments`, `insertDocument`, `storedSequences`,
-//! `updateDocument`, `updateDocuments`, `updateWithPipeline`,
-//! `executeUpsert`, `upsertDocuments`,
+//! PHP: `Mongo::getDocument`, `createDocument`, `createDocuments`,
+//! `insertDocument`, `storedSequences`, `updateDocument`, `updateDocuments`,
+//! `updateWithPipeline`, `executeUpsert`, `upsertDocuments`,
 //! `getUpsertAttributeRemovals`, `deleteDocument`, `deleteDocuments`,
 //! `increaseDocumentAttribute`, `normalizeAtomicNumber`, `find`, `count`,
 //! `sum`, `getSequences`, `collectSequences`, `sequenceKey`.
@@ -150,8 +149,8 @@ impl Mongo {
         Ok(document)
     }
 
-    /// `documentFromRow($collection, $row)`: a stored row as the document
-    /// it holds, its values cast by the collection's attributes.
+    /// `documentFromRow($collection, $row)`: a stored row of `collection` as
+    /// a document, its values read back by type.
     pub(crate) fn document_from_row(&self, collection: &Collection, row: &Value) -> Result<Document> {
         let document = Document::from_storage(replace_characters("_", "$", bson::to_array(row)))?;
         Self::cast_read(&read_casts(collection)?, self.supports(Capability::DefinedAttributes), document)

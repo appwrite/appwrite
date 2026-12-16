@@ -455,10 +455,10 @@ export function InviteMembersDialog({
               return (
                 <div
                   key={index}
-                  className="flex items-start gap-3 rounded-lg border border-border bg-card/50 p-3"
+                  className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-card/50 p-3"
                 >
                   {/* Email Input */}
-                  <div className="flex-1 space-y-1.5">
+                  <div className="min-w-[12rem] flex-1 space-y-1.5">
                     <div className="relative">
                       <Mail className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                       <Input
@@ -497,7 +497,7 @@ export function InviteMembersDialog({
 
                   {/* Per-project access sets the role on each project row. */}
                   {!useProjectAccess && (
-                    <div className="w-36 shrink-0">
+                    <div className="w-36 shrink-0 grow sm:grow-0">
                       <Select
                         value={invite.role}
                         onValueChange={(

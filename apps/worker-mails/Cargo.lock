@@ -1942,6 +1942,7 @@ dependencies = [
  "bytes",
  "hmac",
  "opentelemetry",
+ "serde",
  "serde_json",
  "sha2",
  "thiserror",
@@ -1953,7 +1954,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake2",
  "blowfish",

@@ -2022,7 +2022,8 @@ export function ConsoleHeader({
 
                   <DropdownMenuSeparator className="my-1 bg-border" />
 
-                  {preLaunch ? null : (
+                  {/* Console pages already link the organization in the breadcrumb. */}
+                  {showMarketingNav && (
                     <>
                       <DropdownMenuItem asChild>
                         <Link

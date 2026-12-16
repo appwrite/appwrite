@@ -4,25 +4,23 @@
 //! `delete`, `createCollection`, `deleteCollection`, `createAttribute(s)`,
 //! `updateAttribute`, `deleteAttribute`, `renameAttribute`,
 //! `createRelationship`, `updateRelationship`, `deleteRelationship` (with
-//! `registerRelationshipField`, `renameDocumentField`, `renameIndexedField`,
-//! `restoreIndexedFields`, `namesField`, `isObjectPath`, `dropDocumentField`,
+//! `registerRelationshipField`, `renameDocumentField`, `dropDocumentField`,
 //! `resolveJunctionCollection`), `renameIndex`, `createIndex`,
 //! `deleteIndex`, `getSharedIndexes`, `getSizeOfCollection`,
-//! `attributeEntry`, `indexEntry`.
+//! `attributeEntry`, `indexEntry`, and the index renames beneath them
+//! (`renameIndexedField`, `restoreIndexedFields`, `namesField`,
+//! `isObjectPath`).
 
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::store::{self, k, key_of, key_value, s};
 use super::{Ctx, Store, filter};
-use crate::adapter::index_keys;
 use crate::attribute::Attribute;
-use crate::collection;
 use crate::database::METADATA;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::index::Index;
 use crate::relationship::{Relationship, RelationshipSide, RelationshipType, Update};
-use crate::storage;
 use crate::value::{Array, ArrayKey, Str, Value};
 
 /// The five tables of the store a collection has an entry in, by position
@@ -646,62 +644,67 @@ impl Store {
         });
     }
 
-    /// `renameIndexedField($key, $from, $to)`: points every index attribute
-    /// naming the field `from` at `to`, giving back the attributes each
-    /// changed index held before.
-    fn rename_indexed_field(&mut self, key: &ArrayKey, from: &str, to: &str) -> Vec<(ArrayKey, Array)> {
-        let index_ids: Vec<ArrayKey> = store::get_array(&self.data, &[key.clone(), k("indexes")])
-            .map(|indexes| indexes.keys().map(|id| id.to_owned()).collect())
-            .unwrap_or_default();
-        let mut previous = Vec::new();
-        for index_id in index_ids {
-            let path = [key.clone(), k("indexes"), index_id.clone(), k("attributes")];
-            let Some(Value::Array(attributes)) = store::get(&self.data, &path) else { continue };
-            let mut renamed = attributes.clone();
-            let mut changed = false;
-            for (position, attribute) in attributes.iter() {
-                let Value::Str(name) = attribute else { continue };
-                if self.names_field(key, name, from) {
-                    changed |= name.as_bytes() != to.as_bytes();
-                    renamed.set(position.to_owned(), s(to));
+    /// `renameIndexedField($key, $from, $to)`: every index attribute that
+    /// names `from` becomes `to`; the attributes each renamed index had
+    /// before, by index id.
+    fn rename_indexed_field(&mut self, key: &ArrayKey, from: &str, to: &str) -> Vec<(ArrayKey, Value)> {
+        let target = s(to);
+        let mut renames = Vec::new();
+        if let Some(indexes) = store::get_array(&self.data, &[key.clone(), k("indexes")]) {
+            for (index_id, index) in indexes.iter() {
+                let Value::Array(index) = index else { continue };
+                let Some(Value::Array(attributes)) = index.get_str("attributes") else { continue };
+                let mut renamed = attributes.clone();
+                let mut changed = false;
+                for (position, attribute) in attributes.iter() {
+                    if let Value::Str(name) = attribute
+                        && self.names_field(key, &String::from_utf8_lossy(name.as_bytes()), from)
+                        && !attribute.strict_eq(&target)
+                    {
+                        renamed.set(position.to_owned(), target.clone());
+                        changed = true;
+                    }
+                }
+                if changed {
+                    renames.push((index_id.to_owned(), Value::Array(attributes.clone()), Value::Array(renamed)));
                 }
             }
-            if changed {
-                previous.push((index_id, attributes.clone()));
-                store::set(&mut self.data, &path, Value::Array(renamed));
-            }
+        }
+        let mut previous = Vec::with_capacity(renames.len());
+        for (index_id, attributes, renamed) in renames {
+            store::set(&mut self.data, &[key.clone(), k("indexes"), index_id.clone(), k("attributes")], renamed);
+            previous.push((index_id, attributes));
         }
         previous
     }
 
     /// `restoreIndexedFields($key, $previous)`: puts back the attributes of
-    /// the indexes that still exist.
-    fn restore_indexed_fields(&mut self, key: &ArrayKey, previous: Vec<(ArrayKey, Array)>) {
+    /// every index still there.
+    fn restore_indexed_fields(&mut self, key: &ArrayKey, previous: Vec<(ArrayKey, Value)>) {
         for (index_id, attributes) in previous {
             let index = [key.clone(), k("indexes"), index_id];
             if store::isset(&self.data, &index) {
-                store::vivify(&mut self.data, &index).set(k("attributes"), Value::Array(attributes));
+                store::vivify(&mut self.data, &index).set(k("attributes"), attributes);
             }
         }
     }
 
-    /// `namesField($key, $attribute, $field)`: the index attribute is the
-    /// field itself in any case, or filters to it without being a path under
-    /// an object attribute.
-    fn names_field(&self, key: &ArrayKey, attribute: &Str, field: &str) -> bool {
-        if attribute.as_bytes().eq_ignore_ascii_case(field.as_bytes()) {
-            return true;
-        }
-        let attribute = String::from_utf8_lossy(attribute.as_bytes());
-        filter(&attribute) == filter(field) && !self.is_object_path(key, &attribute)
+    /// `namesField($key, $attribute, $field)`: the index attribute names the
+    /// field in any case, or filters to it without being a path into an
+    /// object attribute.
+    fn names_field(&self, key: &ArrayKey, attribute: &str, field: &str) -> bool {
+        attribute.eq_ignore_ascii_case(field)
+            || (filter(attribute) == filter(field) && !self.is_object_path(key, attribute))
     }
 
-    /// `isObjectPath($key, $attribute)`: dotted, with its head declared as
-    /// an object attribute.
+    /// `isObjectPath($key, $attribute)`: a dotted attribute whose head is a
+    /// declared object attribute.
     fn is_object_path(&self, key: &ArrayKey, attribute: &str) -> bool {
-        let Some((head, _)) = attribute.split_once('.') else { return false };
-        let kind = [key.clone(), k("attributes"), k(&filter(head)), k("type")];
-        store::get(&self.data, &kind).is_some_and(|kind| kind.strict_eq(&s(ColumnType::Object.as_str())))
+        let Some((head, _)) = attribute.split_once('.') else {
+            return false;
+        };
+        store::get(&self.data, &[key.clone(), k("attributes"), k(&filter(head)), k("type")])
+            .is_some_and(|kind| kind.strict_eq(&s(ColumnType::Object.as_str())))
     }
 
     /// `dropDocumentField($collection, $field)`.
@@ -869,23 +872,26 @@ impl Store {
         });
     }
 
-    /// `getSharedIndexes($collection, $owner)`: the keys the definitions of
-    /// the collection, its id matched case-insensitively, list when a
-    /// tenant not identical to `owner` holds them.
-    pub(crate) fn shared_indexes(&self, context: &Ctx, collection: &str, owner: &Value) -> Vec<String> {
-        if !context.shared {
+    /// `getSharedIndexes($collection, $owner)`: under shared tables, the
+    /// keys of the indexes every other tenant's definition of the collection
+    /// lists.
+    pub(crate) fn shared_indexes(&self, ctx: &Ctx, collection: &str, owner: &Value) -> Vec<String> {
+        if !ctx.shared {
             return Vec::new();
         }
-        let Some(rows) = store::get_array(&self.data, &[Self::key(context, METADATA), k("documents")]) else {
+        let Some(rows) = store::get_array(&self.data, &[Self::key(ctx, METADATA), k("documents")]) else {
             return Vec::new();
         };
+        let wanted = collection.to_ascii_lowercase();
         let mut keys = Vec::new();
         for row in rows.values() {
             let Value::Array(row) = row else { continue };
-            let Some(Value::Str(uid)) = row.get_str(storage::UID) else { continue };
-            let tenant = row.get_str(storage::TENANT).unwrap_or(&Value::Null);
-            if !tenant.strict_eq(owner) && uid.as_bytes().eq_ignore_ascii_case(collection.as_bytes()) {
-                keys.extend(index_keys(row.get_str(collection::INDEXES).unwrap_or(&Value::Null)));
+            let Some(Value::Str(uid)) = row.get_str(crate::storage::UID) else { continue };
+            let tenant = row.get_str(crate::storage::TENANT).unwrap_or(&Value::Null);
+            if tenant != owner && uid.as_bytes().to_ascii_lowercase() == wanted.as_bytes() {
+                keys.extend(crate::adapter::index_keys(
+                    row.get_str(crate::collection::INDEXES).unwrap_or(&Value::Null),
+                ));
             }
         }
         keys
