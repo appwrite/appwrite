@@ -153,6 +153,38 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testPostedQueriesReadStagedChangesOnBothApis(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]]);
+        $documents = \str_replace(['/tablesdb/', '/tables/', '/rows'], ['/databases/', '/collections/', '/documents'], $rows);
+        $id = $this->startTransaction($headers);
+        try {
+            $created = $this->php->call(Client::METHOD_POST, $rows, $headers, [
+                'transactionId' => $id,
+                'rowId' => 'staged',
+                'data' => ['position' => 1],
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+
+            foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
+                foreach ([[], ['transactionId' => $id]] as $transaction) {
+                    $params = $transaction + ['queries' => [Query::equal('position', [1])->toString()], 'total' => false];
+                    $reference = $this->php->call(Client::METHOD_POST, "$path/query", $headers, $params, followRedirects: false);
+                    $actual = $this->rust->call(Client::METHOD_POST, "$path/query", $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                    $this->assertSame(200, $reference['headers']['status-code']);
+                    $this->assertSame(200, $actual['headers']['status-code']);
+                    $this->assertSame(0, $actual['body']['total']);
+                    $this->assertSame($transaction === [] ? [] : ['staged'], \array_column($actual['body'][$resource], '$id'));
+                    $this->assertEquals($reference['body'], $actual['body']);
+                }
+            }
+        } finally {
+            $finish = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $headers, ['rollback' => true]);
+            $this->assertSame(200, $finish['headers']['status-code']);
+        }
+    }
+
     public function testTransactionListBeyondQueryValueLimit(): void
     {
         $key = $this->headers + $this->getHeaders();

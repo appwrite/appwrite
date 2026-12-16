@@ -1460,6 +1460,8 @@ jobs:
           done
           for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "POST /v1/databases/unknown/collections/unknown/documents/query" \
+            "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
             "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
             "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
@@ -1482,11 +1484,11 @@ jobs:
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
-          schema='UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          lists='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::testListTransactions(?:Total|WithCursor)|ReadsRustCustomServerTest::testTransactionListsAcrossBothApis)$'
+          lists='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::testListTransactions(?:Total|WithCursor)|ReadsRustCustomServerTest::test(TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis))$'
           filter="/$writes|$lists|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \

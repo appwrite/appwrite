@@ -894,6 +894,8 @@ services:
         || Path(`/v1/account/verification/phone`)
         || Path(`/v1/account/recovery`)
         || Path(`/v1/account/recovery/otp`)
+        || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/documents/query$$`)
+        || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows/query$$`)
         ))
         || (Method(`PUT`) && (
         PathRegexp(`^/v1/users/[^/]+/labels$$`)
