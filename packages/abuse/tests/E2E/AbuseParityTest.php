@@ -80,8 +80,8 @@ final class AbuseParityTest extends TestCase
             }
             $results[] = $identity->userAgentHash("agent\x00\xff");
             try {
-                $identity->ipPrefix("a\0b");
-                self::fail('An embedded zero must throw');
+                $prefix = $identity->ipPrefix("a\0b");
+                self::fail('Expected ValueError for an embedded zero, got ' . bin2hex($prefix));
             } catch (ValueError $error) {
                 $results[] = $error->getMessage();
             }
