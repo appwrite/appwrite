@@ -40,7 +40,7 @@ hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
 tower-service.workspace = true
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 
 [lints]
 workspace = true

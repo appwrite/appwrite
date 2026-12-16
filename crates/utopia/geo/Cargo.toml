@@ -28,7 +28,7 @@ name = "export"
 path = "data/export.rs"
 
 [package.metadata.utopia]
-category = "transport"
+category = "processing"
 
 [lints]
 workspace = true

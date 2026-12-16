@@ -66,6 +66,10 @@
   --planned: #6c685e;
   --planned-soft: var(--paper-deep);
   --planned-ink: var(--ink-mute);
+  /* What only the debug menu shows (type `pink`): its panel, and the crates it lists. */
+  --debug: #b57cff;
+  --debug-soft: rgba(181, 124, 255, 0.12);
+  --debug-line: rgba(181, 124, 255, 0.5);
   /* The two runtimes in comparisons: PHP's elephant blue-violet, Rust's orange. */
   --php: #9aa3d6;
   --rust: #ec8a4d;
@@ -133,6 +137,9 @@
   --color-planned: var(--planned);
   --color-planned-soft: var(--planned-soft);
   --color-planned-ink: var(--planned-ink);
+  --color-debug: var(--debug);
+  --color-debug-soft: var(--debug-soft);
+  --color-debug-line: var(--debug-line);
   --color-php: var(--php);
   --color-rust: var(--rust);
   --font-title: var(--font-title);
@@ -409,6 +416,16 @@
   stroke: var(--rule-strong);
   stroke-width: 0.75;
   vector-effect: non-scaling-stroke;
+}
+/* A crate only the debug menu shows, in its purple. */
+.factory .debug .face.top {
+  fill: color-mix(in oklch, var(--debug) 55%, var(--f-top));
+}
+.factory .debug .face.left {
+  fill: color-mix(in oklch, var(--debug) 38%, var(--f-left));
+}
+.factory .debug .face.right {
+  fill: color-mix(in oklch, var(--debug) 28%, var(--f-right));
 }
 .factory .card.top {
   fill: var(--p-left);
