@@ -16,12 +16,12 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 
 /// Whether the process-wide in-memory model memos are enabled.
 pub(crate) fn is_enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    ENABLED.load(Ordering::Acquire)
 }
 
 /// Enables or disables the process-wide in-memory model memos.
 pub(crate) fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Relaxed);
+    ENABLED.store(enabled, Ordering::Release);
 }
 
 /// Entries by key, each with when a read last used it.

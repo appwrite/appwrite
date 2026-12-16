@@ -86,7 +86,7 @@ fn shard(payload: &[u8]) -> MutexGuard<'static, Shard> {
 /// between ticks while still reading and writing the underlying cache backend.
 /// Passing `false` also drops any payloads already kept.
 pub fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Relaxed);
+    ENABLED.store(enabled, Ordering::Release);
     if !enabled {
         if let Some(shards) = KEPT.get() {
             for shard in shards {
@@ -130,7 +130,7 @@ fn count(outcome: &'static str) {
 /// `decode` of a copy of them, kept when it succeeds and the payload is at
 /// most [`LARGE_PAYLOAD`] bytes.
 pub(crate) fn decoded(payload: &[u8], decode: impl FnOnce(&Bytes) -> Result<Value>) -> Result<Value> {
-    if !ENABLED.load(Ordering::Relaxed) || payload.len() > LARGE_PAYLOAD {
+    if !ENABLED.load(Ordering::Acquire) || payload.len() > LARGE_PAYLOAD {
         count("uncached");
         return decode(&Bytes::copy_from_slice(payload));
     }
@@ -166,6 +166,9 @@ fn decoded_large(payload: &[u8], decode: impl FnOnce(&Bytes) -> Result<Value>) -
     let owned = Bytes::copy_from_slice(payload);
     let value = decode(&owned)?;
     let mut kept = large();
+    if !ENABLED.load(Ordering::Acquire) {
+        return Ok(value);
+    }
     if !kept.iter().any(|(b, _)| b[..] == owned[..]) {
         kept.push((owned, value.clone()));
     }
@@ -176,7 +179,13 @@ fn decoded_large(payload: &[u8], decode: impl FnOnce(&Bytes) -> Result<Value>) -
 }
 
 fn keep(payload: Bytes, value: Value) {
+    if !ENABLED.load(Ordering::Acquire) {
+        return;
+    }
     let mut shard = shard(&payload);
+    if !ENABLED.load(Ordering::Acquire) {
+        return;
+    }
     let size = payload.len();
     if let Some(previous) = shard.values.put(payload, value) {
         drop(previous);
@@ -406,5 +415,23 @@ mod tests {
             .unwrap();
         }
         assert_eq!(reenabled_calls, 1);
+
+        // An in-flight decode that finishes after `set_enabled(false)` must not repopulate the cache.
+        let in_flight_small = encoded(&document("in-flight-small", 3));
+        let in_flight_large = encoded(&document("in-flight-large", PAYLOAD));
+        decoded(&in_flight_small, |b| {
+            set_enabled(false);
+            unserialize(b)
+        })
+        .unwrap();
+        assert_eq!(kept(), (0, 0));
+
+        set_enabled(true);
+        decoded(&in_flight_large, |b| {
+            set_enabled(false);
+            unserialize(b)
+        })
+        .unwrap();
+        assert_eq!(kept_large(), (0, 0));
     }
 }
