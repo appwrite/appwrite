@@ -46,6 +46,11 @@ if (PHP_SAPI === 'cli-server') {
         echo '{"reason":"PayloadTooLarge"}';
     } elseif ($_SERVER['REQUEST_URI'] === '/emails/batch') {
         $items = json_decode(base64_decode($request[3]), true);
+        if ($items[0]['subject'] === 'Rejected') {
+            http_response_code(422);
+            echo '{"message":"Rejected"}';
+            return;
+        }
         echo $items[0]['subject'] === 'Partial'
             ? '{"data":[{"id":"ok"}],"errors":[{"index":1,"message":"Refused"}]}'
             : json_encode(['data' => array_fill(0, count($items), ['id' => 'accepted'])]);
@@ -184,6 +189,7 @@ function record(): void
     Utopia\Config\Config::setParam('storage-mimes', require __DIR__ . '/../../../app/config/storage/mimes.php');
     file_put_contents('/tmp/message.txt', "sample\x00attachment");
     $schema = [
+        'cache' => ['resource' => 'str', 'resourceType' => 'str', 'accessedAt' => 'str'],
         'buckets' => ['name' => 'str'],
         'bucket_1' => ['name' => 'str', 'mimeType' => 'str', 'path' => 'str', 'sizeOriginal' => 'int'],
         'messages' => ['status' => 'str', 'data' => 'json', 'providerType' => 'str', 'targets' => 'list', 'users' => 'list', 'topics' => 'list', 'search' => 'str', 'deliveredTotal' => 'int', 'deliveredAt' => 'str', 'deliveryErrors' => 'list'],
@@ -218,6 +224,12 @@ function record(): void
         'user' => ['processing', 'sms', ['+12025550123']],
         'missing-provider' => ['processing', 'sms', ['+12025550123']],
         'scheduled' => ['scheduled', 'sms', ['+12025550123', '+12025550124']],
+        'claimed' => ['processing', 'sms', ['+12025550123']],
+        'internal-claimed' => ['processing', 'sms', ['+12025550123']],
+        'independent' => ['processing', 'sms', ['+12025550123']],
+        'failed-write' => ['scheduled', 'sms', ['+12025550123']],
+        'overlap' => ['processing', 'email', ['one@example.org']],
+        'batch-error' => ['processing', 'email', ['one@example.org', 'two@example.org']],
         'immediate' => ['processing', 'sms', ['+12025550123']],
         'single-email' => ['processing', 'email', ['one@example.org']],
         'batch-email' => ['processing', 'email', ['one@example.org', 'two@example.org']],
@@ -246,16 +258,29 @@ function record(): void
             'targets' => $targets,
             'providers' => [['$id' => 'mock', 'provider' => $type === 'email' ? 'resend' : 'mock', 'name' => 'Fixture', 'type' => $type, 'enabled' => $case !== 'disabled', 'credentials' => [], 'options' => $options]],
         ];
-        if ($case === 'topic') {
+        if ($case === 'topic' || $case === 'overlap') {
             $rows['messages'][0]['topics'] = ['topic'];
             $rows['messages'][0]['targets'] = [];
             $rows['topics'] = [['$id' => 'topic', 'name' => 'Test', 'sequence' => 0]];
             $rows['subscribers'] = [['$id' => 'sub', 'topicInternalId' => '1', 'targetInternalId' => '1', 'providerType' => $type, 'userId' => 'u0']];
         }
-        if ($case === 'user') {
+        if ($case === 'user' || $case === 'overlap') {
             $rows['messages'][0]['users'] = ['u0', 'removed'];
             $rows['messages'][0]['targets'] = [];
             $rows['users'] = [['$id' => 'u0', 'name' => 'Example']];
+        }
+        if ($case === 'overlap') {
+            $rows['messages'][0]['targets'] = ['t0'];
+            $rows['messages'][0]['data']['emails'] = $addresses;
+        }
+        if ($case === 'batch-error') {
+            $rows['messages'][0]['data']['subject'] = 'Rejected';
+        }
+        if ($case === 'claimed') {
+            $rows['messages'][0]['deliveryErrors'] = ['Delivery unconfirmed. Reconcile before resending.'];
+        }
+        if ($case === 'internal-claimed') {
+            $rows['cache'] = [['$id' => 'sms-' . md5('fixture'), 'resourceType' => 'messaging', 'resource' => 'internal-sms']];
         }
         if ($case === 'missing-provider') {
             $rows['targets'][0]['providerId'] = 'removed';
@@ -283,12 +308,12 @@ function record(): void
         }
         $db = database($schema, $rows);
         $publisher = new Recorder(new ArrayObject());
-        $internal = $case === 'internal';
+        $internal = in_array($case, ['internal', 'internal-claimed'], true);
         $sms = $internal ? (new Appwrite\Messaging\Provider(new NoTelemetry(), new PublicHostname(new Anywhere(), $lookup)))->internalSMS() : null;
         $payload = $internal
             ? (new Payload('internal', $project, message: new Document(['data' => $data]), recipients: $addresses))->toArray()
             : (new Payload('external', $project, 'msg', providerType: $type))->toArray();
-        $job = ['pid' => 'fixture', 'timestamp' => 1700000000, 'queue' => 'v1-messaging', 'payload' => $payload];
+        $job = ['pid' => 'fixture', 'attempts' => $case === 'internal-claimed' ? 1 : 0, 'timestamp' => time(), 'queue' => 'v1-messaging', 'payload' => $payload];
         file_put_contents('/tmp/requests.jsonl', '');
         $worker = new FixtureWorker();
         $worker->broker = new Broker();

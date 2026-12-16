@@ -27,6 +27,18 @@ use appwrite_core::database::documents::Attributes;
 use utopia_database::{Database, Document, Query, Value as Field};
 use utopia_messaging::Status;
 
+/// An adapter exception covers the pending addresses, even if earlier
+/// attempts have already produced individual results for other addresses.
+pub struct Outcomes {
+    pub statuses: Vec<Status>,
+    pub exception: Vec<usize>,
+}
+impl From<Vec<Status>> for Outcomes {
+    fn from(statuses: Vec<Status>) -> Self {
+        Self { statuses, exception: Vec::new() }
+    }
+}
+
 #[derive(Default)]
 pub struct Totals {
     pub sent: usize,
@@ -50,10 +62,17 @@ impl Totals {
             self.errors.push(description);
         }
     }
-    pub fn apply(&mut self, statuses: &[Status], wake: bool) {
-        for status in statuses {
+    pub fn apply(&mut self, outcomes: &Outcomes, wake: bool) {
+        let mut shared = outcomes.exception.iter().copied().peekable();
+        for (index, status) in outcomes.statuses.iter().enumerate() {
             if wake {
                 self.wakes += usize::from(*status == Status::Success);
+                continue;
+            }
+            // Indices stay in recipient order as the pending set shrinks.
+            if shared.next_if_eq(&index).is_some() && shared.peek().is_some() {
+                self.failed += 1;
+                self.unconfirmed += usize::from(matches!(status, Status::Unconfirmed(_)));
                 continue;
             }
             match status {

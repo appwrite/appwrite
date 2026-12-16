@@ -2,7 +2,7 @@
 //! its access token) is shared by the batches of one job only.
 use crate::{
     Effects,
-    accounting::{self, Totals},
+    accounting::{self, Outcomes, Totals},
     email::{Copies, Email},
     mqtt,
     providers::{self, SmsRoute},
@@ -72,7 +72,7 @@ struct Campaign<'a, E> {
 }
 
 impl<E: Effects> Campaign<'_, E> {
-    async fn send(&self, batch: &Batch<'_>) -> Vec<Status> {
+    async fn send(&self, batch: &Batch<'_>) -> Outcomes {
         let to = &batch.to;
         let result = match batch.route.as_ref() {
             Route::Email(mail) => return mail.send(&self.data, to, &self.copies).await,
@@ -97,20 +97,24 @@ impl<E: Effects> Campaign<'_, E> {
                         Err(e) => Status::Unconfirmed(e),
                     });
                 }
-                return results;
+                return results.into();
             }
         };
         match result {
-            Ok(response) => response.results.into_iter().map(|r| r.status).collect(),
-            Err(_) => vec![Status::Failure(Failure::rejected("Could not build provider request", "")); to.len()],
+            Ok(response) => response.results.into_iter().map(|r| r.status).collect::<Vec<_>>().into(),
+            Err(_) => Outcomes {
+                statuses: vec![Status::Failure(Failure::rejected("Could not build provider request", "")); to.len()],
+                exception: (0..to.len()).collect(),
+            },
         }
     }
 
     async fn run(&self, batches: Vec<Batch<'_>>, totals: &mut Totals) {
         let results = stream::iter(batches)
             .map(|batch| async move {
-                let statuses = self.send(&batch).await;
-                for (recipient, status) in batch.to.iter().zip(&statuses) {
+                let outcomes = self.send(&batch).await;
+                let statuses = &outcomes.statuses;
+                for (recipient, status) in batch.to.iter().zip(statuses) {
                     if *status == Status::Expired {
                         let _ = accounting::expire(self.db, recipient).await;
                     }
@@ -127,14 +131,14 @@ impl<E: Effects> Campaign<'_, E> {
                 );
                 // UsagePublisher::enqueue catches publish failures. They never invalidate a send.
                 let _ = self.effects.usage(usage).await;
-                (batch, statuses)
+                (batch, outcomes)
             })
             .buffered(10);
         futures_util::pin_mut!(results);
         // Drain every started send even if one usage publish fails.
-        while let Some((batch, statuses)) = results.next().await {
+        while let Some((batch, outcomes)) = results.next().await {
             totals.provider(batch.provider);
-            totals.apply(&statuses, batch.wake);
+            totals.apply(&outcomes, batch.wake);
         }
     }
 }
@@ -142,7 +146,7 @@ impl<E: Effects> Campaign<'_, E> {
 #[derive(Default)]
 struct Plan {
     clients: HashMap<String, Arc<Route>>,
-    topics: HashSet<String>,
+    seen: HashSet<(bool, bool, String)>,
     addressed: HashSet<String>,
     totals: Totals,
 }
@@ -192,9 +196,6 @@ impl Plan {
             let to: Vec<_> = match route.as_ref() {
                 Route::Mqtt(_) => {
                     if let Some(topic) = &page.topic {
-                        if !self.topics.insert(topic.clone()) {
-                            continue;
-                        }
                         vec![topic.clone()]
                     } else {
                         group
@@ -222,7 +223,11 @@ impl Plan {
                 }
                 _ => group.into_keys().collect(),
             };
-            for (recipients, wake) in [(wakes, true), (to, waking)] {
+            for (mut recipients, wake) in [(wakes, true), (to, waking)] {
+                // A direct push, a broker topic and a wake are distinct effects.
+                // Keep the first route for each address across every audience page.
+                let broker = matches!(route.as_ref(), Route::Mqtt(_));
+                recipients.retain(|address| self.seen.insert((broker, wake, address.clone())));
                 for chunk in recipients.chunks(route.limit()) {
                     batches.push(Batch { provider, route: route.clone(), to: chunk.to_vec(), wake });
                 }

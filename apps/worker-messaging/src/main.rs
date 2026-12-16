@@ -9,7 +9,7 @@ use std::{process::ExitCode, sync::Arc, time::Duration};
 use utopia_queue::{self as queue, Consume, Delivery, Publisher, Worker};
 use utopia_smtp::PublicHostname;
 use utopia_span::{Failure, Span, Stdout};
-use worker_messaging::{Effects, Job, claim, config::Config, providers};
+use worker_messaging::{Effects, Job, config::Config, providers};
 
 const ACTION: &str = "worker.messaging";
 const SENTRY_FLUSH: Duration = Duration::from_secs(2);
@@ -98,7 +98,6 @@ struct Runner {
     dns: PublicHostname,
     usage: Option<Publisher>,
     sms: Option<providers::SmsRoute>,
-    claims: claim::Claims,
 }
 
 async fn connect(config: Config) -> Result<(Runner, Worker), Failure> {
@@ -113,7 +112,7 @@ async fn connect(config: Config) -> Result<(Runner, Worker), Failure> {
         None
     };
     let sms = providers::internal(config.sms.expose(), config.from.expose()).ok();
-    Ok((Runner { config, state, dns, usage, sms, claims: Default::default() }, worker))
+    Ok((Runner { config, state, dns, usage, sms }, worker))
 }
 
 struct Events<'a> {
@@ -151,7 +150,7 @@ impl Runner {
         let span = span(&self.config, ACTION);
         span.set("message.attempt", d.attempts as i64 + 1);
         let result = match serde_json::from_value(d.envelope.payload.clone()) {
-            Ok(job) => self.process(job, &span).await,
+            Ok(job) => self.process(job, &span, &d.envelope).await,
             Err(_) => Err(queue::Failure::Permanent),
         };
         if result.is_err() {
@@ -162,7 +161,7 @@ impl Runner {
         result
     }
 
-    async fn process(&self, job: Job, span: &Span) -> Result<(), queue::Failure> {
+    async fn process(&self, job: Job, span: &Span, envelope: &queue::Envelope) -> Result<(), queue::Failure> {
         use queue::Failure::{Permanent, Retry};
         let reference = match &job {
             Job::External { project, .. } | Job::Internal { project, .. } => project,
@@ -185,23 +184,26 @@ impl Runner {
                     return Ok(());
                 }
                 let adapter = self.sms.as_ref().ok_or(Permanent)?;
-                worker_messaging::internal(adapter, &project.id, self.config.from.expose(), &message, &recipients).await
+                let db = self.state.databases.project(&project, Databases::unchecked()).map_err(|_| Retry)?;
+                worker_messaging::internal(
+                    &db,
+                    worker_messaging::claim::SmsJob {
+                        pid: &envelope.pid,
+                        timestamp: envelope.timestamp,
+                        retention: self.config.receipt_retention,
+                    },
+                    adapter,
+                    &project.id,
+                    self.config.from.expose(),
+                    &message,
+                    &recipients,
+                )
+                .await
             }
             Job::External { message_id, .. } => {
                 span.set("message.type", "external");
                 let db = self.state.databases.project(&project, Databases::unchecked()).map_err(|_| Retry)?;
-                self.claims
-                    .run(
-                        &project.sequence,
-                        &message_id,
-                        worker_messaging::external(
-                            &db,
-                            &message_id,
-                            &events,
-                            &self.dns,
-                            &self.state.config.openssl_key_v1,
-                        ),
-                    )
+                worker_messaging::external(&db, &message_id, &events, &self.dns, &self.state.config.openssl_key_v1)
                     .await
             }
         }

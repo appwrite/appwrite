@@ -69,7 +69,7 @@ impl Effects for Recorder {
             let apple = utopia_messaging::push::Apns::new(key, "kid".into(), "team".into(), "example".into(), false);
             return Ok(Arc::new(apple.with_client(Client::with_adapter(Loopback))));
         }
-        assert_eq!(name, "mock");
+        assert!(name == "mock");
         worker_messaging::providers::push(name, c, o)
     }
     async fn email(
@@ -79,7 +79,7 @@ impl Effects for Recorder {
         o: &Value,
         dns: &PublicHostname,
     ) -> Result<worker_messaging::email::Email, &'static str> {
-        assert_eq!(name, "resend");
+        assert!(name == "resend");
         let mut email = worker_messaging::email::Email::new(name, c, o, dns).await?;
         let config = utopia_emails::ResendConfig::new("fixture").with_base_url("http://127.0.0.1:5000");
         email.transport = Arc::new(utopia_emails::ResendTransport::new(config).with_batch_api());
@@ -100,11 +100,15 @@ impl Effects for Recorder {
     }
 }
 
-async fn database(schema: &Value, rows: &Value) -> Database {
-    let sql = Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap();
-    let db = Database::new(Arc::new(sql), Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None))));
+async fn connect(path: &str) -> (Database, Arc<Sql>) {
+    let sql = Arc::new(Sql::connect(Engine::Sqlite, Config::sqlite(path)).await.unwrap());
+    let db = Database::new(sql.clone(), Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None))));
     db.set_authorization(Arc::new(Authorization::new(false)));
     db.set_database("fixture").set_namespace("fixture");
+    (db, sql)
+}
+
+async fn populate(db: &Database, schema: &Value, rows: &Value) {
     db.create(None).await.unwrap();
     for (table, fields) in schema.as_object().unwrap() {
         let attributes = fields
@@ -129,43 +133,89 @@ async fn database(schema: &Value, rows: &Value) -> Database {
             db.create_document(table, doc).await.unwrap();
         }
     }
-    db
+}
+
+// Never format either operand. Request bodies include reversible encoded payloads.
+fn compare(name: &str, field: &str, actual: &Value, expected: &Value) -> Result<(), String> {
+    if actual == expected {
+        return Ok(());
+    }
+    if let (Some(a), Some(b)) = (actual.as_array(), expected.as_array())
+        && let Some(i) = a.iter().zip(b).position(|(x, y)| x != y)
+    {
+        return Err(format!("{name} {field}[{i}]"));
+    }
+    Err(format!("{name} {field}"))
 }
 
 #[tokio::test]
 #[ignore = "run with the PHP recorder and isolated fake provider"]
-async fn replay() {
+async fn replay() -> Result<(), String> {
+    // A panic from a dependency may also include payloads in its message.
+    std::panic::set_hook(Box::new(|info| {
+        if let Some(location) = info.location() {
+            eprintln!("replay failed at {location}");
+        }
+    }));
+    // Exercise the same mismatch path without emitting the deliberately different values.
+    let diagnostic = compare("redaction", "request", &json!(["c2VudGluZWw="]), &json!(["other"]));
+    assert!(diagnostic == Err("redaction request[0]".to_owned()));
     let php: Value = serde_json::from_slice(&fs::read("/tmp/recording.json").unwrap()).unwrap();
     let dns = PublicHostname::new(utopia_client::PublicInternet::new(), RecursiveLookup::new(&["127.0.0.1"]).unwrap());
     let fixtures = php["fixtures"].as_object().unwrap();
-    assert_eq!(fixtures.len(), 22, "incomplete PHP recording");
+    assert_eq!(fixtures.len(), 28, "incomplete PHP recording");
     for (name, fixture) in fixtures {
         eprintln!("replaying {name}");
         let rows = &fixture["rows"];
-        let db = database(&php["schema"], rows).await;
+        let path = format!("/tmp/{name}.sqlite");
+        let (db, sql) = connect(&path).await;
+        populate(&db, &php["schema"], rows).await;
+        let (other, _) = connect(&path).await;
+        if name == "failed-write" {
+            sql.driver_connection().lock().await.batch(
+                "CREATE TRIGGER reject_result BEFORE UPDATE ON fixture_messages WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'fixture'); END;"
+            ).await.unwrap();
+        }
         let payload = &fixture["job"]["payload"];
 
         let recorder =
             Recorder { project: payload["project"].clone(), events: Mutex::default(), broker: Mutex::default() };
         fs::write("/tmp/requests.jsonl", "").unwrap();
         let message_id = match serde_json::from_value(payload.clone()).unwrap() {
-            Job::External { message_id, project } => {
-                let claims = worker_messaging::claim::Claims::default();
-                let attempt = || claims.run(&project.id, &message_id, external(&db, &message_id, &recorder, &dns, ""));
-                // Deliver overlapping copies, then redeliver after the commit.
-                let (first, second) = tokio::join!(attempt(), attempt());
-                first.unwrap();
-                second.unwrap();
-                attempt().await.unwrap();
+            Job::External { message_id, .. } => {
+                let (first, second) = tokio::join!(
+                    external(&db, &message_id, &recorder, &dns, ""),
+                    external(&other, &message_id, &recorder, &dns, "")
+                );
+                if name == "failed-write" {
+                    use utopia_queue::Failure::Permanent;
+                    assert!(matches!((first, second), (Err(Permanent), Ok(())) | (Ok(()), Err(Permanent))));
+                    sql.driver_connection().lock().await.batch("DROP TRIGGER reject_result").await.unwrap();
+                } else {
+                    assert!(first.is_ok() && second.is_ok(), "{name} workers");
+                }
+                external(&other, &message_id, &recorder, &dns, "").await.unwrap();
                 message_id
             }
             Job::Internal { message, recipients, project } => {
                 let adapter = worker_messaging::providers::internal("sms://mock", "Example").unwrap();
-                worker_messaging::internal(&adapter, &project.id, "Example", &message, &recipients).await.unwrap();
+                let job = worker_messaging::claim::SmsJob {
+                    pid: fixture["job"]["pid"].as_str().unwrap(),
+                    timestamp: fixture["job"]["timestamp"].as_i64().unwrap(),
+                    retention: 2592000,
+                };
+                let expired = worker_messaging::claim::SmsJob { timestamp: 1, ..job };
+                assert!(!expired.eligible());
+                let send = async |db: &Database| {
+                    worker_messaging::internal(db, job, &adapter, &project.id, "Example", &message, &recipients).await
+                };
+                let (a, b) = tokio::join!(send(&db), send(&other));
+                assert!(a.is_ok() && b.is_ok());
+                send(&other).await.unwrap();
                 "msg".into()
             }
         };
-        assert_eq!(json!(recorder.broker.into_inner().unwrap()), fixture["broker"], "{name} broker");
+        compare(name, "broker", &json!(recorder.broker.into_inner().unwrap()), &fixture["broker"])?;
         let mut ledger = vec![];
         for row in db.find("pushLedger", vec![], utopia_database::PermissionType::Read).await.unwrap() {
             let mut entry = json!({});
@@ -174,45 +224,65 @@ async fn replay() {
             }
             ledger.push(entry);
         }
-        assert_eq!(json!(ledger), fixture["ledger"], "{name} ledger");
+        compare(name, "ledger", &json!(ledger), &fixture["ledger"])?;
         let requests: Vec<Value> = fs::read_to_string("/tmp/requests.jsonl")
             .unwrap()
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         let mut expected = fixture["requests"].clone();
-        if matches!(name.as_str(), "token" | "oversize" | "partial" | "uncertain") {
+        let mut usage = fixture["events"].clone();
+        if matches!(name.as_str(), "claimed" | "internal-claimed") {
+            assert!(requests.is_empty() && usage.as_array().unwrap().is_empty());
+        }
+        if matches!(name.as_str(), "failed-write" | "independent") {
+            assert!(requests.len() == 1 && usage.as_array().unwrap().len() == 1);
+        }
+        if name == "overlap" {
+            assert!(expected.as_array().unwrap().len() == 4 && usage.as_array().unwrap().len() == 4);
+            expected = json!([expected[0]]);
+            usage = json!([usage[0]]);
+        }
+        if matches!(name.as_str(), "token" | "oversize" | "partial" | "uncertain" | "batch-error") {
             assert_eq!(expected.as_array().unwrap().len(), 1);
         }
         if name == "token" {
             // PHP stops at the refusal. Rust refreshes exactly once.
             expected = json!([expected[0], expected[0]]);
         }
-        assert_eq!(json!(requests), expected, "{name} provider request");
+        compare(name, "provider request", &json!(requests), &expected)?;
         let row = db.get_document("messages", &message_id, vec![], false).await.unwrap();
         let mut state = json!({"dated":!row.string_or_empty("deliveredAt").is_empty()});
         for key in ["status", "search", "deliveredTotal", "deliveryErrors"] {
             state[key] = row.json(key).unwrap_or_default();
         }
         let mut expected = fixture["state"].clone();
-        if matches!(name.as_str(), "token" | "oversize" | "partial" | "uncertain") {
+        if matches!(name.as_str(), "token" | "oversize" | "partial" | "uncertain" | "batch-error") {
             // Never store the recipient or provider text in a Rust error.
             assert_eq!(expected["deliveryErrors"].as_array().unwrap().len(), 1);
             let failure = match name.as_str() {
-                "partial" => "Email delivery failed",
+                "partial" | "batch-error" => "Email delivery failed",
                 "token" => "Push authorization rejected",
                 "uncertain" => "Unconfirmed delivery",
                 _ => "APNS rejected message",
             };
             expected["deliveryErrors"] = json!([failure]);
         }
-        assert_eq!(state, expected, "{name} message");
+        if name == "overlap" {
+            assert!(expected["deliveredTotal"] == 4);
+            expected["deliveredTotal"] = json!(1);
+        }
+        if name == "failed-write" {
+            expected = json!({"status":"processing","search":"msg","dated":false,"deliveredTotal":null,"deliveryErrors":[worker_messaging::claim::PENDING]});
+        }
+        compare(name, "message", &state, &expected)?;
         let mut expired = vec![];
         for target in rows["targets"].as_array().unwrap() {
             let row = db.get_document("targets", target["$id"].as_str().unwrap(), vec![], false).await.unwrap();
             expired.push(row.boolean("expired"));
         }
-        assert_eq!(json!(expired), fixture["expired"], "{name} target expiry");
-        assert_eq!(json!(recorder.events.into_inner().unwrap()), fixture["events"], "{name} usage");
+        compare(name, "target expiry", &json!(expired), &fixture["expired"])?;
+        compare(name, "usage", &json!(recorder.events.into_inner().unwrap()), &usage)?;
     }
+    Ok(())
 }

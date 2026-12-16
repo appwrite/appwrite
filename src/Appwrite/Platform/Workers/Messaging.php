@@ -132,6 +132,11 @@ class Messaging extends Action
 
         switch ($type) {
             case MESSAGE_SEND_TYPE_INTERNAL:
+                // Preserve ownership on a redelivery after switching consumers.
+                if ($message->getAttempts() > 0 && !$dbForProject->getDocument('cache', 'sms-' . md5($message->getPid()))->isEmpty()) {
+                    Span::add('message.skipped', 'already_processed');
+                    break;
+                }
                 $message = new Document($payload['message'] ?? []);
                 $recipients = $payload['recipients'] ?? [];
 
@@ -211,6 +216,12 @@ class Messaging extends Action
         $status = $dbForProject->withTransaction(function () use ($dbForProject, $message): string {
             $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
             $status = (string) $current->getAttribute('status', '');
+
+            // A previous consumer committed ownership before sending. A redelivery
+            // during a worker change must wait for reconciliation too.
+            if ($status === MessageStatus::PROCESSING && $current->getAttribute('deliveryErrors', []) === ['Delivery unconfirmed. Reconcile before resending.']) {
+                return MessageStatus::FAILED;
+            }
 
             if ($status === MessageStatus::SCHEDULED) {
                 $dbForProject->updateDocument('messages', $message->getId(), new Document(['status' => MessageStatus::PROCESSING]));

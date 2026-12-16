@@ -1,5 +1,5 @@
 //! Project email uses the recipient isolation and tracked sends in utopia-emails.
-use crate::text;
+use crate::{accounting::Outcomes, text};
 use serde_json::Value;
 use std::sync::Arc;
 use utopia_emails::{
@@ -113,7 +113,8 @@ impl Email {
         mail
     }
 
-    pub async fn send(&self, data: &Value, to: &[String], copies: &Copies) -> Vec<Status> {
+    pub async fn send(&self, data: &Value, to: &[String], copies: &Copies) -> Outcomes {
+        let mut exception = Vec::new();
         let mailer = Mailer::without_unsubscribe(self.transport.clone());
         let mut statuses = vec![Status::Unconfirmed("Unconfirmed delivery"); to.len()];
         let mut pending: Vec<usize> = (0..to.len()).collect();
@@ -151,20 +152,29 @@ impl Email {
                         };
                     }
                 }
-                Err(SendError::Unconfirmed(_)) => break,
+                Err(SendError::Unconfirmed(_)) => {
+                    exception = pending;
+                    break;
+                }
                 Err(SendError::Delivery(e))
                     if (500..600).contains(&e.code) && e.code != 503 && self.transport.name() != "smtp" =>
                 {
+                    exception = pending;
                     break;
                 }
                 Err(SendError::Delivery(e)) if !e.permanent && matches!(e.code, 0 | 400 | 429 | 503) => {
                     for &i in &pending {
                         statuses[i] = refused();
                     }
+                    if attempt == 4 {
+                        exception = pending;
+                        break;
+                    }
                     retry = pending;
                 }
                 Err(_) => {
-                    for i in pending {
+                    exception = pending;
+                    for &i in &exception {
                         statuses[i] = refused();
                     }
                     break;
@@ -180,7 +190,7 @@ impl Email {
             tokio::time::sleep(std::time::Duration::from_millis((1000 + rand::random_range(0..=100u64)) << attempt))
                 .await;
         }
-        statuses
+        Outcomes { statuses, exception }
     }
 }
 fn refused() -> Status {

@@ -19,6 +19,9 @@ pub struct Config {
     pub from: Secret<String>,
     #[key(env = "_APP_SMS_PROJECTS_DENY_LIST", default = "")]
     pub denied: Secret<String>,
+    /// Refuse old envelopes once maintenance may have removed the SMS receipt.
+    #[key(env = "_APP_MAINTENANCE_RETENTION_CACHE", default = 2592000)]
+    pub receipt_retention: u64,
     #[key(env = "_APP_STATS_USAGE_QUEUE_NAME", default = "v1-stats-usage")]
     pub usage: String,
     #[key(env = "_APP_WORKERS_NUM", Range::new(1, 512), default = 1)]

@@ -77,20 +77,33 @@ pub async fn external(
     let result = dispatch::external(db, &message, effects, dns, key).await;
     let failed = result.is_err();
     let fields = result.unwrap_or_else(accounting::failure);
-    claim::complete(db, &message, &fields).await.map_err(|_| Failure::Retry)?;
-    if failed {
-        return Err(Failure::Retry);
+    // Retrying dispatch here could repeat both delivery and accounting.
+    for delay in [0, 25, 100] {
+        if delay != 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
+        if claim::complete(db, &message, &fields).await.is_ok() {
+            return if failed { Err(Failure::Permanent) } else { Ok(()) };
+        }
     }
-    Ok(())
+    Err(Failure::Permanent)
 }
 
 pub async fn internal(
+    db: &utopia_database::Database,
+    job: claim::SmsJob<'_>,
     adapter: &providers::SmsRoute,
     project: &str,
     from: &str,
     message: &Value,
     to: &[String],
 ) -> Result<(), Failure> {
+    if !job.eligible() {
+        return Err(Failure::Permanent);
+    }
+    if !claim::reserve_sms(db, job.pid).await.map_err(|_| Failure::Retry)? {
+        return Ok(());
+    }
     let mut sms = utopia_messaging::Sms {
         content: text(&message["data"], "content").into(),
         from: Some(from.into()),
@@ -98,6 +111,9 @@ pub async fn internal(
         ..Default::default()
     };
     sms.metadata.insert("UUID".into(), project.into());
-    utopia_messaging::send(adapter.as_ref(), &sms, to).await.map_err(|_| Failure::Permanent)?;
+    let response = utopia_messaging::send(adapter.as_ref(), &sms, to).await.map_err(|_| Failure::Permanent)?;
+    if response.results.iter().any(|r| matches!(r.status, utopia_messaging::Status::Unconfirmed(_))) {
+        return Err(Failure::Permanent);
+    }
     Ok(())
 }
