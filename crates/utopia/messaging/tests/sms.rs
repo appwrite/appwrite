@@ -240,3 +240,33 @@ async fn gateway_errors_do_not_replay_a_possibly_accepted_batch() {
         assert_eq!(mock.requests().len(), 1);
     }
 }
+
+#[tokio::test]
+async fn vonage_text_status_distinguishes_success_throttling_and_permanent_refusal() {
+    let mock = MockClient::new(vec![
+        MockClient::json(200, r#"{"messages":[{"status":"0"}]}"#),
+        MockClient::json(200, r#"{"messages":[{"status":"1","error-text":"Throttled"}]}"#),
+        MockClient::json(200, r#"{"messages":[{"status":"0"}]}"#),
+        MockClient::json(200, r#"{"messages":[{"status":"2","error-text":"Missing field"}]}"#),
+    ]);
+    let adapter = sender(Provider::Vonage { key: "key".into(), secret: "test".into(), from: None }, &mock);
+    let to = ["+91000".into()];
+    for attempts in [1, 3] {
+        let result = deliver(&adapter, &sms(), &to).await.unwrap();
+        assert_eq!(result.results[0].status, Status::Success);
+        assert_eq!(mock.requests().len(), attempts);
+    }
+    let result = deliver(&adapter, &sms(), &to).await.unwrap();
+    let Status::Failure(failure) = result.results[0].status else { panic!("expected refusal") };
+    assert!(!failure.retryable);
+    assert_eq!(mock.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn fast2sms_timeout_text_without_return_never_replays() {
+    let mock = MockClient::new(vec![MockClient::json(200, r#"{"message":"request timed out"}"#)]);
+    let adapter = sender(Provider::Fast2Sms { key: "test".into(), dlt: None }, &mock);
+    let result = deliver(&adapter, &sms(), &["+91000".into()]).await.unwrap();
+    assert!(matches!(result.results[0].status, Status::Unconfirmed(_)));
+    assert_eq!(mock.requests().len(), 1);
+}

@@ -279,8 +279,12 @@ impl Sender {
             return Status::Unconfirmed("SMS delivery unconfirmed");
         }
         let ok = (200..300).contains(&status);
+        let vonage_status = || {
+            let code = &body["messages"][0]["status"];
+            code.as_i64().or_else(|| code.as_str()?.parse::<i64>().ok())
+        };
         let accepted = match self.provider {
-            Provider::Vonage { .. } => body["messages"][0]["status"].as_i64() == Some(0),
+            Provider::Vonage { .. } => vonage_status() == Some(0),
             Provider::Inforu { .. } => status == 200 && body["StatusId"] == 1,
             Provider::Fast2Sms { .. } => status == 200 && body["return"] == true,
             Provider::Telesign { .. } | Provider::Msg91 { .. } | Provider::Mock { .. } => status == 200,
@@ -300,12 +304,12 @@ impl Sender {
             _ => &Value::Null,
         };
         let rejected = match self.provider {
-            Provider::Vonage { .. } => body["messages"][0]["status"].as_i64().is_some_and(|s| s != 0),
+            Provider::Vonage { .. } => vonage_status().is_some_and(|s| s != 0),
             Provider::Inforu { .. } => body["StatusId"].as_i64().is_some_and(|s| s != 1),
             Provider::Fast2Sms { .. } => body["return"] == false,
             _ => false,
         };
-        if ok && !rejected && detail.is_null() {
+        if ok && !rejected {
             return Status::Unconfirmed("Unknown error");
         }
         // Never retain an arbitrary response, including structured error details.
