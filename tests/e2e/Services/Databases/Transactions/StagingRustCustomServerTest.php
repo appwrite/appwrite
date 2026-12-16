@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Databases\Transactions;
 
+use Appwrite\Database\Factory;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
@@ -65,8 +66,9 @@ final class StagingRustCustomServerTest extends Scope
         $project->execute([$headers['x-appwrite-project']]);
         $sequence = $project->fetchColumn();
         $this->assertIsInt($sequence);
-        $table = "_{$sequence}_transactions";
-        $logs = "_{$sequence}_transactionLogs";
+        $namespace = Factory::projectNamespace();
+        $table = "{$namespace}_transactions";
+        $logs = "{$namespace}_transactionLogs";
         $operation = static fn (string $key): array => [
             'action' => 'create',
             'databaseId' => $database,

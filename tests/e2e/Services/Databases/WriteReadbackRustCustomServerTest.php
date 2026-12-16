@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Databases;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Database\Factory;
 use Appwrite\OpenSSL\OpenSSL;
 use PDO;
 use PHPUnit\Framework\AssertionFailedError;
@@ -47,10 +48,15 @@ final class WriteReadbackRustCustomServerTest extends Scope
         ]);
     }
 
-    private function sequence(PDO $db, string $table, string $id): int
+    private function sequence(PDO $db, string $table, string $id, ?int $tenant = null): int
     {
-        $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ?");
-        $query->execute([$id]);
+        if ($tenant === null) {
+            $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ?");
+            $query->execute([$id]);
+        } else {
+            $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ? AND _tenant = ?");
+            $query->execute([$id, $tenant]);
+        }
         $sequence = $query->fetchColumn();
         $this->assertIsInt($sequence, $table);
         return $sequence;
@@ -88,9 +94,10 @@ final class WriteReadbackRustCustomServerTest extends Scope
 
         $sql = $this->writer();
         $project = $this->sequence($sql, '_console_projects', $this->headers['x-appwrite-project']);
-        $database = $this->sequence($sql, "_{$project}_databases", $id);
-        $prefix = "_{$project}_database_$database";
-        $collection = $this->sequence($sql, $prefix, 'records');
+        $namespace = Factory::projectNamespace();
+        $database = $this->sequence($sql, "{$namespace}_databases", $id, $project);
+        $prefix = "{$namespace}_database_$database";
+        $collection = $this->sequence($sql, $prefix, 'records', $project);
         $name = "{$prefix}_collection_$collection";
         // Keep the normal DOUBLE and DATETIME(3) too. Force the engine to handle
         // ties that schema validation and millisecond conversion otherwise hide.
