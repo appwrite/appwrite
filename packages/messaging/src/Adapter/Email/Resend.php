@@ -161,29 +161,42 @@ class Resend extends EmailAdapter
         }
 
         if ($statusCode === 200) {
-            $responseData = $result['response'];
-
-            if (\is_array($responseData) && isset($responseData['errors']) && ! empty($responseData['errors'])) {
-                $failedIndices = [];
-                foreach ($responseData['errors'] as $error) {
-                    $failedIndices[$error['index']] = $error['message'];
-                }
-
-                foreach ($message->getTo() as $index => $to) {
-                    if (isset($failedIndices[$index])) {
-                        $response->addResult($to['email'], $failedIndices[$index]);
-                    } else {
-                        $response->addResult($to['email']);
+            $recipients = array_values($message->getTo());
+            $body = \is_array($result['response']) ? $result['response'] : [];
+            $data = $body['data'] ?? [];
+            $errors = array_key_exists('errors', $body) ? $body['errors'] : [];
+            $failed = [];
+            $valid = \is_array($errors) && array_is_list($errors);
+            if ($valid) {
+                foreach ($errors as $error) {
+                    $index = $error['index'] ?? null;
+                    if (! \is_int($index) || ! isset($recipients[$index]) || isset($failed[$index])) {
+                        $valid = false;
+                        break;
                     }
+                    $failed[$index] = true;
+                }
+            }
+
+            // Errors use original indices. Only successful submissions occupy data slots.
+            if (! $valid || ! \is_array($data) || ! array_is_list($data) || \count($data) + \count($failed) > \count($recipients)) {
+                $data = [];
+                $failed = [];
+            }
+            $position = 0;
+            foreach ($recipients as $index => $to) {
+                if (isset($failed[$index])) {
+                    $response->addResult($to['email'], 'Resend rejected recipient');
+                    continue;
                 }
 
-                $successCount = \count($message->getTo()) - \count($failedIndices);
-                $response->setDeliveredTo($successCount);
-            } else {
-                $response->setDeliveredTo(\count($message->getTo()));
-                foreach ($message->getTo() as $to) {
-                    $response->addResult($to['email']);
+                $id = $data[$position++]['id'] ?? null;
+                if (! \is_string($id) || trim($id) === '') {
+                    $response->addResult($to['email'], 'Resend delivery unconfirmed');
+                    continue;
                 }
+                $response->addResult($to['email']);
+                $response->incrementDeliveredTo();
             }
         } elseif ($statusCode >= 400 && $statusCode < 500) {
             $errorMessage = $this->extractErrorMessage($result['response'], 'Unknown error');
