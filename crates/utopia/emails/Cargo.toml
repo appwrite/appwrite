@@ -23,6 +23,7 @@ mail = [
     "dep:base64",
     "dep:bytes",
     "dep:hmac",
+    "dep:serde",
     "dep:sha2",
     "dep:tokio",
     "dep:utopia-client",
@@ -34,6 +35,7 @@ telemetry = ["mail", "dep:opentelemetry"]
 [dependencies]
 php-std = { workspace = true, features = ["filter"] }
 serde_json.workspace = true
+serde = { workspace = true, features = ["derive"], optional = true }
 thiserror.workspace = true
 
 utopia-domains = { workspace = true, optional = true }
@@ -50,6 +52,8 @@ utopia-client = { workspace = true, optional = true }
 utopia-smtp = { workspace = true, optional = true }
 
 [dev-dependencies]
+rcgen = { version = "0.13.2", default-features = false, features = ["ring", "pem"] }
+tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [package.metadata.utopia]
