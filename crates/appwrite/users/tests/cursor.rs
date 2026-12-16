@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use appwrite_core::config::Config;
+use appwrite_core::config::{Config, project_share_percent};
 use appwrite_core::database::{Connections, Databases, Project, filters};
 use appwrite_core::platform::{Backends, Context, Hooks, Platform, State};
 use bytes::Bytes;
@@ -424,9 +424,23 @@ fn waits(telemetry: &MemoryTelemetry) -> (f64, f64) {
 /// list without growing the pool or blocking a different project.
 #[utopia_async::test]
 async fn a_project_with_slow_lists_leaves_the_pool_to_the_others() {
+    let read = |value: &str| {
+        project_share_percent(&|name| {
+            assert_eq!(name, "_APP_RUST_DB_PROJECT_SHARE_PERCENT");
+            Some(value.to_owned())
+        })
+    };
     let mut config = Config::from_env();
+    assert_eq!(config.db_project_share_percent, project_share_percent(&|name| std::env::var(name).ok()));
+    config.db_project_share_percent = project_share_percent(&|_| None);
+    assert_eq!(config.db_project_share_percent, 25);
+    for invalid in ["", "0", "-1", "100", "3.5", "invalid"] {
+        assert_eq!(read(invalid), 25);
+    }
+    assert_eq!((read("1"), read("99")), (1, 99));
     check_share("share", config.clone(), 1).await;
-    config.db_project_share_percent = 50;
+    config.db_project_share_percent = read(" 50 ");
+    assert_eq!(config.db_project_share_percent, 50);
     check_share("half", config, 2).await;
 }
 

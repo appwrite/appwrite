@@ -14,6 +14,15 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// Read one project's share as a whole percentage. Leave capacity for other
+/// projects and fall back to the original quarter for invalid settings.
+pub fn project_share_percent(raw: &dyn Fn(&str) -> Option<String>) -> usize {
+    raw("_APP_RUST_DB_PROJECT_SHARE_PERCENT")
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| (1..=99).contains(value))
+        .unwrap_or(crate::share::DEFAULT_PERCENT)
+}
+
 /// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
 /// Rust API's one pool takes it whole.
 pub fn instance_connections(max: i64, clients: i64) -> usize {
@@ -536,10 +545,7 @@ impl Config {
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
-            db_project_share_percent: match env_int("_APP_RUST_DB_PROJECT_SHARE_PERCENT", 0) {
-                percent @ 1..=99 => percent as usize,
-                _ => crate::share::DEFAULT_PERCENT,
-            },
+            db_project_share_percent: project_share_percent(&env_raw),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", 1).max(1) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),

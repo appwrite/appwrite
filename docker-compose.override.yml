@@ -1077,6 +1077,7 @@ services:
       - _APP_CPU_NUM
       - _APP_CONNECTIONS_MAX
       - _APP_POOL_CLIENTS
+      - _APP_RUST_DB_PROJECT_SHARE_PERCENT
       - _APP_WORKER_MAX_COROUTINES
 
   # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
