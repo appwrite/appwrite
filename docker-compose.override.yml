@@ -808,6 +808,8 @@ services:
         || Path(`/v1/messaging/messages`)
         || PathRegexp(`^/v1/messaging/messages/[^/]+/targets$$`)
         || PathRegexp(`^/v1/messaging/messages/[^/]+$$`)
+        || Path(`/v1/databases/transactions`)
+        || Path(`/v1/tablesdb/transactions`)
         || Path(`/v1/databases`)
         || PathRegexp(`^/v1/databases/[^/]+$$`)
         || PathRegexp(`^/v1/databases/[^/]+/collections$$`)

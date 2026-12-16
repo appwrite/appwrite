@@ -26,10 +26,12 @@ pub const ROUTES: &[Route] = &[
     tablesdb::tables::rows::increment::ROUTE,
     tablesdb::tables::rows::decrement::ROUTE,
     // Transactions
+    databases::transactions::list::ROUTE,
     databases::transactions::create::ROUTE,
     databases::transactions::get::ROUTE,
     databases::transactions::delete::ROUTE,
     databases::transactions::operations::ROUTE,
+    tablesdb::transactions::list::ROUTE,
     tablesdb::transactions::create::ROUTE,
     tablesdb::transactions::get::ROUTE,
     tablesdb::transactions::delete::ROUTE,

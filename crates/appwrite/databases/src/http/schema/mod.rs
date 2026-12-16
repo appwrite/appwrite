@@ -29,11 +29,7 @@ pub(super) enum Resource {
     Index,
 }
 
-/// The literal transactions path takes precedence over :databaseId in PHP.
 pub(super) fn database_route(context: &mut Context) -> Result<()> {
-    if context.path_params.iter().any(|(name, value)| name == "databaseId" && value == "transactions") {
-        return Err(refuse(context, Unported::TransactionList));
-    }
     if context.state.config.edition == "cloud" {
         return Err(refuse(context, Unported::DatabaseReplicas));
     }
