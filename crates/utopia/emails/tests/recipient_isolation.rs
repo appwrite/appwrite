@@ -153,6 +153,39 @@ async fn oversized_lists_do_not_send() {
 }
 
 #[tokio::test]
+async fn lost_single_replies_keep_legacy_delivery_errors_and_mailgun_bytes() {
+    // Drop each connection after reading the entire body. This pins the
+    // existing untracked default separately from tracked batch sends.
+    let (url, requests) = server(vec![(0, ""); 3]).await;
+    let message = mail();
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(&url));
+    let gun = MailgunTransport::new(MailgunConfig::new("test", "example.org", false).with_base_url(url));
+    for result in [resend.send(&message).await, grid.send(&message).await, gun.send(&message).await] {
+        assert!(matches!(result, Err(TransportError::Delivery(e)) if e.code == 0 && !e.permanent));
+    }
+    let requests = requests.await.unwrap();
+    let (headers, body) = &requests[2];
+    assert!(headers.starts_with("POST /v3/example.org/messages HTTP/1.1\r\n"));
+    assert!(headers.contains("authorization: Basic YXBpOnRlc3Q=\r\n"));
+    let boundary = headers.split_once("multipart/form-data; boundary=").unwrap().1.lines().next().unwrap();
+    assert!(boundary.starts_with("utopia-mg-"));
+    let mut expected = String::new();
+    for (name, value) in [
+        ("from", "from@example.org"),
+        ("to", "a@example.org"),
+        ("subject", "Hello"),
+        ("html", "<b>hi</b>"),
+        ("h:Reply-To", "from@example.org"),
+    ] {
+        expected
+            .push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"));
+    }
+    expected.push_str(&format!("--{boundary}--\r\n"));
+    assert!(body == &expected);
+}
+
+#[tokio::test]
 async fn refused_single_send_remains_retryable() {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
