@@ -124,7 +124,34 @@ final class QueryTypesIntegrationTest extends IntegrationTestCase
             $results[$exception] = self::exceptions($exception, $internal);
         }
 
-        self::assertSame($internal, (new ReflectionClass(AST\Expression::class))->isInternal());
+        foreach ([
+            AST\Expression::class,
+            AST\Visitor::class,
+            Query\Hook::class,
+            Query\Hook\Attribute::class,
+            Query\Hook\Filter::class,
+            Query\Hook\Join\Filter::class,
+            Query\Hook\Write::class,
+        ] as $interface) {
+            $reflection = new ReflectionClass($interface);
+            self::assertTrue($reflection->isInterface());
+            self::assertSame($internal, $reflection->isInternal(), $interface);
+            $signatures = [$reflection->getInterfaceNames()];
+            foreach ($reflection->getMethods() as $method) {
+                $parameters = [];
+                foreach ($method->getParameters() as $parameter) {
+                    $parameters[] = [
+                        $parameter->getName(),
+                        (string) $parameter->getType(),
+                        $parameter->isOptional(),
+                        $parameter->isDefaultValueAvailable() ? $parameter->getDefaultValue() : null,
+                    ];
+                }
+                $signatures[] = [$method->getName(), (string) $method->getReturnType(), $parameters];
+            }
+            $results[$interface] = $signatures;
+        }
+
         $column = new AST\Reference\Column('id');
         $literal = new AST\Literal(42);
         $select = new AST\Statement\Select([$column]);

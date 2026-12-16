@@ -9,6 +9,7 @@ mod enums;
 mod exceptions;
 pub mod features;
 mod format;
+mod interfaces;
 mod records;
 pub mod schema;
 pub mod tokenizer;
@@ -32,7 +33,8 @@ pub const TYPES: Library = Library {
     startup: || {
         exceptions::register()?;
         enums::register()?;
-        records::register()
+        records::register()?;
+        interfaces::register()
     },
     ..Library::NONE
 };

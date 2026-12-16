@@ -84,7 +84,7 @@ utopia.libraries = "validators,dsn,domains"
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
 | `query`       | Stable query classes listed below |
-| `query-types` | `Utopia\Query\StringLiteral` and 27 other enums, 43 readonly classes, the expression interface and three exceptions (switchable, includes `query`) |
+| `query-types` | `Utopia\Query\StringLiteral` and 27 other enums, 43 readonly classes, seven interfaces and three exceptions (switchable, includes `query`) |
 | `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
@@ -889,7 +889,7 @@ One test in `packages/query/tests/API/HelperTest.php` read the `#[\Deprecated]` 
 
 `AST\Grammar`, `AST\Parser`, and `AST\Serializer` with its dialects `MySQL`, `MariaDB`,
 `PostgreSQL`, `SQLite` and `ClickHouse`. The builders are their only callers. With `query-types`,
-the expression interface and 21 readonly AST classes register at startup. The remaining node
+the expression and visitor interfaces and 21 readonly AST classes register at startup. The remaining node
 classes, `AST\Walker` and the visitors still load from PHP.
 
 The parser returns the package's own node objects and the serializers read them. Both go through
@@ -937,7 +937,7 @@ one.
 
 ### Query types
 
-The optional `query-types` library registers `AST\Expression` and 43 readonly classes
+The optional `query-types` library registers the five hook interfaces, `AST\Visitor`, `AST\Expression` and 43 readonly classes
 with promoted properties. Function names, cast types and check constraint names are validated after assignment. These include the token, AST nodes,
 builder arguments, parsed queries and schema column renames. Each class keeps standard
 Zend property slots, so the parser and builders can use either implementation.
