@@ -215,11 +215,7 @@ impl ResendTransport {
                 let result = match self.post("emails", &payload, true).await {
                     Ok(reply) => {
                         let error = (!reply.status().is_success()).then_some("Resend rejected message");
-                        let mut result = super::http_outcome(to, error, Some(reply.status().as_u16()));
-                        if matches!(result.code, Some(400 | 422)) {
-                            result.permanent = true;
-                        }
-                        result
+                        super::http_outcome(to, error, Some(reply.status().as_u16()))
                     }
                     Err(TransportError::Unconfirmed(_)) => crate::RecipientOutcome {
                         recipient: to.email.clone(),
