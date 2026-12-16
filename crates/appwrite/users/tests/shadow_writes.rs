@@ -407,7 +407,7 @@ fn project_collections() -> Vec<(&'static str, Vec<Attribute>, Vec<Index>)> {
     authenticators.push(filtered("data", "json"));
     let mut challenges = strings(&["userId", "userInternalId", "type", "token", "code"]);
     challenges.push(Attribute::datetime("expire"));
-    let mut memberships = strings(&["userId", "userInternalId", "teamId", "teamInternalId"]);
+    let mut memberships = strings(&["userId", "userInternalId", "teamId", "teamInternalId", "secret"]);
     memberships.push(Attribute::string("roles", 64).array(true));
     memberships.push(Attribute::boolean("confirm"));
     let mut targets = strings(&[
@@ -1014,6 +1014,41 @@ async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
     assert_eq!(status["status"], 200, "{status}");
     assert_eq!(status["body"]["status"], false);
     assert_eq!(status["body"]["labels"], json!(["vip", "beta"]));
+    rig.assert_untouched(&untouched).await;
+    rig.done();
+}
+
+/// A boolean PHP sends as text or a number is filtered as the boolean it is: an email change finds
+/// the user's unconfirmed memberships among the rows of the replay, and leaves the confirmed ones.
+#[utopia_async::test]
+async fn a_replay_filters_a_boolean_php_sends_as_text() {
+    let rig = Rig::new("boolean-text").await;
+    let db = &rig.project_db;
+    let grace = db.get_document("users", "u2", Vec::new(), false).await.unwrap();
+    let sequence = grace.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let mut state = json!({ "memberships": {} });
+    // As a driver that stringifies gives them, one that does not, and PHP's own cast.
+    let forms = [json!("0"), json!(0), json!(""), json!("1"), json!(1)];
+    for (index, form) in forms.into_iter().enumerate() {
+        let (confirm, id) = (index > 2, format!("m{index}"));
+        let id = id.as_str();
+        let fields = [
+            ("userId", Value::from("u2")),
+            ("userInternalId", Value::from(sequence.as_str())),
+            ("secret", Value::from("a-membership-hash")),
+            ("confirm", Value::Bool(confirm)),
+        ];
+        db.create_document("memberships", document(id, &fields)).await.unwrap();
+        let mut row = stored(db, "memberships", id).await;
+        row["confirm"] = form;
+        state["memberships"][id] = row;
+    }
+    let untouched = rig.stores().await;
+
+    let envelope = rig.replay("PATCH", "/v1/users/u2/email", r#"{"email":"moved@example.com"}"#, &state, &[]).await;
+    assert_eq!(envelope["status"], 200);
+    let written: Vec<String> = writes(&envelope).into_iter().filter(|write| write.contains("memberships/")).collect();
+    assert_eq!(written, ["update memberships/m0", "update memberships/m1", "update memberships/m2"]);
     rig.assert_untouched(&untouched).await;
     rig.done();
 }
