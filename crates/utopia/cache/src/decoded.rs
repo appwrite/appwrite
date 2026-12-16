@@ -18,6 +18,7 @@
 //! temporary: it tells whether cold reads are common enough to need a cheaper format of
 //! their own (Serialization stage 2, option B).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 
 use bytes::Bytes;
@@ -57,16 +58,45 @@ struct Shard {
     bytes: usize,
 }
 
-static KEPT: LazyLock<[Mutex<Shard>; SHARDS]> = LazyLock::new(|| {
-    std::array::from_fn(|_| Mutex::new(Shard { values: LruCache::unbounded_with_hasher(Default::default()), bytes: 0 }))
-});
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+static KEPT: OnceLock<[Mutex<Shard>; SHARDS]> = OnceLock::new();
+
+fn kept_shards() -> &'static [Mutex<Shard>; SHARDS] {
+    KEPT.get_or_init(|| {
+        std::array::from_fn(|_| {
+            Mutex::new(Shard { values: LruCache::unbounded_with_hasher(Default::default()), bytes: 0 })
+        })
+    })
+}
 
 fn shard(payload: &[u8]) -> MutexGuard<'static, Shard> {
     use std::hash::BuildHasher;
     static SPREAD: LazyLock<foldhash::fast::RandomState> = LazyLock::new(Default::default);
     let ends = (&payload[..payload.len().min(32)], &payload[payload.len().saturating_sub(32)..], payload.len());
     let index = (SPREAD.hash_one(ends) >> 32) as usize % SHARDS;
-    KEPT[index].lock().unwrap_or_else(|e| e.into_inner())
+    kept_shards()[index].lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Enables or disables the process-wide in-memory cache of decoded payloads.
+///
+/// Enabled by default for high-QPS servers that decode the same hot payloads
+/// repeatedly. Low-frequency background tasks and schedulers can pass `false`
+/// at startup to avoid retaining up to tens of megabytes of decoded payloads
+/// between ticks while still reading and writing the underlying cache backend.
+/// Passing `false` also drops any payloads already kept.
+pub fn set_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        if let Some(shards) = KEPT.get() {
+            for shard in shards {
+                let mut shard = shard.lock().unwrap_or_else(|e| e.into_inner());
+                shard.values.clear();
+                shard.bytes = 0;
+            }
+        }
+        large().clear();
+    }
 }
 
 /// The large payloads kept, most recently used last.
@@ -100,7 +130,7 @@ fn count(outcome: &'static str) {
 /// `decode` of a copy of them, kept when it succeeds and the payload is at
 /// most [`LARGE_PAYLOAD`] bytes.
 pub(crate) fn decoded(payload: &[u8], decode: impl FnOnce(&Bytes) -> Result<Value>) -> Result<Value> {
-    if payload.len() > LARGE_PAYLOAD {
+    if !ENABLED.load(Ordering::Relaxed) || payload.len() > LARGE_PAYLOAD {
         count("uncached");
         return decode(&Bytes::copy_from_slice(payload));
     }
@@ -165,7 +195,11 @@ fn keep(payload: Bytes, value: Value) {
 /// How many payloads and bytes are kept.
 #[cfg(test)]
 pub(crate) fn kept() -> (usize, usize) {
-    KEPT.iter()
+    let Some(shards) = KEPT.get() else {
+        return (0, 0);
+    };
+    shards
+        .iter()
         .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()))
         .fold((0, 0), |(n, b), s| (n + s.values.len(), b + s.bytes))
 }
@@ -311,5 +345,66 @@ mod tests {
         assert!(bytes <= BYTES, "{bytes} bytes kept");
         let recent = encoded(&document(&format!("bounded-{}", ENTRIES + 499), 2000));
         decoded(&recent, |_| panic!("the most recent payload is kept")).unwrap();
+    }
+
+    /// Disabling the decoded cache clears any retained small and large
+    /// payloads, skips retaining subsequent reads, and yields unshared values.
+    #[test]
+    fn disabling_clears_and_skips_in_memory_cache() {
+        struct Reenable;
+        impl Drop for Reenable {
+            fn drop(&mut self) {
+                set_enabled(true);
+            }
+        }
+
+        let _serial = serial();
+        let _guard = Reenable;
+
+        let small = encoded(&document("disable-small", 3));
+        let large_payload = encoded(&document("disable-large", PAYLOAD));
+        decoded(&small, unserialize).unwrap();
+        decoded(&large_payload, unserialize).unwrap();
+        assert!(kept().0 > 0);
+        assert!(kept_large().0 > 0);
+
+        set_enabled(false);
+        assert_eq!(kept(), (0, 0));
+        assert_eq!(kept_large(), (0, 0));
+
+        let mut small_calls = 0;
+        let mut large_calls = 0;
+        for _ in 0..3 {
+            let value = decoded(&small, |b| {
+                small_calls += 1;
+                unserialize(b)
+            })
+            .unwrap();
+            let Value::Array(arr) = value else { panic!("an array") };
+            assert!(!arr.is_shared());
+
+            let value = decoded(&large_payload, |b| {
+                large_calls += 1;
+                unserialize(b)
+            })
+            .unwrap();
+            let Value::Array(arr) = value else { panic!("an array") };
+            assert!(!arr.is_shared());
+        }
+        assert_eq!(small_calls, 3);
+        assert_eq!(large_calls, 3);
+        assert_eq!(kept(), (0, 0));
+        assert_eq!(kept_large(), (0, 0));
+
+        set_enabled(true);
+        let mut reenabled_calls = 0;
+        for _ in 0..2 {
+            decoded(&small, |b| {
+                reenabled_calls += 1;
+                unserialize(b)
+            })
+            .unwrap();
+        }
+        assert_eq!(reenabled_calls, 1);
     }
 }
