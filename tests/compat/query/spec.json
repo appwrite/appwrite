@@ -1,11 +1,46 @@
 {
     "lib": "query",
-    "description": "String literal encoding and decoding across the four dialect rules.",
+    "description": "Query method classification, SQL functions, ClickHouse row formats and string literals.",
     "complete": false,
-    "php": {"src": ["packages/query/src"], "tests": ["packages/query/tests"]},
-    "rust": {"crate": "crates/utopia/query"},
+    "php": {
+        "src": [
+            "packages/query/src"
+        ],
+        "tests": [
+            "packages/query/tests"
+        ]
+    },
+    "rust": {
+        "crate": "crates/utopia/query"
+    },
     "ops": {
-        "literal.quote": {"covers": ["Utopia\\Query\\StringLiteral::quote"]},
-        "literal.unquote": {"covers": ["Utopia\\Query\\StringLiteral::unquote"]}
+        "literal.quote": {
+            "covers": [
+                "Utopia\\Query\\StringLiteral::quote"
+            ]
+        },
+        "literal.unquote": {
+            "covers": [
+                "Utopia\\Query\\StringLiteral::unquote"
+            ]
+        },
+        "method.describe": {
+            "covers": [
+                "Utopia\\Query\\Method::isFilter",
+                "Utopia\\Query\\Method::isSpatial",
+                "Utopia\\Query\\Method::isVector",
+                "Utopia\\Query\\Method::isJson",
+                "Utopia\\Query\\Method::isNested",
+                "Utopia\\Query\\Method::isAggregate",
+                "Utopia\\Query\\Method::isJoinCondition",
+                "Utopia\\Query\\Method::isJoin",
+                "Utopia\\Query\\Method::sqlFunction"
+            ]
+        },
+        "format.serialize": {
+            "covers": [
+                "Utopia\\Query\\Builder\\ClickHouse\\Format::serialize"
+            ]
+        }
     }
 }

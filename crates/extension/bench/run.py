@@ -23,8 +23,6 @@ active = 'echo (opcache_get_status(false)["opcache_enabled"] ?? false) ? 1 : 0;'
 if subprocess.run(["php", *flags, "-r", active], capture_output=True, text=True).stdout.strip() != "1":
     sys.exit("OPcache is not enabled for the CLI; the numbers would not match production")
 library = os.path.splitext(os.path.basename(script))[0]
-if library == "query-enums":
-    flags += ["-d", "opcache.jit=tracing", "-d", "opcache.jit_buffer_size=64M"]
 info = subprocess.run(["php", *flags, "-d", f"extension={lib}", "--ri", "utopia"],
                       capture_output=True, text=True, check=True).stdout
 stable = [row[0] for row in (line.split(" => ") for line in info.splitlines()) if row[1:2] == ["stable"]]
