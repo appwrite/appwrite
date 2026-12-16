@@ -325,6 +325,8 @@ mod tests {
                         | "listTables"
                         | "getTable"
                         | "listAttributes"
+                        | "listDocuments"
+                        | "listRows"
                         | "getDocument"
                         | "getRow"
                         | "getAttribute"
