@@ -284,6 +284,10 @@ shared:
   - '.env'
 
 rust:
+  - 'tests/e2e/specs/**'
+  - 'src/Appwrite/SDK/**'
+  - 'src/Appwrite/Platform/Tasks/Specs.php'
+  - 'app/controllers/general.php'
   - 'src/Appwrite/Databases/TransactionState.php'
   - 'tests/e2e/dry-run/**'
   - 'tests/e2e/Services/Databases/test_atomic_counters.py'
