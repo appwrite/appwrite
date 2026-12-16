@@ -1464,13 +1464,14 @@ jobs:
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          lists='(?:Legacy|TablesDB)TransactionsCustomServerTest::testListTransactions(?:Total|WithCursor)$'
+          lists='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::testListTransactions(?:Total|WithCursor)|ReadsRustCustomServerTest::test(TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
           filter="/$writes|$lists|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
-              --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
+              --testdox --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
           done
 
           docker compose logs --no-log-prefix traefik \
