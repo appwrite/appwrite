@@ -700,9 +700,9 @@ Over `crates/utopia/domains`, always registered: the Public Suffix List parser o
 Once the extension had served it in every Cloud region (appwrite-labs/cloud#7503), the PHP class
 (`src/Domain.php`) was removed from `packages/domains`, which now requires `ext-utopia` like
 `packages/image`; 4.4.x on Packagist is the last release that parses in PHP. The registrars make
-network calls, so they and the validators stay PHP. The crate embeds the list as
-`crates/utopia/domains/data/public-suffix-list.txt`, exported from the package's `data/data.php`,
-which stays the list's source. PHP fills the class's protected properties as
+network calls, so they and the validators stay PHP. The crate embeds the list directly from
+`crates/utopia/domains/data/public-suffix-list.txt` (refreshed by `packages/domains/data/import.php`).
+PHP fills the class's protected properties as
 its getters run (`getTLD()` sets `$TLD`, a matching `getSuffix()` sets `$suffix` and `$rule`), and the
 binding shows the same properties, so `==`, `var_dump()` and `(array)` see what they see in PHP.
 
@@ -723,9 +723,8 @@ extension had served it in every Cloud region (appwrite-labs/cloud#7503), the PH
 `packages/image`; 0.8.x on Packagist is the last release that parses in PHP. The `Canonicals`
 provider classes stay PHP. The validators are the extension's too (see
 [Utopia\Emails\Validator](#utopiaemailsvalidator-email-emailcorporate-emaildomain-emaillocal-and-emailnotdisposable)).
-The crate embeds the lists as `crates/utopia/emails/data/{free,disposable}-domains.txt`, exported from
-the package's `data/*-domains.php` (which `import.php` refreshes, and which stay the lists' source)
-by `data/export.php`.
+The crate embeds the lists directly from `crates/utopia/emails/data/{free,disposable}-domains.txt`,
+which `packages/emails/import.php` refreshes.
 
 What `Email` asks of its domain is `Utopia\Domains\Domain`'s: the binding makes the
 `$domainInstance` object with `new Domain()` and calls `isKnown()`, `isTest()`, `getRegisterable()`
