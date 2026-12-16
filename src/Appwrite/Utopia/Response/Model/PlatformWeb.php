@@ -2,6 +2,7 @@
 
 namespace Appwrite\Utopia\Response\Model;
 
+use Appwrite\Integrity\Provider;
 use Appwrite\Network\Platform;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Document;
@@ -41,9 +42,9 @@ class PlatformWeb extends PlatformBase
             ])
             ->addRule('integrity', [
                 'type' => self::TYPE_STRING,
-                'description' => 'Captcha provider that verifies requests from this web app: turnstile or recaptcha. Empty when none is set up.',
-                'default' => '',
-                'example' => 'turnstile',
+                'description' => 'Provider that verifies requests from this web app: proof-of-work, turnstile or recaptcha.',
+                'default' => Provider::ProofOfWork->value,
+                'example' => Provider::ProofOfWork->value,
             ])
             // Backwards compatibility
             ->addRule('key', [
@@ -79,7 +80,7 @@ class PlatformWeb extends PlatformBase
     public function filter(Document $document): Document
     {
         // Only the provider is shown; its secret stays on the server
-        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? '');
+        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? Provider::ProofOfWork->value);
 
         return $document;
     }
