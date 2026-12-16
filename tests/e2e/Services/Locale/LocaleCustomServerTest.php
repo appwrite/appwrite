@@ -8,12 +8,69 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 
 final class LocaleCustomServerTest extends Scope
 {
     use LocaleBase;
     use ProjectCustom;
     use SideServer;
+
+    public function testListWithQueries(): void
+    {
+        $list = fn (string $path, array $queries, array $headers = []): array => $this->client->call(Client::METHOD_GET, $path, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders(), $headers), ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+
+        /**
+         * Test for SUCCESS
+         */
+        // Filters run on the translated names
+        $countries = $list('/locale/countries', [Query::equal('code', ['DE'])], ['x-appwrite-locale' => 'es']);
+        $this->assertSame(200, $countries['headers']['status-code']);
+        $this->assertSame(1, $countries['body']['total']);
+        $this->assertSame('Alemania', $countries['body']['countries'][0]['name']);
+
+        $countries = $list('/locale/countries/eu', [Query::startsWith('name', 'Ge')]);
+        $this->assertSame(['DE'], \array_column($countries['body']['countries'], 'code'));
+
+        $phones = $list('/locale/countries/phones', [Query::equal('code', ['+1'])]);
+        $this->assertSame(200, $phones['headers']['status-code']);
+        $this->assertContains('US', \array_column($phones['body']['phones'], 'countryCode'));
+        $this->assertSame(\count($phones['body']['phones']), $phones['body']['total']);
+
+        $currencies = $list('/locale/currencies', [Query::greaterThan('rounding', 0), Query::orderAsc('code')]);
+        $this->assertSame(200, $currencies['headers']['status-code']);
+        $this->assertContains('CHF', \array_column($currencies['body']['currencies'], 'code'));
+        foreach ($currencies['body']['currencies'] as $currency) {
+            $this->assertGreaterThan(0, $currency['rounding']);
+        }
+
+        $languages = $list('/locale/languages', [Query::equal('code', ['fr'])]);
+        $this->assertSame('French', $languages['body']['languages'][0]['name']);
+
+        // Paging keeps the full total
+        $all = $list('/locale/codes', []);
+        $page = $list('/locale/codes', [Query::limit(2), Query::offset(1)]);
+        $this->assertSame(\array_slice($all['body']['localeCodes'], 1, 2), $page['body']['localeCodes']);
+        $this->assertSame($all['body']['total'], $page['body']['total']);
+
+        $continents = $list('/locale/continents', [Query::orderAsc('code'), Query::cursorAfter(new Document(['$id' => 'EU']))]);
+        $this->assertSame(['NA', 'OC', 'SA'], \array_column($continents['body']['continents'], 'code'));
+
+        /**
+         * Test for FAILURE
+         */
+        $currencies = $list('/locale/currencies', [Query::equal('locations', ['US'])]);
+        $this->assertSame(400, $currencies['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $currencies['body']['type']);
+
+        $continents = $list('/locale/continents', [Query::cursorAfter(new Document(['$id' => 'XX']))]);
+        $this->assertSame(400, $continents['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $continents['body']['type']);
+    }
 
     /**
      * A server that calls on behalf of an end user names the user's address in X-Forwarded-IP,
