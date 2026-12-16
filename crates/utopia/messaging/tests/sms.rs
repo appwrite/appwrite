@@ -134,3 +134,109 @@ async fn metadata_and_key_rejections_are_local() {
         Err(Error::Configuration)
     ));
 }
+
+fn bird() -> Provider {
+    Provider::Bird { key: "bk_eu1_test".into(), from: None, category: Category::Transactional }
+}
+
+#[tokio::test]
+async fn php_rejections_only_retry_on_documented_error_fields() {
+    let fast = || Provider::Fast2Sms { key: "test".into(), dlt: None };
+    let cases = [
+        (bird(), 400, r#"{"error":{"message":"Rejected","metadata":"rate limit"}}"#, false),
+        (bird(), 400, r#"{"error":{"details":[{"param":"quota","message":"too many requests"}]}}"#, true),
+        (fast(), 200, r#"{"return":false,"status_code":429}"#, true),
+        (fast(), 200, r#"{"return":false}"#, false),
+        (
+            Provider::Vonage { key: "key".into(), secret: "test".into(), from: None },
+            200,
+            r#"{"messages":[{"status":1}]}"#,
+            false,
+        ),
+        (Provider::Inforu { sender_id: "test".into(), token: "token".into() }, 200, r#"{"StatusId":0}"#, false),
+    ];
+    for (provider, code, body, retryable) in cases {
+        let mock = MockClient::new(vec![MockClient::json(code, body)]);
+        let result = send(&sender(provider, &mock), &sms(), &["+91000".into()]).await.unwrap();
+        let Status::Failure(failure) = result.results[0].status else { panic!("expected rejection") };
+        assert_eq!(failure.retryable, retryable);
+        assert!(result.results[0].recipient == "+91000");
+        assert_eq!(mock.requests().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn bird_splits_after_deduplication_and_preserves_a_lost_last_reply() {
+    let mock = MockClient::new(vec![MockClient::json(202, "{}")]);
+    let adapter = sender(bird(), &mock);
+    let mut to: Vec<_> = (0..101).map(|i| format!("+155501{i:05}")).collect();
+    to.insert(100, to[0].clone());
+    assert!(matches!(send(&adapter, &sms(), &to).await, Err(Error::TooManyRecipients)));
+    assert!(mock.requests().is_empty());
+    let result = deliver(&adapter, &sms(), &to).await.unwrap();
+    assert_eq!(result.results.len(), 101);
+    assert_eq!(result.delivered_to(), 100);
+    assert!(matches!(result.results[100].status, Status::Unconfirmed(_)));
+    assert!(result.results[100].recipient == to[101]);
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].uri.ends_with("/sms/batches"));
+    let batch: Value = serde_json::from_str(&requests[0].body).unwrap();
+    let messages = batch["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 100);
+    for (i, message) in messages.iter().enumerate() {
+        assert!(message["to"] == to[i]);
+        assert!(message["metadata"]["UUID"] == "batch");
+        assert!(result.results[i].recipient == to[i]);
+        assert_eq!(result.results[i].status, Status::Success);
+    }
+    assert!(requests[1].uri.ends_with("/sms/messages"));
+    let last: Value = serde_json::from_str(&requests[1].body).unwrap();
+    assert!(last["to"] == to[101]);
+}
+
+#[tokio::test]
+async fn malformed_success_is_not_a_rejection_or_a_retry() {
+    let mock = MockClient::new(vec![MockClient::json(200, "truncated")]);
+    let adapter = sender(Provider::Fast2Sms { key: "test".into(), dlt: None }, &mock);
+    let result = deliver(&adapter, &sms(), &["+91000".into(), "+91001".into()]).await.unwrap();
+    assert_eq!(result.results.len(), 2);
+    assert!(result.results.iter().all(|r| matches!(r.status, Status::Unconfirmed(_))));
+    assert_eq!(mock.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn geo_keeps_separate_accounts_with_the_same_provider_name() {
+    let local = MockClient::new(vec![MockClient::json(200, "{}")]);
+    let default = MockClient::new(vec![MockClient::json(400, "{}")]);
+    let mut geo = GeoSms::new(Arc::new(sender(msg91(), &default)));
+    geo.set_local("44", Arc::new(sender(msg91(), &local)));
+    let mut message = sms();
+    message.metadata.insert("UUID".into(), json!("x".repeat(80)));
+    message.metadata.insert("ignored".into(), json!(true));
+    let to = ["+44001".into(), "+91000".into(), "+44002".into()];
+    let result = send(&geo, &message, &to).await.unwrap();
+    assert!(result.results.iter().map(|r| &r.recipient).eq(to.iter()));
+    assert_eq!(result.results[0].status, Status::Success);
+    assert!(matches!(result.results[1].status, Status::Failure(_)));
+    assert_eq!(result.results[2].status, Status::Success);
+    for (client, suffix, size) in [(local, "-1", 2), (default, "-2", 1)] {
+        let requests = client.requests();
+        assert_eq!(requests.len(), 1);
+        let body: Value = serde_json::from_str(&requests[0].body).unwrap();
+        assert!(body.get("ignored").is_none());
+        assert_eq!(body["recipients"].as_array().unwrap().len(), size);
+        assert!(body["UUID"] == format!("{}{suffix}", "x".repeat(78)));
+    }
+}
+
+#[tokio::test]
+async fn gateway_errors_do_not_replay_a_possibly_accepted_batch() {
+    for code in [500, 502, 503, 504] {
+        let mock = MockClient::new(vec![MockClient::json(code, r#"{"error":{"message":"gateway timeout"}}"#)]);
+        let result = deliver(&sender(bird(), &mock), &sms(), &["+91000".into(), "+91001".into()]).await.unwrap();
+        assert_eq!(result.results.len(), 2);
+        assert!(result.results.iter().all(|r| matches!(r.status, Status::Unconfirmed(_))));
+        assert_eq!(mock.requests().len(), 1);
+    }
+}

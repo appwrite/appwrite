@@ -273,6 +273,11 @@ impl Sender {
     }
 
     fn classify(&self, status: u16, body: &Value) -> Status {
+        // A gateway can fail after forwarding the entire request. Never
+        // turn a timeout phrase in its reply into a retry of the send.
+        if (500..600).contains(&status) {
+            return Status::Unconfirmed("SMS delivery unconfirmed");
+        }
         let ok = (200..300).contains(&status);
         let accepted = match self.provider {
             Provider::Vonage { .. } => body["messages"][0]["status"].as_i64() == Some(0),
