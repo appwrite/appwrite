@@ -183,8 +183,7 @@ impl NameCom {
     /// Use a fresh cache for each batch and check before calling `get_price`.
     /// This read never makes a pricing request, even on a miss.
     pub async fn has_purchase_quote(&self, domain: &str, years: u32) -> Result<bool> {
-        let key = format!("{domain}_{years}");
-        let Some(prices) = self.cache.load::<Prices>(&key, AVAILABILITY_TTL).await? else {
+        let Some(prices) = self.cache.load_with_term::<Prices>(domain, Some(years), AVAILABILITY_TTL).await? else {
             return Ok(false);
         };
         Ok(!prices.complete && prices.new.is_some_and(|price| price.is_finite() && price > 0.0))
@@ -444,9 +443,8 @@ impl Registrar for NameCom {
         Ok(out)
     }
     async fn get_price(&self, domain: &str, years: u32, kind: Registration, ttl: i64) -> Result<Price> {
-        let key = format!("{domain}_{years}");
         let missing = || Kind::PriceNotFound.error(400, format!("Price not found for domain: {domain}"));
-        if let Some(prices) = self.cache.load::<Prices>(&key, ttl).await? {
+        if let Some(prices) = self.cache.load_with_term::<Prices>(domain, Some(years), ttl).await? {
             if let Some(price) = prices.get(kind) {
                 return Ok(price);
             }
@@ -482,7 +480,7 @@ impl Registrar for NameCom {
             return Err(missing());
         }
         if cacheable {
-            self.cache.save(&key, &prices).await?;
+            self.cache.save(&format!("{domain}_{years}"), &prices).await?;
         }
         prices.get(kind).ok_or_else(missing)
     }
