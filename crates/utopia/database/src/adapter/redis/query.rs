@@ -2,6 +2,8 @@
 //! of a collection are loaded, then filtered, ordered, paged and projected
 //! here with PHP's comparisons.
 
+use std::collections::HashMap;
+
 use redis::aio::ConnectionLike;
 use utopia_query::{CursorDirection, Method, OrderDirection};
 
@@ -344,8 +346,10 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
     ) -> Result<Vec<Document>> {
         let collection = filter(collection.id());
         self.require_collection(&collection).await?;
+        let locking = options.for_update && self.state().lock().in_transaction > 0;
         self.tx(async {
-            let documents = self.load(&collection, options.for_permission).await?;
+            let mut sources = locking.then(HashMap::new);
+            let documents = self.load(&collection, options.for_permission, sources.as_mut()).await?;
             let documents = self.filter_by_queries(documents, queries)?;
             let documents =
                 self.order(documents, &options.order_attributes, &options.order_types, options.cursor_direction);
@@ -361,6 +365,9 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             }
             if let Some(limit) = options.limit {
                 documents = slice(documents, 0, Some(limit));
+            }
+            if let Some(sources) = sources {
+                self.lock(&collection, &documents, sources);
             }
             let selections = selections(queries);
             if !selections.is_empty() {
@@ -386,7 +393,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         let collection = filter(collection.id());
         self.require_collection(&collection).await?;
         self.tx(async {
-            let documents = self.load(&collection, PermissionType::Read).await?;
+            let documents = self.load(&collection, PermissionType::Read, None).await?;
             let mut documents = self.filter_by_queries(documents, queries)?;
             if let Some(max) = max {
                 documents = slice(documents, 0, Some(max));
@@ -412,7 +419,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             return Ok(max.map_or(cardinality, |max| max.min(cardinality)));
         }
         self.tx(async {
-            let documents = self.load(&collection, PermissionType::Read).await?;
+            let documents = self.load(&collection, PermissionType::Read, None).await?;
             let mut documents = self.filter_by_queries(documents, queries)?;
             if let Some(max) = max {
                 documents = slice(documents, 0, Some(max));

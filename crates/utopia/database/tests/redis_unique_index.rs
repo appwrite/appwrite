@@ -14,16 +14,19 @@ mod redis_probe;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use redis::aio::MultiplexedConnection;
 use redis_probe::{Content, Probe, collection, doc, namespace, raw, snapshot};
 use serde_json::json;
 use utopia_database::adapter::Find;
 use utopia_database::adapter::redis::Redis;
 use utopia_database::attribute::Attribute;
-use utopia_database::value::Value;
-use utopia_database::{Adapter, Authorization, Change, Document, Index, Kind};
+use utopia_database::value::{Array, Value};
+use utopia_database::{Adapter, Authorization, Change, Collection, Database, Document, Index, Kind};
 
 const USERS: &str = "users";
 const NOTES: &str = "notes";
+const PLAYERS: &str = "players";
+const PLAYER: &str = "player";
 const NOTE: &str = "note";
 const KEY_SEGMENT: &str = "doc";
 const TENANT: i64 = 5;
@@ -165,6 +168,152 @@ async fn test_a_create_fails_when_another_writer_stored_the_document_after_it_wa
         Some("stored by another writer"),
         "The document another writer stored is not overwritten"
     );
+}
+
+/// The players collection, through a database, holding an active player
+/// with a score of 1.
+async fn players_database(probe: &Probe, ns: &str) -> Database {
+    let authorization = Authorization::new(true);
+    authorization.disable();
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let database = Database::new(Arc::new(Redis::new(probe.clone())), cache);
+    database.set_authorization(Arc::new(authorization));
+    database.set_database("redis_unique").set_namespace(ns);
+    database.create(None).await.unwrap();
+    let players = Collection::create(
+        PLAYERS,
+        "",
+        vec![Attribute::integer("score"), Attribute::string("status", 16)],
+        vec![],
+        Some(vec!["create(\"any\")".to_owned(), "read(\"any\")".to_owned(), "update(\"any\")".to_owned()]),
+        false,
+        Array::new(),
+    )
+    .unwrap();
+    database.create_collection(players).await.unwrap();
+    database.create_document(PLAYERS, doc(json!({"$id": PLAYER, "score": 1, "status": "active"}))).await.unwrap();
+    database
+}
+
+/// The player's stored key.
+fn player_key(ns: &str) -> String {
+    format!("utopia:{ns}:redis_unique:doc:{PLAYERS}:{PLAYER}")
+}
+
+/// Another writer bans the player (`ban()`).
+async fn ban(mut connection: MultiplexedConnection, ns: String) {
+    let key = player_key(&ns);
+    let stored: String = redis::cmd("GET").arg(&key).query_async(&mut connection).await.unwrap();
+    let mut player: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    player["status"] = json!("banned");
+    let _: () = redis::cmd("SET").arg(&key).arg(player.to_string()).query_async(&mut connection).await.unwrap();
+}
+
+/// Scores the player 2 through the database, and checks the score and the
+/// ban another writer made meanwhile both hold.
+async fn assert_an_upsert_keeps_the_ban(probe: &Probe, database: &Database) {
+    database.upsert_document(PLAYERS, doc(json!({"$id": PLAYER, "score": 2}))).await.unwrap();
+
+    assert!(probe.raced(), "The concurrent write ran");
+    let player = database.get_document(PLAYERS, PLAYER, vec![], false).await.unwrap();
+    assert_eq!(player.get("score"), Some(&Value::Int(2)));
+    assert_eq!(
+        player.get("status"),
+        Some(&redis_probe::s("banned")),
+        "The upsert must not revert a write made after it read the document"
+    );
+}
+
+/// PHP: `testAnUpsertKeepsAConcurrentWriteToAnAttributeItLeavesOut` (between the upsert's read and its write).
+#[utopia_async::test]
+async fn test_an_upsert_keeps_a_concurrent_write_made_between_its_read_and_its_write() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    let racing = ns.clone();
+    probe.before_next_write(move |connection, _| ban(connection, racing));
+
+    assert_an_upsert_keeps_the_ban(&probe, &database).await;
+}
+
+/// PHP: `testAnUpsertKeepsAConcurrentWriteToAnAttributeItLeavesOut` (between the locked read and the upsert's own read).
+#[utopia_async::test]
+async fn test_an_upsert_keeps_a_concurrent_write_made_between_the_locked_read_and_its_own_read() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    let racing = ns.clone();
+    probe.before_next_read(&format!(":{PLAYERS}:{PLAYER}"), move |connection, _| ban(connection, racing));
+
+    assert_an_upsert_keeps_the_ban(&probe, &database).await;
+}
+
+/// PHP: `testAnUpsertCreatesADocumentDeletedBetweenItsReadAndItsWriteAnew`.
+#[utopia_async::test]
+async fn test_an_upsert_creates_a_document_deleted_between_its_read_and_its_write_anew() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    let racing = ns.clone();
+    probe.before_next_write(move |mut connection, key| async move {
+        let _: i64 = redis::cmd("DEL").arg(&key).query_async(&mut connection).await.unwrap();
+        let indexes: Vec<String> = redis::cmd("KEYS")
+            .arg(format!("utopia:{racing}:*:idx:{PLAYERS}"))
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        for index in indexes {
+            let _: i64 = redis::cmd("SREM").arg(index).arg(PLAYER).query_async(&mut connection).await.unwrap();
+        }
+    });
+
+    database.upsert_document(PLAYERS, doc(json!({"$id": PLAYER, "score": 2}))).await.unwrap();
+
+    assert!(probe.raced(), "The concurrent delete ran");
+    let player = database.get_document(PLAYERS, PLAYER, vec![], false).await.unwrap();
+    assert_eq!(player.get("score"), Some(&Value::Int(2)));
+    assert!(
+        matches!(player.get("status"), None | Some(Value::Null)),
+        "The upsert must create the deleted document from what it was given, not restore what was deleted"
+    );
+}
+
+/// PHP: `testAnUpdateFailsWithNothingWrittenWhenItsDocumentChangedAfterItWasRead`.
+#[utopia_async::test]
+async fn test_an_update_fails_with_nothing_written_when_its_document_changed_after_it_was_read() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    database.create_document(PLAYERS, doc(json!({"$id": "other", "score": 1, "status": "active"}))).await.unwrap();
+    let player = database.get_document(PLAYERS, PLAYER, vec![], false).await.unwrap();
+    let other = database.get_document(PLAYERS, "other", vec![], false).await.unwrap();
+    let other_key = format!("utopia:{ns}:redis_unique:doc:{PLAYERS}:other");
+    let before: Option<String> = raw(&probe, redis::cmd("GET").arg(&other_key)).await;
+    let racing = ns.clone();
+    probe.before_next_write(move |connection, _| ban(connection, racing));
+    let scored = |document: &Document| {
+        let mut scored = document.clone();
+        scored.set("score", Value::Int(5)).unwrap();
+        scored
+    };
+
+    let e = database
+        .adapter()
+        .upserts()
+        .unwrap()
+        .upsert_documents(
+            &collection(PLAYERS),
+            vec![Change::new(other.clone(), scored(&other)), Change::new(player.clone(), scored(&player))],
+            None,
+        )
+        .await
+        .expect_err("An upsert must not write over a document changed since it read it");
+    assert_eq!(e.kind(), Kind::Contention);
+
+    let banned: String = raw(&probe, redis::cmd("GET").arg(player_key(&ns))).await;
+    assert!(banned.contains("banned"), "The concurrent write is kept: {banned}");
+    let after: Option<String> = raw(&probe, redis::cmd("GET").arg(&other_key)).await;
+    assert_eq!(after, before, "No document of the batch is written");
 }
 
 #[utopia_async::test]
