@@ -12,6 +12,9 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Services\Databases\ConcurrentRowWrites;
 use Utopia\Database\Id;
+use Utopia\Database\Permission;
+use Utopia\Database\Query;
+use Utopia\Database\Role;
 use Utopia\System\System;
 
 final class StagingRustCustomServerTest extends Scope
@@ -19,6 +22,154 @@ final class StagingRustCustomServerTest extends Scope
     use ConcurrentRowWrites;
     use ProjectCustom;
     use SideServer;
+
+    /** @return array{PDO, string, string} */
+    private function transactionTables(string $projectId): array
+    {
+        $host = System::getEnv('_APP_DB_HOST');
+        $port = System::getEnv('_APP_DB_PORT', '3306');
+        $schema = System::getEnv('_APP_DB_SCHEMA', 'appwrite');
+        $db = new PDO("mysql:host=$host;port=$port;dbname=$schema", System::getEnv('_APP_DB_USER'), System::getEnv('_APP_DB_PASS'), [
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ]);
+        $project = $db->prepare('SELECT _id FROM _console_projects WHERE _uid = ?');
+        $project->execute([$projectId]);
+        $sequence = $project->fetchColumn();
+        $this->assertIsInt($sequence);
+        $table = "_{$sequence}_transactions";
+        $logs = "_{$sequence}_transactionLogs";
+        return [$db, $table, $logs];
+    }
+
+    public static function surfaces(): \Iterator
+    {
+        yield 'documents' => ['databases', 'legacy', 'collections', 'collectionId', 'documents', 'documentId', 'attributes'];
+        yield 'rows' => ['tablesdb', 'tablesdb', 'tables', 'tableId', 'rows', 'rowId', 'columns'];
+    }
+
+    #[DataProvider('surfaces')]
+    public function testPhpFinishesTransactionsCreatedByRust(string $api, string $type, string $containers, string $containerId, string $items, string $itemId, string $fields): void
+    {
+        $endpoint = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($endpoint === '' || !in_array(System::getEnv('_APP_DB_ADAPTER'), ['mariadb', 'mysql'], true)) {
+            $this->markTestSkipped('Requires the Rust API and a MySQL or MariaDB writer');
+        }
+
+        $rust = (new Client())->setEndpoint($endpoint);
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $project = $this->getProject()['$id'];
+        $headers = [
+            'host' => parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project,
+        ];
+        $key = $headers + $this->getHeaders();
+        $owner = $headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $other = $headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        [$db, $table, $logs] = $this->transactionTables($project);
+        $database = Id::unique();
+        $created = $php->call('POST', "/$api", $key, ['databaseId' => $database, 'name' => 'Transactions']);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $path = "/$api/$database/$containers";
+        $collection = $php->call('POST', $path, $key, [
+            $containerId => 'records',
+            'name' => 'Records',
+            'permissions' => [Permission::create(Role::users()), Permission::read(Role::users())],
+            $fields => [['key' => 'label', 'type' => 'varchar', 'size' => 16]],
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+
+        $base = "/$api/transactions";
+        $operation = static fn (string $id, string $label): array => [
+            'action' => 'create',
+            'databaseId' => $database,
+            $containerId => 'records',
+            $itemId => $id,
+            'data' => ['label' => $label],
+        ];
+        $lookup = $db->prepare("SELECT _id, type FROM $table WHERE _uid = ?");
+        $entries = $db->prepare("SELECT documentId FROM $logs WHERE transactionInternalId = ?");
+        foreach ([$owner, $key] as $caller) {
+            foreach (['rollback' => 'failed', 'commit' => 'committed'] as $action => $status) {
+                // Test for SUCCESS. Call Rust directly with the loop marker so it cannot delegate the POST.
+                $create = $rust->call('POST', $base, $caller + ['x-appwrite-fallback' => '1'], ['ttl' => 900]);
+                $this->assertSame(201, $create['headers']['status-code']);
+                $transaction = $create['body'];
+                $this->assertSame('pending', $transaction['status']);
+                $this->assertSame(0, $transaction['operations']);
+                $this->assertEqualsWithDelta(900, strtotime($transaction['expiresAt']) - strtotime($transaction['$createdAt']), 1);
+                $id = $transaction['$id'];
+                $url = "$base/$id";
+                $read = $php->call('GET', $url, $caller);
+                $this->assertSame(200, $read['headers']['status-code']);
+                $this->assertSame($transaction, $read['body']);
+                if ($caller === $owner) {
+                    $this->assertSame($transaction, $php->call('GET', $url, $key)['body']);
+                }
+                $lookup->execute([$id]);
+                [$sequence, $family] = $lookup->fetch(PDO::FETCH_NUM);
+                $this->assertSame($type, $family);
+
+                // Test for FAILURE. Another session cannot see or finish the transaction.
+                foreach (['GET' => [], 'PATCH' => ['commit' => true]] as $method => $body) {
+                    $hidden = $php->call($method, $url, $other, $body);
+                    $this->assertSame(404, $hidden['headers']['status-code']);
+                    $this->assertSame('transaction_not_found', $hidden['body']['type']);
+                }
+
+                $record = Id::unique();
+                $target = "$path/records/$items/$record";
+                $stage = $php->call('POST', "$url/operations", $caller, ['operations' => [$operation($record, $action)]]);
+                $this->assertSame(201, $stage['headers']['status-code']);
+                $this->assertSame(1, $stage['body']['operations']);
+                $this->assertSame($transaction['expiresAt'], $stage['body']['expiresAt']);
+                $entries->execute([$sequence]);
+                $this->assertSame([$record], $entries->fetchAll(PDO::FETCH_COLUMN));
+                $this->assertSame(404, $php->call('GET', $target, $key)['headers']['status-code']);
+
+                $finish = $php->call('PATCH', $url, $caller, [$action => true]);
+                $this->assertSame(200, $finish['headers']['status-code'], $finish['body']['message'] ?? '');
+                $this->assertSame($status, $finish['body']['status']);
+                $result = $php->call('GET', $target, $key);
+                $this->assertSame($action === 'commit' ? 200 : 404, $result['headers']['status-code']);
+                if ($action === 'commit') {
+                    $this->assertSame($record, $result['body']['$id']);
+                    $this->assertSame($action, $result['body']['label']);
+                }
+                $this->assertEventually(function () use ($entries, $sequence): void {
+                    $entries->execute([$sequence]);
+                    $this->assertSame([], $entries->fetchAll(PDO::FETCH_COLUMN));
+                }, 30_000);
+                $this->assertSame($status, $php->call('GET', $url, $caller)['body']['status']);
+            }
+        }
+
+        // Test for FAILURE. Expire a fresh transaction before PHP first reads it.
+        $create = $rust->call('POST', $base, $key + ['x-appwrite-fallback' => '1']);
+        $this->assertSame(201, $create['headers']['status-code']);
+        $this->assertEqualsWithDelta(300, strtotime($create['body']['expiresAt']) - strtotime($create['body']['$createdAt']), 1);
+        $id = $create['body']['$id'];
+        $db->prepare("UPDATE $table SET expiresAt = '2000-01-01 00:00:00' WHERE _uid = ?")->execute([$id]);
+        foreach ([
+            ['POST', "$base/$id/operations", ['operations' => [$operation(Id::unique(), 'expired')]]],
+            ['PATCH', "$base/$id", ['commit' => true]],
+        ] as [$method, $url, $body]) {
+            $expired = $php->call($method, $url, $key, $body);
+            $this->assertSame(410, $expired['headers']['status-code']);
+            $this->assertSame('transaction_expired', $expired['body']['type']);
+        }
+
+        // Only the two committed creates count towards this database's writes.
+        $usage = $headers + ['x-appwrite-key' => $this->getNewKey(['usage.read'])];
+        $this->assertEventually(function () use ($php, $usage, $database): void {
+            $response = $php->call('GET', '/usage/events', $usage, [
+                'metrics' => ['databases.operations.writes'],
+                'queries' => [Query::equal('resourceId', [$database])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, (int) array_sum(array_column($response['body']['metrics'][0]['points'], 'value')));
+        }, 60_000, 500);
+    }
 
     public static function pairs(): \Iterator
     {
@@ -57,18 +208,7 @@ final class StagingRustCustomServerTest extends Scope
         $id = $transaction['body']['$id'];
         $path = "/databases/transactions/$id/operations";
 
-        $host = System::getEnv('_APP_DB_HOST');
-        $port = System::getEnv('_APP_DB_PORT', '3306');
-        $schema = System::getEnv('_APP_DB_SCHEMA', 'appwrite');
-        $db = new PDO("mysql:host=$host;port=$port;dbname=$schema", System::getEnv('_APP_DB_USER'), System::getEnv('_APP_DB_PASS'), [
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]);
-        $project = $db->prepare('SELECT _id FROM _console_projects WHERE _uid = ?');
-        $project->execute([$headers['x-appwrite-project']]);
-        $sequence = $project->fetchColumn();
-        $this->assertIsInt($sequence);
-        $table = "_{$sequence}_transactions";
-        $logs = "_{$sequence}_transactionLogs";
+        [$db, $table, $logs] = $this->transactionTables($headers['x-appwrite-project']);
         $operation = static fn (string $key): array => [
             'action' => 'create',
             'databaseId' => $database,

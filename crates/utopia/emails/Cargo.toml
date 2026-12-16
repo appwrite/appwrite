@@ -59,7 +59,7 @@ tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [package.metadata.utopia]
-category = "messaging"
+category = "processing"
 php-sync = "7b0d70bc62"
 
 [lints]
