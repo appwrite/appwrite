@@ -811,6 +811,9 @@ async fn unavailable_databases_hand_off_the_entire_batch_before_metering() {
     let test = "tx-stage-handoff";
     let pools = support::pools(test).await;
     let seeded = support::seed(&pools).await;
+    let mut enabled = utopia_database::Document::default();
+    enabled.put("services", Value::from("{}"));
+    seeded.platform.update_document("projects", "p1", enabled).await.unwrap();
     transaction_collections(&seeded.db).await;
     let commands = support::Commands::default();
     let sent = support::Arguments::default();
