@@ -90,18 +90,18 @@ utopia.libraries = "validators,dsn,domains"
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
 
-- **Unset or empty** (the default, and what Appwrite and Cloud use): every library above but
-  the ones that still have a PHP implementation registers, and `_APP_EXTENSION_LIBRARIES`
-  switches those on (see
-  [Switching a class on](#switching-a-class-on)).
-- **Set:** only the libraries it names register, the switchable ones included, and
-  `_APP_EXTENSION_LIBRARIES` is ignored. Names are the package names, the same ones
-  `_APP_EXTENSION_LIBRARIES` takes, comma separated; spaces around them are ignored. The old
+- With **`utopia.libraries` unset or empty**, PHP registers every stable library.
+  Use `_APP_EXTENSION_LIBRARIES` to add switchable libraries such as `auth` and `query-types`.
+- With **a nonempty `utopia.libraries` list**, PHP registers the named libraries and their
+  dependencies. It ignores `_APP_EXTENSION_LIBRARIES`. Both settings take comma-separated
+  library names and ignore surrounding spaces. The old names
   `validators-scalar`, `validators-text`, `validators-network` and `validators-compose` each mean
-  `validators`: the validators register together, as every one extends `Utopia\Validator\Validator`.
+  `validators`, since each validator extends `Utopia\Validator\Validator`.
 - **Dependencies:** `emails` brings `domains`, because `Utopia\Emails\Email` builds a
   `Utopia\Domains\Domain`, and `database-validators` and `emails-validators` bring `validators`,
-  whose `Utopia\Validator\Validator` their classes extend. The `query-types` switch also loads `query`.
+  whose `Utopia\Validator\Validator` their classes extend. Selecting `query-types` loads `query`.
+  Selecting `auth` loads `auth-hashes`. To load the hashes alone, set
+  `utopia.libraries = "auth-hashes"`.
 - **Unknown names** are skipped with a startup warning that names them
   (`PHP Startup: utopia.libraries: unknown library "…" ignored; …`); the rest of the
   list still applies.
@@ -121,24 +121,27 @@ utopia.libraries = "validators,dsn,domains"
 `utopia.libraries` leaves them out: they have no PHP implementation. Their signatures are in `stubs/`, `packages/image/stubs/`,
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
-CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
-(`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the optional types described below.
-Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
+CI's PHPStan and Rector use `utopia.libraries = "system"` because their bootstrap
+(`app/init/constants.php`) calls `System::getEnv()`. They use stubs for the other native classes.
+
+With the default configuration, Composer loads the PHP implementations of OIDC prompts and
+the optional Query types. To select their native implementations, set the following before PHP starts.
+
+```sh
+export _APP_EXTENSION_LIBRARIES=auth,query-types
+```
+
+The stable libraries stay enabled. Some stable classes still ship in PHP.
+`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
-default too, but their PHP stays in `vendor/`: see
+default and their PHP stays in `vendor/`. See
 [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime) and
 [Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid). So is
 `Utopia\Http\Router`, whose PHP stays in `packages/http`: see
-[Utopia\Http\Router](#utopiahttprouter).)
+[Utopia\Http\Router](#utopiahttprouter).
 
-```sh
-_APP_EXTENSION_LIBRARIES=<package>,<package>   # those packages' classes from the extension
-```
-
-The extension reads it once, when PHP loads the module, so changing it takes a restart and no
-deploy. Each library is canaried on Cloud this way before it becomes the default. A process that
-sets `utopia.libraries` does not read it: its list alone decides.
+PHP reads the selection once at module startup. Restart PHP after changing it.
+Each library is canaried on Cloud before it becomes the default.
 
 Each binding module describes its library with a `Library` (`src/libraries.rs`): its package's
 name, whether it is switchable, the libraries it needs, and its hooks into the module's lifecycle.
