@@ -125,7 +125,7 @@ Pick .NET 10 or .NET 11 when the CLI asks which runtime to use. It creates the f
 appwrite push functions
 ```
 
-If you would rather deploy from Git, create the function in the Appwrite Console under **Functions**, connect your repository, and set the runtime to .NET 10 or .NET 11. Every push to the production branch then builds a new deployment. Once a build finishes, open the function's **Executions** tab and click **Execute now** to test it.
+If you would rather deploy from Git, create the function in the Appwrite Console under **Functions**, connect your repository, and set the runtime to .NET 10 or .NET 11. Every push to the production branch then builds a new deployment. Once a build finishes, open the function's **Executions** tab and click **Create execution** to test it.
 
 # When to reach for .NET on Appwrite Functions
 
@@ -136,7 +136,7 @@ Every Appwrite runtime can call the same APIs, so the language choice comes down
 - Your client is a Unity game, a .NET MAUI app, or a Blazor app, and you want server code your client developers can read and review.
 - You run .NET functions on self-hosted Appwrite and want to move them to Cloud.
 
-If none of these apply, pick the language your team writes fastest. Appwrite Cloud runs functions written in JavaScript or TypeScript on Node.js, Bun, and Deno, and in Python, PHP, Ruby, Dart, Go, Rust, and now C# on .NET. The [runtimes page](/docs/products/functions/runtimes) lists every version. Functions in every runtime get the same [triggers](/docs/products/functions/execute), [environment variables](/docs/products/functions/environment-variables), and deployment options.
+If none of these apply, pick the language your team writes fastest. Appwrite Cloud runs functions in many languages, from JavaScript and TypeScript on Node.js, Bun, and Deno to Python, Go, and Rust, and now C# on .NET. The [runtimes page](/docs/products/functions/runtimes) lists every version. Functions in every runtime get the same [triggers](/docs/products/functions/execute), [environment variables](/docs/products/functions/environment-variables), and deployment options.
 
 # Start building .NET functions on Appwrite Cloud
 

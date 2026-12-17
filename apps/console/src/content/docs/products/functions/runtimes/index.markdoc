@@ -136,7 +136,8 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 `dotnet-7.0 (deprecated)`
 `dotnet-8.0`
 `dotnet-10`
-* x86 / arm64 / armv7 / armv8
+`dotnet-11`
+* x86 / arm64
 ---
 * {% icon icon="java" size="l" /%}
 * [Java](https://hub.docker.com/r/openruntimes/java/tags)
@@ -282,7 +283,7 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 * {% icon icon="dotnet" size="l" /%}
 * [.NET](https://hub.docker.com/r/openruntimes/dotnet/tags)
 * `dotnet-10`
-* x86 / arm64 / armv7 / armv8
+* x86 / arm64
 ---
 * {% icon icon="dotnet" size="l" /%}
 * [.NET](https://hub.docker.com/r/openruntimes/dotnet/tags)
