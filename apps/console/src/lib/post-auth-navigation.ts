@@ -2,13 +2,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { isPreLaunchModeEnabled } from '@/lib/pre-launch'
-import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
 import { isMarketingPagePath } from '@/lib/marketing/is-marketing-page'
-import {
-  parseOrganizationIdFromPath,
-  prefetchOrganizationOverviewData,
-  resolveAndPrefetchDefaultOrganization,
-} from '@/lib/organization-overview-prefetch'
+import { isSSORequiredError } from '@/lib/sso-required'
 import { isHttpNotFoundError } from '@/lib/utils/error-formatting'
 import { EDUCATION_JOIN_PATH } from '@/lib/education/paths'
 import {
@@ -44,6 +39,7 @@ const AUTH_PAGE_PATHS = [
   '/sign-in',
   '/sign-up',
   '/recovery',
+  '/sso',
   '/reset',
   '/mfa',
   '/verify-email',
@@ -140,8 +136,14 @@ async function prefetchOrganizationOverviewSafe(
   orgId: string,
 ): Promise<void> {
   try {
+    const { prefetchOrganizationOverviewData } = await import(
+      '@/lib/organization-overview-prefetch'
+    )
     await prefetchOrganizationOverviewData(queryClient, orgId)
   } catch (error) {
+    // An organization that requires single sign-on refuses a session from
+    // another sign-in: opening it sends the person to /sso with this path.
+    if (isSSORequiredError(error)) return
     if (!isHttpNotFoundError(error)) throw error
   }
 }
@@ -169,6 +171,11 @@ export async function prefetchPostAuthDestination(
   }
   if (isPreLaunchModeEnabled()) return
 
+  const {
+    parseOrganizationIdFromPath,
+    resolveAndPrefetchDefaultOrganization,
+  } = await import('@/lib/organization-overview-prefetch')
+
   const resolvedRedirect = resolvePostAuthRedirect(redirect)
   if (resolvedRedirect) {
     const orgIdFromPath = parseOrganizationIdFromPath(resolvedRedirect)
@@ -182,6 +189,9 @@ export async function prefetchPostAuthDestination(
     await resolveAndPrefetchDefaultOrganization(queryClient, account)
   } catch (error) {
     if (!isHttpNotFoundError(error)) return
+    const { resolvePostAuthOrganizationId } = await import(
+      '@/lib/ensure-personal-org'
+    )
     const orgId = await resolvePostAuthOrganizationId()
     await prefetchOrganizationOverviewSafe(queryClient, orgId)
   }

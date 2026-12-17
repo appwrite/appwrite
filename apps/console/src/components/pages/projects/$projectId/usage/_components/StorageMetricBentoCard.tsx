@@ -7,10 +7,8 @@ import type { DatabaseBreakdownResourceMap } from '@/lib/usage/resolve-database-
 import type { StorageBreakdownResourceMap } from '@/lib/usage/resolve-storage-breakdown-resources'
 import type { UsageBreakdownItem } from '@/lib/usage/requests-breakdowns'
 import { UsageTimeSeriesChartCard } from './UsageTimeSeriesChartCard'
-import {
-  UsageMetricCardFooter,
-  UsageMetricCardShell,
-} from './UsageMetricCard'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
+import { UsageMetricCardFooter, UsageMetricCardShell } from './UsageMetricCard'
 import { UsageResourceBreakdownCard } from './UsageResourceBreakdownCard'
 
 const STORAGE_USAGE_ERROR = {
@@ -44,10 +42,11 @@ type StorageMetricBentoCardProps = {
   resourceNamesResolved?: boolean
   onRetry: () => void
   docsHref?: string
+  /** Monitor metric the chart plots, project-wide; see `UsageTimeSeriesChartCard`. */
+  monitorMetric?: AlertMetric
 }
 
 export function StorageMetricBentoCard({
-  projectId,
   title,
   description,
   unitLabel,
@@ -70,21 +69,24 @@ export function StorageMetricBentoCard({
   resourceNamesResolved = true,
   onRetry,
   docsHref,
+  monitorMetric,
 }: StorageMetricBentoCardProps) {
   return (
     <UsageMetricCardShell>
       <div
         className={cn(
-          'grid grid-cols-1 items-stretch divide-y divide-border lg:grid-cols-3 lg:divide-x lg:divide-y-0',
+          'grid grid-cols-1 items-stretch divide-y divide-border lg:divide-y-0',
+          showBreakdown && 'lg:grid-cols-3 lg:divide-x',
         )}
       >
-        <div className="lg:col-span-2">
+        <div className={cn(showBreakdown && 'lg:col-span-2')}>
           <UsageTimeSeriesChartCard
             embedded
             title={title}
             description={description}
             unitLabel={unitLabel}
             chartGradientId={chartGradientId}
+            monitorMetric={monitorMetric}
             total={total}
             changePercent={changePercent}
             chartPoints={chartPoints}
@@ -104,6 +106,7 @@ export function StorageMetricBentoCard({
         {showBreakdown ? (
           <UsageResourceBreakdownCard
             embedded
+            monitorMetric={monitorMetric}
             description={description}
             items={breakdownItems}
             isLoading={isLoading}

@@ -1,0 +1,11 @@
+node_modules
+dist
+.tanstack
+.output
+.nitro
+# Written by `bin/compat crates`
+data
+# Written by `bun run og`
+public/og
+# The Auth library's benchmark snapshot: the root .gitignore drops every auth.json (Composer's credentials file)
+!/content/benchmarks/auth.json

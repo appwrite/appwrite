@@ -112,7 +112,7 @@ export function ExportImportView({ databaseId }: ExportImportViewProps) {
       page: getPage(url, 1),
       limit: getLimit(url, GRID_DEFAULT_PAGE_SIZE),
     }
-  }, [location.pathname, location.search])
+  }, [location])
 
   const { tables, isLoading: tablesLoading } = useProjectTables(
     projectId,

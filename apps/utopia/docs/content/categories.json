@@ -1,0 +1,68 @@
+{
+  "categories": [
+    {
+      "id": "servers",
+      "title": "Servers",
+      "description": "Serving requests: the HTTP framework, and DNS and MQTT servers."
+    },
+    {
+      "id": "transport",
+      "title": "Transport",
+      "description": "Reaching other services: HTTP and SMTP clients, queues and event feeds, SMS and push delivery, CDN purges, and connection strings."
+    },
+    {
+      "id": "data",
+      "title": "Data",
+      "description": "Storing and querying data: databases and their queries, caches, and files on disk and in S3."
+    },
+    {
+      "id": "processing",
+      "title": "Processing",
+      "description": "Working on what an app takes in and sends out: image previews, compression and translations, and reading user agents, IP locations, domain names, email addresses and project frameworks."
+    },
+    {
+      "id": "runtime",
+      "title": "Runtime",
+      "description": "Running work reliably: async tasks and timers, schedules, locks, pools, circuit breakers, load balancing and typed configuration."
+    },
+    {
+      "id": "security",
+      "title": "Security",
+      "description": "Password hashing, rate limits and input validation."
+    },
+    {
+      "id": "observability",
+      "title": "Observability",
+      "description": "Seeing what a service does: tracing spans, metrics, and the machine it runs on."
+    }
+  ],
+  "libraries": {
+    "agents": "transport",
+    "analytics": "observability",
+    "audit": "observability",
+    "bus": "runtime",
+    "cli": "runtime",
+    "console": "runtime",
+    "di": "runtime",
+    "fetch": "transport",
+    "migration": "data",
+    "nats": "transport",
+    "openapi": "servers",
+    "orchestration": "runtime",
+    "platform": "runtime",
+    "registry": "runtime",
+    "servers": "servers",
+    "usage": "observability",
+    "vcs": "transport",
+    "video": "processing",
+    "websocket": "servers"
+  },
+  "unlisted": [
+    "php-std",
+    "psr7"
+  ],
+  "debug": [
+    "clickhouse",
+    "mongo"
+  ]
+}

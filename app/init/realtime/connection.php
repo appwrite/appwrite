@@ -1,9 +1,8 @@
 <?php
 
-use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Network\Platform;
 use Appwrite\Network\Validator\Origin;
@@ -109,7 +108,7 @@ return function (Container $container): void {
     // A connection names its project once and acts in it: unlike an HTTP route, it never acts on a
     // project other than the one it names, so admin mode is only ever asked for.
     $container->set('mode', function (Request $request): string {
-        return $request->getParam('mode', $request->getHeaderLine('x-appwrite-mode', APP_MODE_DEFAULT));
+        return $request->getMode();
     }, ['request']);
 
     $container->set('project', function (Request $request, Document $console, Authorization $authorization) use ($getProjectId, $getDbForPlatform) {
@@ -127,8 +126,14 @@ return function (Container $container): void {
     $container->set('originValidator', function (array $platform, Request $request, Project $project, Authorization $authorization, string $mode) use ($findRule) {
         $allowedHostnames = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the console web app can live apart from the API host */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowedHostnames = Platform::getConsoleHostnames($allowedHostnames, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the console web app can live apart from the API host */
         if (!empty($consoleHostname)) {
             $allowedHostnames[] = $consoleHostname;
         }
@@ -163,7 +168,7 @@ return function (Container $container): void {
             $allowedSchemes = [...$allowedSchemes, ...Platform::getSchemes($project->getAttribute('platforms', []))];
         }
 
-        return new Origin(\array_unique($allowedHostnames), \array_unique($allowedSchemes));
+        return new Origin(\array_unique($allowedHostnames), \array_unique($allowedSchemes), System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled');
     }, ['platform', 'request', 'project', 'authorization', 'mode']);
 
     $container->set('proofForToken', function (): Token {
@@ -250,7 +255,7 @@ return function (Container $container): void {
             }
 
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException $error) {
                 throw new Exception(Exception::USER_JWT_INVALID, 'Failed to verify JWT. ' . $error->getMessage());
             }
@@ -338,16 +343,12 @@ return function (Container $container): void {
 
         $authJWT = $request->getHeaderLine('x-appwrite-jwt', (string)($request->getParam('jwt', '')));
         if (!$sessionId && !empty($authJWT)) {
+            // The user resource verified this token, but it can expire before this
+            // second read; the connection is closed for the expiry at its first send.
             try {
-                $payload = EncryptionKey::decode($authJWT);
-            } catch (JWTException $error) {
-                // The user resource verified this token, but it can expire before this
-                // second decode. The signature is checked before expiry, so its claims
-                // still hold; the connection is closed for the expiry at its first send.
-                if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
-                    return null;
-                }
-                $payload = (new JWT(EncryptionKey::current()))->decode($authJWT, false);
+                $payload = SigningKey::claims($authJWT);
+            } catch (JWTException) {
+                return null;
             }
 
             $jwtSessionId = $payload['sessionId'] ?? '';
@@ -378,15 +379,12 @@ return function (Container $container): void {
             return null;
         }
 
+        // Expired since the user resource verified it: keep that expiry, which
+        // closes the connection at its first send, rather than dropping it.
         try {
-            $payload = EncryptionKey::decode($authJWT);
-        } catch (JWTException $error) {
-            // Expired since the user resource verified it: keep that expiry, which
-            // closes the connection at its first send, rather than dropping it.
-            if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
-                return null;
-            }
-            $payload = (new JWT(EncryptionKey::current()))->decode($authJWT, false);
+            $payload = SigningKey::claims($authJWT);
+        } catch (JWTException) {
+            return null;
         }
 
         $expire = $payload['exp'] ?? null;

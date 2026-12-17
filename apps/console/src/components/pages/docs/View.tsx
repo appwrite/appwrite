@@ -8,6 +8,11 @@ import {
 } from '@/lib/docs/route-prompts'
 import { docsArticlePathForSlug } from '@/lib/docs/docs-scroll'
 import { normalizeDocsRoutePathname } from '@/lib/docs/docs-slug'
+import {
+  getPageSurfaceOffsetTop,
+  getPageSurfaceScrollState,
+  scrollPageSurfaceTo,
+} from '@/lib/layout/marketing-document-scroll'
 import { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DocsLayout } from './DocsLayout'
 import { DocsMarkdown } from './DocsMarkdown'
@@ -20,18 +25,11 @@ type ViewProps = {
 }
 
 function readDocsScrollTop(): number {
-  const main = document.getElementById('main-content')
-  if (main) return main.scrollTop
-  return window.scrollY
+  return getPageSurfaceScrollState().scrollTop
 }
 
 function writeDocsScrollTop(scrollTop: number) {
-  const main = document.getElementById('main-content')
-  if (main) {
-    main.scrollTop = scrollTop
-    return
-  }
-  window.scrollTo({ top: scrollTop, behavior: 'auto' })
+  scrollPageSurfaceTo(scrollTop, 'auto')
 }
 
 function isSameDocsPage(a: DocsPageData, b: DocsPageData): boolean {
@@ -48,6 +46,7 @@ export function View({ page: initialPage }: ViewProps) {
   const [page, setPage] = useState(initialPage)
   const { pathname, hash } = useLocation()
   const pageRef = useRef(page)
+  const hasHandledInitialHashRef = useRef(false)
   pageRef.current = page
 
   useLayoutEffect(() => {
@@ -69,6 +68,9 @@ export function View({ page: initialPage }: ViewProps) {
   }, [initialPage])
 
   useLayoutEffect(() => {
+    const isInitialMount = !hasHandledInitialHashRef.current
+    hasHandledInitialHashRef.current = true
+
     // Use loader data for the destination slug so hash scrolling does not wait
     // on deferred local page state (which lets users scroll before a late snap).
     if (
@@ -79,8 +81,12 @@ export function View({ page: initialPage }: ViewProps) {
       return
     }
 
-    const main = document.getElementById('main-content')
-    if (!main) return
+    // On initial SSR hydration, the browser has already scrolled natively to
+    // the fragment (or the user has already scrolled away). Do not fight an
+    // existing non-zero scroll position on initial hydration.
+    if (isInitialMount && getPageSurfaceScrollState().scrollTop > 0) {
+      return
+    }
 
     let id = hash.replace(/^#/, '')
     try {
@@ -89,18 +95,12 @@ export function View({ page: initialPage }: ViewProps) {
       // A malformed escape can still be a literal heading ID.
     }
     const target = document.getElementById(id)
-    if (!target || !main.contains(target)) return
+    if (!target) return
+    const main = document.getElementById('main-content')
+    if (main && !main.contains(target)) return
 
     const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0
-    main.scrollTo({
-      top:
-        main.scrollTop +
-        target.getBoundingClientRect().top -
-        main.getBoundingClientRect().top -
-        main.clientTop -
-        margin,
-      behavior: 'instant',
-    })
+    scrollPageSurfaceTo(getPageSurfaceOffsetTop(target) - margin, 'instant')
   }, [pathname, hash, initialPage.meta.slug])
 
   useEffect(() => {

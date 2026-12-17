@@ -86,6 +86,10 @@ class Create extends Action
             throw new Exception(Exception::USER_NOT_FOUND);
         }
 
+        if (false === $user->getAttribute('status')) { // Account is blocked
+            throw new Exception(Exception::USER_BLOCKED); // User is in status blocked
+        }
+
         $secret = $proofForToken->generate();
         $detector = new Detector($request->getUserAgent('UNKNOWN'));
         $duration = $project->getAttribute('auths', [])['duration'] ?? TOKEN_EXPIRATION_LOGIN_LONG;
@@ -100,8 +104,8 @@ class Create extends Action
                 'secret' => $proofForToken->hash($secret), // One way hash encryption to protect DB leak
                 'userAgent' => $request->getUserAgent('UNKNOWN'),
                 'factors' => ['server'],
-                'ip' => $request->getIP(),
-                'countryCode' => \strtolower($geo->get($request->getIP())->getCountryCode()),
+                'ip' => $request->getClientIP(),
+                'countryCode' => \strtolower($geo->get($request->getClientIP())->getCountryCode()),
                 'expire' => $expire,
             ],
             $detector->getOS(),

@@ -1,20 +1,6 @@
-/**
- * Product / legacy database type values used for console routing.
- *
- * Mirrors the product-facing members of `DatabaseType` from
- * `@appwrite.io/console`. `Models.Database.type` is that SDK enum (product APIs
- * plus native engines). Prefer these constants for product-API routing; use
- * helpers below when you need to interpret engine values or coerce to a product.
- */
-export enum DatabaseType {
-  Legacy = 'legacy',
-  Tablesdb = 'tablesdb',
-  Documentsdb = 'documentsdb',
-  Vectorsdb = 'vectorsdb',
-  Mysql = 'mysql',
-  Postgresql = 'postgresql',
-  Mongodb = 'mongodb',
-}
+import { DatabaseType } from '@appwrite.io/console'
+
+export { DatabaseType }
 
 /**
  * Dedicated `api` / historical `product` values.
@@ -101,31 +87,31 @@ export function coerceDatabaseType(
 }
 
 /**
- * Cast a type string into the SDK `Models.Database.type` enum member.
+ * Normalize a type string to the SDK `Models.Database.type` enum member.
  * Preserves known product and engine values; unknown values coerce to TablesDB.
  */
 export function toSdkDatabaseType(
   value: string | null | undefined,
-): import('@appwrite.io/console').DatabaseType {
+): DatabaseType {
   const key = normalizeDatabaseTypeKey(value)
   switch (key) {
     case 'legacy':
-      return DatabaseType.Legacy as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Legacy
     case 'tablesdb':
-      return DatabaseType.Tablesdb as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Tablesdb
     case 'documentsdb':
-      return DatabaseType.Documentsdb as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Documentsdb
     case 'vectorsdb':
-      return DatabaseType.Vectorsdb as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Vectorsdb
     case 'mysql':
-      return DatabaseType.Mysql as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Mysql
     case 'postgresql':
     case 'postgres':
-      return DatabaseType.Postgresql as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Postgresql
     case 'mongodb':
     case 'mongo':
-      return DatabaseType.Mongodb as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Mongodb
     default:
-      return DatabaseType.Tablesdb as unknown as import('@appwrite.io/console').DatabaseType
+      return DatabaseType.Tablesdb
   }
 }

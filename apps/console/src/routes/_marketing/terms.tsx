@@ -20,7 +20,7 @@ export const Route = createFileRoute('/_marketing/terms')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: TermsPage,
 })

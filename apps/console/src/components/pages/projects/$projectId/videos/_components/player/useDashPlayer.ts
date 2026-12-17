@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import shaka from 'shaka-player'
-import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
+import { playbackFatalMessage } from '@/lib/videos/embed-player-errors'
+import { watchFirstFrame } from '@/lib/videos/first-frame'
+import { mediaReleased, releaseMediaAfter } from '@/lib/videos/media-release'
+import {
+  applyVideoStreamAccess,
+  videoStreamRequest,
+  type VideoStreamAccess,
+} from '@/lib/videos/video-stream-access'
 
 const MAX_EVENTS = 200
 const MAX_FRAGMENTS = 300
@@ -11,9 +18,9 @@ const STATS_INTERVAL_MS = 500
  * Console sessions need admin mode (the console user is not in the file's read
  * roles), so every playlist, segment, and init request is rewritten here.
  */
+/** @deprecated Use `applyVideoStreamAccess(url, 'console')` from `@/lib/videos/video-stream-access`. */
 export function withConsoleVideoAccess(url: string): string {
-  if (!url || url.includes('mode=admin')) return url
-  return withAdminMode(url)
+  return applyVideoStreamAccess(url, 'console')
 }
 
 export type StreamVariantInfo = {
@@ -107,8 +114,17 @@ export type StreamPlayerState = {
   events: StreamEventEntry[]
   stats: PlaybackStats | null
   fatalError: string | null
+  /** HTTP status of the request that failed playback, when known. */
+  fatalStatus: number | null
   loadStartedAt: number | null
+  /** When the stream itself was first requested, after the player library loaded. */
+  requestedAt: number | null
+  /**
+   * When the manifest's last byte arrived. Native playback cannot see the
+   * manifest, so `loadedmetadata` stands in for it there.
+   */
   manifestLoadedAt: number | null
+  /** When the first frame was ready to show (see `watchFirstFrame`). */
   firstFrameAt: number | null
 }
 
@@ -125,7 +141,9 @@ const INITIAL_STATE: StreamPlayerState = {
   events: [],
   stats: null,
   fatalError: null,
+  fatalStatus: null,
   loadStartedAt: null,
+  requestedAt: null,
   manifestLoadedAt: null,
   firstFrameAt: null,
 }
@@ -177,19 +195,39 @@ function variantTracks(player: shaka.Player): shaka.extern.Track[] {
   return player.getVariantTracks().filter((t) => t.type === 'variant')
 }
 
+/**
+ * The rung of the quality ladder a variant plays.
+ *
+ * Shaka pairs every video rendition with every audio rendition of every audio
+ * track, so two renditions with two audio tracks are eight variants on a
+ * ladder of two. Quality is the video rendition. An audio-only stream has no
+ * video, and its ladder is the audio renditions.
+ */
+function rungOf(track: shaka.extern.Track): number | null {
+  return track.videoId ?? track.audioId
+}
+
+/** One level per rung, at the rung's own bitrate whatever audio it is paired with. */
 function buildLevels(tracks: shaka.extern.Track[]): StreamVariantInfo[] {
-  const sorted = [...tracks].sort((a, b) => b.bandwidth - a.bandwidth)
-  return sorted.map((track, index) => ({
+  const rungs = new Map<number, shaka.extern.Track>()
+  for (const track of tracks) {
+    const rung = rungOf(track)
+    if (rung != null && !rungs.has(rung)) rungs.set(rung, track)
+  }
+  const bitrate = (track: shaka.extern.Track) =>
+    track.videoBandwidth ?? track.bandwidth
+  const sorted = [...rungs].sort(([, a], [, b]) => bitrate(b) - bitrate(a))
+  return sorted.map(([rung, track], index) => ({
     index,
-    trackId: track.id,
+    trackId: rung,
     width: track.width ?? 0,
     height: track.height ?? 0,
-    bitrate: track.bandwidth,
-    averageBitrate: track.bandwidth,
+    bitrate: bitrate(track),
+    averageBitrate: bitrate(track),
     frameRate: track.frameRate ?? 0,
     videoCodec: track.videoCodec ?? undefined,
     audioCodec: track.audioCodec ?? undefined,
-    name: track.label ?? track.language ?? `Variant ${index}`,
+    name: track.videoLabel ?? `Variant ${index}`,
     url: '',
   }))
 }
@@ -199,7 +237,22 @@ function levelIndexForTrack(
   track: shaka.extern.Track | undefined,
 ): number {
   if (!track) return -1
-  return levels.findIndex((l) => l.trackId === track.id)
+  return levels.findIndex((l) => l.trackId === rungOf(track))
+}
+
+/**
+ * Shaka's audio tracks carry no id. Their place in the list does not change
+ * while a manifest is loaded, so it is the id `setAudioTrack` is given back.
+ */
+function buildAudioTracks(
+  tracks: shaka.extern.AudioTrack[],
+): StreamTrackInfo[] {
+  return tracks.map((track, id) => ({
+    id,
+    name: track.label || track.originalLanguage || `Track ${id}`,
+    lang: track.originalLanguage ?? undefined,
+    default: track.primary,
+  }))
 }
 
 export type DashPlayerSource = { url: string; type: 'dash' }
@@ -211,6 +264,8 @@ export function useDashPlayer(
   videoRef: RefObject<HTMLVideoElement | null>,
   source: DashPlayerSource | null,
   reloadToken: number,
+  access: VideoStreamAccess = 'console',
+  jwt: string | null = null,
 ) {
   const src = source?.url ?? null
   const sourceType = source?.type ?? null
@@ -233,12 +288,15 @@ export function useDashPlayer(
     const levels = buildLevels(variantTracks(player))
     levelsRef.current = levels
 
+    const audioTracks = player.getAudioTracks()
     const textTracks = player.getTextTracks()
     const activeText = textTracks.find((t) => t.active)
 
     setState((prev) => ({
       ...prev,
       levels,
+      audioTracks: buildAudioTracks(audioTracks),
+      currentAudioTrack: audioTracks.findIndex((t) => t.active),
       subtitleTracks: textTracks.map((t) => ({
         id: t.id,
         name: t.label || t.language || `Track ${t.id}`,
@@ -259,20 +317,19 @@ export function useDashPlayer(
     let cancelled = false
     let player: shaka.Player | null = null
     segmentCounterRef.current = 0
-    setState({ ...INITIAL_STATE, loadStartedAt: Date.now() })
+    // Startup is timed on the monotonic clock the browser stamps its events
+    // with, and kept as wall-clock times counted from `loadStartedAt`, so the
+    // gaps between milestones stay exact.
+    const loadStartedAt = Date.now()
+    const startedAt = performance.now()
+    const wallClock = (at: number) => loadStartedAt + (at - startedAt)
+    setState({ ...INITIAL_STATE, loadStartedAt })
 
-    const onFirstFrame = () => {
-      setState((prev) =>
-        prev.firstFrameAt ? prev : { ...prev, firstFrameAt: Date.now() },
-      )
-    }
-    video.addEventListener('loadeddata', onFirstFrame)
+    if (sourceType !== 'dash') return
 
-    if (sourceType !== 'dash') {
-      return () => {
-        video.removeEventListener('loadeddata', onFirstFrame)
-      }
-    }
+    const stopWatchingFrame = watchFirstFrame(video, (at) => {
+      setState((prev) => ({ ...prev, firstFrameAt: wallClock(at) }))
+    })
 
     shaka.polyfill.installAll()
 
@@ -281,124 +338,181 @@ export function useDashPlayer(
         ...prev,
         fatalError: 'Adaptive streaming is not supported in this browser.',
       }))
-      return () => {
-        video.removeEventListener('loadeddata', onFirstFrame)
-      }
+      return stopWatchingFrame
     }
 
-    player = new shaka.Player(video)
-    playerRef.current = player
-    setState((prev) => ({
-      ...prev,
-      engine: 'shaka',
-      playerVersion: shaka.Player.version,
-    }))
-
-    const net = player.getNetworkingEngine()
-    const RequestType = shaka.net.NetworkingEngine.RequestType
-
-    net?.registerRequestFilter((type, request) => {
-      request.uris = request.uris.map((uri) => withConsoleVideoAccess(uri))
-      request.allowCrossSiteCredentials = true
-    })
-
-    net?.registerResponseFilter((type, response, context) => {
-      if (type !== RequestType.SEGMENT) return
-      const bytes =
-        response.data instanceof ArrayBuffer
-          ? response.data.byteLength
-          : response.data.byteLength
-      const segment = context?.segment
-      const start = segment?.startTime ?? 0
-      const duration = segment != null ? segment.endTime - segment.startTime : 0
-      const active = variantTracks(player!).find((t) => t.active)
-      const levelIdx = levelIndexForTrack(levelsRef.current, active)
-      segmentCounterRef.current += 1
-      const entry: StreamSegmentInfo = {
-        sn: segmentCounterRef.current,
-        level: levelIdx,
-        type: context?.type ?? 'segment',
-        mediaKind: inferSegmentMediaKindForUrl(response.uri, context?.type),
-        start,
-        duration,
-        bytes,
-        loadMs: response.timeMs ?? 0,
-        firstByteMs: response.originalRequest.timeToFirstByte ?? 0,
-        url: response.uri,
-        at: Date.now(),
-      }
+    // The element may still be held by the player this one replaces: see
+    // `mediaReleased`.
+    const start = () => {
+      if (cancelled) return
+      const created = new shaka.Player(video)
+      player = created
+      playerRef.current = created
       setState((prev) => ({
         ...prev,
-        fragments: [entry, ...prev.fragments].slice(0, MAX_FRAGMENTS),
+        engine: 'shaka',
+        playerVersion: shaka.Player.version,
       }))
-    })
 
-    player.addEventListener('error', (event) => {
-      const error = (event as { detail: shaka.util.Error }).detail
-      const detail = describeShakaError(error)
-      pushEvent({
-        kind:
-          error.severity === shaka.util.Error.Severity.CRITICAL
-            ? 'error'
-            : 'warning',
-        name: 'PLAYER_ERROR',
-        detail,
+      const net = created.getNetworkingEngine()
+      const RequestType = shaka.net.NetworkingEngine.RequestType
+
+      const { credentials, headers } = videoStreamRequest(jwt)
+      net?.registerRequestFilter((_type, request) => {
+        request.uris = request.uris.map((uri) =>
+          applyVideoStreamAccess(uri, access),
+        )
+        request.allowCrossSiteCredentials = credentials === 'include'
+        Object.assign(request.headers, headers)
       })
-      if (error.severity === shaka.util.Error.Severity.CRITICAL) {
-        setState((prev) => ({ ...prev, fatalError: detail }))
-      }
-    })
 
-    player.addEventListener('adaptation', () => {
-      const active = variantTracks(player!).find((t) => t.active)
-      pushEvent({
-        kind: 'info',
-        name: 'ADAPTATION',
-        detail: active
-          ? `#${levelIndexForTrack(levelsRef.current, active)} ${active.width}×${active.height} @ ${Math.round(active.bandwidth / 1000)} kbps`
-          : undefined,
+      net?.registerResponseFilter((type, response, context) => {
+        // Shaka filters a response once all of it has arrived. A `HEAD` request
+        // only sniffs the manifest's type.
+        if (
+          type === RequestType.MANIFEST &&
+          response.originalRequest.method !== 'HEAD'
+        ) {
+          const manifestLoadedAt = wallClock(performance.now())
+          setState((prev) =>
+            prev.manifestLoadedAt == null
+              ? { ...prev, manifestLoadedAt }
+              : prev,
+          )
+          return
+        }
+        if (type !== RequestType.SEGMENT) return
+        const bytes =
+          response.data instanceof ArrayBuffer
+            ? response.data.byteLength
+            : response.data.byteLength
+        const segment = context?.segment
+        const start = segment?.getStartTime() ?? 0
+        const duration =
+          segment != null ? segment.getEndTime() - segment.getStartTime() : 0
+        const active = variantTracks(created).find((t) => t.active)
+        const levelIdx = levelIndexForTrack(levelsRef.current, active)
+        segmentCounterRef.current += 1
+        const entry: StreamSegmentInfo = {
+          sn: segmentCounterRef.current,
+          level: levelIdx,
+          type: String(context?.type ?? 'segment'),
+          mediaKind: inferSegmentMediaKindForUrl(response.uri, context?.type),
+          start,
+          duration,
+          bytes,
+          loadMs: response.timeMs ?? 0,
+          firstByteMs: response.originalRequest.timeToFirstByte ?? 0,
+          url: response.uri,
+          at: Date.now(),
+        }
+        setState((prev) => ({
+          ...prev,
+          fragments: [entry, ...prev.fragments].slice(0, MAX_FRAGMENTS),
+        }))
       })
-      syncTracks(player!)
-    })
 
-    player.addEventListener('trackschanged', () => {
-      syncTracks(player!)
-    })
+      created.addEventListener('error', (event) => {
+        const error = (event as unknown as { detail: shaka.util.Error }).detail
+        const detail = describeShakaError(error)
+        pushEvent({
+          kind:
+            error.severity === shaka.util.Error.Severity.CRITICAL
+              ? 'error'
+              : 'warning',
+          name: 'PLAYER_ERROR',
+          detail,
+        })
+        if (error.severity === shaka.util.Error.Severity.CRITICAL) {
+          const status = error.data?.[1]
+          setState((prev) => ({
+            ...prev,
+            fatalError: playbackFatalMessage(
+              typeof status === 'number' ? status : undefined,
+              detail,
+            ),
+            fatalStatus: typeof status === 'number' ? status : null,
+          }))
+        }
+      })
 
-    const manifestUrl = withConsoleVideoAccess(src)
-    pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
-
-    void player
-      .load(manifestUrl)
-      .then(() => {
-        if (cancelled) return
-        setState((prev) => ({ ...prev, manifestLoadedAt: Date.now() }))
-        syncTracks(player!)
-        const variants = variantTracks(player!)
+      created.addEventListener('adaptation', () => {
+        const active = variantTracks(created).find((t) => t.active)
         pushEvent({
           kind: 'info',
-          name: 'MANIFEST_LOADED',
-          detail: `${variants.length} variant(s), ${player!.getTextTracks().length} text track(s)`,
+          name: 'ADAPTATION',
+          detail: active
+            ? `#${levelIndexForTrack(levelsRef.current, active)} ${active.width}×${active.height} @ ${Math.round(active.bandwidth / 1000)} kbps`
+            : undefined,
         })
+        syncTracks(created)
       })
-      .catch((err: shaka.util.Error | Error) => {
-        if (cancelled) return
-        const detail =
-          err instanceof Error ? err.message : describeShakaError(err)
-        setState((prev) => ({ ...prev, fatalError: detail }))
-        pushEvent({ kind: 'error', name: 'LOAD_FAILED', detail })
+
+      created.addEventListener('trackschanged', () => {
+        syncTracks(created)
       })
+
+      // A switch the viewer asked for, such as another audio track.
+      created.addEventListener('variantchanged', () => {
+        syncTracks(created)
+      })
+
+      const manifestUrl = applyVideoStreamAccess(src, access)
+      pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
+
+      setState((prev) => ({
+        ...prev,
+        requestedAt: wallClock(performance.now()),
+      }))
+      void created
+        .load(manifestUrl)
+        .then(() => {
+          if (cancelled) return
+          syncTracks(created)
+          const variants = variantTracks(created)
+          pushEvent({
+            kind: 'info',
+            name: 'MANIFEST_LOADED',
+            detail: `${variants.length} variant(s), ${created.getTextTracks().length} text track(s)`,
+          })
+        })
+        .catch((err: shaka.util.Error | Error) => {
+          if (cancelled) return
+          const detail =
+            err instanceof Error ? err.message : describeShakaError(err)
+          const status =
+            err instanceof Error
+              ? undefined
+              : (err as shaka.util.Error).data?.[1]
+          setState((prev) => ({
+            ...prev,
+            fatalError: detail,
+            fatalStatus: typeof status === 'number' ? status : null,
+          }))
+          pushEvent({ kind: 'error', name: 'LOAD_FAILED', detail })
+        })
+    }
+    void mediaReleased(video).then(start)
 
     return () => {
       cancelled = true
-      video.removeEventListener('loadeddata', onFirstFrame)
-      void player?.destroy()
+      stopWatchingFrame()
+      if (player) releaseMediaAfter(video, player.destroy())
       playerRef.current = null
       levelsRef.current = []
       video.removeAttribute('src')
       video.load()
     }
-  }, [videoRef, src, sourceType, reloadToken, pushEvent, syncTracks])
+  }, [
+    videoRef,
+    src,
+    sourceType,
+    reloadToken,
+    pushEvent,
+    syncTracks,
+    access,
+    jwt,
+  ])
 
   useEffect(() => {
     if (!src) return
@@ -419,7 +533,8 @@ export function useDashPlayer(
       let autoLevelEnabled = true
       let latency: number | null = null
       let droppedFrames = quality?.droppedVideoFrames ?? 0
-      let totalFrames = quality?.totalFrames ?? 0
+      let totalFrames =
+        (quality?.totalVideoFrames ?? 0) + (quality?.droppedVideoFrames ?? 0)
 
       if (player) {
         const stats = player.getStats()
@@ -470,7 +585,12 @@ export function useDashPlayer(
       }
       const variant = levelsRef.current.find((l) => l.index === level)
       if (!variant) return
-      const track = variantTracks(player).find((t) => t.id === variant.trackId)
+      // The rung with the audio that is playing, so the audio track stays. An
+      // audio-only rung is a single variant.
+      const tracks = variantTracks(player)
+      const playing = tracks.find((t) => t.active)
+      const rung = tracks.filter((t) => rungOf(t) === variant.trackId)
+      const track = rung.find((t) => t.audioId === playing?.audioId) ?? rung[0]
       if (!track) return
       player.configure({ abr: { enabled: false } })
       player.selectVariantTrack(track, true)
@@ -498,8 +618,11 @@ export function useDashPlayer(
     setState((prev) => ({ ...prev, currentSubtitleTrack: id }))
   }, [])
 
-  const setAudioTrack = useCallback((_id: number) => {
-    // Variant tracks bundle audio; separate audio selection is not exposed yet.
+  const setAudioTrack = useCallback((id: number) => {
+    const player = playerRef.current
+    const track = player?.getAudioTracks()[id]
+    if (!player || !track) return
+    player.selectAudioTrack(track)
   }, [])
 
   const clearEvents = useCallback(() => {

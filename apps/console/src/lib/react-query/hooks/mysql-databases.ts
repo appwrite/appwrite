@@ -18,6 +18,7 @@ import {
 } from './databases'
 import {
   mapDedicatedDatabaseCredentials,
+  resetDedicatedDatabaseCredentials,
   type DedicatedDatabaseConnectionList,
   type DedicatedDatabaseCredentials,
 } from '@/lib/databases/dedicated-engine'
@@ -49,7 +50,6 @@ import {
   MYSQL_SIDEBAR_LIST_PAGE_SIZE,
   type MysqlColumnRow,
   type MysqlListSchemasOptions,
-  type MysqlListTablesOptions,
   type MysqlTableColumnRow,
   type MysqlTableIndexRow,
   type MysqlTableInfoRow,
@@ -1007,6 +1007,17 @@ export async function updateMysqlDatabaseMaintenance(
   })
 }
 
+export async function createMysqlDatabaseUpgrade(
+  projectId: string,
+  databaseId: string,
+  targetVersion: string,
+) {
+  return sdk.forProject(projectId).mysql.createUpgrade({
+    databaseId,
+    targetVersion,
+  })
+}
+
 export async function deleteMysqlDatabase(
   projectId: string,
   databaseId: string,
@@ -1018,7 +1029,10 @@ export async function resetMysqlDatabaseCredentials(
   projectId: string,
   databaseId: string,
 ) {
-  return sdk.forProject(projectId).mysql.updateCredentials({ databaseId })
+  return resetDedicatedDatabaseCredentials(
+    sdk.forProject(projectId).mysql,
+    databaseId,
+  )
 }
 
 export function useUpdateMysqlDatabase(
@@ -1051,6 +1065,29 @@ export function useUpdateMysqlDatabase(
           database,
         )
       }
+    },
+  })
+}
+
+export function useCreateMysqlDatabaseUpgrade(
+  projectId: string | null | undefined,
+  databaseId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (targetVersion: string) => {
+      requireOperationalDatabase(queryClient, projectId!, databaseId!)
+      return createMysqlDatabaseUpgrade(projectId!, databaseId!, targetVersion)
+    },
+    onSuccess: async (database) => {
+      if (!projectId || !databaseId) return
+      // The response carries `upgrading`, so the status banner shows at once;
+      // realtime moves it back to `ready` when the cutover finishes.
+      queryClient.setQueryData(
+        mysqlDatabaseQueryOptions(projectId, databaseId).queryKey,
+        database,
+      )
+      await refetchProjectDatabaseLists(queryClient, projectId)
     },
   })
 }
@@ -2798,7 +2835,7 @@ export function useMysqlSavedQueries(
         prefs?: Record<string, unknown>
       }>(teamQueryKey)
 
-      queryClient.setQueryData(teamQueryKey, (current) => {
+      queryClient.setQueryData<typeof previousTeam>(teamQueryKey, (current) => {
         if (!current) return current
         const currentList = parseMysqlSavedQueries(
           current.prefs as Record<string, unknown>,
@@ -2899,7 +2936,7 @@ export function useMysqlSavedQueries(
       name: args.name,
       sql: args.sql,
     })
-    if (!databaseId) return undefined
+    if (!databaseId || !updatedAccount) return undefined
     const queries = parseMysqlSavedQueries(updatedAccount.prefs, databaseId)
     return (
       queries.find(

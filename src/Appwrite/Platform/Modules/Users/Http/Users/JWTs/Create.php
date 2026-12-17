@@ -3,7 +3,7 @@
 namespace Appwrite\Platform\Modules\Users\Http\Users\JWTs;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -88,7 +88,7 @@ class Create extends Action
             }
         }
 
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', $duration, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', $duration, 0);
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)

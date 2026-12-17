@@ -1,36 +1,60 @@
 import { useMemo } from 'react'
-import type { Models } from '@appwrite.io/console'
+import { AnalyticsPropertyType, type Models } from '@appwrite.io/console'
 import { Badge } from '@/components/ui/badge'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import type { Tab } from '@/components/pages/projects/$projectId/shared/ServiceHeader'
 import { useT } from '@/lib/i18n/translate'
+import {
+  ANALYTICS_PROPERTY_TYPE_META,
+  propertyType,
+} from '@/lib/analytics-wizard/property-types'
 import { LiveVisitors } from './LiveVisitors'
 
-export type PropertyTabId = 'analytics' | 'settings'
+export type PropertyTabId = 'overview' | 'releases' | 'settings'
 
 /**
  * The property's tabs as routes, like Sites and Functions: each tab is its
  * own page with its own loader, so the URL keeps the tab on reload and share.
+ * Releases is for apps only. The filters (`?query=`) go along, so Overview and
+ * Releases show the same slice of traffic.
  */
-export function usePropertyTabs(projectId: string, propertyId: string): Tab[] {
+export function usePropertyTabs(
+  projectId: string,
+  propertyId: string,
+  { type, query }: { type: AnalyticsPropertyType | undefined; query?: string },
+): Tab[] {
   const t = useT()
-  return useMemo(
-    () => [
+  return useMemo(() => {
+    const params = { projectId, propertyId }
+    const search = query ? { query } : undefined
+    return [
       {
-        id: 'analytics',
-        label: t('Analytics'),
+        id: 'overview',
+        label: t('Overview'),
         to: '/projects/$projectId/analytics/$propertyId',
-        params: { projectId, propertyId },
+        params,
+        search,
       },
+      ...(type === AnalyticsPropertyType.Mobile
+        ? [
+            {
+              id: 'releases',
+              label: t('Releases'),
+              to: '/projects/$projectId/analytics/$propertyId/releases',
+              params,
+              search,
+            },
+          ]
+        : []),
       {
         id: 'settings',
         label: t('Settings'),
         to: '/projects/$projectId/analytics/$propertyId/settings',
-        params: { projectId, propertyId },
+        params,
+        search,
       },
-    ],
-    [projectId, propertyId, t],
-  )
+    ]
+  }, [projectId, propertyId, type, query, t])
 }
 
 /**
@@ -63,6 +87,11 @@ export function PropertyHeaderTitle({
             : undefined
         }
       />
+      {property && (
+        <Badge variant="outline" className="shrink-0 text-[10px]">
+          {t(ANALYTICS_PROPERTY_TYPE_META[propertyType(property)].label)}
+        </Badge>
+      )}
       {property && !property.enabled && (
         <Badge variant="warning" className="shrink-0 text-[10px]">
           {t('Disabled')}
@@ -87,6 +116,7 @@ export function PropertyHeaderLive({
       projectId={projectId}
       propertyId={propertyId}
       enabled={property?.enabled !== false}
+      mobile={propertyType(property) === AnalyticsPropertyType.Mobile}
     />
   )
 }

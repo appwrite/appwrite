@@ -1,10 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   buildFunctionEmailAddress,
-  functionUpdateBody,
   isFunctionEmailEnabled,
-  putFunction,
-  type FunctionUpdateClient,
   type FunctionWithEmail,
 } from '@/lib/function-email'
 
@@ -28,10 +25,15 @@ describe('buildFunctionEmailAddress', () => {
     ).toBe('contact@fnabc-myproject.appwrite.email')
   })
 
-  test('keeps hyphens in the project ID', () => {
+  test('returns null when the project ID has a hyphen', () => {
+    // `sendmail-my-app` also reads as function `sendmail-my` in project
+    // `app`, so Cloud refuses the pair and Edge would reject the mail.
     expect(
       buildFunctionEmailAddress('my-app', 'sendmail', 'appwrite.email'),
-    ).toBe('contact@sendmail-my-app.appwrite.email')
+    ).toBeNull()
+    expect(
+      buildFunctionEmailAddress('mailroom-desk', 'inbound', 'appwrite.email'),
+    ).toBeNull()
   })
 
   test('accepts a label of exactly 63 characters', () => {
@@ -44,10 +46,10 @@ describe('buildFunctionEmailAddress', () => {
     ).toBe(`contact@${'f'.repeat(31)}-${'p'.repeat(31)}.appwrite.email`)
   })
 
-  test('keeps hyphens in the function ID', () => {
+  test('returns null when the function ID has a hyphen', () => {
     expect(
-      buildFunctionEmailAddress('my-app', 'send-mail', 'appwrite.email'),
-    ).toBe('contact@send-mail-my-app.appwrite.email')
+      buildFunctionEmailAddress('myapp', 'send-mail', 'appwrite.email'),
+    ).toBeNull()
   })
 
   test('returns null when the IDs do not fit one DNS label', () => {
@@ -80,47 +82,5 @@ describe('buildFunctionEmailAddress', () => {
     expect(buildFunctionEmailAddress('p', 'f', undefined)).toBeNull()
     expect(buildFunctionEmailAddress('p', '', 'appwrite.email')).toBeNull()
     expect(buildFunctionEmailAddress(null, 'f', 'appwrite.email')).toBeNull()
-  })
-})
-
-describe('functionUpdateBody', () => {
-  test('keeps emailEnabled and drops functionId and undefined values', () => {
-    expect(
-      functionUpdateBody({
-        functionId: 'fn',
-        name: 'Hello',
-        timeout: undefined,
-        emailEnabled: false,
-      }),
-    ).toEqual({ name: 'Hello', emailEnabled: false })
-  })
-})
-
-describe('putFunction', () => {
-  test('PUTs the JSON body to the function', async () => {
-    const calls: unknown[][] = []
-    const client: FunctionUpdateClient = {
-      config: { endpoint: 'https://cloud.example/v1', project: 'proj' },
-      call: async (...args) => {
-        calls.push(args)
-        return { $id: 'fn', emailEnabled: true }
-      },
-    }
-
-    const result = await putFunction(client, {
-      functionId: 'fn',
-      name: 'Hello',
-      emailEnabled: true,
-    })
-
-    expect(result.emailEnabled).toBe(true)
-    const [method, url, headers, body] = calls[0]
-    expect(method).toBe('put')
-    expect(String(url)).toBe('https://cloud.example/v1/functions/fn')
-    expect(headers).toMatchObject({
-      'X-Appwrite-Project': 'proj',
-      'content-type': 'application/json',
-    })
-    expect(body).toEqual({ name: 'Hello', emailEnabled: true })
   })
 })

@@ -33,13 +33,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   affiliateLinksQueryOptions,
   buildAffiliateInviteUrl,
   organizationsFullQueryOptions,
@@ -935,12 +928,8 @@ export function AccountAffiliatesPage({
   })
 
   const links =
-    linksLookupData?.links ??
-    linksPageData?.links ??
-    initialData?.links?.links ??
-    []
-  const organizations =
-    organizationsFromQuery ?? initialData?.organizations ?? []
+    linksLookupData?.links ?? linksPageData?.links ?? initialData?.links?.links
+  const organizations = organizationsFromQuery ?? initialData?.organizations
 
   // Prefer live query total after create/delete; fall back to loader for first paint.
   const totalLinks = linksPageData?.total ?? initialData?.links?.total
@@ -970,8 +959,8 @@ export function AccountAffiliatesPage({
           <AffiliatesOverview
             initialUsage={initialData?.usage}
             initialPendingRewards={initialData?.pendingRewards}
-            links={links}
-            organizations={organizations}
+            links={links ?? []}
+            organizations={organizations ?? []}
           />
         ),
       },
@@ -990,7 +979,10 @@ export function AccountAffiliatesPage({
           keywords: ['referral', 'signup', 'converted', 'pending', 'country'],
         },
         node: (
-          <ReferralsCard initialData={initialData?.referrals} links={links} />
+          <ReferralsCard
+            initialData={initialData?.referrals}
+            links={links ?? []}
+          />
         ),
       },
       {
@@ -1002,8 +994,8 @@ export function AccountAffiliatesPage({
         node: (
           <RewardsCard
             initialData={initialData?.rewards}
-            organizations={organizations}
-            links={links}
+            organizations={organizations ?? []}
+            links={links ?? []}
           />
         ),
       },

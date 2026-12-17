@@ -2,7 +2,10 @@ import { useEffect } from 'react'
 import {
   type AnalyticsEventName,
   type AnalyticsProps,
+  HISTORY_ACTION,
+  UNTAGGED_ACTION,
   getSafeInternalPathParts,
+  rememberAnalyticsAction,
 } from '@/lib/analytics'
 import { getAnalyticsActionEventName } from '@/lib/analytics-actions'
 import { deferAfterPaint } from '@/lib/defer-after-paint'
@@ -17,6 +20,7 @@ const CLICK_SELECTOR = [
   '[role="button"]',
   '[role="menuitem"]',
   '[role="option"]',
+  '[role="radio"]',
   '[role="tab"]',
   '[role="switch"]',
   '[role="checkbox"]',
@@ -65,7 +69,9 @@ function getBaseClickEventName(element: HTMLElement): AnalyticsEventName {
   if (role === 'tab') return 'Tab Changed'
   if (role === 'menuitem') return 'Menu Item Clicked'
   if (role === 'option') return 'Control Changed'
-  if (role === 'switch' || role === 'checkbox') return 'Control Changed'
+  if (role === 'switch' || role === 'checkbox' || role === 'radio') {
+    return 'Control Changed'
+  }
   if (element instanceof HTMLAnchorElement) {
     try {
       const url = new URL(element.href)
@@ -84,18 +90,22 @@ function getBaseClickEventName(element: HTMLElement): AnalyticsEventName {
  * Never derive names from visible text, aria-labels, or tooltips: those often
  * include resource names and create unbounded Plausible cardinality.
  */
-function getDynamicEventName(
+function getDynamicEvent(
   element: HTMLElement,
   fallback: AnalyticsEventName,
-) {
+): { eventName: string; props: AnalyticsProps } {
   const actionHost = element.closest<HTMLElement>('[data-analytics]')
   const actionId = actionHost?.getAttribute('data-analytics')
   if (actionId) {
     const catalogName = getAnalyticsActionEventName(actionId)
-    if (catalogName) return catalogName
+    // `action` carries the catalog id so reports can group clicks by button
+    // in one query (Plausible can't group by event name without goals).
+    if (catalogName) {
+      return { eventName: catalogName, props: { action: actionId } }
+    }
   }
 
-  return fallback
+  return { eventName: fallback, props: {} }
 }
 
 function getLinkProps(element: HTMLAnchorElement): AnalyticsProps {
@@ -209,6 +219,17 @@ function getDialogProps(element: HTMLElement): AnalyticsProps {
 export function useGlobalAnalyticsTracker() {
   const { track } = useAnalytics()
 
+  // Back and forward open pages without a click. The router renders the page
+  // it goes to within this same event, so this listens in the capture phase,
+  // before the router, and stays attached across route changes.
+  useEffect(() => {
+    const handlePopState = () => {
+      rememberAnalyticsAction(HISTORY_ACTION)
+    }
+    window.addEventListener('popstate', handlePopState, true)
+    return () => window.removeEventListener('popstate', handlePopState, true)
+  }, [])
+
   useEffect(() => {
     const activeDialogs = new Set<HTMLElement>()
     const dialogObservers = new Map<HTMLElement, MutationObserver>()
@@ -259,9 +280,10 @@ export function useGlobalAnalyticsTracker() {
     }
 
     const handleClick = (event: MouseEvent) => {
-      if (!isHTMLElement(event.target)) return
-      const element = event.target.closest<HTMLElement>(CLICK_SELECTOR)
-      if (!element || shouldSkipAnalytics(element)) return
+      // A click on an icon targets the SVG inside the control: it counts too.
+      if (!(event.target instanceof Element)) return
+      const element = event.target.closest(CLICK_SELECTOR)
+      if (!(element instanceof HTMLElement)) return
       if (
         element instanceof HTMLButtonElement &&
         (element.disabled || element.ariaDisabled === 'true')
@@ -269,11 +291,21 @@ export function useGlobalAnalyticsTracker() {
         return
       }
 
+      const skip = shouldSkipAnalytics(element)
       const baseEventName = getBaseClickEventName(element)
-      const eventName = getDynamicEventName(element, baseEventName)
-      const props = getClickProps(element, event)
+      const dynamic = getDynamicEvent(element, baseEventName)
+      // Before the click navigates, so the page it opens can read its source.
+      // Every control counts, so an older tagged click never takes credit;
+      // one tracked by hand remembers its own action after this.
+      rememberAnalyticsAction(
+        !skip && typeof dynamic.props.action === 'string'
+          ? dynamic.props.action
+          : UNTAGGED_ACTION,
+      )
+      if (skip) return
+      const props = { ...getClickProps(element, event), ...dynamic.props }
       deferAfterPaint(() => {
-        track(eventName, props)
+        track(dynamic.eventName, props)
       })
     }
 
@@ -282,10 +314,10 @@ export function useGlobalAnalyticsTracker() {
       const element = event.target.closest<HTMLElement>(CHANGE_SELECTOR)
       if (!element || shouldSkipAnalytics(element)) return
 
-      const eventName = getDynamicEventName(element, 'Control Changed')
-      const props = getChangeProps(element)
+      const dynamic = getDynamicEvent(element, 'Control Changed')
+      const props = { ...getChangeProps(element), ...dynamic.props }
       deferAfterPaint(() => {
-        track(eventName, props)
+        track(dynamic.eventName, props)
       })
     }
 
@@ -297,7 +329,9 @@ export function useGlobalAnalyticsTracker() {
       })
     }
 
-    document.addEventListener('click', handleClick)
+    // Capture: before the app's own handlers, so a control tracked by hand
+    // can remember its action after this one.
+    document.addEventListener('click', handleClick, true)
     document.addEventListener('change', handleChange)
     document.addEventListener('submit', handleSubmit)
 
@@ -333,7 +367,7 @@ export function useGlobalAnalyticsTracker() {
 
     return () => {
       observeCancelled = true
-      document.removeEventListener('click', handleClick)
+      document.removeEventListener('click', handleClick, true)
       document.removeEventListener('change', handleChange)
       document.removeEventListener('submit', handleSubmit)
       domObserver.disconnect()

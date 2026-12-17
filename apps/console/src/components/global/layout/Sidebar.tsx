@@ -15,13 +15,11 @@ import {
   secondarySidebarNavLinkClassName,
 } from '@/lib/layout/secondary-sidebar-nav'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import {
-  useSidebarCollapsed,
-  useProject,
-  useOrganizationScopes,
-  useAccountConsents,
-  useConsoleVariables,
-} from '@/lib/react-query/hooks'
+import { useAccountConsents } from '@/lib/react-query/hooks/account-applications'
+import { useSidebarCollapsed } from '@/lib/react-query/hooks/auth'
+import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
+import { useOrganizationScopes } from '@/lib/react-query/hooks/organizations'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import {
   canSeeProjectNavItem,
   canSeeUsageNav,
@@ -32,14 +30,15 @@ import {
   canShowAgentMcpConnectCta,
 } from '@/lib/console-access-checks'
 import { useDebugMode } from '@/components/global/providers/DebugMode'
-import { useDebugOverrides } from '@/lib/debug-overrides'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { isCloudProfile } from '@/lib/console-profiles'
 import {
   analyticsAttrs,
   getSidebarNavAnalyticsAction,
 } from '@/lib/analytics-actions'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import {
   LayoutDashboard,
   Database,
@@ -49,12 +48,14 @@ import {
   MessageSquare,
   Settings,
   BarChart3,
+  Gauge,
   Key,
   ChevronLeft,
   X,
   Globe,
   Plug,
   Activity,
+  Shield,
   ScanSearch,
   Package,
   FileText,
@@ -76,8 +77,14 @@ import { useTheme } from 'next-themes'
 import { getConsoleHeaderLogoClass } from '@/lib/html-theme'
 import { ConsoleHeaderLogo } from '@/components/global/shared/ConsoleHeaderLogo'
 import { HalloweenScene } from '@/components/global/shared/HalloweenScene'
+import { ChristmasScene } from '@/components/global/shared/ChristmasScene'
+import { HanukkahScene } from '@/components/global/shared/HanukkahScene'
+import { FourthOfJulyScene } from '@/components/global/shared/FourthOfJulyScene'
 import { Cobweb } from '@/components/global/shared/HalloweenCobwebs'
 import { useHalloween } from '@/hooks/use-halloween'
+import { useChristmas } from '@/hooks/use-christmas'
+import { useHanukkahNight } from '@/hooks/use-hanukkah'
+import { useFourthOfJuly } from '@/hooks/use-fourth-of-july'
 import { McpNavIconWithStatus } from '@/components/global/shared/McpNavIconWithStatus'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
@@ -89,6 +96,26 @@ interface NavItem {
   icon: LucideIcon | 'imagine' | 'mcp'
   path: string
   comingSoon?: boolean
+  /** Launch day (YYYY-MM-DD); the item shows a "New" badge for three weeks from it. */
+  launchedOn?: string
+}
+
+const NEW_BADGE_DAYS = 21
+
+/** Init 5 (Nov 30 – Dec 4, 2026) launch days for products in the sidebar. */
+const INIT_5_LAUNCHES = {
+  analytics: '2026-11-30',
+  videos: '2026-12-01',
+  monitors: '2026-12-03',
+  reviews: '2026-12-04',
+} as const
+
+const isNewItem = (item: NavItem, now: Date) => {
+  if (!item.launchedOn) return false
+  const [year, month, day] = item.launchedOn.split('-').map(Number)
+  const start = new Date(year, month - 1, day)
+  const end = new Date(year, month - 1, day + NEW_BADGE_DAYS)
+  return now >= start && now < end
 }
 
 interface NavCategory {
@@ -116,14 +143,17 @@ interface SidebarCopy {
     functions: string
     messaging: string
     videos: string
+    sandboxes: string
     reviews: string
     sites: string
     distribution: string
     activity: string
     logs: string
     usage: string
+    monitors: string
     analytics: string
     errors: string
+    firewall: string
     advisor: string
     settings: string
   }
@@ -207,6 +237,12 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           path: `/projects/${projectId}/functions`,
         },
         {
+          id: 'sandboxes',
+          label: sidebarCopy.items.sandboxes,
+          icon: SANDBOXES_PRODUCT_ICON,
+          path: `/projects/${projectId}/sandboxes`,
+        },
+        {
           id: 'messaging',
           label: sidebarCopy.items.messaging,
           icon: MessageSquare,
@@ -217,6 +253,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.videos,
           icon: VIDEOS_PRODUCT_ICON,
           path: `/projects/${projectId}/videos`,
+          launchedOn: INIT_5_LAUNCHES.videos,
         },
       ],
     },
@@ -246,6 +283,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.analytics,
           icon: ANALYTICS_PRODUCT_ICON,
           path: `/projects/${projectId}/analytics`,
+          launchedOn: INIT_5_LAUNCHES.analytics,
         },
         {
           id: 'activity',
@@ -267,6 +305,13 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           path: `/projects/${projectId}/usage`,
         },
         {
+          id: 'monitors',
+          label: sidebarCopy.items.monitors,
+          icon: Gauge,
+          path: `/projects/${projectId}/monitors`,
+          launchedOn: INIT_5_LAUNCHES.monitors,
+        },
+        {
           id: 'errors',
           label: sidebarCopy.items.errors,
           icon: AlertTriangle,
@@ -279,10 +324,17 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
       label: sidebarCopy.sections.protect,
       items: [
         {
+          id: 'firewall',
+          label: sidebarCopy.items.firewall,
+          icon: Shield,
+          path: `/projects/${projectId}/firewall`,
+        },
+        {
           id: 'reviews',
           label: sidebarCopy.items.reviews,
           icon: GitPullRequest,
           path: `/projects/${projectId}/reviews`,
+          launchedOn: INIT_5_LAUNCHES.reviews,
         },
         {
           id: 'advisor',
@@ -330,19 +382,29 @@ export function ConsoleSidebar({
   const { collapsed, setCollapsed } = useSidebarCollapsed(accountWithPrefs)
   const navRef = useRef<HTMLElement>(null)
   const { isDebugModeOpen } = useDebugMode()
-  const { features } = useConsoleProfile()
+  const { features, isCloud } = useConsoleProfile()
   const { project, projectData } = useProject(projectId)
   const { reviewsEnabled } = useConsoleVariables(project?.region)
   const { access, isLoading: scopesLoading } = useOrganizationScopes(
     project?.teamId,
   )
-  const { showProjectAgents } = useDebugOverrides()
 
   const { overviewItem, settingsItem } = getNavItems(projectId, sidebarCopy)
 
   const visibleCategories = useMemo(() => {
     const { navCategories: categories } = getNavItems(projectId, sidebarCopy)
+    // Logs leaves "Soon" once runtime logs are on. Cloud only: self-hosted
+    // doesn't serve `/v1/logs`.
+    const logsReady = isCloudProfile() && features.runtimeLogs
     return categories
+      .map((cat) => ({
+        ...cat,
+        items: cat.items.map((item) =>
+          item.id === 'logs' && logsReady
+            ? { ...item, comingSoon: false }
+            : item,
+        ),
+      }))
       .map((cat) => ({
         ...cat,
         items: (isDebugModeOpen
@@ -353,25 +415,29 @@ export function ConsoleSidebar({
             return features.usageStats && canSeeUsageNav(access, features)
           if (item.id === 'activity')
             return features.activity && canSeeActivityNav(access, features)
+          if (item.id === 'firewall')
+            return (
+              isCloudProfile() &&
+              canSeeProjectNavItem(access, features, item.id)
+            )
           if (item.id === 'analytics')
             return (
               features.analytics &&
               canSeeProjectNavItem(access, features, item.id)
             )
-          if (item.id === 'videos')
+          if (item.id === 'sandboxes')
             return (
-              features.videos && canSeeProjectNavItem(access, features, item.id)
+              features.sandboxes &&
+              canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'reviews')
             return (
-              features.reviews &&
               reviewsEnabled &&
+              !projectData?.parentId &&
               canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'agents')
-            return (
-              showProjectAgents && canShowAgentMcpConnectCta(access, features)
-            )
+            return canShowAgentMcpConnectCta(access, features)
           return canSeeProjectNavItem(access, features, item.id)
         }),
       }))
@@ -382,8 +448,8 @@ export function ConsoleSidebar({
     features,
     access,
     sidebarCopy,
-    showProjectAgents,
     reviewsEnabled,
+    projectData?.parentId,
   ])
 
   const showOverview = canSeeProjects(access, features)
@@ -397,6 +463,15 @@ export function ConsoleSidebar({
   const showGetStarted =
     canShowGetStartedSection(access, features) && !projectData?.parentId
   const showHalloweenScene = useHalloween()
+  const showChristmasScene = useChristmas()
+  const hanukkahNight = useHanukkahNight()
+  const showHanukkahScene = hanukkahNight !== null
+  const showFourthOfJulyScene = useFourthOfJuly()
+  const showHolidayScene =
+    showHalloweenScene ||
+    showChristmasScene ||
+    showHanukkahScene ||
+    showFourthOfJulyScene
   const showAgentNav = canShowAgentMcpConnectCta(access, features)
   const { data: consents } = useAccountConsents({
     enabled: showAgentNav && !!account,
@@ -456,6 +531,7 @@ export function ConsoleSidebar({
     const isMcpIcon = item.icon === 'mcp'
     const navAnalytics = getSidebarNavAnalyticsAction(item.id)
     const showLabel = !collapsed || isMobile
+    const isNew = isNewItem(item, new Date())
 
     // Render the appropriate icon
     const renderIcon = () => {
@@ -493,7 +569,10 @@ export function ConsoleSidebar({
         <span
           key={item.id}
           className={cn(
-            secondarySidebarNavLinkClassName(false, 'cursor-not-allowed text-muted-foreground/50'),
+            secondarySidebarNavLinkClassName(
+              false,
+              'cursor-not-allowed text-muted-foreground/50',
+            ),
             collapsed && !isMobile
               ? SECONDARY_SIDEBAR_NAV_LINK_COLLAPSED_CLASS
               : SECONDARY_SIDEBAR_NAV_LINK_GRID_TRAILING_CLASS,
@@ -541,10 +620,15 @@ export function ConsoleSidebar({
         {...(navAnalytics ? analyticsAttrs(navAnalytics) : {})}
         onClick={() => handleNavClick(item, isMobile)}
         className={cn(
-          secondarySidebarNavLinkClassName(isActive, 'transition-colors duration-150'),
+          secondarySidebarNavLinkClassName(
+            isActive,
+            'transition-colors duration-150',
+          ),
           collapsed && !isMobile
             ? SECONDARY_SIDEBAR_NAV_LINK_COLLAPSED_CLASS
-            : SECONDARY_SIDEBAR_NAV_LINK_GRID_CLASS,
+            : isNew
+              ? SECONDARY_SIDEBAR_NAV_LINK_GRID_TRAILING_CLASS
+              : SECONDARY_SIDEBAR_NAV_LINK_GRID_CLASS,
           isMobile && 'gap-x-3 px-3 py-2.5 text-[14px]',
         )}
       >
@@ -552,6 +636,11 @@ export function ConsoleSidebar({
         {showLabel && (
           <span className={SECONDARY_SIDEBAR_NAV_LINK_LABEL_CLASS}>
             {item.label}
+          </span>
+        )}
+        {showLabel && isNew && (
+          <span className="shrink-0 rounded bg-[var(--brand-cta)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-cta)]">
+            {sidebarCopy.badges.new}
           </span>
         )}
       </Link>
@@ -577,7 +666,14 @@ export function ConsoleSidebar({
                 </span>
               </p>
             ) : (
-              <p>{item.label}</p>
+              <p>
+                {item.label}
+                {isNew && (
+                  <span className="ms-1 text-muted-foreground">
+                    · {sidebarCopy.badges.new}
+                  </span>
+                )}
+              </p>
             )}
           </TooltipContent>
         </Tooltip>
@@ -591,7 +687,10 @@ export function ConsoleSidebar({
     <div key={category.label} className="space-y-0.5">
       {(!collapsed || isMobile) && (
         <p
-          className={cn(SECONDARY_SIDEBAR_GROUP_HEADING_CLASS, isMobile && 'px-3')}
+          className={cn(
+            SECONDARY_SIDEBAR_GROUP_HEADING_CLASS,
+            isMobile && 'px-3',
+          )}
         >
           {category.label}
         </p>
@@ -633,7 +732,8 @@ export function ConsoleSidebar({
             ref={navRef}
             className={cn(
               'overlay-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-4',
-              showHalloweenScene && 'relative z-10 flex flex-col [&>*]:shrink-0',
+              showHolidayScene &&
+                'relative z-10 flex flex-col [&>*]:shrink-0',
             )}
             onKeyDown={handleKeyDown}
             role="navigation"
@@ -644,8 +744,11 @@ export function ConsoleSidebar({
               <OnboardingCard projectId={projectId} collapsed={collapsed} />
             )}
 
-            {features.projectEnvironments && (
-              <EnvironmentSwitcher projectId={projectId} collapsed={collapsed} />
+            {isCloud && (
+              <EnvironmentSwitcher
+                projectId={projectId}
+                collapsed={collapsed}
+              />
             )}
 
             {/* Overview */}
@@ -656,6 +759,11 @@ export function ConsoleSidebar({
             {visibleCategories.map((category) => renderCategory(category))}
 
             {showHalloweenScene && <HalloweenScene compact={collapsed} />}
+            {showChristmasScene && <ChristmasScene compact={collapsed} />}
+            {hanukkahNight !== null && (
+              <HanukkahScene compact={collapsed} night={hanukkahNight} />
+            )}
+            {showFourthOfJulyScene && <FourthOfJulyScene compact={collapsed} />}
           </nav>
 
           {/* Settings */}
@@ -737,9 +845,7 @@ export function ConsoleSidebar({
             <OnboardingCard projectId={projectId} collapsed={false} />
           )}
 
-          {features.projectEnvironments && (
-            <EnvironmentSwitcher projectId={projectId} isMobile />
-          )}
+          {isCloud && <EnvironmentSwitcher projectId={projectId} isMobile />}
 
           {/* Overview */}
           {showOverview && (

@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Users\Http\Users\Prefs;
 
+use Appwrite\Console\Receipts;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -50,11 +51,12 @@ class Update extends Action
             ->param('prefs', '', new Assoc(), 'Prefs key-value JSON object.')
             ->inject('response')
             ->inject('dbForProject')
+            ->inject('project')
             ->inject('queueForEvents')
             ->callback($this->action(...));
     }
 
-    public function action(string $userId, array $prefs, Response $response, Database $dbForProject, Event $queueForEvents): void
+    public function action(string $userId, array $prefs, Response $response, Database $dbForProject, Document $project, Event $queueForEvents): void
     {
         $user = $dbForProject->getDocument('users', $userId);
 
@@ -62,12 +64,17 @@ class Update extends Action
             throw new Exception(Exception::USER_NOT_FOUND);
         }
 
-        $user = $dbForProject->updateDocument('users', $user->getId(), new Document(['prefs' => $prefs]));
+        $user = $project->getId() === 'console'
+            ? Receipts::replacePrefs($dbForProject, $userId, $prefs)
+            : $dbForProject->updateDocument('users', $userId, new Document(['prefs' => $prefs]));
 
         $queueForEvents
             ->setParam('userId', $user->getId())
             ->setPayload($response->output($user, Response::MODEL_USER));
 
-        $response->dynamic(new Document($prefs), Response::MODEL_PREFERENCES);
+        $preferences = new Document();
+        $preferences->exchangeArray((array) $user->getAttribute('prefs', []));
+
+        $response->dynamic($preferences, Response::MODEL_PREFERENCES);
     }
 }

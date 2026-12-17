@@ -49,7 +49,7 @@ abstract readonly class SlidingWindow extends Adapter
             return new Result(false, 0, 0, $window + $this->windowSize);
         }
 
-        return $this->result($this->hit($this->key(), $window, $elapsed), $window);
+        return Result::window($this->limit, $this->hit($this->key(), $window, $elapsed), $window, $this->windowSize);
     }
 
     #[\Override]
@@ -61,7 +61,7 @@ abstract readonly class SlidingWindow extends Adapter
             return new Result(false, 0, 0, $window + $this->windowSize);
         }
 
-        return $this->result($this->count($this->key(), $window, $elapsed), $window);
+        return Result::window($this->limit, $this->count($this->key(), $window, $elapsed), $window, $this->windowSize);
     }
 
     #[\Override]
@@ -70,15 +70,5 @@ abstract readonly class SlidingWindow extends Adapter
         [$window] = $this->window($this->now());
 
         $this->clear($this->key(), $window);
-    }
-
-    private function result(int $used, int $window): Result
-    {
-        return new Result(
-            limited: $used >= $this->limit,
-            limit: $this->limit,
-            remaining: \max(0, $this->limit - $used - 1),
-            reset: $window + $this->windowSize,
-        );
     }
 }

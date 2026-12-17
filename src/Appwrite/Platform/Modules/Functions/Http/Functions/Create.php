@@ -96,7 +96,7 @@ class Create extends Base
             ->param('schedule', '', new Cron(), 'Schedule CRON syntax. Cannot be combined with interval.', true)
             ->param('timeout', 15, new Range(1, (int) System::getEnv('_APP_FUNCTIONS_TIMEOUT', 900)), 'Function maximum execution time in seconds.', true)
             ->param('enabled', true, new Boolean(), 'Is function enabled? When set to \'disabled\', users cannot access the function but Server SDKs with and API key can still access the function. No data is lost when this is toggled.', true)
-            ->param('logging', true, new Boolean(), 'When disabled, executions will exclude logs and errors, and will be slightly faster.', true)
+            ->param('logging', false, new Boolean(), 'When disabled, executions will exclude logs and errors, and will be slightly faster. Disabled by default.', true)
             ->param('entrypoint', '', new Text(1028, 0), 'Entrypoint File. This path is relative to the "providerRootDirectory".', true)
             ->param('commands', '', new Text(8192, 0), 'Build Commands.', true)
             ->param('scopes', [], new ArrayList(new WhiteList(array_keys(Config::getParam('projectScopes')), true), APP_LIMIT_ARRAY_SCOPES_SIZE), 'List of scopes allowed for API key auto-generated for every execution. Maximum of ' . APP_LIMIT_ARRAY_SCOPES_SIZE . ' scopes are allowed.', true, enum: new Enum(name: 'ProjectKeyScopes'))
@@ -130,6 +130,7 @@ class Create extends Base
             ->param('providerComments', true, new Boolean(), 'Post a build summary on pull requests for the repo linked to the function. Commit statuses are still reported when disabled. Ignored in silent mode.', true)
             ->param('providerDeployments', true, new Boolean(), 'Deploy every push that matches the branch and path rules for the repo linked to the function. When disabled, deploy manually.', true)
             ->param('providerStatuses', true, new Boolean(), 'Report the build status on each commit for the repo linked to the function. Ignored in silent mode.', true)
+            ->param('framework', '', new WhiteList(['', ...\array_keys(Config::getParam('functionFrameworks'))], true), 'Web framework the function runs, such as `express`. The function\'s code is then an app of that framework, listening on the `PORT` environment variable. Leave empty for a function written for the Appwrite runtime.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('timelimit')
@@ -186,6 +187,7 @@ class Create extends Base
         bool $providerComments,
         bool $providerDeployments,
         bool $providerStatuses,
+        string $framework,
         Response $response,
         Database $dbForProject,
         callable $timelimit,
@@ -256,6 +258,16 @@ class Create extends Base
             throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
         }
 
+        if ($framework !== '') {
+            $configFramework = Config::getParam('functionFrameworks')[$framework];
+            if (!\in_array($runtime, $configFramework['runtimes'], true)) {
+                throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, $configFramework['name'] . ' does not support runtime "' . $runtime . '".');
+            }
+
+            $entrypoint = $entrypoint !== '' ? $entrypoint : $configFramework['entrypoint'];
+            $commands = $commands !== '' ? $commands : $configFramework['installCommand'];
+        }
+
         $installation = $dbForPlatform->getDocument('installations', $installationId);
 
         if (!empty($installationId) && $installation->isEmpty()) {
@@ -296,6 +308,7 @@ class Create extends Base
                 'timeout' => $timeout,
                 'entrypoint' => $entrypoint,
                 'commands' => $commands,
+                'framework' => $framework,
                 'scopes' => $scopes,
                 'startCommand' => '',
                 'search' => implode(' ', [$functionId, $name, $description, $runtime]),

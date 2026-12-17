@@ -12,16 +12,20 @@ export type ProductId =
   | 'storage'
   | 'functions'
   | 'messaging'
+  | 'videos'
   | 'realtime'
   | 'sites'
   | 'analytics'
+  | 'monitors'
+  | 'beep'
   | 'firewall'
+  | 'reviews'
 
 export type ProductGroup = 'build' | 'deploy' | 'protect'
 
 export type ProductNavGroup = ProductGroup
 
-export type ProductNavItemId = ProductId | 'domains' | 'advisor' | 'agent'
+export type ProductNavItemId = ProductId | 'domains' | 'advisor' | 'agent' | 'zero'
 
 export type ProductNavItem = {
   id: ProductNavItemId
@@ -40,7 +44,8 @@ export type ProductRegistryItem = {
   path: `/products/${ProductId}`
   icon: ProductIcon
   tagline: string
-  docsPath: string
+  /** Omitted until the product has published docs. */
+  docsPath?: string
 }
 
 export type ProductPageContent = {
@@ -57,5 +62,13 @@ export type ProductPageContent = {
   cta: {
     title: string
     description: string
+  }
+  /**
+   * Store listings for a product that ships as a mobile app. The hero and the
+   * closing section lead with them instead of Start building.
+   */
+  apps?: {
+    appStore: string
+    googlePlay: string
   }
 }

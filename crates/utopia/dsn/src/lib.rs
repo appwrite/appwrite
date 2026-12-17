@@ -3,27 +3,10 @@
 //! services.
 //!
 //! [`Dsn::parse`] splits a DSN into its scheme, credentials, host, port, path
-//! and query, and [`Dsn::param`] reads one query parameter. Error messages
+//! and query, and [`Dsn::param`] reads one query parameter. The user,
+//! password and path are URL-decoded, so they are bytes. Error messages
 //! never quote the DSN, and the `Debug` output of a [`Dsn`] hides the
 //! password, so credentials do not leak into logs.
-//!
-//! PHP: ports `utopia-php/dsn`.
-//!
-//! | PHP | Rust |
-//! |---|---|
-//! | `new DSN($dsn)` | [`Dsn::parse`] |
-//! | `getScheme()`, `getHost()` | [`Dsn::scheme`], [`Dsn::host`] |
-//! | `getUser()`, `getPassword()` | [`Dsn::user`], [`Dsn::password`] (bytes: they are URL-decoded) |
-//! | `getPort()` (`?string`) | [`Dsn::port`] (`Option<u16>`; PHP's string is its decimal form) |
-//! | `DSN::from(...)` | [`Dsn::from`] |
-//! | `getPath()`, `getQuery()` | [`Dsn::path`] (bytes: it is URL-decoded), [`Dsn::query`] |
-//! | `__toString()` | [`Dsn`]'s `Display` |
-//! | `getParam($key, $default)` | [`Dsn::param`] (`Ok(None)` where PHP returns `$default`), [`Dsn::param_or`] |
-//! | `\InvalidArgumentException`, `\TypeError` | [`Error::InvalidArgument`], [`Error::Type`] |
-//!
-//! PHP: the DSN is split by PHP's `parse_url` and the query by PHP's
-//! `parse_str` ([`php_std`]), so every input reads exactly as it does in PHP.
-//! PHP marks the argument `#[\SensitiveParameter]`.
 //!
 //! Read a database connection string:
 //!
@@ -49,10 +32,33 @@
 //! echo $dsn->getPath(), "\n";            // appwrite
 //! echo $dsn->getParam('charset'), "\n";  // utf8mb4
 //! ```
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/dsn`.
+//!
+//! | PHP | Rust |
+//! |---|---|
+//! | `new DSN($dsn)` | [`Dsn::parse`] |
+//! | `getScheme()`, `getHost()` | [`Dsn::scheme`], [`Dsn::host`] |
+//! | `getUser()`, `getPassword()` | [`Dsn::user`], [`Dsn::password`] (bytes: they are URL-decoded) |
+//! | `getPort()` (`?string`) | [`Dsn::port`] (`Option<u16>`; PHP's string is its decimal form) |
+//! | `DSN::from(...)` | [`Dsn::from`] |
+//! | `getPath()`, `getQuery()` | [`Dsn::path`] (bytes: it is URL-decoded), [`Dsn::query`] |
+//! | `__toString()` | [`Dsn`]'s `Display` |
+//! | `getParam($key, $default)` | [`Dsn::param`] (`Ok(None)` where PHP returns `$default`), [`Dsn::param_or`] |
+//! | `\InvalidArgumentException`, `\TypeError` | [`Error::InvalidArgument`], [`Error::Type`] |
+//!
+//! The DSN is split by PHP's `parse_url` and the query by PHP's `parse_str`
+//! ([`php_std`]), so every input reads exactly as it does in PHP. PHP marks
+//! the argument `#[\SensitiveParameter]`.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::fmt;
+
+pub mod list;
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]

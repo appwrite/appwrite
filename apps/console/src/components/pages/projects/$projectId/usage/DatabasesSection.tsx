@@ -172,6 +172,7 @@ export function DatabasesSection({
         description={DATABASE_READS_DESCRIPTION}
         unitLabel="reads"
         chartGradientId="usage-database-reads-gradient"
+        monitorMetric="databases.operations.reads"
         chartPoints={readsPoints}
         total={sumUsageChartPoints(readsPoints)}
         changePercent={readsQuery.data?.changePercent ?? 0}
@@ -197,6 +198,7 @@ export function DatabasesSection({
         description={DATABASE_WRITES_DESCRIPTION}
         unitLabel="writes"
         chartGradientId="usage-database-writes-gradient"
+        monitorMetric="databases.operations.writes"
         chartPoints={writesPoints}
         total={sumUsageChartPoints(writesPoints)}
         changePercent={writesQuery.data?.changePercent ?? 0}
@@ -217,6 +219,7 @@ export function DatabasesSection({
 
       <UsageTimeSeriesChartCard
         title="Collections"
+        monitorMetric="collections"
         description={DATABASE_COLLECTIONS_DESCRIPTION}
         unitLabel="collections"
         chartGradientId="usage-database-collections-gradient"
@@ -237,6 +240,7 @@ export function DatabasesSection({
 
       <UsageTimeSeriesChartCard
         title="Total documents"
+        monitorMetric="documents"
         description={DATABASE_DOCUMENTS_DESCRIPTION}
         unitLabel="documents"
         chartGradientId="usage-database-documents-gradient"

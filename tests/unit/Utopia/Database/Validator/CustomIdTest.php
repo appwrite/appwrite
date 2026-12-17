@@ -31,6 +31,7 @@ final class CustomIdTest extends TestCase
         $this->assertFalse($this->object->isValid('_asdasdasdas'));
         $this->assertFalse($this->object->isValid('as$$5dasdasdas'));
         $this->assertFalse($this->object->isValid(false));
+        $this->assertFalse($this->object->isValid(true));
         $this->assertFalse($this->object->isValid(null));
         $this->assertFalse($this->object->isValid('socialAccountForYoutubeAndRestSubscribers'));
         $this->assertFalse($this->object->isValid('socialAccountForYoutubeAndRSubscriber'));

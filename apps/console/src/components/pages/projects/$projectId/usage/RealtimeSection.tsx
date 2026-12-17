@@ -115,6 +115,7 @@ export function RealtimeSection({
         description={REALTIME_CONNECTIONS_DESCRIPTION}
         unitLabel="connections"
         chartGradientId="usage-realtime-connections-gradient"
+        monitorMetric="realtime.connections"
         total={getUsageChartPeakValue(connectionsPoints)}
         changePercent={connectionsQuery.data?.changePercent ?? 0}
         chartPoints={connectionsPoints}
@@ -132,6 +133,7 @@ export function RealtimeSection({
 
       <UsageTimeSeriesChartCard
         title="Messages sent"
+        monitorMetric="realtime.messages.sent"
         description={REALTIME_MESSAGES_DESCRIPTION}
         unitLabel="messages"
         chartGradientId="usage-realtime-messages-gradient"
@@ -152,6 +154,7 @@ export function RealtimeSection({
 
       <InboundOutboundUsageChartCard
         title="Realtime bandwidth"
+        monitorMetric="realtime.bandwidth"
         description={REALTIME_BANDWIDTH_DESCRIPTION}
         docsHref={REALTIME_DOCS_HREF}
         total={sumUsageChartPoints(bandwidthQuery.data?.chartPoints ?? [])}

@@ -3,35 +3,59 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildInitGlobePresenceData } from '@/lib/init/build-init-globe-arcs'
 import { getInitGlobeBrandRgb } from '@/lib/init/init-globe-theme'
+import { getCssColorExpression } from '@/lib/css-theme-colors'
 import { useGlobeThemeConfig } from '@/hooks/use-globe-theme-config'
 import { World } from '@/components/ui/globe'
 import type { InitCommunityCountry } from '@/lib/init/types'
 import { cn } from '@/lib/utils'
 
-function serializeCommunityCountries(countries: InitCommunityCountry[]): string {
-  return countries.map((country) => `${country.code}:${country.count}`).join('|')
-}
-
 type InitCommunityGlobeProps = {
   countries: InitCommunityCountry[]
   className?: string
+  /** Init 5: light-trail arcs and a comet orbiting the globe. */
+  electric?: boolean
 }
 
-export function InitCommunityGlobe({ countries, className }: InitCommunityGlobeProps) {
+/**
+ * The globe's outline as a share of its square: three-globe's 100-unit sphere
+ * seen from the camera at 300 with a 50° field of view (see `ui/globe`).
+ */
+const GLOBE_OUTLINE_RADIUS_PCT =
+  ((0.5 * Math.tan(Math.asin(100 / 300))) / Math.tan((25 * Math.PI) / 180)) *
+  100
+
+export function InitCommunityGlobe({
+  countries,
+  className,
+  electric = false,
+}: InitCommunityGlobeProps) {
   const globeHostRef = useRef<HTMLDivElement>(null)
   const [globeActive, setGlobeActive] = useState(false)
   const { config: globeConfig, themeKey } = useGlobeThemeConfig()
-  const countriesKey = useMemo(
-    () => serializeCommunityCountries(countries),
-    [countries],
-  )
   const brandRgb = useMemo(
     () => (globeConfig ? getInitGlobeBrandRgb() : 'rgb(253, 54, 110)'),
-    [globeConfig, themeKey],
+    [globeConfig],
+  )
+  const trail = useMemo(
+    () =>
+      electric && globeConfig
+        ? ([
+            getCssColorExpression(
+              'var(--network-globe-region)',
+              'rgb(255, 176, 136)',
+            ),
+            brandRgb,
+            getCssColorExpression(
+              'var(--network-globe-edge)',
+              'rgb(155, 138, 255)',
+            ),
+          ] as const)
+        : undefined,
+    [brandRgb, electric, globeConfig],
   )
   const globePresence = useMemo(
-    () => buildInitGlobePresenceData(countries, brandRgb),
-    [brandRgb, countriesKey],
+    () => buildInitGlobePresenceData(countries, brandRgb, trail),
+    [brandRgb, countries, trail],
   )
 
   useEffect(() => {
@@ -71,6 +95,21 @@ export function InitCommunityGlobe({ countries, className }: InitCommunityGlobeP
             <div className="size-10 animate-spin rounded-full border-2 border-border border-t-[var(--brand-cta)]" />
           </div>
         )}
+        {electric && globeConfig ? (
+          // A comet of the hero's light orbiting the globe's outline.
+          <div
+            aria-hidden
+            className="init5-globe-orbit"
+            style={{
+              left: `${50 - GLOBE_OUTLINE_RADIUS_PCT}%`,
+              top: `${50 - GLOBE_OUTLINE_RADIUS_PCT}%`,
+              width: `${GLOBE_OUTLINE_RADIUS_PCT * 2}%`,
+              height: `${GLOBE_OUTLINE_RADIUS_PCT * 2}%`,
+            }}
+          >
+            <span className="init5-light-halo" />
+          </div>
+        ) : null}
       </div>
     </div>
   )

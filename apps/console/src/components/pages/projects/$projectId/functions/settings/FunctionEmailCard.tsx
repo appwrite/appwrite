@@ -14,7 +14,6 @@ import { useT } from '@/lib/i18n/translate'
 import {
   buildFunctionEmailAddress,
   isFunctionEmailEnabled,
-  putFunction,
   type FunctionWithEmail,
 } from '@/lib/function-email'
 
@@ -52,14 +51,11 @@ export function FunctionEmailCard({
     mutationFn: async (nextEnabled: boolean) => {
       if (!projectId || !functionId)
         throw new Error('Project ID and Function ID are required')
-      const projectSdk = sdk.forProject(projectId)
-      const params = buildFunctionUpdateParams(func, {}) as {
-        functionId: string
-      } & Record<string, unknown>
-      return await putFunction(projectSdk.client, {
-        ...params,
-        emailEnabled: nextEnabled,
-      })
+      return await sdk
+        .forProject(projectId)
+        .functions.update(
+          buildFunctionUpdateParams(func, { emailEnabled: nextEnabled }),
+        )
     },
     onSuccess: (updated, nextEnabled) => {
       toast.success(
@@ -147,6 +143,12 @@ export function FunctionEmailCard({
               ) : null}
             </div>
           </div>
+        ) : emailDomain ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t(
+              'This function has no default address: the function and project IDs may hold only letters and digits. Add an SMTP domain to receive mail.',
+            )}
+          </p>
         ) : null}
       </div>
       <div className="px-6 py-4 border-t border-border bg-muted/30">

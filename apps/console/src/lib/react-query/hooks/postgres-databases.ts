@@ -18,6 +18,7 @@ import {
 } from './databases'
 import {
   mapDedicatedDatabaseCredentials,
+  resetDedicatedDatabaseCredentials,
   type DedicatedDatabaseConnectionList,
   type DedicatedDatabaseCredentials,
 } from '@/lib/databases/dedicated-engine'
@@ -45,7 +46,6 @@ import {
   POSTGRES_SIDEBAR_LIST_PAGE_SIZE,
   type PostgresColumnRow,
   type PostgresListSchemasOptions,
-  type PostgresListTablesOptions,
   type PostgresSchemaRow,
   type PostgresTableColumnRow,
   type PostgresSchemaEnumRow,
@@ -1001,6 +1001,17 @@ export async function updatePostgresDatabaseMaintenance(
   })
 }
 
+export async function createPostgresDatabaseUpgrade(
+  projectId: string,
+  databaseId: string,
+  targetVersion: string,
+) {
+  return sdk.forProject(projectId).postgresql.createUpgrade({
+    databaseId,
+    targetVersion,
+  })
+}
+
 export async function deletePostgresDatabase(
   projectId: string,
   databaseId: string,
@@ -1012,7 +1023,10 @@ export async function resetPostgresDatabaseCredentials(
   projectId: string,
   databaseId: string,
 ) {
-  return sdk.forProject(projectId).postgresql.updateCredentials({ databaseId })
+  return resetDedicatedDatabaseCredentials(
+    sdk.forProject(projectId).postgresql,
+    databaseId,
+  )
 }
 
 export function useUpdatePostgresDatabase(
@@ -1045,6 +1059,29 @@ export function useUpdatePostgresDatabase(
           database,
         )
       }
+    },
+  })
+}
+
+export function useCreatePostgresDatabaseUpgrade(
+  projectId: string | null | undefined,
+  databaseId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (targetVersion: string) => {
+      requireOperationalDatabase(queryClient, projectId!, databaseId!)
+      return createPostgresDatabaseUpgrade(projectId!, databaseId!, targetVersion)
+    },
+    onSuccess: async (database) => {
+      if (!projectId || !databaseId) return
+      // The response carries `upgrading`, so the status banner shows at once;
+      // realtime moves it back to `ready` when the cutover finishes.
+      queryClient.setQueryData(
+        postgresDatabaseQueryOptions(projectId, databaseId).queryKey,
+        database,
+      )
+      await refetchProjectDatabaseLists(queryClient, projectId)
     },
   })
 }
@@ -2837,7 +2874,7 @@ export function usePostgresSavedQueries(
         prefs?: Record<string, unknown>
       }>(teamQueryKey)
 
-      queryClient.setQueryData(teamQueryKey, (current) => {
+      queryClient.setQueryData<typeof previousTeam>(teamQueryKey, (current) => {
         if (!current) return current
         const currentList = parsePostgresSavedQueries(
           current.prefs as Record<string, unknown>,
@@ -2938,7 +2975,7 @@ export function usePostgresSavedQueries(
       name: args.name,
       sql: args.sql,
     })
-    if (!databaseId) return undefined
+    if (!databaseId || !updatedAccount) return undefined
     const queries = parsePostgresSavedQueries(updatedAccount.prefs, databaseId)
     return (
       queries.find(

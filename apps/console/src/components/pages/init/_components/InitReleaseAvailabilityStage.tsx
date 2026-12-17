@@ -123,7 +123,7 @@ export function InitReleaseAvailabilityStage({
                     {release.lockedDescription}
                   </p>
                   <InitDayCountdown
-                    eventStartDate={event.startDate}
+                    event={event}
                     dayNumber={selfHostUnlockDay}
                     className="mt-3"
                   />

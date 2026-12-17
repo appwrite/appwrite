@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { buildInitGlobeConfig } from '@/lib/init/init-globe-theme'
 import {
   getHtmlThemeKey,
@@ -34,10 +34,13 @@ export function useGlobeThemeConfig(): {
     () => 'pending',
   )
 
-  const config: GlobeConfig | null =
-    mounted && themeKey !== 'pending'
-      ? buildInitGlobeConfig(isResolvedThemeDarkChrome(themeKey))
-      : null
+  const config = useMemo(
+    () =>
+      mounted && themeKey !== 'pending'
+        ? buildInitGlobeConfig(isResolvedThemeDarkChrome(themeKey))
+        : null,
+    [mounted, themeKey],
+  )
 
   return { config, themeKey }
 }
