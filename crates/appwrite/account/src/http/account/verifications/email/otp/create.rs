@@ -7,6 +7,7 @@ use utopia_http::Response;
 use appwrite_core::auth::otp_token::OtpToken;
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -51,7 +52,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let secret = proofs::code();
     let expire = Timestamp::now().add_seconds(proofs::TOKEN_EXPIRATION_OTP);
     let token = crate::base::token_document(
-        context,
+        &ActionContext::new(context),
         &user.id,
         documents::internal_id(user.sequence),
         proofs::TOKEN_TYPE_VERIFICATION_OTP,
@@ -60,9 +61,10 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     );
     let token = issue(context, &user, &email, token).await?;
 
-    let base = base_template(context)?;
+    let base = base_template(&ActionContext::new(context))?;
+    let request = ActionContext::new(context);
     let mut mail = token_mail(
-        context,
+        &request,
         TokenMail {
             kind: "otpVerification",
             template: "otp-verification",
@@ -73,7 +75,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             name: user.name.as_deref().unwrap_or(""),
             phrase: &phrase,
             base: &base,
-            leading: vec![("heading", Json::String(context.text("emails.otpVerification.heading", None)))],
+            leading: vec![("heading", Json::String(request.text("emails.otpVerification.heading", None)))],
             middle: vec![("otp", Json::String(secret.clone()))],
             branded_base: true,
             console_sender: true,

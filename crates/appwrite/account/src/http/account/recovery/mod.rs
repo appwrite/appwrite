@@ -10,6 +10,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::database::documents::{self, Attributes, Token, User};
 use appwrite_core::database::unique_id;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::Context;
 use appwrite_core::response::TokenModel;
 
@@ -38,7 +39,7 @@ pub(crate) async fn issue(context: &mut Context, email: &str, kind: i64, hash: &
         true => (found.id().to_owned(), documents::internal_id(found.sequence_i64())),
         false => (unique_id(), Value::from(unique_id().as_str())),
     };
-    let token = token_document(context, &user_id, internal, kind, hash, expire);
+    let token = token_document(&ActionContext::new(context), &user_id, internal, kind, hash, expire);
     let unchecked = db.authorization();
     let created = match deliverable {
         true => {
@@ -98,7 +99,7 @@ pub(crate) fn respond(context: &mut Context, issued: &Issued, secret: &str, phra
     context.events.actor = Some(issued.profile.clone().unwrap_or_default().message_payload());
     let payload = TokenModel { token: &token, secret: Some(secret), phrase, reveal: true, render: context.render() };
     context.event_payload_sensitive(&payload, &["secret"]);
-    let secret = if hides_token_secret(context) { "" } else { secret };
+    let secret = if hides_token_secret(&ActionContext::new(context)) { "" } else { secret };
     context.events.audit_resource = Some(format!("user/{}", issued.user_id));
     if context.key.is_none() {
         token.user_id = token.id.clone();

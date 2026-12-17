@@ -1,13 +1,14 @@
 //! Account request fields shared by the runtime and SDK declarations.
+use appwrite_core::auth::proofs;
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::validators::{CustomId, Password, PasswordDictionary, PasswordStrength, Phone, uid};
 use appwrite_core::{Error, Result};
 use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
-use utopia_validators::object::{AllOf, Assoc, Boolean, Text, Validator, WhiteList};
+use utopia_validators::object::{AllOf, Assoc, Boolean, Nullable, Range, Text, Validator, WhiteList};
 
-use super::account::mfa::TOTP;
+use super::account::mfa::{TOTP, challenges::RECOVERY_CODE};
 
 macro_rules! string_input {
     ($field:ident, $validator:expr, $metadata:expr) => {
@@ -45,6 +46,7 @@ impl Input for MfaEnabled {
         Ok(php_std::value::truthy(&context.required(name, &Boolean::STRICT)?))
     }
 }
+
 impl Parameter for MfaEnabled {
     fn metadata(&self) -> Value {
         json!({"validator":"Boolean","default":null})
@@ -64,6 +66,7 @@ impl Input for Preferences {
         Ok(prefs)
     }
 }
+
 impl Parameter for Preferences {
     fn metadata(&self) -> Value {
         json!({"validator":"Assoc","default":[], "example":r#"{"language":"en","timezone":"UTC","darkTheme":true}"#})
@@ -88,6 +91,7 @@ impl Input for NewPassword {
         context.required_str(name, &validator)
     }
 }
+
 impl Parameter for NewPassword {
     fn metadata(&self) -> Value {
         json!({"validator":"PasswordFormat","default":"","injections":["project","passwordsDictionary"]})
@@ -101,6 +105,7 @@ impl Input for OldPassword {
         Ok(context.optional_str(name, "", &Text::with_min(256, 0))?.unwrap_or_default())
     }
 }
+
 impl Parameter for OldPassword {
     fn metadata(&self) -> Value {
         json!({"validator":"PasswordFormat","default":"","max":256,"optional":true})
@@ -114,6 +119,7 @@ impl Input for OptionalUid {
         Ok(context.optional_str(name, "", &uid())?.unwrap_or_default())
     }
 }
+
 impl Parameter for OptionalUid {
     fn metadata(&self) -> Value {
         json!({"validator":"UID","default":"","injections":["dbForProject"],"optional":true})
@@ -128,8 +134,94 @@ impl Input for Environment {
         Ok(context.optional_str(name, "", &WhiteList::strict(ENVIRONMENTS))?.unwrap_or_default())
     }
 }
+
 impl Parameter for Environment {
     fn metadata(&self) -> Value {
         json!({"validator":"WhiteList","values":ENVIRONMENTS,"default":"","optional":true})
+    }
+}
+
+const FACTORS: &[&str] = &["email", "phone", TOTP, RECOVERY_CODE, "custom"];
+string_input!(
+    Factor,
+    WhiteList::new(FACTORS),
+    json!({"validator":"WhiteList","strict":false,"values":FACTORS,"default":"","enum":{"name":"AuthenticationFactor"}})
+);
+
+pub(crate) struct UniqueUserId;
+impl Input for UniqueUserId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "unique()", &CustomId)?.unwrap_or_default())
+    }
+}
+
+impl Parameter for UniqueUserId {
+    fn metadata(&self) -> Value {
+        json!({"validator":"CustomId","default":"unique()","optional":true,"injections":["dbForProject"]})
+    }
+}
+
+pub(crate) struct RedirectUrl(pub bool);
+impl Input for RedirectUrl {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let validator = crate::links::Redirect::of(context);
+        if self.0 {
+            Ok(context.optional_str(name, "", &validator)?.unwrap_or_default())
+        } else {
+            context.required_str(name, &validator)
+        }
+    }
+}
+
+impl Parameter for RedirectUrl {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Redirect","default":"","optional":self.0,"injections":["redirectValidator"]})
+    }
+}
+
+pub(crate) struct IncludeCurrent;
+impl Input for IncludeCurrent {
+    type Output = bool;
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        Ok(php_std::value::truthy(&context.optional(name, json!(true), &Boolean::STRICT)?))
+    }
+}
+
+impl Parameter for IncludeCurrent {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Boolean","default":true,"optional":true})
+    }
+}
+
+pub(crate) struct SessionDuration;
+impl Input for SessionDuration {
+    type Output = Option<i64>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let duration =
+            context.optional(name, Value::Null, &Nullable(Range::new(60, proofs::TOKEN_EXPIRATION_LOGIN_LONG)))?;
+        Ok(Range::value(&duration))
+    }
+}
+
+impl Parameter for SessionDuration {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Range","nullable":true,"min":60,"max":proofs::TOKEN_EXPIRATION_LOGIN_LONG,"default":null,"optional":true})
+    }
+}
+
+pub(crate) struct JwtDuration;
+impl Input for JwtDuration {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let duration = context.optional(name, json!(900), &Range::new(0, 3600))?;
+        Ok(Range::value(&duration).unwrap_or(900))
+    }
+}
+
+impl Parameter for JwtDuration {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Range","min":0,"max":3600,"default":900,"optional":true})
     }
 }

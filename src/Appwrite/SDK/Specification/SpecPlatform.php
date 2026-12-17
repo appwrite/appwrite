@@ -11,8 +11,10 @@ use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
+use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
+use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CustomId;
@@ -31,9 +33,11 @@ use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
+use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -74,10 +78,9 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             foreach ($service->getActions() as $name => $action) {
-                // OAuth GETs participate in sign-in.
+                // OAuth callbacks are live routes without SDK methods.
                 if ($module === 'account' && \in_array($name, [
-                    'createOAuth2Session', 'getOAuth2Callback', 'getOAuth2Redirect',
-                    'createOAuth2Token',
+                    'getOAuth2Callback', 'getOAuth2Redirect',
                 ], true)) {
                     continue;
                 }
@@ -101,6 +104,9 @@ final class SpecPlatform extends Appwrite
             responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
             deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
             requestExamples: $definition['requestExamples'] ?? [],
+            contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
+            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : ($definition['previewOnlyPlatforms'] ?? false),
             public: $definition['public'] ?? true,
         );
     }
@@ -167,6 +173,12 @@ final class SpecPlatform extends Appwrite
                 'Memberships' => new Memberships(),
                 default => throw new \LogicException('Unknown SDK parameter validator'),
             };
+            if (isset($param['arrayMax'])) {
+                $validator = new ArrayList($validator, $param['arrayMax']);
+            }
+            if ($param['nullable'] ?? false) {
+                $validator = new Nullable($validator);
+            }
             $route->param(
                 $param['name'],
                 $param['default'],

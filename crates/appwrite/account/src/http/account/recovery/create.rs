@@ -6,6 +6,7 @@ use utopia_emails::EmailValidator;
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::template::with_query;
 use appwrite_core::{Error, ErrorType, Result};
@@ -48,10 +49,10 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let issued = issue(context, &email, proofs::TOKEN_TYPE_RECOVERY, &hash, expire.as_str().into()).await?;
 
     let link = with_query(&url, &[("userId", &issued.user_id), ("secret", &secret), ("expire", &expire)]);
-    let base = base_template(context)?;
+    let base = base_template(&ActionContext::new(context))?;
     if let Some(profile) = &issued.profile {
         let mail = link_mail(
-            context,
+            &ActionContext::new(context),
             LinkMail {
                 kind: "recovery",
                 template: "recovery",
