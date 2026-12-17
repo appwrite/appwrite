@@ -78,6 +78,11 @@ final class Keys
             throw new \RuntimeException('Project key ' . $id . ' is wrapped by ' . $row->getAttribute('wrapper') . ', not ' . $this->wrapper->getName() . '.');
         }
 
+        // The row names the cipher its key is for; one this server does not know is refused, never guessed
+        if ($row->getAttribute('algorithm') !== self::ALGORITHM) {
+            throw new \RuntimeException('Project key ' . $id . ' is for ' . $row->getAttribute('algorithm') . ', which this server does not support.');
+        }
+
         return $this->wrapper->unwrap(
             $row->getAttribute('wrappedKey', ''),
             (string) $row->getAttribute('wrapperVersion', ''),
