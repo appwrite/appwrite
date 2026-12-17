@@ -1,5 +1,7 @@
 //! Route parameters share their validation rules and SDK metadata.
 
+mod account;
+
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -98,7 +100,7 @@ impl<'a> ActionContext<'a> {
         if self.0.state.is_shadow() {
             return Ok(None);
         }
-        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path).await
+        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
     pub fn project(&self) -> &Project {
@@ -194,6 +196,19 @@ impl<'a> ActionContext<'a> {
         &mut self.0.events
     }
 
+    pub fn client_ip(&self) -> String {
+        self.0.client_ip()
+    }
+
+    pub async fn client_country(&self) -> String {
+        self.0.geo().country_code(&self.client_ip()).await.to_lowercase()
+    }
+
+    pub fn queue_delete(&mut self, kind: &str, document: Value) {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        self.0.events.deletes.push(message);
+    }
+
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
         self.0.event_param(key, value);
     }
@@ -238,6 +253,11 @@ impl<'a> ActionContext<'a> {
 /// A validator's SDK declaration. Only Rust handlers need a runtime input reader.
 pub trait Parameter {
     fn metadata(&self) -> Value;
+
+    /// A field may include its configured choices in the SDK description.
+    fn description(&self, text: &str) -> String {
+        text.to_owned()
+    }
 }
 
 pub trait Input: Parameter {
@@ -255,6 +275,32 @@ impl Input for Uid {
 impl Parameter for Uid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
+    }
+}
+
+pub struct CustomId;
+impl Input for CustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &crate::validators::CustomId)
+    }
+}
+impl Parameter for CustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId"})
+    }
+}
+
+pub struct OptionalUid;
+impl Input for OptionalUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &crate::validators::uid())?.unwrap_or_default())
+    }
+}
+impl Parameter for OptionalUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "optional": true})
     }
 }
 
@@ -297,6 +343,46 @@ impl Input for RequiredText {
 impl Parameter for RequiredText {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "Text", "max": self.0})
+    }
+}
+
+/// A required field that accepts an empty string to clear a value.
+pub struct ClearableText(pub usize);
+impl Input for ClearableText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &utopia_validators::object::Text::with_min(self.0, 0))
+    }
+}
+impl Parameter for ClearableText {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0, "min": 0})
+    }
+}
+
+pub struct RequiredBool(pub utopia_validators::object::Boolean);
+impl Input for RequiredBool {
+    type Output = bool;
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        Ok(php_std::value::truthy(&context.required(name, &self.0)?))
+    }
+}
+impl Parameter for RequiredBool {
+    fn metadata(&self) -> Value {
+        json!({"default": false, "validator": "Boolean", "loose": self.0.loose})
+    }
+}
+
+pub struct Assoc;
+impl Input for Assoc {
+    type Output = Value;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        context.required(name, &utopia_validators::object::Assoc::default())
+    }
+}
+impl Parameter for Assoc {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Assoc"})
     }
 }
 
@@ -398,7 +484,7 @@ impl<K: Parameter> Param<K> {
     pub fn metadata(&self) -> Value {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
-        value["description"] = self.description.into();
+        value["description"] = self.input.description(self.description).into();
         value
     }
 }
@@ -480,6 +566,12 @@ pub enum SdkOptions {
     Default,
     /// The deprecated SDK spelling remains visible in generated documentation.
     PublicAlias,
+    /// The current name precedes its deprecated alias.
+    CurrentFirst,
+    Deprecated {
+        since: &'static str,
+        replacement: &'static str,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -492,6 +584,10 @@ pub struct Contract {
     pub summary: &'static str,
     pub description: &'static str,
     pub group: &'static str,
+    /// SDK platforms that expose the operation only in preview builds.
+    pub preview_only_platforms: &'static [&'static str],
+    pub method_type: Option<&'static str>,
+    pub content_type: Option<&'static str>,
     pub auth: &'static [&'static str],
     pub params: &'static [Field],
     pub responses: &'static [(u16, &'static str)],
@@ -538,6 +634,12 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
+        if let SdkOptions::Deprecated { since, replacement } = contract.options {
+            spec["deprecated"] = json!({"since": since, "replaceWith": replacement});
+        }
+        if matches!(contract.options, SdkOptions::CurrentFirst) {
+            spec["currentFirst"] = true.into();
+        }
         if let Some(aliases) = contract.sdk_aliases {
             spec["sdkAliases"] = aliases
                 .iter()
@@ -553,7 +655,16 @@ impl Route {
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();
         spec["group"] = contract.group.into();
+        if let Some(method_type) = contract.method_type {
+            spec["type"] = method_type.into();
+        }
+        if let Some(content_type) = contract.content_type {
+            spec["contentType"] = content_type.into();
+        }
         spec["auth"] = json!(contract.auth);
+        if !contract.preview_only_platforms.is_empty() {
+            spec["previewOnlyPlatforms"] = json!(contract.preview_only_platforms);
+        }
         spec["params"] = contract.params.iter().map(|field| field()).collect();
         spec["responses"] =
             contract.responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect();

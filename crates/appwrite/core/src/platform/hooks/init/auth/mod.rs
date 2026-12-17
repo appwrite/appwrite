@@ -114,7 +114,7 @@ pub(in crate::platform) async fn auth(
             } else {
                 KeyOwner::Team { id: key.team_id.clone(), sequence: team_sequence.to_owned() }
             };
-            if context.route.labels.before_abuse.is_some() {
+            if context.route.labels().before_abuse.is_some() {
                 deferred_owner = Some(owner);
             } else {
                 track_key_usage(context, owner, stored).await;
@@ -138,7 +138,8 @@ pub(in crate::platform) async fn auth(
             return Err(Error::new(ErrorType::UserUnauthorized));
         }
         // On the console, project routes act on the project in the path.
-        let project_id = if context.project.is_console() && context.route.path.starts_with("/v1/projects/:projectId") {
+        let project_id = if context.project.is_console() && context.route.path().starts_with("/v1/projects/:projectId")
+        {
             path_project.clone()
         } else {
             context.project.id.clone()
@@ -162,7 +163,7 @@ pub(in crate::platform) async fn auth(
         // The console's project list and project read the platform
         // database, where permissions limit an admin to their projects.
         let projects =
-            context.project.is_console() && matches!(context.route.path, "/v1/projects" | "/v1/projects/:projectId");
+            context.project.is_console() && matches!(context.route.path(), "/v1/projects" | "/v1/projects/:projectId");
         if !projects {
             authorization = false;
         }
@@ -178,7 +179,7 @@ pub(in crate::platform) async fn auth(
 
     // Impersonators may discover users (list and get).
     let discovery =
-        context.request.method() == Method::GET && matches!(context.route.path, "/v1/users" | "/v1/users/:userId");
+        context.request.method() == Method::GET && matches!(context.route.path(), "/v1/users" | "/v1/users/:userId");
     if discovery
         && !key_actor
         && let Some(user) = &context.user
@@ -235,7 +236,7 @@ pub(in crate::platform) async fn auth(
         }
     }
 
-    let Some(check) = context.route.labels.before_abuse else {
+    let Some(check) = context.route.labels().before_abuse else {
         track_access(context).await;
         return authorize(context, key_actor, actor_email);
     };
@@ -262,9 +263,9 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
     // Impersonation shows the target's account without letting the
     // impersonator change it: account writes are refused unless the route
     // allows them, and `deny` refuses a route on any method.
-    if context.target_user.is_some() && !context.route.namespace.is_empty() {
-        let impersonation = context.route.labels.impersonation;
-        let account_write = context.route.namespace == "account" && context.request.method() != Method::GET;
+    if context.target_user.is_some() && !context.route.namespace().is_empty() {
+        let impersonation = context.route.labels().impersonation;
+        let account_write = context.route.namespace() == "account" && context.request.method() != Method::GET;
         if impersonation == Some(Impersonation::Deny) || (account_write && impersonation != Some(Impersonation::Allow))
         {
             return Err(Error::new(ErrorType::UserImpersonationReadOnly));
@@ -273,14 +274,14 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
 
     // Products an operator provisions (DocumentsDB, VectorsDB, embeddings)
     // are closed to everyone, keys included, until turned on.
-    if !context.route.namespace.is_empty() && !product_enabled(&state.config.products, context.route.namespace) {
+    if !context.route.namespace().is_empty() && !product_enabled(&state.config.products, context.route.namespace()) {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));
     }
 
     // Service and API toggles.
     let privileged_or_key = context.is_privileged() || context.is_key();
-    if !context.route.namespace.is_empty()
-        && context.project.service_disabled(&context.route.namespace.to_lowercase())
+    if !context.route.namespace().is_empty()
+        && context.project.service_disabled(&context.route.namespace().to_lowercase())
         && !privileged_or_key
     {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));
@@ -290,9 +291,9 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
     }
 
     // Scopes.
-    if !context.route.scopes.iter().any(|s| context.scopes.iter().any(|x| x == s)) {
+    if !context.route.scopes().iter().any(|s| context.scopes.iter().any(|x| x == s)) {
         let label = roles::label(role).or_else(|| state.hooks.role_label(role)).unwrap_or("").to_lowercase();
-        let allowed = php_std::json::to_string(&context.route.scopes, Flags::UNESCAPED_UNICODE)
+        let allowed = php_std::json::to_string(&context.route.scopes(), Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "{}".to_owned());
         let email = actor_email.unwrap_or_else(|| "User".to_owned());
         return Err(Error::with_message(

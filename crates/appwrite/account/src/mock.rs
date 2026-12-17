@@ -7,7 +7,7 @@ use serde_json::{Value as Json, json};
 use utopia_http::{Response, StatusCode};
 use utopia_validators::object::{Text, WhiteList};
 
-use appwrite_core::platform::{Context, Group, Labels, Module, Route};
+use appwrite_core::platform::{Context, Group, Module, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::PUBLIC;
@@ -18,32 +18,34 @@ pub struct Mock;
 
 const GROUPS: &[Group] = &[Group::Mock];
 
-const fn route(path: &'static str, name: &'static str, action: appwrite_core::platform::Serve) -> Route {
-    Route {
-        method: utopia_http::Method::GET,
-        path,
-        aliases: &[],
-        name,
-        namespace: "",
-        sdk_method: "",
-        scopes: PUBLIC,
-        event: None,
-        audit: None,
-        groups: GROUPS,
-        labels: Labels::NONE,
-        action,
+macro_rules! mock_route {
+    ($path:literal, $name:literal, $handler:ident) => {
+        appwrite_core::route!(
+            utopia_http::Method::GET, $path, namespace: "", name: $name, sdk: "",
+            scopes: PUBLIC, groups: GROUPS, labels: Labels::NONE, action: $handler,
+        )
+    };
+}
+
+mod http {
+    pub mod token {
+        pub mod get;
+    }
+    pub mod user {
+        pub mod get;
+    }
+    pub mod user_unverified {
+        pub mod get;
+    }
+    pub mod user_no_email {
+        pub mod get;
     }
 }
 
-pub const TOKEN: Route = route("/v1/mock/tests/general/oauth2/token", "getOAuth2Token", appwrite_core::action!(token));
-pub const USER: Route = route("/v1/mock/tests/general/oauth2/user", "getOAuth2User", appwrite_core::action!(user));
-pub const USER_UNVERIFIED: Route = route(
-    "/v1/mock/tests/general/oauth2/user-unverified",
-    "getOAuth2UserUnverified",
-    appwrite_core::action!(user_unverified),
-);
-pub const USER_NO_EMAIL: Route =
-    route("/v1/mock/tests/general/oauth2/user-no-email", "getOAuth2UserNoEmail", appwrite_core::action!(user_no_email));
+pub use http::{
+    token::get::ROUTE as TOKEN, user::get::ROUTE as USER, user_no_email::get::ROUTE as USER_NO_EMAIL,
+    user_unverified::get::ROUTE as USER_UNVERIFIED,
+};
 
 impl Module for Mock {
     fn name(&self) -> &'static str {
