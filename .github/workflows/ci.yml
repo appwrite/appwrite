@@ -1577,8 +1577,12 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+              ${{ matrix.engine != 'mariadb' && '--exclude-group mariadbRowLocks' || '' }} \
+              ${{ matrix.engine == 'postgresql' && '--exclude-group mysqlWriteReadback' || '' }} \
+              --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+          test -s tests/junit-rust-sql.xml
 
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
@@ -1593,12 +1597,14 @@ jobs:
           tests/e2e/Services/SerializerRustCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
-      - name: Upload the JUnit report
+      - name: Upload the JUnit reports
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-transaction-reads-${{ matrix.engine }}
-          path: tests/junit-transaction-reads.xml
+          path: |
+            tests/junit-transaction-reads.xml
+            tests/junit-rust-sql.xml
           if-no-files-found: error
 
       - name: Compare arithmetic writes and receipts with SQL
