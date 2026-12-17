@@ -97,10 +97,16 @@ fn from(ex: &mut ExecuteData, retval: &mut Zval) {
     }
     let mut uris = Zval::new();
     uris.set_hashtable(filtered);
+    *retval = new_object(uris);
+}
+
+pub(super) fn new_object(uris: Zval) -> Zval {
+    let mut retval = Zval::new();
     let class = leaf::stored(&CLASS);
     let mut object = ZendObject::new(class);
     engine::initialize(class, &mut object, &URIS, uris);
     retval.set_object(&mut object);
+    retval
 }
 
 fn registered(ex: &mut ExecuteData) -> Option<Zval> {

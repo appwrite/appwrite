@@ -87,6 +87,14 @@ final class PromptsTest extends TestCase
         self::assertSame($extension, $document->get('extension'));
         self::assertSame($extension, $document->get('missing', $extension));
         self::assertNull($document->get('nullable', $extension));
+        $recursive = ['marker' => $extension];
+        $recursive['self'] = &$recursive;
+        $withCycle = ClientIdMetadataDocument::fromArray($client, $metadata + ['cycle' => $recursive]);
+        $cycle = $withCycle->get('cycle');
+        self::assertIsArray($cycle);
+        self::assertIsArray($cycle['self']);
+        self::assertSame($extension, $cycle['self']['marker']);
+        $metadata['nested'] = ['empty' => [], 'numbers' => [1, 0.25], 'enabled' => false, 'name' => "a\0b"];
         $decoded = ClientIdMetadataDocument::fromJson(clientId: $client, json: json_encode($metadata, JSON_THROW_ON_ERROR));
         $results[] = [
             serialize($document),

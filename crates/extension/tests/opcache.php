@@ -213,6 +213,11 @@ if (class_exists(\Utopia\Auth\OAuth2\PAR::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\ClientIdMetadataDocument::class)) {
+    class ExtendsUtopiaAuthOAuth2ClientIdMetadataDocument extends \Utopia\Auth\OAuth2\ClientIdMetadataDocument
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\OAuth2\AuthorizationDetails::class)) {
     class ExtendsUtopiaAuthOAuth2AuthorizationDetails extends \Utopia\Auth\OAuth2\AuthorizationDetails
     {
