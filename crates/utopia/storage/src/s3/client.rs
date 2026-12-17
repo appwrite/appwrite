@@ -476,9 +476,6 @@ impl HttpClient {
         let mut http = utopia_async::hyper::Connector::new();
         http.enforce_http(false);
         http.set_keepalive(Some(Duration::from_secs(60)));
-        // Build TLS with an explicit `aws-lc-rs` provider so nothing depends on a
-        // process-wide default provider.
-        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
