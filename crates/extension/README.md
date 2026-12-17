@@ -73,7 +73,7 @@ utopia.libraries = "validators,dsn,domains"
 | `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
 | `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth-hashes` | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*` (stable)                            |
-| `auth`        | `Utopia\Auth\Enums\*`, `Utopia\Auth\OAuth2\Prompts` (switchable)              |
+| `auth`        | Auth enums, OAuth2 values and exceptions, Store and selected proofs (switchable) |
 | `balancer`    | `Utopia\Balancer\*`                                                              |
 | `compression` | `Utopia\Compression\*`                                                           |
 | `database`    | `Utopia\Database\Id`, `Role`, `Permission`, `DateTime`                           |
@@ -127,8 +127,8 @@ utopia.libraries = "validators,dsn,domains"
 CI's PHPStan and Rector use `utopia.libraries = "system"` because their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`. They use stubs for the other native classes.
 
-With the default configuration, Composer loads the PHP implementations of OIDC prompts and
-the optional Query types. The PHP rate limit result remains active until you select `abuse-result`. To select their native implementations, set the following before PHP starts.
+With the default configuration, Composer loads the optional Auth, Abuse and Query classes.
+To select their native implementations, set the library names before PHP starts.
 
 ```sh
 export _APP_EXTENSION_LIBRARIES=abuse-result,auth,query-types
@@ -166,7 +166,8 @@ from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with t
 `QueryTypesIntegrationTest` starts a separate PHP process with the opposite selection and compares both
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
-before enabling the library. The Auth package compares both selections in its PHPUnit PromptsTest.
+before enabling the library. The extension test runner runs the full Auth PHPUnit suite with the
+Auth switch off and on. Both runs fail on skipped tests or an empty suite.
 For `abuse-result`, `abuse-identity` and `abuse-challenge-types`, `packages/abuse/tests/E2E/AbuseParityTest.php` compares the two selections in PHPUnit.
 The full abuse suite also needs MySQL, Redis, a Redis cluster and a disposable Appwrite project.
 Older switchable libraries use `tests/<name>.php` alongside their package tests.
@@ -1307,11 +1308,14 @@ give the same bytes, but php-std's blowfish is 18% slower than PHP's.
 Once the extension had served them in every Cloud region (appwrite-labs/cloud#7503), the PHP
 classes (`src/Hash.php` and `src/Hashes/*`) were removed from `packages/auth`, which now requires
 `ext-utopia` like `packages/image` and keeps their signatures in `stubs/Hash.php`; 0.12.x on
-Packagist is the last release with the hashes in PHP. The four Auth enums and `OAuth2\Prompts`
-parser are also available behind the opt-in `auth` library; remaining proofs, tokens, issuers,
-verifiers, OAuth2 helpers and passkeys stay PHP. `Proofs\Password` takes the native `Hash`, which
-is why the base is native too, and PHP subclasses (the package's tests, any app's) extend it and the
-hashes as they would the PHP classes. `packages/auth/tests` run on the extension.
+Packagist is the last release with the hashes in PHP.
+
+The optional `auth` library registers `Utopia\Auth\Enums\*`, `Utopia\Auth\OAuth2\*`,
+`Store`, `Proof`, `Proofs\Code`, `Proofs\Token` and `Proofs\Phrase`. The proof classes
+keep their selected PHP hash object and call its methods, including subclass overrides.
+`Proofs\Password`, issuers, verifiers and passkeys continue to load from PHP.
+Remove `auth` from the selection and restart PHP to restore the PHP definitions.
+For an explicit `utopia.libraries` list, keep `auth-hashes` to retain the hash classes.
 
 `src/auth/` builds them by hand like the validators, with the helpers they share in
 `src/classes/` (`engine.rs`, `leaf.rs`). `$options` (and `PHPass::$itoa64`) are real typed

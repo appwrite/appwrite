@@ -93,12 +93,14 @@ final class CodeTest extends TestCase
             self::assertSame($length, \strlen($value));
             self::assertMatchesRegularExpression($pattern, $value);
         }
+
         try {
             $proof->setLength(-1);
             self::fail('Expected invalid length');
-        } catch (\Exception $error) {
-            self::assertSame($message, $error->getMessage());
+        } catch (\Exception $exception) {
+            self::assertSame($message, $exception->getMessage());
         }
+
         self::assertSame(129, $proof->getLength());
     }
 

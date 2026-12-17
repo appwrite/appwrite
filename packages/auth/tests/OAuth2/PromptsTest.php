@@ -205,10 +205,10 @@ final class PromptsTest extends TestCase
             $narrowed->grants('organization', 'o2', 'identifiers'),
         ];
         try {
-            $details->restrict('actions', static fn () => throw new \RuntimeException('resolver failed'));
+            $details->restrict('actions', static fn (): never => throw new \RuntimeException('resolver failed'));
             self::fail('Expected the resolver exception');
-        } catch (\RuntimeException $error) {
-            self::assertSame('resolver failed', $error->getMessage());
+        } catch (\RuntimeException $runtimeException) {
+            self::assertSame('resolver failed', $runtimeException->getMessage());
         }
 
         self::assertSame($native, new ReflectionClass(ResourceIndicators::class)->isInternal(), ResourceIndicators::class);

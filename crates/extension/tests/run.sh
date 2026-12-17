@@ -46,8 +46,10 @@ for library in $libraries; do
             continue
             ;;
         auth)
-            _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
-                --fail-on-skipped --fail-on-empty-test-suite packages/auth/tests
+            for selection in '' auth; do
+                _APP_EXTENSION_LIBRARIES=$selection vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
+                    --fail-on-skipped --fail-on-empty-test-suite packages/auth/tests
+            done
             continue
             ;;
         # The query types test runs both backends in PHPUnit. Other E2E tests need the database stack.
@@ -184,7 +186,7 @@ echo "$warnings" | grep -q 'utopia.libraries: unknown library "bogus" ignored' |
 echo "$warnings" | grep -q '^ok$'
 
 # Classes with no PHP implementation left: their packages' own tests, on the extension.
-for package in user-agent domains emails validators auth detector compression balancer system; do
+for package in user-agent domains emails validators detector compression balancer system; do
     echo "== $package (no PHP)" >&2
     vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$package/tests"
 done
