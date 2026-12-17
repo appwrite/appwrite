@@ -1003,7 +1003,8 @@
             "total"
         ],
         "videos.listCodecs": [
-            "queries"
+            "queries",
+            "total"
         ],
         "videos.listRenditions": [
             "videoId",
@@ -5613,7 +5614,8 @@
             "total"
         ],
         "videos.listCodecs": [
-            "queries"
+            "queries",
+            "total"
         ],
         "videos.listRenditions": [
             "videoId",
@@ -10052,7 +10054,8 @@
             "total"
         ],
         "videos.listCodecs": [
-            "queries"
+            "queries",
+            "total"
         ],
         "videos.listRenditions": [
             "videoId",
