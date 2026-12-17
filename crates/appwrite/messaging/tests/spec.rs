@@ -59,7 +59,7 @@ fn every_route_is_its_php_action() {
         ("Messages/Targets/XList.php", "RESOURCE_TYPE_MESSAGES"),
         ("Messages/Get.php", "RESOURCE_TYPE_MESSAGES"),
     ];
-    let routes = Messaging.routes();
+    let routes: Vec<_> = Messaging.rust_routes().collect();
     assert_eq!(routes.len(), files.len());
     for (route, (file, resource)) in routes.iter().zip(files) {
         let source = php(file);
