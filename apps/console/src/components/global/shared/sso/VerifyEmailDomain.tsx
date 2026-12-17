@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -22,7 +23,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { ProxyRuleRecord } from '@/lib/appwrite/proxy-rules'
 import type { SSODomain } from '@/lib/appwrite/team-sso'
 import { useT } from '@/lib/i18n/translate'
 import { useSSODomains, useVerifySSODomain } from '@/lib/react-query/hooks'
@@ -64,7 +64,7 @@ function getRecord(domain: SSODomain): DnsRecord {
   const { check } = domain
   if (!check) return record
   const name = domain.recordName.trim().toLowerCase()
-  const result: ProxyRuleRecord = {
+  const result: Models.ProxyRuleRecord = {
     ...check,
     $id: domain.$id,
     $createdAt: domain.$createdAt,
@@ -82,7 +82,7 @@ function getRecord(domain: SSODomain): DnsRecord {
  */
 function getBanners(
   t: (text: string) => string,
-  check: ProxyRuleRecord,
+  check: Models.ProxyRuleRecord,
 ): DnsBanner[] {
   const prefix = t('{type} record').replace('{type}', 'TXT')
   const regions = check.regions ?? []
