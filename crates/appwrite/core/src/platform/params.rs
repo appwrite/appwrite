@@ -64,6 +64,34 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// The request's scoped platform database. It stays read-only in shadow mode
+    /// and never uses the project database's dry-run overlay.
+    pub fn platform_db(&self) -> Result<Database> {
+        self.0.platform_db()
+    }
+
+    /// Mark the request immediately before its first side effect so PHP cannot
+    /// replay it, even if the operation later fails. See [`Context::commit`].
+    pub fn commit(&mut self) {
+        self.0.commit();
+    }
+
+    /// Check this and [`crate::shadow::dry_run`] before external delivery.
+    pub fn is_shadow(&self) -> bool {
+        self.0.state.is_shadow()
+    }
+
+    /// Borrow a typed value supplied by an edition's request hooks.
+    pub fn extension<T: Send + Sync + 'static>(&self) -> Option<&T> {
+        self.0.extensions.get::<T>()
+    }
+
+    /// Decline with a fixed reason. After commit this returns a server error
+    /// without a fallback header.
+    pub fn refuse(&mut self, reason: impl crate::unported::Reason) -> crate::Error {
+        crate::unported::refuse(self.0, reason)
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -102,6 +130,10 @@ impl<'a> ActionContext<'a> {
         self.0.auth_device().await
     }
 
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.0.scopes.iter().any(|granted| granted == scope)
+    }
+
     pub fn is_key(&self) -> bool {
         self.0.is_key()
     }
@@ -130,25 +162,50 @@ impl<'a> ActionContext<'a> {
         self.0.render()
     }
 
+    pub fn no_content(&self) -> super::Reply {
+        self.0.no_content()
+    }
+
     pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
         self.0.ok(model)
     }
 }
 
-pub trait Input {
-    type Output;
-    fn read(&self, context: &Context, name: &str) -> Result<Self::Output>;
+/// A validator's SDK declaration. Only Rust handlers need a runtime input reader.
+pub trait Parameter {
     fn metadata(&self) -> Value;
+}
+
+pub trait Input: Parameter {
+    type Output;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output>;
 }
 
 pub struct Uid;
 impl Input for Uid {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &crate::validators::uid())
     }
+}
+impl Parameter for Uid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
+    }
+}
+
+/// UID length depends on the project database adapter.
+pub struct ProjectUid;
+impl Input for ProjectUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+}
+impl Parameter for ProjectUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
     }
 }
 
@@ -156,9 +213,11 @@ impl Input for Uid {
 pub struct CurrentUid;
 impl Input for CurrentUid {
     type Output = Option<String>;
-    fn read(&self, context: &Context, name: &str) -> Result<Self::Output> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         context.optional_str(name, "current", &crate::validators::uid())
     }
+}
+impl Parameter for CurrentUid {
     fn metadata(&self) -> Value {
         json!({"default": "current", "validator": "UID", "optional": true})
     }
@@ -167,9 +226,11 @@ impl Input for CurrentUid {
 pub struct RequiredText(pub usize);
 impl Input for RequiredText {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &utopia_validators::object::Text::new(self.0))
     }
+}
+impl Parameter for RequiredText {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "Text", "max": self.0})
     }
@@ -178,9 +239,11 @@ impl Input for RequiredText {
 pub struct Bool(pub bool);
 impl Input for Bool {
     type Output = bool;
-    fn read(&self, context: &Context, name: &str) -> Result<bool> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
         context.optional_bool(name, self.0)
     }
+}
+impl Parameter for Bool {
     fn metadata(&self) -> Value {
         json!({"default": self.0, "validator": "Boolean", "optional": true})
     }
@@ -189,10 +252,12 @@ impl Input for Bool {
 pub struct Text(pub usize, pub &'static str);
 impl Input for Text {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         let validator = utopia_validators::object::Text::new(self.0);
         Ok(context.optional_str(name, self.1, &validator)?.unwrap_or_default())
     }
+}
+impl Parameter for Text {
     fn metadata(&self) -> Value {
         json!({"default": self.1, "validator": "Text", "max": self.0, "optional": true})
     }
@@ -201,9 +266,11 @@ impl Input for Text {
 pub struct QueryList(pub &'static Schema, pub &'static str);
 impl Input for QueryList {
     type Output = Queries;
-    fn read(&self, context: &Context, name: &str) -> Result<Queries> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
         context.named_queries(name, &self.0.validator()).map(Queries)
     }
+}
+impl Parameter for QueryList {
     fn metadata(&self) -> Value {
         json!({"default": [], "validator": self.1, "optional": true})
     }
@@ -258,10 +325,12 @@ pub struct Param<K> {
 }
 
 impl<K: Input> Param<K> {
-    pub fn read(&self, context: &Context) -> Result<K::Output> {
+    pub fn read(&self, context: &mut Context) -> Result<K::Output> {
         self.input.read(context, self.name)
     }
+}
 
+impl<K: Parameter> Param<K> {
     pub fn metadata(&self) -> Value {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
@@ -317,12 +386,19 @@ macro_rules! param {
 /// ```
 #[macro_export]
 macro_rules! params {
+    // PHP supplies the runtime validator. Emit only the ordered field declarations.
+    (spec $params:ident { $($param:expr),* $(,)? }) => {
+        struct $params;
+        impl $params {
+            const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
+        }
+    };
     ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
-            pub fn read(context: &$crate::platform::Context) -> $crate::Result<Self> {
+            pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
                 let _ = context;
                 Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
             }
@@ -356,7 +432,7 @@ macro_rules! ok {
     };
 }
 
-impl Route {
+impl<A> Route<A> {
     /// SDK fields shared by typed routes and modules still migrating their declarations.
     pub fn runtime_metadata(&self) -> Value {
         let limits: Vec<_> = self

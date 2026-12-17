@@ -14,6 +14,7 @@ import {
   insertCommand,
   killOpCommand,
   MONGO_ADMIN_DATABASE,
+  MONGO_EXECUTION_COMMANDS,
   MONGO_WRITE_STAGES,
   parseWriteResult,
   renameCollectionCommand,
@@ -92,14 +93,13 @@ Collections
   db.<collection>.deleteOne(filter) · deleteMany(filter)
   db.<collection>.findOneAndUpdate · findOneAndReplace · findOneAndDelete
   db.<collection>.createIndex({ field: 1 }, options) · getIndexes() · dropIndex(name)
-  db.<collection>.find(filter).explain("executionStats")
-  db.<collection>.stats() · validate() · renameCollection(name) · drop()
+  db.<collection>.find(filter).explain()   the plan MongoDB picks, without running the query
+  db.<collection>.stats() · drop()
 
 Database
-  show collections · db.getCollectionNames() · db.stats()
+  show collections · db.getCollectionNames() · db.getCollectionInfos()
   db.createCollection(name, options) · db.createView(name, source, pipeline)
-  db.runCommand({ … }) · db.currentOp() · db.killOp(opid)
-  db.getProfilingStatus() · db.setProfilingLevel(1, { slowms: 100 })
+  db.runCommand({ … }) runs ${MONGO_EXECUTION_COMMANDS.join(', ')}
 
 Shell
   it    show the next page of the last result
@@ -1064,7 +1064,7 @@ function planFind(
       ...extra,
     }
     delete command.batchSize
-    return run(explainCommand(command, verbosity), (rows) => ({
+    return run(explainCommand(command), (rows) => ({
       type: 'explain',
       explain: rows[0] ?? {},
     }))
@@ -1113,10 +1113,7 @@ function planAggregate(
   const settings = aggregateOptions(options)
   if (verbosity) {
     return run(
-      explainCommand(
-        aggregateCommand(collection, pipeline, settings),
-        verbosity,
-      ),
+      explainCommand(aggregateCommand(collection, pipeline, settings)),
       (rows) => ({
         type: 'explain',
         explain: rows[0] ?? {},
@@ -1208,7 +1205,7 @@ function explainOr(
     else fail(`Unexpected .${step.name}() after ${method.name}()`, step)
   }
   if (verbosity) {
-    return run(explainCommand(command, verbosity), (rows) => ({
+    return run(explainCommand(command), (rows) => ({
       type: 'explain',
       explain: rows[0] ?? {},
     }))

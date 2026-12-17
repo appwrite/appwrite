@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Specs;
 
+use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
+use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Platform\Service;
 
 final class SpecParityTest extends TestCase
 {
@@ -49,6 +52,26 @@ final class SpecParityTest extends TestCase
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
         $this->assertSame($reference, $this->collect($directory));
+    }
+
+    #[RunInSeparateProcess]
+    public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
+    {
+        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
+        $stdout = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
+        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
+
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
+        $this->assertSame([], $loaded);
+
+        // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
+        $this->assertEqualsCanonicalizing(
+            \array_keys((new TeamsService())->getActions()),
+            \array_column($routes['teams'], 'name'),
+        );
     }
 
     /** @return array<string, string> */
