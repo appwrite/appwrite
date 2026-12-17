@@ -6,6 +6,29 @@ use Exception;
 
 class Generator
 {
+    public const string ROUTER_HTTPS_REDIRECT = 'appwrite_https_redirect';
+
+    private const string HTTPS_REDIRECT_SERVICE = 'appwrite';
+
+    private const string HTTPS_REDIRECT_ROUTER = 'traefik.http.routers.' . self::ROUTER_HTTPS_REDIRECT;
+
+    private const string HTTPS_REDIRECT_MIDDLEWARE = 'traefik.http.middlewares.' . self::ROUTER_HTTPS_REDIRECT . '.redirectscheme';
+
+    private const string HTTPS_REDIRECT_PORT_LABEL = self::HTTPS_REDIRECT_MIDDLEWARE . '.port';
+
+    /**
+     * The ACME exclusion keeps HTTP-01 challenges on :80, and the rule has no localhost fallback.
+     */
+    private const array HTTPS_REDIRECT_LABELS = [
+        self::HTTPS_REDIRECT_ROUTER . '.entrypoints' => 'appwrite_web',
+        self::HTTPS_REDIRECT_ROUTER . '.rule' => '(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !PathPrefix(`/.well-known/acme-challenge`)',
+        self::HTTPS_REDIRECT_ROUTER . '.priority' => '2000',
+        self::HTTPS_REDIRECT_ROUTER . '.middlewares' => self::ROUTER_HTTPS_REDIRECT,
+        self::HTTPS_REDIRECT_ROUTER . '.service' => 'noop@internal',
+        self::HTTPS_REDIRECT_MIDDLEWARE . '.scheme' => 'https',
+        self::HTTPS_REDIRECT_MIDDLEWARE . '.permanent' => 'true',
+    ];
+
     private const array SELECTABLE_SERVICE_GROUPS = [
         'database' => [
             'default' => 'postgresql',
@@ -82,6 +105,8 @@ class Generator
         'hostPath' => '',
         'topology' => 'combined',
         'reviews' => false,
+        'httpsRedirect' => false,
+        'httpsPort' => '',
     ];
 
     private const array DEPENDENCY_SELECTORS = [
@@ -148,6 +173,7 @@ class Generator
             $this->rewriteDependencies($service);
             $this->rewriteRelativeBindMounts($service);
             $this->rewriteLocalVolumes($name, $service);
+            $this->addHttpsRedirect($name, $service);
         }
         unset($service);
 
@@ -179,6 +205,8 @@ class Generator
         }
 
         $params['hostPath'] = \rtrim((string)$params['hostPath'], '/');
+        $params['httpsRedirect'] = $params['httpsRedirect'] === true;
+        $params['httpsPort'] = (string)$params['httpsPort'];
 
         return $params;
     }
@@ -401,6 +429,27 @@ class Generator
     }
 
     /**
+     * @param array<string, mixed> $service
+     */
+    private function addHttpsRedirect(string $name, array &$service): void
+    {
+        if (!$this->params['httpsRedirect'] || $name !== self::HTTPS_REDIRECT_SERVICE) {
+            return;
+        }
+
+        $labels = self::HTTPS_REDIRECT_LABELS;
+        if ($this->params['httpsPort'] !== '') {
+            $labels[self::HTTPS_REDIRECT_PORT_LABEL] = $this->params['httpsPort'];
+        }
+
+        $service['labels'] ??= [];
+
+        foreach ($labels as $key => $value) {
+            $service['labels'][] = $key . '=' . $value;
+        }
+    }
+
+    /**
      * @param array<string, mixed> $compose
      */
     private function emit(array $compose): string
@@ -424,5 +473,4 @@ class Generator
 
         return $value;
     }
-
 }
