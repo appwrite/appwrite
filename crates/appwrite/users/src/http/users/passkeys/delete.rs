@@ -3,31 +3,42 @@
 use utopia_http::Response;
 
 use appwrite_core::Result;
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::validators::uid;
+use appwrite_core::params;
+use appwrite_core::platform::params::Uid;
+use appwrite_core::platform::{ActionContext, Route};
 
 use crate::base;
-use crate::http::users::passkeys::owned;
+use crate::http::users::passkeys::load_owned;
 use crate::{WRITE, audit};
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    passkey_id: param!("passkeyId", Uid, "Passkey ID."),
+} }
 
 pub const ROUTE: Route = route!(
     DELETE "/v1/users/:userId/passkeys/:passkeyId",
     name: "deleteUserPasskey",
     sdk: "deletePasskey",
     scopes: WRITE,
+    summary: "Delete user passkey",
+    description: "Delete a passkey from a user, for example when a device is lost. The passkey can no longer be used to sign in.",
+    group: "passkeys",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[(204, "none")],
     audit: audit("passkey.delete", "user/{request.userId}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `DELETE /v1/users/:userId/passkeys/:passkeyId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let passkey_id = context.required_str("passkeyId", &uid())?;
-    let user = base::user_for_change(context, &user_id, &[]).await?;
-    owned(context, &user, &passkey_id, false).await?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    db.delete_document("authenticators", &passkey_id).await?;
+    let user = base::load_for_change(&db, &params.user_id, &[]).await?;
+    load_owned(&db, &user, &params.passkey_id, false).await?;
+    context.commit();
+    db.delete_document("authenticators", &params.passkey_id).await?;
     db.purge_cached_document("users", &user.id).await?;
     Ok(context.no_content())
 }
