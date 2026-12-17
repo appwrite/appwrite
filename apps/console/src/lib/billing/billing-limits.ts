@@ -22,6 +22,7 @@ export const BILLING_LIMIT_RESOURCE_LABELS = {
   realtime: 'Realtime connections',
   realtimeMessages: 'Realtime messages',
   reviewCredits: 'Code review credits',
+  databaseBranchHours: 'Database branch hours',
   /** Legacy key still checked by older console tooling */
   documents: 'Documents',
 } as const

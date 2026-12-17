@@ -6,6 +6,7 @@ const RESTRICTED_DATABASE_LEVEL_SEGMENTS = new Set([
   'performance',
   'roles',
   'backups',
+  'branches',
   'settings',
   'connections',
 ])
@@ -25,7 +26,7 @@ function pathSegmentsAfterDatabaseId(pathname: string): string[] {
 }
 
 /**
- * Credentials, monitor, connections, roles, backups, and database settings
+ * Credentials, monitor, connections, roles, backups, branches, and database settings
  * (not table settings).
  */
 export function isDedicatedDatabaseProvisioningRestrictedPath(

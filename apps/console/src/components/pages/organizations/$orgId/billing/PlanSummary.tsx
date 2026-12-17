@@ -37,6 +37,11 @@ import {
 } from '@/lib/billing/project-breakdown-resources'
 import { getProjectBreakdownTotals } from '@/lib/billing/project-breakdown-totals'
 import {
+  BillingUsageScope,
+  DATABASE_BRANCH_HOURS_RESOURCE_ID,
+  getDatabaseBranchHoursUsage,
+} from '@/lib/billing/database-branch-hours'
+import {
   databaseSpecificationsQueryOptions,
   dedicatedDatabaseSourceFromEngine,
 } from '@/lib/react-query/hooks'
@@ -215,6 +220,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
           items,
           plan,
           dedicatedDbBillingSpecLookup,
+          BillingUsageScope.Project,
         )
         return {
           projectId,
@@ -239,6 +245,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
             organizationLines,
             plan,
             dedicatedDbBillingSpecLookup,
+            BillingUsageScope.Organization,
           )
     const organizationItems = getUncategorizedBillingLines(
       organizationLines,
@@ -1052,6 +1059,7 @@ function usageCategories(
   items: readonly Models.InvoiceItem[],
   plan: Models.BillingPlan | null | undefined,
   specifications: ReturnType<typeof buildDedicatedDbBillingSpecLookup>,
+  scope: BillingUsageScope,
 ): BillingProjectResourceCategoryGroup[] {
   const usage = resources ?? []
   const ids = [
@@ -1103,6 +1111,9 @@ function usageCategories(
       requiresUpgrade: unavailable,
       ...(id === 'storage'
         ? { storageBreakdown: getBillingStorageBreakdownFromResources(usage) }
+        : {}),
+      ...(id === DATABASE_BRANCH_HOURS_RESOURCE_ID
+        ? getDatabaseBranchHoursUsage(value, plan, scope)
         : {}),
     })
   }

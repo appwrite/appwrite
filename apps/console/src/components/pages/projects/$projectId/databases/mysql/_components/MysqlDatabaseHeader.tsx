@@ -53,7 +53,8 @@ export function MysqlDatabaseHeader({
         databaseTab === 'visualizer' ||
         databaseTab === 'monitor' ||
         databaseTab === 'connections' ||
-        databaseTab === 'roles'
+        databaseTab === 'roles' ||
+        databaseTab === 'branches'
       }
       searchPlaceholder={searchPlaceholder}
       searchValue={searchValue}
