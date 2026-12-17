@@ -96,6 +96,13 @@ final class SpecParityTest extends TestCase
                 'Update' => "update{$database}Database",
                 'Delete' => "delete{$database}Database",
             ];
+            if ($api === 'TablesDB') {
+                $contracts['Tables\\Delete'] = 'deleteTable';
+                $contracts['Tables\\Indexes\\Delete'] = 'deleteColumnIndex';
+            } else {
+                $contracts['Collections\\Delete'] = "delete{$database}Collection";
+                $contracts['Collections\\Indexes\\Delete'] = "delete{$database}Index";
+            }
             if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
                 $contracts['Get'] = "get{$database}Database";
                 $contracts['XList'] = "list{$database}Databases";

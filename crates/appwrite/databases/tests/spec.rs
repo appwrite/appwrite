@@ -162,11 +162,18 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
-            "POST" | "PUT" | "DELETE" if matches!(sdk, "create" | "update" | "delete") => {
+            "POST" | "PUT" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if route.method().as_str() == "DELETE" {
                     assert_eq!(spec["contentType"], "", "{at}");
                     assert_eq!(spec["responses"][0]["code"], 204, "{at}");
+                    if sdk != "delete" {
+                        let project = matches!(action.namespace, "databases" | "tablesDB");
+                        for param in spec["params"].as_array().unwrap() {
+                            assert_eq!(param["default"], "", "{at}");
+                            assert_eq!(param.get("injections").is_some(), project, "{at}");
+                        }
+                    }
                 } else {
                     assert_eq!(spec["params"][2]["loose"], false, "{at}");
                 }

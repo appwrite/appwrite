@@ -389,6 +389,56 @@ mod tests {
                 "vectorsDB",
                 "listIndexes",
             ),
+            (
+                "DELETE",
+                "/v1/databases/:databaseId/collections/:collectionId",
+                "deleteCollection",
+                "databases",
+                "deleteCollection",
+            ),
+            (
+                "DELETE",
+                "/v1/databases/:databaseId/collections/:collectionId/indexes/:key",
+                "deleteIndex",
+                "databases",
+                "deleteIndex",
+            ),
+            ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId", "deleteTable", "tablesDB", "deleteTable"),
+            (
+                "DELETE",
+                "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key",
+                "deleteColumnIndex",
+                "tablesDB",
+                "deleteIndex",
+            ),
+            (
+                "DELETE",
+                "/v1/documentsdb/:databaseId/collections/:collectionId",
+                "deleteDocumentsDBCollection",
+                "documentsDB",
+                "deleteCollection",
+            ),
+            (
+                "DELETE",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key",
+                "deleteDocumentsDBIndex",
+                "documentsDB",
+                "deleteIndex",
+            ),
+            (
+                "DELETE",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId",
+                "deleteVectorsDBCollection",
+                "vectorsDB",
+                "deleteCollection",
+            ),
+            (
+                "DELETE",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key",
+                "deleteVectorsDBIndex",
+                "vectorsDB",
+                "deleteIndex",
+            ),
         ];
         assert_eq!(routes, expected);
     }
