@@ -186,6 +186,8 @@ async fn php_rejections_only_retry_on_documented_error_fields() {
 
 #[tokio::test]
 async fn bird_splits_after_deduplication_and_preserves_a_lost_last_reply() {
+    use utopia_messaging::sms::{Bird, BirdConfig};
+
     let mock = MockClient::new(vec![MockClient::json(202, "{}")]);
     let adapter = sender(bird(), &mock);
     let mut to: Vec<_> = (0..101).map(|i| format!("+155501{i:05}")).collect();
@@ -212,6 +214,25 @@ async fn bird_splits_after_deduplication_and_preserves_a_lost_last_reply() {
     assert!(requests[1].uri.ends_with("/sms/messages"));
     let last: Value = serde_json::from_str(&requests[1].body).unwrap();
     assert!(last["to"] == to[101]);
+
+    let direct = MockClient::new(vec![MockClient::json(202, "{}")]);
+    let typed = Bird::new(BirdConfig { key: "bk_eu1_test".into(), from: None, category: Category::Transactional })
+        .unwrap()
+        .with_client(Client::with_adapter(direct.clone()));
+    assert_eq!(typed.max_messages_per_request(), 100);
+    let typed_result = deliver(&typed, &sms(), &to).await.unwrap();
+    assert_eq!(typed_result.delivered_to(), 100);
+    assert_eq!(typed_result.results.len(), 101);
+    assert!(matches!(typed_result.results[100].status, Status::Unconfirmed(_)));
+    assert!(typed_result.results[100].recipient == to[101]);
+    let typed_requests = direct.requests();
+    assert_eq!(typed_requests.len(), 2);
+    for (a, b) in typed_requests.iter().zip(&requests) {
+        assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+        assert!(a.method == "POST" && a.headers["authorization"] == "Bearer bk_eu1_test");
+        assert!(a.headers["user-agent"] == "Appwrite Bird Message Sender");
+        assert!(a.headers["content-type"] == "application/json" && a.headers["accept"] == "application/json");
+    }
 }
 
 #[tokio::test]
