@@ -624,7 +624,7 @@ class Update extends Action
             $transaction = $authorization->skip(fn () => $dbForProject->updateDocument(
                 'transactions',
                 $transactionId,
-                new Document(['status' => 'failed'])
+                new Document(['status' => 'rolled_back'])
             ));
 
             $this->queueCleanup($publisherForDeletes, $project, $transaction);
