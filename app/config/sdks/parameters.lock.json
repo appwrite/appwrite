@@ -1430,7 +1430,8 @@
             "type"
         ],
         "console.listOAuth2Providers": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listOrganizationScopes": [
             "total",

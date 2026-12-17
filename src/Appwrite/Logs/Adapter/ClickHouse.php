@@ -541,7 +541,7 @@ class ClickHouse extends Adapter
     private function containsSql(string $column, array $parameters, bool $negated): string
     {
         $parts = \array_map(
-            fn (string $parameter) => "positionCaseSensitive({$column}, {$parameter}) " . ($negated ? '= 0' : '> 0'),
+            fn (string $parameter) => "position({$column}, {$parameter}) " . ($negated ? '= 0' : '> 0'),
             $parameters
         );
 
@@ -552,7 +552,7 @@ class ClickHouse extends Adapter
     private function containsAllSql(string $column, array $parameters): string
     {
         $parts = \array_map(
-            fn (string $parameter) => "positionCaseSensitive({$column}, {$parameter}) > 0",
+            fn (string $parameter) => "position({$column}, {$parameter}) > 0",
             $parameters
         );
 

@@ -1070,22 +1070,7 @@ jobs:
         with:
           services: 'false'
 
-      - name: Create an empty specification workspace
-        run: mkdir generated-specs
-
-      - name: Generate PHP and Rust SDK specs and check Teams action coverage
-        run: >-
-          docker run --rm --network none --entrypoint php
-          -v "$PWD/generated-specs:/usr/src/code/app/config/specs"
-          -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro"
-          -e _APP_STORAGE_LIMIT=5368709120
-          "$IMAGE"
-          vendor/bin/phpunit --do-not-cache-result --no-configuration --bootstrap app/init.php
-          --fail-on-skipped --fail-on-empty-test-suite tests/e2e/specs/SpecParityTest.php
-
-      - name: Compare all files and bytes until renderer cutover
-        if: ${{ !cancelled() }}
-        run: git diff --no-index --exit-code generated-specs/php generated-specs/rust
+      - uses: $/.github/actions/spec-parity
 
   unit:
     name: Tests / Unit
@@ -1476,8 +1461,10 @@ jobs:
             "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
             "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
             "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/increment" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
@@ -1496,6 +1483,7 @@ jobs:
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
+          writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::testUpdateDocument$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
