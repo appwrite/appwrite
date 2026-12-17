@@ -129,25 +129,37 @@ fn initialize(ex: &mut ExecuteData, proof: bool) -> Option<()> {
         error = arg.shallow_clone();
     }
     let this = leaf::this(ex)?;
-    if let Some((difficulty, elapsed)) = metrics {
+    // Only the final proof class is known to inherit all three slots unchanged.
+    let scope = if let Some((difficulty, elapsed)) = metrics {
         let child = leaf::stored(&CHILD);
         engine::initialize(child, this, &DIFFICULTY, difficulty);
         if engine::has_exception() {
             return None;
         }
         engine::initialize(child, this, &ELAPSED, elapsed);
-    }
-    for (field, value) in [(&STATE, status), (&CLAIMS, claims), (&ERROR, error)] {
         if engine::has_exception() {
             return None;
         }
-        engine::initialize(parent(), this, field, value);
+        child
+    } else {
+        parent()
+    };
+    engine::initialize(scope, this, &STATE, status);
+    if engine::has_exception() {
+        return None;
+    }
+    engine::initialize(scope, this, &CLAIMS, claims);
+    if !engine::has_exception() {
+        engine::initialize(scope, this, &ERROR, error);
     }
     Some(())
 }
 
 fn is_valid(ex: &mut ExecuteData, ret: &mut Zval) {
-    let Some(state) = engine::get(parent(), leaf::this(ex).expect("challenge result"), &STATE) else { return };
+    let this = leaf::this(ex).expect("challenge result");
+    let child = leaf::stored(&CHILD);
+    let scope = if std::ptr::eq(this.get_class_entry(), child) { child } else { parent() };
+    let Some(state) = engine::get(scope, this, &STATE) else { return };
     let object = state.object().expect("challenge status");
     let props = object.get_properties().expect("enum properties");
     let value = props.get("value").expect("backed enum");

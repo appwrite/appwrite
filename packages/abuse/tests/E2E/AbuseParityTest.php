@@ -103,6 +103,11 @@ final class AbuseParityTest extends TestCase
         }
         $results[] = serialize(Status::tryFrom('unknown'));
 
+        $custom = new readonly class (Status::Valid) extends ChallengeResult {
+        };
+        self::assertTrue($custom->isValid());
+        $results[] = serialize(get_object_vars($custom));
+
         $error = new InvalidArgumentException('synthetic');
         $claims = ['nested' => [0, false, "a\0b"], 7 => null];
         $failed = new ProofResult(Status::Unavailable, error: $error);
