@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Key } from 'lucide-react'
+import { AlertTriangle, Key } from 'lucide-react'
 import { getRouteApi, useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -31,6 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import type { Models } from '@appwrite.io/console'
@@ -120,19 +121,14 @@ export function View({ initialData }: ViewProps = {}) {
       return
     }
     prefillHandledRef.current = true
-    if (noCreatePermission) {
-      toast.error(t("You don't have permission to create API keys."))
-      return
-    }
+    if (noCreatePermission) return
     setCreateDrawerOpen(true)
-  }, [
-    prefill,
-    project,
-    accessLoading,
-    scopeCatalogSettled,
-    noCreatePermission,
-    t,
-  ])
+  }, [prefill, project, accessLoading, scopeCatalogSettled, noCreatePermission])
+  // A member without keys.write sees why on the page, not in a toast: on a
+  // first load the effect above can run before the lazily loaded toaster
+  // listens, and sonner drops toasts fired before then.
+  const prefillDenied =
+    !!prefill && !!project && !accessLoading && noCreatePermission
 
   // Clear selection when search changes
   useEffect(() => {
@@ -293,6 +289,14 @@ export function View({ initialData }: ViewProps = {}) {
       />
 
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6">
+        {prefillDenied ? (
+          <Alert className="my-4">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription className="text-[13px]">
+              {t("You don't have permission to create API keys.")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {showLoading ? (
           <div className="rounded-xl border border-border bg-card/50">
             <div className="divide-y divide-border">
