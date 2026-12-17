@@ -15,6 +15,7 @@ use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\AuthorizationDetails;
 use Utopia\Auth\OAuth2\ClientIdentifierUrl;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
@@ -144,6 +145,36 @@ final class PromptsTest extends TestCase
             $restored->matches('http://localhost:54155/other', allowLoopback: true),
             RedirectUris::from([])->toArray(),
         ];
+
+        self::assertSame($native, new ReflectionClass(AuthorizationDetails::class)->isInternal(), AuthorizationDetails::class);
+        $details = new AuthorizationDetails([
+            ['type' => 'project', 'identifiers' => ['p2', 42, 'p1'], 'actions' => ['read']],
+            ['type' => 'organization', 'identifiers' => ['*']],
+            ['type' => 'payment', 'actions' => ['initiate']],
+        ]);
+        $calls = [];
+        $narrowed = $details->restrict('identifiers', static function (string $type, array $values) use (&$calls): ?array {
+            $calls[] = [$type, $values];
+            return match ($type) {
+                'project' => ['p3', 'p1'],
+                'organization' => ['o2', 'o1'],
+                default => null,
+            };
+        }, '*');
+        $results[] = [
+            $calls,
+            $details->toArray(),
+            serialize($narrowed),
+            $narrowed->grants('project', 'p1', 'identifiers'),
+            $narrowed->grants('project', 'p3', 'identifiers'),
+            $narrowed->grants('organization', 'o2', 'identifiers'),
+        ];
+        try {
+            $details->restrict('actions', static fn () => throw new \RuntimeException('resolver failed'));
+            self::fail('Expected the resolver exception');
+        } catch (\RuntimeException $error) {
+            self::assertSame('resolver failed', $error->getMessage());
+        }
 
         self::assertSame($native, new ReflectionClass(ResourceIndicators::class)->isInternal(), ResourceIndicators::class);
         $api = 'https://api.example/';

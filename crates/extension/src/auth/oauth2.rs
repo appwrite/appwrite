@@ -1,5 +1,6 @@
 //! Switchable Auth enums and OAuth2 values.
 
+mod authorization_details;
 mod client_identifier_url;
 mod par;
 mod redirect_uris;
@@ -200,6 +201,7 @@ fn register() -> ext_php_rs::error::Result<()> {
     client_identifier_url::register()?;
     par::register()?;
     redirect_uris::register()?;
+    authorization_details::register()?;
     resource_indicators::register()?;
 
     // An ordinary PHP object preserves the package's private readonly array across clones and serialization.

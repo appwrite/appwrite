@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
 use utopia_auth::oauth2::{
-    AuthorizationDetail, ClientIdentifierUrl, Par, Prompt, Prompts, RedirectUris, ResourceIndicators, Resources,
+    AuthorizationDetail, AuthorizationDetails, ClientIdentifierUrl, Par, Prompt, Prompts, RedirectUris,
+    ResourceIndicators, Resources,
 };
 
 use crate::{
@@ -17,6 +18,8 @@ use crate::{
 pub const OPS: &[&str] = &[
     "client.candidate",
     "client.parse",
+    "details.grants",
+    "details.restrict",
     "enums.values",
     "oauth2.errors",
     "par.from_id",
@@ -30,6 +33,7 @@ pub const OPS: &[&str] = &[
 
 pub const BENCHES: &[(&str, &str)] = &[
     ("client.parse", "Parse a client identifier URL and read its value and host"),
+    ("details.grants", "Check an action on a typed authorization entry"),
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
     ("par.parse", "Parse and serialize a pushed authorization request URI"),
     ("resources.parse", "Normalize three resources with one duplicate and a matching audience"),
@@ -48,6 +52,37 @@ pub fn call(op: &str, args: &Value) -> OpResult {
             Ok(id) => Outcome::ok(json!([bytes_value(id.as_bytes()), bytes_value(id.host())])),
             Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
         });
+    }
+    if matches!(op, "details.grants" | "details.restrict") {
+        use php_std::json::{Flags, decode, encode};
+        let raw = decode(args["raw"].to_string().as_bytes(), Some(true), 512, Flags::NONE)
+            .map_err(|_| Fault::new("auth: invalid authorization details fixture"))?;
+        let details = AuthorizationDetails::new(&raw);
+        let wildcard = args["wildcard"].as_str().map(str::as_bytes);
+        if op == "details.grants" {
+            let text =
+                |key: &str| args[key].as_str().map(str::as_bytes).ok_or_else(|| Fault::new("auth: expected string"));
+            return Ok(Outcome::ok(details.grants(text("type")?, text("value")?, text("field")?, wildcard)));
+        }
+        let restricted = details.restrict(
+            b"identifiers",
+            |kind, _| {
+                let key = std::str::from_utf8(kind).ok()?;
+                let allowed = args["allowed"].get(key)?.as_array()?;
+                Some(php_std::Array::from_list(
+                    allowed.iter().filter_map(Value::as_str).map(php_std::Value::from).collect(),
+                ))
+            },
+            wildcard,
+        );
+        let entries = php_std::Value::Array(php_std::Array::from_list(
+            restricted.entries().iter().cloned().map(php_std::Value::Array).collect(),
+        ));
+        let encoded =
+            encode(&entries, Flags::NONE, 512).map_err(|_| Fault::new("auth: cannot encode restricted entries"))?;
+        let result =
+            serde_json::from_str::<Value>(&encoded).map_err(|_| Fault::new("auth: invalid restricted entries"))?;
+        return Ok(Outcome::ok(result));
     }
     if op == "enums.values" {
         return Ok(Outcome::ok(json!({
@@ -171,6 +206,20 @@ pub fn bench(name: &str) -> Result<Bench, Fault> {
             Ok(Bench::sync(move || {
                 let id = ClientIdentifierUrl::from_string(black_box(input), false).expect("valid client URL");
                 black_box((id.as_bytes(), id.host()));
+            }))
+        }
+        "details.grants" => {
+            let raw = php_std::json::decode(
+                br#"[{"type":"files","actions":["read","write"]}]"#,
+                Some(true),
+                512,
+                php_std::json::Flags::NONE,
+            )
+            .expect("valid details");
+            let details = AuthorizationDetails::new(&raw);
+            assert!(details.grants(b"files", b"write", b"actions", None));
+            Ok(Bench::sync(move || {
+                black_box(details.grants(b"files", black_box(b"write"), b"actions", None));
             }))
         }
         "enums.lookup" => {

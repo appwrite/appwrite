@@ -8,6 +8,7 @@ use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\AuthorizationDetails;
 use Utopia\Auth\OAuth2\ClientIdentifierUrl;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
@@ -23,6 +24,11 @@ final class Adapter implements Base, Benchmarks
     public function operations(): array
     {
         return [
+            'details.grants' => static fn (array $args) => new AuthorizationDetails($args['raw'])
+                ->grants($args['type'], $args['value'], $args['field'], $args['wildcard']),
+            'details.restrict' => static fn (array $args) => new AuthorizationDetails($args['raw'])
+                ->restrict('identifiers', static fn (string $type, array $values): ?array => $args['allowed'][$type] ?? null, $args['wildcard'] ?? null)
+                ->toArray(),
             'client.candidate' => static fn (array $args) => ClientIdentifierUrl::isCandidate($args['value']),
             'client.parse' => static function (array $args) {
                 $id = ClientIdentifierUrl::fromString($args['value'], $args['allowHttp'] ?? false);
@@ -84,6 +90,13 @@ final class Adapter implements Base, Benchmarks
                     $id = ClientIdentifierUrl::fromString($input);
                     return [$id->toString(), $id->host()];
                 };
+            }],
+            'details.grants' => ['Check an action on a typed authorization entry', static function () {
+                $details = new AuthorizationDetails([['type' => 'files', 'actions' => ['read', 'write']]]);
+                if (!$details->grants('files', 'write', 'actions')) {
+                    throw new \LogicException('Unexpected grant result');
+                }
+                return static fn () => $details->grants('files', 'write', 'actions');
             }],
             'enums.lookup' => [
                 'Look up a claim, a header and an authorization detail',

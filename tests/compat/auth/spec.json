@@ -18,6 +18,14 @@
       "doc": "Validate the client identifier URL and retain the original value and host.",
       "covers": ["Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::fromString", "Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::toString", "Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::host"]
     },
+    "details.grants": {
+      "doc": "Check a typed authorization entry, including optional wildcard matching.",
+      "covers": ["Utopia\\Auth\\OAuth2\\AuthorizationDetails::__construct", "Utopia\\Auth\\OAuth2\\AuthorizationDetails::grants"]
+    },
+    "details.restrict": {
+      "doc": "Narrow grants using the per-type resolver and preserve entry order.",
+      "covers": ["Utopia\\Auth\\OAuth2\\AuthorizationDetails::restrict", "Utopia\\Auth\\OAuth2\\AuthorizationDetails::toArray"]
+    },
     "enums.values": {
       "doc": "Backed values in declaration order for authorization detail fields, JWT claims and headers."
     },

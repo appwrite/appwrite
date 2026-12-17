@@ -22,11 +22,21 @@ fn strings(values: &Array) -> impl Iterator<Item = &[u8]> {
     })
 }
 
-fn lists(values: &Array, value: &[u8]) -> bool {
-    values.iter().any(|(_, v)| matches!(v, Value::Str(s) if s == value))
-}
-
 impl AuthorizationDetails {
+    /// Match a string list without copying it from the caller's representation.
+    pub fn matches<'a>(mut values: impl Iterator<Item = &'a [u8]>, value: &[u8], wildcard: Option<&[u8]>) -> bool {
+        values.any(|v| v == value || Some(v) == wildcard)
+    }
+
+    /// Keep original order and duplicates unless a wildcard permits expansion.
+    pub fn narrow(mut values: Vec<Vec<u8>>, allowed: Vec<Vec<u8>>, wildcard: Option<&[u8]>) -> Vec<Vec<u8>> {
+        if wildcard.is_some_and(|w| values.iter().any(|v| v == w)) {
+            return allowed;
+        }
+        values.retain(|v| allowed.contains(v));
+        values
+    }
+
     /// The entries of a decoded `authorization_details` value: the arrays in
     /// a list. Any other value gives no entries.
     ///
@@ -69,7 +79,7 @@ impl AuthorizationDetails {
             if !values.is_list() {
                 continue;
             }
-            if lists(values, value) || wildcard.is_some_and(|w| lists(values, w)) {
+            if Self::matches(strings(values), value, wildcard) {
                 return true;
             }
         }
@@ -109,9 +119,7 @@ impl AuthorizationDetails {
                 continue;
             };
             let allowed: Vec<Vec<u8>> = strings(&allowed).map(<[u8]>::to_vec).collect();
-            let expands = wildcard.is_some_and(|w| values.iter().any(|v| v == w));
-            let allowed: Vec<Vec<u8>> =
-                if expands { allowed } else { values.iter().filter(|v| allowed.contains(v)).cloned().collect() };
+            let allowed = Self::narrow(values, allowed, wildcard);
             if allowed.is_empty() {
                 continue;
             }
