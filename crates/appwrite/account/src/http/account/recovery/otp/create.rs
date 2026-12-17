@@ -7,6 +7,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::otp_token::OtpToken;
 use appwrite_core::auth::proofs;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -48,9 +49,10 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let issued = issue(context, &email, proofs::TOKEN_TYPE_RECOVERY_OTP, &hash, expire.into()).await?;
 
     if let Some(profile) = &issued.profile {
-        let base = base_template(context)?;
+        let base = base_template(&ActionContext::new(context))?;
+        let request = ActionContext::new(context);
         let mut mail = token_mail(
-            context,
+            &request,
             TokenMail {
                 kind: "otpRecovery",
                 template: "otp-recovery",
@@ -61,7 +63,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
                 name: profile.name.as_deref().unwrap_or(""),
                 phrase: &phrase,
                 base: &base,
-                leading: vec![("heading", Json::String(context.text("emails.otpRecovery.heading", None)))],
+                leading: vec![("heading", Json::String(request.text("emails.otpRecovery.heading", None)))],
                 middle: vec![("otp", Json::String(secret.clone()))],
                 branded_base: true,
                 console_sender: true,

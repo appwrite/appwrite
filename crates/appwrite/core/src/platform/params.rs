@@ -240,6 +240,11 @@ impl<'a> ActionContext<'a> {
 /// A validator's SDK declaration. Only Rust handlers need a runtime input reader.
 pub trait Parameter {
     fn metadata(&self) -> Value;
+
+    /// A field may include its configured choices in the SDK description.
+    fn description(&self, text: &str) -> String {
+        text.to_owned()
+    }
 }
 
 pub trait Input: Parameter {
@@ -400,7 +405,7 @@ impl<K: Parameter> Param<K> {
     pub fn metadata(&self) -> Value {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
-        value["description"] = self.description.into();
+        value["description"] = self.input.description(self.description).into();
         value
     }
 }
@@ -498,6 +503,10 @@ pub struct Contract {
     pub summary: &'static str,
     pub description: &'static str,
     pub group: &'static str,
+    /// SDK platforms that expose the operation only in preview builds.
+    pub preview_only_platforms: &'static [&'static str],
+    pub method_type: Option<&'static str>,
+    pub content_type: Option<&'static str>,
     pub auth: &'static [&'static str],
     pub params: &'static [Field],
     pub responses: &'static [(u16, &'static str)],
@@ -562,7 +571,16 @@ impl Route {
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();
         spec["group"] = contract.group.into();
+        if let Some(method_type) = contract.method_type {
+            spec["type"] = method_type.into();
+        }
+        if let Some(content_type) = contract.content_type {
+            spec["contentType"] = content_type.into();
+        }
         spec["auth"] = json!(contract.auth);
+        if !contract.preview_only_platforms.is_empty() {
+            spec["previewOnlyPlatforms"] = json!(contract.preview_only_platforms);
+        }
         spec["params"] = contract.params.iter().map(|field| field()).collect();
         spec["responses"] =
             contract.responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect();

@@ -10,6 +10,7 @@ use utopia_http::Response;
 use utopia_validators::object::Text;
 
 use appwrite_core::Result;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Group};
 
 use super::{host_base, no_cache, provider_param, redirect};
@@ -39,8 +40,10 @@ pub(crate) async fn forward(context: &mut Context) -> Result<Response> {
     params.insert("project".to_owned(), Json::String(project_id));
     params.remove("projectId");
     let query = crate::url::unparse_query(&params);
-    let mut response =
-        redirect(&format!("{}/v1/account/sessions/oauth2/{provider}/redirect?{query}", host_base(context)));
+    let mut response = redirect(&format!(
+        "{}/v1/account/sessions/oauth2/{provider}/redirect?{query}",
+        host_base(&ActionContext::new(context))
+    ));
     no_cache(&mut response);
     Ok(response)
 }

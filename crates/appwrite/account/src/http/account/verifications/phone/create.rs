@@ -6,6 +6,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{self, Attributes, Token};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
 use appwrite_core::response::TokenModel;
 use appwrite_core::validators::calling_code;
@@ -61,7 +62,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     };
     let expire = Timestamp::now().add_seconds(proofs::TOKEN_EXPIRATION_CONFIRM);
     let token = crate::base::token_document(
-        context,
+        &ActionContext::new(context),
         &user.id,
         documents::internal_id(user.sequence),
         proofs::TOKEN_TYPE_PHONE,
@@ -70,7 +71,10 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     );
     context.authorization.add_role(&user_role(&user.id));
     let sms = match send {
-        true => Some(sms(context, &context.project.name, token.id(), &secret, &phone)?),
+        true => {
+            let request = ActionContext::new(context);
+            Some(sms(&request, &request.project().name, token.id(), &secret, &phone)?)
+        }
         false => None,
     };
 

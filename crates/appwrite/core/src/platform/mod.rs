@@ -411,6 +411,9 @@ macro_rules! route {
           description: $description:expr,
           group: $group:expr,
           auth: $auth:expr,
+          $(preview_only_platforms: $preview_only_platforms:expr,)?
+          $(method_type: $method_type:expr,)?
+          $(content_type: $content_type:expr,)?
           params: $params:ident,
           responses: $responses:expr,
           $(sdk_options: $options:expr,)?
@@ -433,6 +436,9 @@ macro_rules! route {
             labels: $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
                     summary: $summary, description: $description, group: $group, auth: $auth,
+                    preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
+                    method_type: $crate::route!(@or [None] $(Some($method_type))?),
+                    content_type: $crate::route!(@or [None] $(Some($content_type))?),
                     params: $params::FIELDS, responses: $responses,
                     options: $crate::route!(@or [$crate::platform::params::SdkOptions::Default] $($options)?),
                     sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
 use utopia_validators::object::{AllOf, Assoc, Boolean, Nullable, Range, Text, Validator, WhiteList};
 
-use super::account::mfa::TOTP;
+use super::account::mfa::{TOTP, challenges::RECOVERY_CODE};
 
 macro_rules! string_input {
     ($field:ident, $validator:expr, $metadata:expr) => {
@@ -138,6 +138,46 @@ impl Input for Environment {
 impl Parameter for Environment {
     fn metadata(&self) -> Value {
         json!({"validator":"WhiteList","values":ENVIRONMENTS,"default":"","optional":true})
+    }
+}
+
+const FACTORS: &[&str] = &["email", "phone", TOTP, RECOVERY_CODE, "custom"];
+string_input!(
+    Factor,
+    WhiteList::new(FACTORS),
+    json!({"validator":"WhiteList","strict":false,"values":FACTORS,"default":"","enum":{"name":"AuthenticationFactor"}})
+);
+
+pub(crate) struct UniqueUserId;
+impl Input for UniqueUserId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "unique()", &CustomId)?.unwrap_or_default())
+    }
+}
+
+impl Parameter for UniqueUserId {
+    fn metadata(&self) -> Value {
+        json!({"validator":"CustomId","default":"unique()","optional":true,"injections":["dbForProject"]})
+    }
+}
+
+pub(crate) struct RedirectUrl(pub bool);
+impl Input for RedirectUrl {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let validator = crate::links::Redirect::of(context);
+        if self.0 {
+            Ok(context.optional_str(name, "", &validator)?.unwrap_or_default())
+        } else {
+            context.required_str(name, &validator)
+        }
+    }
+}
+
+impl Parameter for RedirectUrl {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Redirect","default":"","optional":self.0,"injections":["redirectValidator"]})
     }
 }
 
