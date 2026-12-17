@@ -297,6 +297,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "http-body-util",
+ "serde",
  "serde_json",
  "tower",
  "utopia-async",
@@ -305,7 +306,6 @@ dependencies = [
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
- "utopia-validators",
 ]
 
 [[package]]

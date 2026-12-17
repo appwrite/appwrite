@@ -5,6 +5,7 @@ namespace Appwrite\SDK\Specification;
 use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
+use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
@@ -13,9 +14,13 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
+use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
+use Appwrite\Utopia\Database\Validator\Queries\Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
+use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
@@ -36,6 +41,7 @@ final class SpecPlatform extends Appwrite
         foreach ($services as $service) {
             $module = match (true) {
                 $service instanceof AccountService => 'account',
+                $service instanceof MessagingService => 'messaging',
                 $service instanceof TeamsService => 'teams',
                 $service instanceof UsersService => 'users',
                 default => null,
@@ -129,8 +135,12 @@ final class SpecPlatform extends Appwrite
                 'Text' => new Text($param['max']),
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
+                'Topics' => new Topics(),
                 'Users' => new Users(),
+                'Messages' => new Messages(),
                 'Passkeys' => new Passkeys(),
+                'Providers' => new Providers(),
+                'Subscribers' => new Subscribers(),
                 'Targets' => new Targets(),
                 'Identities' => new Identities(),
                 'Memberships' => new Memberships(),

@@ -4,8 +4,6 @@ pub mod messages;
 pub mod providers;
 pub mod topics;
 
-use utopia_database::Document;
-
 use appwrite_core::platform::Route;
 
 pub const ROUTES: &[Route] = &[
@@ -23,8 +21,3 @@ pub const ROUTES: &[Route] = &[
     messages::targets::list::ROUTE,
     messages::get::ROUTE,
 ];
-
-/// `$document->getAttribute($key)` as the string id a `getDocument()` takes.
-pub(crate) fn id(document: &Document, key: &str) -> String {
-    document.get(key).map(utopia_database::value::to_text).unwrap_or_default()
-}

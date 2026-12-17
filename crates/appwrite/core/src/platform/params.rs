@@ -102,6 +102,10 @@ impl<'a> ActionContext<'a> {
         self.0.auth_device().await
     }
 
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.0.scopes.iter().any(|granted| granted == scope)
+    }
+
     pub fn is_key(&self) -> bool {
         self.0.is_key()
     }
@@ -137,14 +141,14 @@ impl<'a> ActionContext<'a> {
 
 pub trait Input {
     type Output;
-    fn read(&self, context: &Context, name: &str) -> Result<Self::Output>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output>;
     fn metadata(&self) -> Value;
 }
 
 pub struct Uid;
 impl Input for Uid {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &crate::validators::uid())
     }
     fn metadata(&self) -> Value {
@@ -152,11 +156,24 @@ impl Input for Uid {
     }
 }
 
+/// UID length depends on the project database adapter.
+pub struct ProjectUid;
+impl Input for ProjectUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
+    }
+}
+
 /// Session and device routes accept the current resource as their default.
 pub struct CurrentUid;
 impl Input for CurrentUid {
     type Output = Option<String>;
-    fn read(&self, context: &Context, name: &str) -> Result<Self::Output> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         context.optional_str(name, "current", &crate::validators::uid())
     }
     fn metadata(&self) -> Value {
@@ -167,7 +184,7 @@ impl Input for CurrentUid {
 pub struct RequiredText(pub usize);
 impl Input for RequiredText {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &utopia_validators::object::Text::new(self.0))
     }
     fn metadata(&self) -> Value {
@@ -178,7 +195,7 @@ impl Input for RequiredText {
 pub struct Bool(pub bool);
 impl Input for Bool {
     type Output = bool;
-    fn read(&self, context: &Context, name: &str) -> Result<bool> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
         context.optional_bool(name, self.0)
     }
     fn metadata(&self) -> Value {
@@ -189,7 +206,7 @@ impl Input for Bool {
 pub struct Text(pub usize, pub &'static str);
 impl Input for Text {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         let validator = utopia_validators::object::Text::new(self.0);
         Ok(context.optional_str(name, self.1, &validator)?.unwrap_or_default())
     }
@@ -201,7 +218,7 @@ impl Input for Text {
 pub struct QueryList(pub &'static Schema, pub &'static str);
 impl Input for QueryList {
     type Output = Queries;
-    fn read(&self, context: &Context, name: &str) -> Result<Queries> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
         context.named_queries(name, &self.0.validator()).map(Queries)
     }
     fn metadata(&self) -> Value {
@@ -258,7 +275,7 @@ pub struct Param<K> {
 }
 
 impl<K: Input> Param<K> {
-    pub fn read(&self, context: &Context) -> Result<K::Output> {
+    pub fn read(&self, context: &mut Context) -> Result<K::Output> {
         self.input.read(context, self.name)
     }
 
@@ -322,7 +339,7 @@ macro_rules! params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
-            pub fn read(context: &$crate::platform::Context) -> $crate::Result<Self> {
+            pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
                 let _ = context;
                 Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
             }
