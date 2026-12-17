@@ -132,7 +132,8 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
         Unported::Bulk
     } else if !single_write(context) {
         Unported::WriteShape
-    } else if matches!(context.route.name, "updateDocument" | "updateRow") && body.get("data").is_some_and(has_operator)
+    } else if matches!(context.route.name(), "updateDocument" | "updateRow")
+        && body.get("data").is_some_and(has_operator)
     {
         Unported::Operator
     } else {
@@ -165,14 +166,14 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     }
     // With no fallback an empty update reaches the action for missing-payload validation.
     // An empty permissions list clears grants, and numeric PATCHes default to a change of one.
-    if matches!(context.route.name, "updateDocument" | "updateRow")
+    if matches!(context.route.name(), "updateDocument" | "updateRow")
         && context.param("data").is_none()
         && context.param("permissions").is_none()
     {
         return Ok(());
     }
-    let delete = context.route.method == http::Method::DELETE;
-    let create = context.route.method == http::Method::POST;
+    let delete = context.route.method() == http::Method::DELETE;
+    let create = context.route.method() == http::Method::POST;
     let body = context.request.payload_params();
     let empty_create =
         create && !body.is_empty() && body.get("data").and_then(Json::as_object).is_none_or(|fields| fields.is_empty());
@@ -258,7 +259,7 @@ fn single_write(context: &Context) -> bool {
     let validate_empty = body.is_empty() && context.state.config.fallback.is_none();
     let data = body.get("data").and_then(Json::as_object).is_some_and(|fields| !fields.is_empty());
     let create = |id: &str| body.get(id).is_some_and(Json::is_string);
-    let allowed: &[&str] = match context.route.name {
+    let allowed: &[&str] = match context.route.name() {
         "createDocument" if validate_empty || create("documentId") => &["documentId", "data", "permissions"],
         "createRow" if validate_empty || create("rowId") => &["rowId", "data", "permissions"],
         "updateDocument" | "updateRow"

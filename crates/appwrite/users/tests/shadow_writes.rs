@@ -1663,10 +1663,10 @@ fn every_write_route_is_dry_run_and_checked() {
     let writes: Vec<(String, &str)> = appwrite_users::Users
         .routes()
         .iter()
-        .filter(|route| route.method.as_str() != "GET")
+        .filter(|route| route.method().as_str() != "GET")
         .map(|route| {
-            assert!(route.labels.dry_run, "{} {} is not labelled for dry runs", route.method, route.path);
-            (route.method.to_string(), route.path)
+            assert!(route.labels().dry_run, "{} {} is not labelled for dry runs", route.method(), route.path());
+            (route.method().to_string(), route.path())
         })
         .collect();
     assert_eq!(writes.len(), 34);

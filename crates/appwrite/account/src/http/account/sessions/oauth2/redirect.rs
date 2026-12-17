@@ -25,20 +25,17 @@ use crate::url::{Parts, parse_query, unparse_query};
 use crate::{GROUPS_SESSION, PUBLIC, audit};
 
 /// No SDK method, so no namespace.
-pub const ROUTE: Route = Route {
-    namespace: "",
-    ..route!(
-        GET "/v1/account/sessions/oauth2/:provider/redirect",
-        name: "getOAuth2Redirect",
-        sdk: "",
-        scopes: PUBLIC,
-        event: "users.[userId].sessions.[sessionId].create",
-        audit: audit("session.create", "user/{user.$id}"),
-        groups: GROUPS_SESSION,
-        labels: Labels { abuse: LIMITS, session_allow_active: true, error_page: true, ..Labels::NONE },
-        serve: Rust(action)
-    )
-};
+pub const ROUTE: Route = route!(
+    GET "/v1/account/sessions/oauth2/:provider/redirect",
+    name: "getOAuth2Redirect",
+    sdk: "",
+    scopes: PUBLIC,
+    event: "users.[userId].sessions.[sessionId].create",
+    audit: audit("session.create", "user/{user.$id}"),
+    groups: GROUPS_SESSION,
+    labels: Labels { abuse: LIMITS, session_allow_active: true, error_page: true, ..Labels::NONE },
+    serve: Rust(action)
+);
 
 /// `APP_LIMIT_USERS`.
 const LIMIT_USERS: i64 = 10_000;

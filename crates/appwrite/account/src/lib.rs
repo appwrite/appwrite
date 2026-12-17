@@ -79,7 +79,7 @@ macro_rules! route {
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
-            namespace: "account",
+            namespace: if $sdk.is_empty() { "" } else { "account" },
             aliases: route!(@aliases $($aliases)?),
             name: $name,
             sdk: $sdk,
@@ -153,8 +153,8 @@ mod tests {
     #[test]
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
         for route in Account.rust_routes() {
-            let write = route.method.as_str() != "GET";
-            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+            let write = route.method().as_str() != "GET";
+            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
         }
     }
 
@@ -162,7 +162,7 @@ mod tests {
     fn routes_keep_their_order() {
         let routes: Vec<_> = Account.rust_routes().collect();
         let routes: Vec<(&str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+            routes.iter().map(|route| (route.method().as_str(), route.path(), route.name())).collect();
         let expected = [
             ("GET", "/v1/account", "get"),
             ("GET", "/v1/account/prefs", "getPrefs"),
