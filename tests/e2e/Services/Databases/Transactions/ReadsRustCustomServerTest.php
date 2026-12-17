@@ -318,7 +318,7 @@ final class ReadsRustCustomServerTest extends Scope
                     ], followRedirects: false);
                     $this->assertSame(404, $rejected['headers']['status-code']);
                     $this->assertSame($api === 'tablesdb' ? 'row_not_found' : 'document_not_found', $rejected['body']['type']);
-                    $this->assertStringContainsString($missing[$item], $rejected['body']['message']);
+                    $this->assertStringContainsString($missing[$item], (string) $rejected['body']['message']);
                     $unchanged = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
                     $this->assertSame(200, $unchanged['headers']['status-code']);
                     $this->assertSame($stored['body'], $unchanged['body']);
