@@ -12,31 +12,21 @@ use utopia_http::Response;
 use crate::Result;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{BoxFuture, Group, Labels, Route};
+use crate::platform::{Group, Labels, Route};
 use crate::unported::{self, NotFound};
+
+pub(in crate::platform) async fn not_found(context: &mut Context) -> Result<Response> {
+    if context.state.config.fallback.is_some() || context.state.is_shadow() {
+        unported::decline(context, NotFound);
+    }
+    Err(Error::new(ErrorType::GeneralRouteNotFound))
+}
 
 /// Fallback route for unmatched paths (`general.php` wildcard).
 pub(in crate::platform) fn wildcard_route() -> Route {
-    fn not_found(context: &mut Context) -> BoxFuture<'_, Result<Response>> {
-        Box::pin(async {
-            if context.state.config.fallback.is_some() || context.state.is_shadow() {
-                unported::decline(context, NotFound);
-            }
-            Err(Error::new(ErrorType::GeneralRouteNotFound))
-        })
-    }
-    Route {
-        method: Method::GET,
-        path: "/*",
-        aliases: &[],
-        name: "wildcard",
-        namespace: "",
-        sdk_method: "",
-        scopes: &["global"],
-        event: None,
-        audit: None,
-        groups: &[Group::Api],
-        labels: Labels::NONE,
-        action: crate::platform::Serve::Rust(not_found),
-    }
+    crate::route!(
+        Method::GET, "/*", namespace: "", name: "wildcard", sdk: "",
+        scopes: &["global"], groups: &[Group::Api], labels: Labels::NONE,
+        action: not_found,
+    )
 }

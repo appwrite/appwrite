@@ -184,6 +184,19 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// Fields consumed by the user deletion event.
+    pub fn delete_payload(&self) -> Json {
+        serde_json::json!({
+            "$id": self.id,
+            "$sequence": self.sequence.to_string(),
+            "$collection": "users",
+            "$permissions": self.permissions,
+            "email": self.email,
+            "phone": self.phone,
+            "name": self.name,
+        })
+    }
+
     /// Load the targets for one authorized page together, without per-user limits.
     pub fn page_targets(users: &[Self]) -> Vec<utopia_database::Query> {
         let sequences: Vec<_> = users.iter().map(|user| user.sequence.to_string()).collect();

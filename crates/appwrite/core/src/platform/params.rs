@@ -100,7 +100,7 @@ impl<'a> ActionContext<'a> {
         if self.0.state.is_shadow() {
             return Ok(None);
         }
-        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path).await
+        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
     pub fn project(&self) -> &Project {

@@ -3,6 +3,9 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\Hash\Argon2;
+use Appwrite\Auth\Validator\Hash\Bcrypt;
+use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
@@ -154,15 +157,18 @@ final class SpecPlatform extends Appwrite
 
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
-                'Password' => new Password(),
                 'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
                 'Range' => new Range($param['min'], $param['max']),
                 'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
                 'UID' => new UID(),
                 'CustomId' => new CustomId(),
                 'Assoc' => new Assoc(),
-                'Email' => new Email(),
-                'Phone' => new Phone(),
+                'Argon2' => new Argon2(),
+                'Bcrypt' => new Bcrypt(),
+                'PHPass' => new PHPass(),
+                'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
+                'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
+                'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Redirect' => static fn ($redirectValidator) => $redirectValidator,
                 'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
@@ -189,7 +195,7 @@ final class SpecPlatform extends Appwrite
             $route->param(
                 $param['name'],
                 $param['default'],
-                $validator,
+                ($param['nullable'] ?? false) ? new Nullable($validator) : $validator,
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
