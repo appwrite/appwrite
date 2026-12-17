@@ -15,6 +15,7 @@ import { stringifyJsonForDisplay } from '@/lib/json-display'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { GenerationStatusBadge, GenerationUsage } from './GenerationCells'
 import { GenerationFile } from './GenerationFile'
+import { GenerationErrorLink } from './GenerationErrorLink'
 import { GenerationErrorAlert, GenerationNote } from './GenerationNotices'
 
 /** What the drawer shows below the form once "Create" is pressed. */
@@ -27,7 +28,8 @@ export type CreateGenerationResult =
   | { kind: 'stopped'; content: string }
   /** What the API returned. `streamedContent` is the answer a stream sent. */
   | { kind: 'generation'; generation: AIGeneration; streamedContent?: string }
-  | { kind: 'error'; error: unknown }
+  /** `model` is the one that was asked for. */
+  | { kind: 'error'; error: unknown; model: string }
 
 function Waiting({ children }: { children: string }) {
   return (
@@ -194,13 +196,16 @@ export function GenerationResponse({
       </>
     )
   } else if (result.kind === 'error') {
+    const type =
+      result.error instanceof AppwriteException ? result.error.type : null
     body = (
-      <GenerationErrorAlert
-        type={
-          result.error instanceof AppwriteException ? result.error.type : null
-        }
-        message={getErrorMessage(result.error)}
-      />
+      <GenerationErrorAlert type={type} message={getErrorMessage(result.error)}>
+        <GenerationErrorLink
+          projectId={projectId}
+          error={type}
+          model={result.model}
+        />
+      </GenerationErrorAlert>
     )
   } else {
     body = (

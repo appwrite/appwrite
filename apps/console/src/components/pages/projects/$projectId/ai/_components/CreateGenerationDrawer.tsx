@@ -303,7 +303,7 @@ function CreateGenerationForm({
       setResult(
         controller.signal.aborted
           ? { kind: 'stopped', content }
-          : { kind: 'error', error },
+          : { kind: 'error', error, model: trimmedModel },
       )
     } finally {
       if (frame !== null) cancelAnimationFrame(frame)

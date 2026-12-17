@@ -8,6 +8,7 @@ import { getGenerationFile, type AIGeneration } from '@/lib/ai/generations'
 import { useT } from '@/lib/i18n/translate'
 import { stringifyJsonForDisplay } from '@/lib/json-display'
 import { GenerationFile } from './GenerationFile'
+import { GenerationErrorLink } from './GenerationErrorLink'
 import { GenerationErrorAlert, GenerationNote } from './GenerationNotices'
 
 type OutputTab = 'content' | 'reasoning' | 'json' | 'toolCalls'
@@ -127,7 +128,16 @@ export function GenerationOutput({
   const t = useT()
 
   if (generation.error) {
-    return <GenerationErrorAlert type={generation.error} />
+    return (
+      <GenerationErrorAlert type={generation.error}>
+        <GenerationErrorLink
+          projectId={projectId}
+          error={generation.error}
+          model={generation.model}
+          guardrailIds={generation.guardrailIds}
+        />
+      </GenerationErrorAlert>
+    )
   }
 
   if (generation.type === 'text') {

@@ -156,6 +156,7 @@ export function GuardrailsPicker({
               {value.map((guardrailId) => (
                 <PickedGuardrail
                   key={guardrailId}
+                  projectId={projectId}
                   guardrailId={guardrailId}
                   guardrail={guardrails.find(
                     (guardrail) => guardrail.$id === guardrailId,
@@ -193,29 +194,40 @@ export function GuardrailsPicker({
         />
       </div>
 
-      {value.length > 1 ? (
-        <p className="text-[12px] text-muted-foreground">
-          {t(
-            'They run from top to bottom, and the first that blocks ends the request.',
-          )}{' '}
-          {atLimit
-            ? t('You can add at most {count}.').replace(
-                '{count}',
-                String(AI_MAX_GUARDRAILS_PER_RESOURCE),
-              )
-            : null}
-        </p>
-      ) : null}
+      <p className="text-[12px] text-muted-foreground">
+        {value.length > 1 ? (
+          <>
+            {t(
+              'They run from top to bottom, and the first that blocks ends the request.',
+            )}{' '}
+            {atLimit
+              ? `${t('You can add at most {count}.').replace(
+                  '{count}',
+                  String(AI_MAX_GUARDRAILS_PER_RESOURCE),
+                )} `
+              : null}
+          </>
+        ) : null}
+        <Link
+          to="/projects/$projectId/ai/guardrails"
+          params={{ projectId }}
+          className="link-neutral whitespace-nowrap"
+        >
+          {t('Manage guardrails')}
+        </Link>
+      </p>
     </div>
   )
 }
 
 function PickedGuardrail({
+  projectId,
   guardrailId,
   guardrail,
   disabled,
   onRemove,
 }: {
+  projectId: string
   guardrailId: string
   /** Missing while the list doesn't have it, as right after it was created elsewhere. */
   guardrail: Models.AiGuardrail | undefined
@@ -257,7 +269,18 @@ function PickedGuardrail({
         <GripVertical className="h-4 w-4" />
       </button>
       <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
-        {name}
+        {guardrail ? (
+          <Link
+            to="/projects/$projectId/ai/guardrails"
+            params={{ projectId }}
+            search={{ guardrailId }}
+            className="link-neutral"
+          >
+            {name}
+          </Link>
+        ) : (
+          name
+        )}
       </span>
       {guardrail ? (
         <span className="flex shrink-0 items-center gap-3 px-2">

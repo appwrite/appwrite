@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Key } from 'lucide-react'
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import { ApiKeysList } from '../shared/ApiKeysList'
@@ -83,6 +83,26 @@ export function View({ initialData }: ViewProps = {}) {
     setSelectedKeyId(null)
     setDeleteDialogOpen(false)
   }, [searchValue])
+
+  // A generation links here with the key it was created with: its drawer opens
+  // once, then the param leaves the URL.
+  const navigate = useNavigate()
+  const { keyId: linkedKeyId } = useSearch({ strict: false }) as {
+    keyId?: string
+  }
+  const isLinkedKeyListed = apiKeys.some((key) => key.id === linkedKeyId)
+  useEffect(() => {
+    if (!projectId || !linkedKeyId || isLoading) return
+    if (isLinkedKeyListed) {
+      setSelectedKeyId(linkedKeyId)
+      setUpdateDrawerOpen(true)
+    }
+    void navigate({
+      to: '/projects/$projectId/api-keys',
+      params: { projectId },
+      replace: true,
+    })
+  }, [projectId, linkedKeyId, isLinkedKeyListed, isLoading, navigate])
 
   const handleSearchChange = (value: string) => {
     setSearchValue(value)

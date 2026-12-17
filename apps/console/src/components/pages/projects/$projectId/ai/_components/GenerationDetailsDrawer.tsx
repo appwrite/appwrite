@@ -27,7 +27,14 @@ import {
   formatGenerationDuration,
   type AIGeneration,
 } from '@/lib/ai/generations'
-import { useAIGeneration, useAIGuardrails } from '@/lib/react-query/hooks'
+import { splitModel } from '@/lib/ai/providers'
+import {
+  useAIGeneration,
+  useAIGuardrails,
+  useAIModel,
+  useAIProviders,
+  useApiKeys,
+} from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { copyResourceAsJson } from '@/lib/utils/context-menu'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -133,6 +140,93 @@ function GuardrailsFound({
         )
       })}
     </ul>
+  )
+}
+
+/**
+ * The provider, by name, and the model, each linked to the provider's page.
+ * Only what is there to open is linked: a provider can be deleted or disabled
+ * since, and its page lists text models alone.
+ */
+function ProviderAndModel({
+  projectId,
+  generation,
+}: {
+  projectId: string
+  generation: AIGeneration
+}) {
+  const t = useT()
+  const { canSeeProviders } = useAIAccess(projectId)
+  const { providers } = useAIProviders(canSeeProviders ? projectId : null)
+  const { providerId, modelId } = splitModel(generation.model)
+  const provider = providers.find((item) => item.$id === providerId)
+  const { data: model } = useAIModel(
+    generation.type === 'text' && provider?.enabled ? projectId : null,
+    providerId,
+    modelId,
+  )
+
+  return (
+    <>
+      <DetailItem label={t('Provider')}>
+        {provider ? (
+          <p className="min-w-0 truncate text-[14px]">
+            <Link
+              to="/projects/$projectId/ai/providers/$providerId"
+              params={{ projectId, providerId }}
+              className="link-neutral"
+            >
+              {provider.name}
+            </Link>
+          </p>
+        ) : (
+          <DetailText value={providerId} mono />
+        )}
+      </DetailItem>
+      <DetailItem label={t('Model')}>
+        {model ? (
+          <p className="break-all font-mono text-[13px]">
+            <Link
+              to="/projects/$projectId/ai/providers/$providerId"
+              params={{ projectId, providerId }}
+              search={{ search: modelId }}
+              className="link-neutral"
+            >
+              {generation.model}
+            </Link>
+          </p>
+        ) : (
+          <DetailText value={generation.model} mono />
+        )}
+      </DetailItem>
+    </>
+  )
+}
+
+/** The API key, by name. One deleted since, or that can't be read, is only its ID. */
+function GenerationApiKey({
+  projectId,
+  keyId,
+}: {
+  projectId: string
+  keyId: string
+}) {
+  const { canSeeApiKeys } = useAIAccess(projectId)
+  const { apiKeys } = useApiKeys(canSeeApiKeys ? projectId : undefined)
+  const apiKey = apiKeys.find((item) => item.id === keyId)
+
+  if (!apiKey) return <CopyableId id={keyId} size="sm" />
+  return (
+    <p className="min-w-0 truncate text-[14px]">
+      <Link
+        to="/projects/$projectId/api-keys"
+        params={{ projectId }}
+        search={{ keyId }}
+        className="link-neutral"
+      >
+        {apiKey.name}
+      </Link>
+    </p>
   )
 }
 
@@ -350,9 +444,10 @@ export function GenerationDetailsDrawer({
                           className="text-[14px]"
                         />
                       </DetailItem>
-                      <DetailItem label={t('Model')}>
-                        <DetailText value={generation.model} mono />
-                      </DetailItem>
+                      <ProviderAndModel
+                        projectId={projectId}
+                        generation={generation}
+                      />
                       <DetailItem label={t('Status')}>
                         <GenerationStatusBadge status={generation.status} />
                       </DetailItem>
@@ -389,7 +484,10 @@ export function GenerationDetailsDrawer({
 
                       <DetailItem label={t('API key')}>
                         {generation.apiKeyId ? (
-                          <CopyableId id={generation.apiKeyId} size="sm" />
+                          <GenerationApiKey
+                            projectId={projectId}
+                            keyId={generation.apiKeyId}
+                          />
                         ) : (
                           <DetailText value={null} />
                         )}

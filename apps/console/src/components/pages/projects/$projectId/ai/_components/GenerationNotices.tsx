@@ -30,14 +30,17 @@ export function GenerationNote({
  * Why a generation failed. The API keeps the type of the error only, so what
  * it means comes from the Console: a type it doesn't know is shown alone.
  * `message` is for an error the API has just answered with, which has one.
+ * `children` is the way to fix it, such as a `GenerationErrorLink`.
  */
 export function GenerationErrorAlert({
   type,
   message,
+  children,
 }: {
   type?: string | null
   /** A message from the API. Shown as it is, in place of the description. */
   message?: string
+  children?: ReactNode
 }) {
   const t = useT()
   const description = type ? AI_GENERATION_ERROR_DESCRIPTIONS[type] : undefined
@@ -55,6 +58,7 @@ export function GenerationErrorAlert({
         ) : description ? (
           <p>{t(description)}</p>
         ) : null}
+        {children}
       </AlertDescription>
     </Alert>
   )
