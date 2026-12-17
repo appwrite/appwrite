@@ -190,6 +190,9 @@ final class AbuseParityTest extends TestCase
     private static function results(): array
     {
         $class = new ReflectionClass(Result::class);
+        foreach (['window', 'bucket'] as $factory) {
+            self::assertSame(Result::class, (string) $class->getMethod($factory)->getReturnType(), $factory);
+        }
         self::assertTrue($class->isFinal());
         self::assertTrue($class->isReadOnly());
         foreach ($class->getProperties() as $property) {
