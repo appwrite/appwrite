@@ -16,7 +16,7 @@ pub(super) fn transaction_examples() -> Value {
 pub(super) enum Field {
     DocumentOperations { example: Option<&'static str> },
     TransactionTtl,
-    TransactionFlag,
+    OptionalStrictFlag,
     Queries,
     DocumentQueries { example: bool },
     DocumentData,
@@ -37,7 +37,10 @@ pub(super) enum Field {
     AttributeValue,
     AttributeBound(&'static str),
     TransactionId,
-    ProjectIndexKey,
+    ProjectKey,
+    NewKey,
+    RequiredFlag,
+    BooleanDefault { optional: bool },
     ProjectCustomId,
     UpdateName { optional: bool },
     Enabled,
@@ -64,7 +67,7 @@ impl Parameter for Field {
                 use crate::http::databases::transactions::create::{TTL_DEFAULT, TTL_MAX, TTL_MIN};
                 json!({"default": TTL_DEFAULT, "validator": "Range", "min": TTL_MIN, "max": TTL_MAX, "optional": true})
             }
-            Self::TransactionFlag => {
+            Self::OptionalStrictFlag => {
                 json!({"default": false, "validator": "Boolean", "loose": false, "optional": true})
             }
             Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
@@ -129,7 +132,14 @@ impl Parameter for Field {
             }
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
-            Self::ProjectIndexKey => json!({"default": "", "validator": "Key", "injections": ["dbForProject"]}),
+            Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
+            Self::BooleanDefault { optional } => json!({
+                "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,
+            }),
+            Self::NewKey => json!({
+                "validator":"Key","default":null,"optional":true,"nullable":true,"injections":["dbForProject"],
+            }),
+            Self::ProjectKey => json!({"default": "", "validator": "Key", "injections": ["dbForProject"]}),
             Self::ProjectCustomId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::UpdateName { optional } => json!({"validator":"Text","max":128,"default":null,"optional":optional}),
             Self::Enabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),

@@ -11,7 +11,7 @@ use appwrite_core::platform::params::SdkOptions;
 params! { spec Params {
     param!("databaseId", ProjectUid, "Database ID."),
     param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("key", Field::ProjectIndexKey, "Index Key."),
+    param!("key", Field::ProjectKey, "Index Key."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(

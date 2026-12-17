@@ -133,4 +133,10 @@ pub const ROUTES: &[Route] = &[
     documentsdb::collections::create::ROUTE,
     vectorsdb::collections::create::ROUTE,
     embeddings::text::create::ROUTE,
+    databases::collections::attributes::delete::ROUTE,
+    databases::collections::attributes::boolean::create::ROUTE,
+    databases::collections::attributes::boolean::update::ROUTE,
+    tablesdb::tables::columns::delete::ROUTE,
+    tablesdb::tables::columns::boolean::create::ROUTE,
+    tablesdb::tables::columns::boolean::update::ROUTE,
 ];

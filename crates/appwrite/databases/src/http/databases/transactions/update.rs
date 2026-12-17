@@ -11,8 +11,8 @@ use crate::write::WRITE_LIMITS;
 
 params! { spec Params {
     param!("transactionId", ProjectUid, "Transaction ID."),
-    param!("commit", Field::TransactionFlag, "Commit transaction?"),
-    param!("rollback", Field::TransactionFlag, "Rollback transaction?"),
+    param!("commit", Field::OptionalStrictFlag, "Commit transaction?"),
+    param!("rollback", Field::OptionalStrictFlag, "Rollback transaction?"),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(

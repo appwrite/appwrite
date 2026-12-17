@@ -676,6 +676,48 @@ mod tests {
                 "createCollection",
             ),
             ("POST", "/v1/embeddings/text", "createTextEmbeddings", "embeddings", "createTextEmbeddings"),
+            (
+                "DELETE",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/:key",
+                "deleteAttribute",
+                "databases",
+                "deleteAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/boolean",
+                "createBooleanAttribute",
+                "databases",
+                "createBooleanAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/boolean/:key",
+                "updateBooleanAttribute",
+                "databases",
+                "updateBooleanAttribute",
+            ),
+            (
+                "DELETE",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/:key",
+                "deleteColumn",
+                "tablesDB",
+                "deleteColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/boolean",
+                "createBooleanColumn",
+                "tablesDB",
+                "createBooleanColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/boolean/:key",
+                "updateBooleanColumn",
+                "tablesDB",
+                "updateBooleanColumn",
+            ),
         ];
         assert_eq!(routes, expected);
     }

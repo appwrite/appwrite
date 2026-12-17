@@ -169,7 +169,19 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if sdk == "createTextEmbeddings" {
+                if matches!(
+                    sdk,
+                    "createBooleanAttribute" | "updateBooleanAttribute" | "createBooleanColumn" | "updateBooleanColumn"
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let params = spec["params"].as_array().unwrap();
+                    assert_eq!(params[3]["loose"], false, "{at}");
+                    assert_eq!(params[4]["nullable"], true, "{at}");
+                    assert_eq!(params[4]["optional"], create, "{at}");
+                    assert_eq!(params[4]["loose"], false, "{at}");
+                    assert_eq!(params[5]["name"], if create { "array" } else { "newKey" }, "{at}");
+                    assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
+                } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");
                     assert_eq!(spec["sdkMethods"][0]["sdkSummary"], "Create Text Embedding", "{at}");

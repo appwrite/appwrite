@@ -10,7 +10,7 @@ use crate::http::database_fields::Field;
 params! { spec Params {
     param!("databaseId", ProjectUid, "Database ID."),
     param!("tableId", ProjectUid, "Table ID. You can create a new table using the TablesDB service [server integration](https://appwrite.io/docs/references/cloud/server-dart/tablesDB#createTable)."),
-    param!("key", Field::ProjectIndexKey, "Index Key."),
+    param!("key", Field::ProjectKey, "Index Key."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(

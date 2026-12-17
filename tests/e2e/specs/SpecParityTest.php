@@ -98,7 +98,15 @@ final class SpecParityTest extends TestCase
                 'Update' => "update{$database}Database",
                 'Delete' => "delete{$database}Database",
             ];
+            if ($api === 'Databases') {
+                $contracts['Collections\\Attributes\\Delete'] = 'deleteAttribute';
+                $contracts['Collections\\Attributes\\Boolean\\Create'] = 'createBooleanAttribute';
+                $contracts['Collections\\Attributes\\Boolean\\Update'] = 'updateBooleanAttribute';
+            }
             if ($api === 'TablesDB') {
+                $contracts['Tables\\Columns\\Delete'] = 'deleteColumn';
+                $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
+                $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';
                 $contracts['Tables\\Delete'] = 'deleteTable';
                 $contracts['Tables\\Update'] = 'updateTable';
                 $contracts['Tables\\Create'] = 'createTable';
@@ -233,6 +241,8 @@ final class SpecParityTest extends TestCase
                 $actual = $route->getParams()[$key]['validator'] ?? null;
                 if ($expected instanceof Nullable) {
                     $this->assertInstanceOf(Nullable::class, $actual, "$name.$key");
+                    // A nullable default can still be mandatory when updating an attribute or column.
+                    $this->assertSame($param['optional'], $route->getParams()[$key]['optional'], "$name.$key.optional");
                     $expected = $expected->getValidator();
                     $actual = $actual->getValidator();
                 }
