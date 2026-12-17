@@ -64,7 +64,6 @@ export interface WizardFormData {
   // Repository info (for display)
   repositoryOwner: string | undefined
   repositoryName: string | undefined
-  repositoryUrl: string | undefined
 
   // Created resources (for deploying/finish screens)
   createdSiteId: string | undefined
@@ -99,7 +98,6 @@ const defaultFormData: WizardFormData = {
   domainValid: false,
   repositoryOwner: undefined,
   repositoryName: undefined,
-  repositoryUrl: undefined,
   createdSiteId: undefined,
   createdDeploymentId: undefined,
   uploadFile: undefined,

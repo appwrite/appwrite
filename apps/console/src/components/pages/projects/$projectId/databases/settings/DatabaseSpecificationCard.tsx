@@ -122,20 +122,20 @@ export function DatabaseSpecificationCard({
         databaseId,
         dbKind,
         specification,
-        database.specification,
         database.name,
       ),
     onSuccess: async (result) => {
       seedDatabaseProductRouteKind(projectId, databaseId, dbKind)
       invalidateDatabaseModel(projectId, databaseId)
-      if (
+      // A dedicated database whose read missed its specification still reads
+      // as serverless here; only a migration result means one started.
+      const migrated =
         dbKind === 'tablesdb' &&
-        currentIsServerless &&
-        result &&
+        !!result &&
         typeof result === 'object' &&
         '$id' in result &&
         'phase' in result
-      ) {
+      if (migrated) {
         queryClient.setQueryData(
           tablesDatabaseMigrationsQueryKey(projectId, databaseId),
           [result as Models.DatabaseMigration],
@@ -146,7 +146,7 @@ export function DatabaseSpecificationCard({
           queryKey: ['database', 'project', projectId, databaseId],
         }),
         refetchProjectDatabaseLists(queryClient, projectId),
-        dbKind === 'tablesdb' && currentIsServerless
+        migrated
           ? queryClient.refetchQueries({
               queryKey: tablesDatabaseMigrationsQueryKey(
                 projectId,
@@ -156,7 +156,7 @@ export function DatabaseSpecificationCard({
           : Promise.resolve(),
       ])
       toast.success(
-        currentIsServerless
+        migrated
           ? t('Migration to dedicated compute started')
           : t('Compute tier update started'),
       )
@@ -199,7 +199,7 @@ export function DatabaseSpecificationCard({
           </h3>
           <p className="text-[13px] text-muted-foreground mt-2">
             {t('Dedicated compute is not available on your current plan.')}{' '}
-            <UpgradePlanLink orgId={project?.teamId} />{' '}
+            <UpgradePlanLink orgId={project?.teamId} analytics="database-spec-dedicated-upgrade" />{' '}
             {t('to unlock dedicated databases.')}
           </p>
         </div>
@@ -223,7 +223,7 @@ export function DatabaseSpecificationCard({
           </h3>
           <p className="text-[13px] text-muted-foreground mt-2">
             {t('Not available on your current plan.')}{' '}
-            <UpgradePlanLink orgId={project?.teamId} />{' '}
+            <UpgradePlanLink orgId={project?.teamId} analytics="database-spec-type-upgrade" />{' '}
             {t('to unlock this database type.')}
           </p>
         </div>
@@ -377,7 +377,10 @@ export function DatabaseSpecificationCard({
       </Table>
       {hasLockedDatabaseSpecifications(specs) ? (
         <div className="px-6 py-3">
-          <SpecificationsUpgradeNote orgId={project?.teamId} />
+          <SpecificationsUpgradeNote
+            orgId={project?.teamId}
+            analytics="database-spec-note-upgrade"
+          />
         </div>
       ) : null}
     </div>

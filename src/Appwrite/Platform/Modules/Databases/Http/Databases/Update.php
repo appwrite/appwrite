@@ -11,6 +11,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
 use Utopia\Validator\Boolean;
@@ -59,7 +60,7 @@ class Update extends Action
             ])
             ->param('databaseId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Database ID.', false, ['dbForProject'])
             ->param('name', null, new Text(128), 'Database name. Max length: 128 chars.', true)
-            ->param('enabled', true, new Boolean(), 'Is database enabled? When set to \'disabled\', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled.', true)
+            ->param('enabled', null, new Nullable(new Boolean()), 'Is database enabled? When set to \'disabled\', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled. By default, the current setting is kept.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the database.', true)
             ->inject('response')
             ->inject('dbForProject')
@@ -67,27 +68,34 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $databaseId, ?string $name, bool $enabled, ?string $description, UtopiaResponse $response, Database $dbForProject, Event $queueForEvents): void
+    public function action(string $databaseId, ?string $name, ?bool $enabled, ?string $description, UtopiaResponse $response, Database $dbForProject, Event $queueForEvents): void
     {
-        $database = $dbForProject->getDocument('databases', $databaseId);
+        $database = $dbForProject->withTransaction(function () use ($dbForProject, $databaseId, $name, $description, $enabled): Document {
+            $database = $dbForProject->getDocument('databases', $databaseId, forUpdate: true);
 
-        if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
-            throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
-        }
+            if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
+                throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
+            }
 
-        if ($name) {
-            $database = $database->setAttribute('name', $name);
-        }
+            $updates = new Document();
 
-        if (!\is_null($description)) {
-            $database = $database->setAttribute('description', $description);
-        }
+            if ($name) {
+                $updates->setAttribute('name', $name);
+            }
 
-        $searchName = $name ?? $database->getAttribute('name');
+            if (!\is_null($description)) {
+                $updates->setAttribute('description', $description);
+            }
 
-        $database = $dbForProject->updateDocument('databases', $databaseId, $database
-            ->setAttribute('enabled', $enabled)
-            ->setAttribute('search', implode(' ', [$databaseId, $searchName, $database->getAttribute('description', '')])));
+            if (!\is_null($enabled)) {
+                $updates->setAttribute('enabled', $enabled);
+            }
+
+            $searchName = $name ?: $database->getAttribute('name');
+
+            return $dbForProject->updateDocument('databases', $databaseId, $updates
+                ->setAttribute('search', implode(' ', [$databaseId, $searchName, $description ?? $database->getAttribute('description', '')])));
+        });
 
         $queueForEvents
             ->setParam('databaseId', $database->getId())

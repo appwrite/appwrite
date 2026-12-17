@@ -29,6 +29,7 @@ class Get extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/mfa/challenges/:challengeId')
+            ->label('graphql.rust', true)
             ->desc('Get MFA challenge')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

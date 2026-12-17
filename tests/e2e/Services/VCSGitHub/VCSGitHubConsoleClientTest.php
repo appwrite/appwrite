@@ -167,6 +167,72 @@ final class VCSGitHubConsoleClientTest extends Scope
         $this->assertStringContainsString('already used', \urldecode((string) $replay['headers']['location']));
     }
 
+    public function testCreateSharedInstallation(): void
+    {
+        $project = $this->getProject();
+        $console = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => 'console',
+        ];
+
+        $organization = $this->client->call(Client::METHOD_GET, '/projects/' . $project['$id'], $console);
+        $this->assertSame(200, $organization['headers']['status-code']);
+
+        $sibling = $this->client->call(Client::METHOD_POST, '/projects', $console, [
+            'projectId' => Id::unique(),
+            'region' => System::getEnv('_APP_REGION', 'default'),
+            'name' => 'Sibling Project',
+            'teamId' => $organization['body']['teamId'],
+        ]);
+        $this->assertSame(201, $sibling['headers']['status-code']);
+
+        $source = $this->client->call(Client::METHOD_GET, '/mock/github/callback', array_merge([
+            'x-appwrite-project' => $sibling['body']['$id'],
+        ], $this->getHeaders()), [
+            'providerInstallationId' => $this->providerInstallationId,
+            'projectId' => $sibling['body']['$id'],
+        ]);
+        $sourceId = $source['body']['installationId'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $shared = $this->client->call(Client::METHOD_GET, '/vcs/installations', array_merge([
+            'x-appwrite-project' => $project['$id'],
+        ], $this->getHeaders()), [
+            'shared' => 'true',
+        ]);
+
+        $this->assertSame(200, $shared['headers']['status-code']);
+        $this->assertContains($sourceId, \array_column($shared['body']['installations'], '$id'));
+
+        $reused = $this->client->call(Client::METHOD_POST, '/vcs/installations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], $this->getHeaders()), [
+            'installationId' => $sourceId,
+        ]);
+
+        $this->assertSame(201, $reused['headers']['status-code']);
+        $this->assertSame($this->providerInstallationId, $reused['body']['providerInstallationId']);
+
+        /**
+         * Test for FAILURE
+         */
+        $outsider = $this->getProject(true);
+
+        $foreign = $this->client->call(Client::METHOD_POST, '/vcs/installations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $outsider['$id'],
+        ], $this->getHeaders()), [
+            'installationId' => $sourceId,
+        ]);
+
+        $this->assertSame(404, $foreign['headers']['status-code']);
+    }
+
     private function buildGitHubState(string $projectId, string $failure, ?string $userId = null, ?int $expire = null): string
     {
         $userId ??= $this->getRoot()['$id'];

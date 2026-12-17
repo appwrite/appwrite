@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Utopia\NATS\Transport;
 
 use Swoole\Coroutine\Client;
+use Swoole\Coroutine\Socket;
 use Utopia\NATS\Exception\ConnectionException;
 use Utopia\NATS\Exception\TimeoutException;
 use Utopia\NATS\Exception\TlsException;
@@ -19,7 +20,7 @@ use Utopia\NATS\Exception\TlsException;
  * Requires ext-swoole; the base package does not depend on it. Wire it in via
  * ConnectionOptions::$transportFactory.
  */
-final class SwooleTransport implements Transport
+final class SwooleTransport implements Pollable, Transport
 {
     private ?Client $client = null;
 
@@ -111,6 +112,38 @@ final class SwooleTransport implements Transport
         return $this->client instanceof \Swoole\Coroutine\Client && $this->client->isConnected();
     }
 
+    public function poll(): bool
+    {
+        if ($this->buffer !== '') {
+            return true;
+        }
+        if (!$this->client instanceof Client) {
+            return true;
+        }
+
+        // Non-blocking 1-byte peek: '' is the peer's close, which a read reports
+        // at once. Swoole 6.3 made Client::peek() and Socket::peek() block by
+        // default, so peek the exported Socket with MSG_DONTWAIT there.
+        if (\version_compare((string) \phpversion('swoole'), '6.3.0', '>=')) {
+            $socket = $this->client->exportSocket();
+            if (!$socket instanceof Socket) {
+                return true;
+            }
+            // @phpstan-ignore arguments.count (Swoole 6.3 added $timeout and $flags; ide-helper 6.2.5 lags)
+            if ($socket->peek(1, 0.0, Client::MSG_DONTWAIT) !== false) {
+                return true;
+            }
+
+            return \defined('SOCKET_EAGAIN') && $socket->errCode !== SOCKET_EAGAIN;
+        }
+
+        if ($this->client->peek(1) !== false) {
+            return true;
+        }
+
+        return \defined('SOCKET_EAGAIN') && $this->client->errCode !== SOCKET_EAGAIN;
+    }
+
     public function close(): void
     {
         if ($this->client instanceof \Swoole\Coroutine\Client) {
@@ -129,8 +162,7 @@ final class SwooleTransport implements Transport
         }
 
         if ($data === false) {
-            // ponytail: Swoole sets errCode 110 (ETIMEDOUT) on a recv timeout; anything else is a hard error.
-            if ($client->errCode === 110) {
+            if (\defined('SOCKET_ETIMEDOUT') && $client->errCode === SOCKET_ETIMEDOUT) {
                 throw new TimeoutException('Read timed out');
             }
             throw new ConnectionException("Failed to read from socket: [{$client->errCode}] {$client->errMsg}");

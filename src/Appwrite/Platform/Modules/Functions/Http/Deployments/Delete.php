@@ -139,7 +139,7 @@ class Delete extends Action
                 'functions',
                 $function->getId(),
                 new Document([
-                    'latestDeploymentCreatedAt' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getCreatedAt(),
+                    'latestDeploymentCreatedAt' => $latestDeployment->isEmpty() ? null : $latestDeployment->getCreatedAt(),
                     'latestDeploymentInternalId' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getSequence(),
                     'latestDeploymentId' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getId(),
                     'latestDeploymentStatus' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getAttribute('status', ''),
@@ -153,6 +153,12 @@ class Delete extends Action
                 'deploymentInternalId' => '',
                 'deploymentCreatedAt' => '',
             ])));
+        }
+
+        if (!empty($deployment->getAttribute('sourcePath', ''))) {
+            if (!($deviceForFunctions->delete($deployment->getAttribute('sourcePath', '')))) {
+                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from storage');
+            }
         }
 
         // The provider stops offering the deployed resource's links

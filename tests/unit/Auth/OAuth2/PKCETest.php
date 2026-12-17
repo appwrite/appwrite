@@ -6,10 +6,17 @@ namespace Tests\Unit\Auth\OAuth2;
 
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Appwrite as AppwriteProvider;
+use Appwrite\Auth\OAuth2\Bird;
 use Appwrite\Auth\OAuth2\Cloudflare;
 use Appwrite\Auth\OAuth2\Etsy;
 use Appwrite\Auth\OAuth2\Kick;
+use Appwrite\Auth\OAuth2\Line;
+use Appwrite\Auth\OAuth2\Linear;
+use Appwrite\Auth\OAuth2\Railway;
 use Appwrite\Auth\OAuth2\Resend;
+use Appwrite\Auth\OAuth2\Roblox;
+use Appwrite\Auth\OAuth2\Supabase;
+use Appwrite\Auth\OAuth2\Vercel;
 use Appwrite\Auth\OAuth2\X;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -32,18 +39,30 @@ final class PKCETest extends TestCase
         yield 'kick' => [Kick::class];
         yield 'appwrite' => [AppwriteProvider::class];
         yield 'resend' => [Resend::class];
+        yield 'bird' => [Bird::class];
         yield 'cloudflare' => [Cloudflare::class];
+        yield 'railway' => [Railway::class];
+        yield 'vercel' => [Vercel::class];
+        yield 'line' => [Line::class];
+        yield 'linear' => [Linear::class];
+        yield 'roblox' => [Roblox::class];
+        yield 'supabase' => [Supabase::class];
     }
+
+    private string|false $signingKey = false;
 
     protected function setUp(): void
     {
         // The verifier is encrypted before it is placed in the state.
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-openssl-key');
+        $this->signingKey = \getenv('_APP_SIGNING_KEY_V1');
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
     }
 
     protected function tearDown(): void
     {
         \putenv('_APP_OPENSSL_KEY_V1');
+        \putenv($this->signingKey === false ? '_APP_SIGNING_KEY_V1' : '_APP_SIGNING_KEY_V1=' . $this->signingKey);
     }
 
     /**
@@ -177,6 +196,41 @@ final class PKCETest extends TestCase
             $verifier = $this->exchangeAndCaptureVerifier($provider, $state);
             $this->assertMatchesRegularExpression('/^[A-Za-z0-9\-._~]{43,128}$/', $verifier);
         }
+    }
+
+    public function testStateIsEncryptedWithSigningKey(): void
+    {
+        $login = $this->queryOf((new Etsy(new Client(new CurlAdapter()), self::APP_ID, self::APP_SECRET, self::CALLBACK))->getLoginURL());
+
+        \putenv('_APP_SIGNING_KEY_V1');
+        $this->assertNotSame($login['code_challenge'] ?? null, $this->s256($this->exchangeAndCaptureVerifier(Etsy::class, $login['state'] ?? '')), 'The encryption key alone must not read state made with the signing key');
+
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+        $this->assertSame($login['code_challenge'] ?? null, $this->s256($this->exchangeAndCaptureVerifier(Etsy::class, $login['state'] ?? '')));
+    }
+
+    public function testLoginWithoutSigningKeyFails(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1');
+        $etsy = new Etsy(new Client(new CurlAdapter()), self::APP_ID, self::APP_SECRET, self::CALLBACK);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.');
+        $etsy->getLoginURL();
+    }
+
+    /**
+     * A login started before the signing key was configured still finishes after it is.
+     */
+    public function testStateFromEncryptionKeyCompletesAfterSigningKeyIsConfigured(): void
+    {
+        // State made before the signing key was encrypted with the encryption key's value
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-openssl-key');
+        $login = $this->queryOf((new Etsy(new Client(new CurlAdapter()), self::APP_ID, self::APP_SECRET, self::CALLBACK))->getLoginURL());
+
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+
+        $this->assertSame($login['code_challenge'] ?? null, $this->s256($this->exchangeAndCaptureVerifier(Etsy::class, $login['state'] ?? '')));
     }
 
     /**

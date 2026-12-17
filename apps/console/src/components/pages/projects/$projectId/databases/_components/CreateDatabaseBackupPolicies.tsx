@@ -151,7 +151,7 @@ export function CreateDatabaseBackupPolicies({
                   {t(
                     'This database will not be backed up on your current plan.',
                   )}{' '}
-                  <UpgradePlanLink orgId={orgId} />{' '}
+                  <UpgradePlanLink orgId={orgId} analytics="database-backup-policies-upgrade" />{' '}
                   {t('to enable automated backups.')}
                 </AlertDescription>
               </Alert>

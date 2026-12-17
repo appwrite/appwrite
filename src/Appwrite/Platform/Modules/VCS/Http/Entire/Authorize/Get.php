@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Entire\Authorize;
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -34,7 +34,7 @@ class Get extends Action
             ->setHttpPath('/v1/vcs/entire/authorize')
             ->desc('Create Entire plugin installation')
             ->groups(['api', 'vcs'])
-            ->label('scope', 'vcs.read')
+            ->label('scope', 'vcs.write')
             ->label('error', APP_VIEWS_DIR . '/general/error.phtml')
             ->label('sdk', new Method(
                 namespace: 'vcs',
@@ -80,10 +80,7 @@ class Get extends Action
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'This endpoint is not implemented on this server. Please configure VCS (Version Control System) variables in .env file.');
         }
 
-        $signingKey = EncryptionKey::current();
-        if (empty($signingKey)) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Signing key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
-        }
+        $signingKey = SigningKey::current();
 
         // The callback is public and Entire performs no token exchange, so it
         // verifies this signature and that the console user who started the

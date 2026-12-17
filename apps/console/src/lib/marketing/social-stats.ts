@@ -54,7 +54,7 @@ export const MARKETING_SOCIAL_STATS = {
     contributors: '800+',
   },
   discord: {
-    stat: '23K+',
+    stat: '24K+',
     link: '/discord',
   },
   twitter: {
@@ -62,7 +62,7 @@ export const MARKETING_SOCIAL_STATS = {
     link: 'https://twitter.com/intent/follow?screen_name=appwrite',
   },
   youtube: {
-    stat: '13K+',
+    stat: '16K+',
     link: 'https://www.youtube.com/c/appwrite?sub_confirmation=1',
   },
 } as const

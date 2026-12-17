@@ -25,43 +25,49 @@
 //! All the work is CPU-bound: in async code run it on the blocking pool
 //! (`utopia_async::spawn_blocking`), never on a runtime thread.
 //!
-//! The codecs are pure Rust by default. Next to ImageMagick, which the PHP
-//! library wraps, that means: WebP is written lossless (no pure-Rust lossy VP8
-//! encoder exists), AVIF is written but not read, and HEIC is neither read
-//! nor written. Two features add those through the C libraries ImageMagick
-//! itself uses: `libwebp` writes lossy WebP at the requested quality, and
-//! `libheif` reads AVIF and HEIC, writes AVIF as ImageMagick does, and writes
-//! HEIC where the system's libheif has an HEVC encoder (Appwrite's PHP image
-//! has none, so HEIC output fails there in PHP too). The pure-Rust AVIF
-//! encoder is the default `ravif` feature; a process that forks, such as a
-//! PHP extension under Swoole, leaves it out and writes AVIF through libheif. Pixels match ImageMagick's up to resampling and encoder
-//! differences; sizes, frames, delays and formats match exactly.
+//! The codecs are pure Rust by default: WebP is written lossless (no
+//! pure-Rust lossy VP8 encoder exists), AVIF is written but not read, and
+//! HEIC is neither read nor written. Two features add those through C
+//! libraries: `libwebp` writes lossy WebP at the requested quality, and
+//! `libheif` reads AVIF and HEIC, writes AVIF, and writes HEIC where the
+//! system's libheif has an HEVC encoder. The pure-Rust AVIF encoder is the
+//! default `ravif` feature; a process that forks leaves it out and writes
+//! AVIF through libheif.
 //!
-//! PHP → Rust:
+//! # PHP
+//!
+//! This crate replaces `utopia-php/image`, which wraps ImageMagick.
 //!
 //! | PHP (`Utopia\Image`) | Rust (`utopia_image`) |
 //! |---|---|
-//! | `Image` | [`Image`] |
-//! | `new Image($data)` | [`Image::new`] |
-//! | `Format` (`detect()`, `->value`) | [`Format`] ([`Format::detect`], [`Format::value`]) |
-//! | `Image::GRAVITY_*`, `getGravityTypes()` | [`Gravity`], [`Gravity::ALL`] |
-//! | `crop($width, $height, $gravity, $x, $y)` | [`Image::crop`] with [`FocalPoint`] |
-//! | `setBorder($width, $color)` | [`Image::set_border`] |
-//! | `setBorderRadius($radius)` | [`Image::set_border_radius`] |
-//! | `setOpacity($opacity)` | [`Image::set_opacity`] |
-//! | `setRotation($degree)` | [`Image::set_rotation`] |
-//! | `setBackground($color)` | [`Image::set_background`] |
-//! | `output($type, $quality)` | [`Image::output`] with [`OutputFormat`] |
-//! | `save($path, $type, $quality)` | [`Image::save`] |
-//! | `getSizeByFixedHeight()`, `getSizeByFixedWidth()` | [`Image::size_by_fixed_height`], [`Image::size_by_fixed_width`] |
-//! | `Image::setResourceLimit($type, $value)` | [`set_resource_limit`] with [`Resource`] |
+//! | `Canvas`: `new Canvas($data, $limits)`, `new Canvas(new Blank(...))` | [`Canvas`]: [`Canvas::decode`], [`Canvas::blank`] |
+//! | `$canvas->width`, `->height`, `->orientation`, `->format` | [`Canvas::width`], [`Canvas::height`], [`Canvas::orientation`], [`Canvas::format`] |
+//! | `apply(Transform)` | [`Canvas::apply`] with [`Transform`] |
+//! | `draw(Path\|Text)` | [`Canvas::draw`] with [`Drawing`] |
+//! | `encode(Format, ?int $quality)` | [`Canvas::encode`] with [`OutputFormat`] |
+//! | `Canvas::stripMetadata($data)` | [`strip_metadata`] |
+//! | `Limits` | [`Limits`] |
+//! | `Gravity`, `Point` | [`Gravity`], [`FocalPoint`] |
+//! | `Font::has($character)` | [`has_glyph`] |
 //! | colour strings (`ImagickPixel`) | [`Color`] |
 //! | `Exception\ImageException` and its `UnsupportedFormatException`, `CorruptImageException` and `LimitExceededException`; `InvalidArgumentException`, `DivisionByZeroError` | [`Error`] |
+//!
+//! [`Image`] is `Utopia\Image\Image`, its setters chained the same way.
+//!
+//! Pixels match ImageMagick's up to resampling and encoder differences;
+//! sizes, frames, delays and formats match exactly. The `libwebp` and
+//! `libheif` features use the C libraries ImageMagick itself uses, and
+//! `libheif` writes AVIF as ImageMagick does. Appwrite's PHP image has no
+//! HEVC encoder, so HEIC output fails there in PHP too. A PHP extension under
+//! Swoole forks, so it leaves `ravif` out.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
+mod canvas;
 mod color;
 mod decode;
+mod draw;
 mod encode;
 mod error;
 mod format;
@@ -71,13 +77,17 @@ mod heif;
 mod image;
 mod jpeg_source;
 mod options;
+mod strip;
 mod transform;
 
+pub use crate::canvas::{Canvas, Drawing, Transform};
 pub use crate::color::Color;
+pub use crate::draw::has_glyph;
 pub use crate::error::{Error, Result};
 pub use crate::format::Format;
 pub use crate::image::Image;
-pub use crate::options::{FocalPoint, Gravity, MAX_DIMENSION, OutputFormat, Resource, set_resource_limit};
+pub use crate::options::{FocalPoint, Gravity, Limits, OutputFormat};
+pub use crate::strip::strip_metadata;
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]

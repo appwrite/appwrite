@@ -51,7 +51,7 @@ function PreviewMenuHeader({
     <header className="mb-6">
       <h1 className={docsPreviewPrimaryTitleClass}>
         {title}
-        <span className="text-[var(--brand-cta)]">_</span>
+        <span aria-hidden="true" className="heading-cursor" />
       </h1>
       {description ? (
         <p className={PREVIEW_MENU_DESCRIPTION_CLASS}>{description}</p>
@@ -163,17 +163,15 @@ function SectionPreviewMenu({
   scrollContainerRef?: RefObject<HTMLElement | null>
 }) {
   const config = getAllDocsSectionNavs().find((entry) => entry.prefix === slug)
-  if (!config) return null
-
-  const meta = getDocsPreviewMenuMeta(slug)
-
   const { data: overviewPage } = useQuery({
     queryKey: ['docs', 'page', slug],
     queryFn: () => getDocsPage(slug),
-    enabled: isClientQueryEnabled && slug === config.prefix,
+    enabled: isClientQueryEnabled && !!config,
     staleTime: 5 * 60 * 1000,
     retry: false,
   })
+
+  if (!config) return null
 
   if (overviewPage) {
     return (
@@ -195,6 +193,7 @@ function SectionPreviewMenu({
     )
   }
 
+  const meta = getDocsPreviewMenuMeta(slug)
   return (
     <article className="min-w-0">
       <PreviewMenuHeader

@@ -8,12 +8,14 @@ use Appwrite\Auth\Validator\PasswordHistory;
 use Appwrite\Auth\Validator\PasswordPwned;
 use Appwrite\Auth\Validator\PasswordStrength;
 use Appwrite\Auth\Validator\PersonalData;
+use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Event\Event;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -23,6 +25,7 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Code as ProofsCode;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
+use Utopia\Bus\Bus;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -35,7 +38,7 @@ use Utopia\Validator\AllOf;
 use Utopia\Validator\Text;
 use Utopia\Validator\Validator;
 
-class Update extends Action
+class Update extends Base
 {
     use HTTP;
 
@@ -70,8 +73,8 @@ class Update extends Action
                 ],
                 contentType: ContentType::JSON,
             ))
-            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.userId'], 10, everyone: true)])
-            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'User ID.', false, ['dbForProject'])
+            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId'], 10, everyone: true)])
+            ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', false, ['dbForProject'])
             ->param('secret', '', new Text(256), 'Valid recovery OTP code.')
             ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
             ->inject('response')
@@ -86,11 +89,12 @@ class Update extends Action
             ->inject('pwnedPasswords')
             ->inject('mqtt')
             ->inject('queueForRealtime')
+            ->inject('bus')
             ->callback($this->action(...));
     }
 
     public function action(
-        string $userId,
+        string $tokenId,
         string $secret,
         string $password,
         Response $response,
@@ -105,16 +109,11 @@ class Update extends Action
         PasswordPwned $pwnedPasswords,
         Mqtt $mqtt,
         Realtime $queueForRealtime,
+        Bus $bus,
     ): void {
-        /** @var User $profile */
-        $profile = $dbForProject->getDocument('users', $userId);
+        [$profile, $verifiedToken] = $this->verifyToken($tokenId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
 
-        if ($profile->isEmpty()) {
-            throw new Exception(Exception::USER_NOT_FOUND);
-        }
-
-        $verifiedToken = $profile->tokenVerify(TOKEN_TYPE_RECOVERY_OTP, $secret, $proofForCode);
-
+        // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }
@@ -209,6 +208,11 @@ class Update extends Action
         }
 
         $dbForProject->purgeCachedDocument('users', $profile->getId());
+
+        // A claimed account is one whose unverified email this recovery just verified
+        if ($claimed) {
+            $bus->dispatch(new EmailVerified(user: $user->getArrayCopy(), project: $project->getArrayCopy()));
+        }
 
         try {
             $mqtt->revoke($project->getId(), $profile->getId());

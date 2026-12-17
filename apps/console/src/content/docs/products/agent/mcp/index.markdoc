@@ -23,7 +23,7 @@ Manage the connection under **Agent** > **Settings** > **MCP**, or from the MCP 
 On Appwrite Cloud, opening the Agent often connects Appwrite MCP **silently** using your existing Console session. If silent authorization is not possible, the Console falls back to an interactive OAuth flow (popup, or full-page redirect if the popup is blocked). See [Connect Appwrite MCP](/docs/products/agent/connect-mcp).
 
 {% info title="Same MCP, different clients" %}
-Appwrite MCP is shared infrastructure. Appwrite Agent is a first-party Console client. Cursor, Claude Code, and other IDEs connect to the same hosted MCP with their own OAuth clients. Authorizing the Agent does not replace IDE setup, and IDE setup does not replace the Agent connection.
+Appwrite MCP is shared infrastructure. Appwrite Agent is a first-party Console client. Claude Code, Grok Build, and other IDEs connect to the same hosted MCP with their own OAuth clients. Authorizing the Agent does not replace IDE setup, and IDE setup does not replace the Agent connection.
 {% /info %}
 
 # What authorization grants {% #authorization %}

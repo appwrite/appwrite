@@ -2,8 +2,8 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Authorize;
 
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -56,7 +56,7 @@ abstract class Base extends Action
             ->setHttpPath('/v1/vcs/' . $key . '/authorize')
             ->desc('Create ' . $name . ' installation')
             ->groups(['api', 'vcs'])
-            ->label('scope', 'vcs.read')
+            ->label('scope', 'vcs.write')
             ->label('error', APP_VIEWS_DIR . '/general/error.phtml')
             ->label('sdk', new Method(
                 namespace: 'vcs',
@@ -104,11 +104,7 @@ abstract class Base extends Action
         $hostname = $platform['consoleHostname'] ?? '';
         $callback = $protocol . '://' . $hostname . '/v1/vcs/' . $key . '/callback';
 
-        $signingKey = EncryptionKey::current();
-
-        if (empty($signingKey)) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Signing key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
-        }
+        $signingKey = SigningKey::current();
 
         // The callback endpoint is public, so it verifies this signature and
         // that the console user who started the flow is the one finishing it.

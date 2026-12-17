@@ -2,10 +2,8 @@
 
 import { createClientOnlyFn } from '@tanstack/react-start'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useHomeFoldPassed } from '@/hooks/use-home-fold-passed'
 import { useIntersectionVisible } from '@/hooks/use-intersection-visible'
 import { useT } from '@/lib/i18n/translate'
-import { importNamedDefault } from '@/lib/stale-chunk-error'
 import { cn } from '@/lib/utils'
 import {
   NETWORK_SEGMENT_CSS_VARS,
@@ -14,7 +12,7 @@ import {
 import type { NetworkSegment } from '@/lib/home/network-locations'
 
 const loadNetworkGlobe = createClientOnlyFn(() =>
-  importNamedDefault(() => import('./NetworkGlobe.client'), 'NetworkGlobe'),
+  import('./NetworkGlobe.client').then((m) => ({ default: m.NetworkGlobe })),
 )
 
 const LazyNetworkGlobe = lazy(() => loadNetworkGlobe()!)
@@ -43,7 +41,9 @@ function NetworkGlobeLegend({ className }: { className?: string }) {
             style={{ backgroundColor: NETWORK_SEGMENT_CSS_VARS[segment] }}
             aria-hidden
           />
-          <span className="text-foreground">{t(NETWORK_SEGMENT_LABELS[segment])}</span>
+          <span className="text-foreground">
+            {t(NETWORK_SEGMENT_LABELS[segment])}
+          </span>
         </span>
       ))}
     </div>
@@ -51,19 +51,26 @@ function NetworkGlobeLegend({ className }: { className?: string }) {
 }
 
 /**
- * Stable globe frame that never swaps placeholders. The WebGL canvas mounts
- * once the user scrolls past the hero fold, paints its first frame off-screen,
- * then appears over the matching backdrop when the network section is near.
- * After that it stays mounted and only pauses rendering when far off-screen.
+ * Stable globe frame that never swaps placeholders. The ~555 KiB of Three.js /
+ * globe JS stays off the initial page load, but is fetched a few screens
+ * ahead, and the globe is built (a long main-thread task) about a screen and a
+ * half ahead, in idle time, so it is already turning when the reader arrives.
+ * If they get there first, it fades in rather than popping.
  */
 export function NetworkGlobeMount({ className }: { className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   const [shouldMountGlobe, setShouldMountGlobe] = useState(false)
   const [isReady, setIsReady] = useState(false)
-  const passedHomeFold = useHomeFoldPassed()
+  const { hasBeenVisible: isApproaching } = useIntersectionVisible(
+    containerRef,
+    { rootMargin: '3000px 0px', once: true },
+  )
+  const { isVisible: isNear } = useIntersectionVisible(containerRef, {
+    rootMargin: '1400px 0px',
+  })
   const { isVisible } = useIntersectionVisible(containerRef, {
-    rootMargin: '480px 0px',
+    rootMargin: '600px 0px',
   })
 
   useEffect(() => {
@@ -71,37 +78,22 @@ export function NetworkGlobeMount({ className }: { className?: string }) {
   }, [])
 
   useEffect(() => {
-    if (!mounted) return
-
-    let cancelled = false
-    let idleId: number | undefined
-    let timeoutId: number | undefined
-
-    const prefetchGlobe = () => {
-      if (cancelled) return
-      void loadNetworkGlobe()
-    }
-
-    if ('requestIdleCallback' in window) {
-      idleId = window.requestIdleCallback(prefetchGlobe, { timeout: 2000 })
-    } else {
-      timeoutId = window.setTimeout(prefetchGlobe, 400)
-    }
-
-    return () => {
-      cancelled = true
-      if (idleId !== undefined) window.cancelIdleCallback(idleId)
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId)
-    }
-  }, [mounted])
+    if (!mounted || !isApproaching) return
+    void loadNetworkGlobe()
+  }, [isApproaching, mounted])
 
   useEffect(() => {
-    if (!mounted || shouldMountGlobe) return
-    if (!passedHomeFold && !isVisible) return
+    if (!mounted || shouldMountGlobe || !isNear) return
 
-    void loadNetworkGlobe()
-    setShouldMountGlobe(true)
-  }, [isVisible, mounted, passedHomeFold, shouldMountGlobe])
+    if (typeof window.requestIdleCallback !== 'function') {
+      setShouldMountGlobe(true)
+      return
+    }
+    const idle = window.requestIdleCallback(() => setShouldMountGlobe(true), {
+      timeout: 500,
+    })
+    return () => window.cancelIdleCallback(idle)
+  }, [isNear, mounted, shouldMountGlobe])
 
   // Paint the first frame even while off-screen; after that pause when far away.
   const globeActive = isVisible || !isReady
@@ -109,7 +101,10 @@ export function NetworkGlobeMount({ className }: { className?: string }) {
   return (
     <div ref={containerRef} className={className}>
       <div className={GLOBE_FRAME_CLASSNAME}>
-        <div className="absolute inset-x-0 top-0 aspect-square w-full" aria-hidden>
+        <div
+          className="absolute inset-x-0 top-0 aspect-square w-full"
+          aria-hidden
+        >
           <div className={GLOBE_BACKDROP_CLASSNAME} />
         </div>
 

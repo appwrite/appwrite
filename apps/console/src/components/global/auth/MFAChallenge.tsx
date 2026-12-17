@@ -1,5 +1,6 @@
 'use client'
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate, useRouter } from '@tanstack/react-router'
@@ -164,7 +165,7 @@ export function MFAChallenge({
     setChallengeType(value)
   }
 
-  const createChallenge = async (factor: AuthenticationFactor) => {
+  const createChallenge = useEventCallback(async (factor: AuthenticationFactor) => {
     const requestId = ++challengeRequestIdRef.current
     setDisabled(true)
     setChallengeTypeValue(factor)
@@ -207,9 +208,11 @@ export function MFAChallenge({
         setDisabled(false)
       }
     }
-  }
+  })
 
   useEffect(() => {
+    // Switching factors and development effect replays must not resend a code.
+    if (challengeRequestIdRef.current !== 0) return
     const defaultType = getDefaultChallengeType(factors)
     if (
       defaultType === AuthenticationFactor.Email ||
@@ -217,8 +220,7 @@ export function MFAChallenge({
     ) {
       void createChallenge(defaultType)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [createChallenge, factors])
 
   useEffect(() => {
     if (!challengeType) return

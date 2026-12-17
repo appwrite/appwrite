@@ -371,7 +371,10 @@ export function TrafficOverview({
     }
   }
 
-  const chartData = overview?.chartPoints ?? []
+  const chartData = useMemo(
+    () => overview?.chartPoints ?? [],
+    [overview?.chartPoints],
+  )
   const totalRequests = overview?.totalRequests ?? 0
   const totalPassed = overview?.totalPassed ?? 0
   const totalDenied = overview?.totalDenied ?? 0
@@ -669,7 +672,7 @@ export function TrafficOverview({
                   </defs>
                   <CartesianGrid
                     strokeDasharray="3 3"
-                    stroke="hsl(var(--border))"
+                    stroke="var(--border)"
                     vertical={false}
                   />
                   <UsageChartXAxis

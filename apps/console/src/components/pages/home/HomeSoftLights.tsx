@@ -24,6 +24,23 @@ const variants = {
       'lg:-end-[38%] lg:h-[660px] lg:w-[1140px]',
     ),
   },
+  /** Homepage hero: the `hero` washes at roughly twice the size, rising up the sides past the CTAs. */
+  home: {
+    left: cn(
+      'absolute -start-[70%] bottom-[-24%] h-[720px] w-[1100px]',
+      'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.2)_0%,rgba(253,54,110,0.07)_38%,transparent_72%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.12)_0%,rgba(253,54,110,0.04)_38%,transparent_72%)]',
+      'sm:-start-[52%] sm:bottom-[-26%] sm:h-[960px] sm:w-[1400px]',
+      'lg:-start-[44%] lg:bottom-[-28%] lg:h-[1280px] lg:w-[1760px]',
+    ),
+    right: cn(
+      'absolute -end-[72%] bottom-[-26%] h-[740px] w-[1120px]',
+      'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.17)_0%,rgba(124,103,254,0.06)_40%,transparent_74%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.11)_0%,rgba(124,103,254,0.04)_40%,transparent_74%)]',
+      'sm:-end-[54%] sm:bottom-[-28%] sm:h-[980px] sm:w-[1420px]',
+      'lg:-end-[46%] lg:bottom-[-30%] lg:h-[1300px] lg:w-[1780px]',
+    ),
+  },
   pricing: {
     left: cn(
       'absolute -start-[52%] top-1/2 h-[780px] w-[1360px] -translate-y-1/2',
@@ -300,7 +317,7 @@ export function ProductBentoSoftLights({
   return (
     <div
       className={cn(
-        'pointer-events-none absolute inset-0 z-0 transition-opacity duration-300 group-hover:opacity-70 motion-reduce:transition-none motion-reduce:group-hover:opacity-100',
+        'product-bento-soft-light',
         blend
           ? cn(
               'overflow-visible',
@@ -342,11 +359,7 @@ export function handleProductBentoPointerMove(event: PointerEvent<HTMLElement>) 
 export function ProductBentoSpotlight() {
   return (
     <div
-      className={cn(
-        'pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100',
-        'bg-[radial-gradient(520px_circle_at_var(--spot-x,50%)_var(--spot-y,0%),rgba(133,219,216,0.14)_0%,rgba(133,219,216,0.05)_35%,transparent_65%)]',
-        'dark:bg-[radial-gradient(520px_circle_at_var(--spot-x,50%)_var(--spot-y,0%),rgba(133,219,216,0.06)_0%,rgba(133,219,216,0.02)_35%,transparent_65%)]',
-      )}
+      className="product-bento-spotlight"
       aria-hidden
     />
   )

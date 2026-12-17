@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { InitDisplayEvent } from '@/lib/init/types'
-import { isLaunchEventDayLocked } from '@/lib/init/types'
+import {
+  formatLaunchEventDayName,
+  isLaunchEventDayLocked,
+} from '@/lib/init/types'
 import { resolveInitCalendarDay } from '@/lib/init/dates'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitCheckingScheduleActivity } from '@/lib/init/init-presence-activity'
@@ -10,8 +13,7 @@ import { InitScheduleRow } from './InitScheduleRow'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-const CARD_SHELL =
-  'rounded-xl border border-border bg-card/50 overflow-hidden'
+const CARD_SHELL = 'rounded-xl border border-border bg-card/50 overflow-hidden'
 
 interface EventSchedulePanelProps {
   event: InitDisplayEvent
@@ -80,6 +82,16 @@ export function EventSchedulePanel({
     return null
   }
 
+  const amaCount = event.schedule.filter(
+    (item) => item.platform === 'reddit',
+  ).length
+  // Init 4 streamed on YouTube; Init 5 holds its launches as Discord events.
+  const sessionsLabel = event.schedule.some(
+    (item) => item.platform === 'youtube',
+  )
+    ? 'YouTube streams'
+    : 'Discord events'
+
   const selectedTitle =
     selectedDayInfo && !isLaunchEventDayLocked(selectedDayInfo)
       ? selectedDayInfo.title
@@ -113,7 +125,7 @@ export function EventSchedulePanel({
                 ? 'Session replays and community hangouts'
                 : isCalendarToday
                   ? "Today's sessions"
-                  : 'YouTube streams and Reddit AMAs'}
+                  : `${sessionsLabel} and ${amaCount === 1 ? 'a Reddit AMA' : 'Reddit AMAs'}`}
             </p>
           </div>
           {scheduleDays.length > 1 ? (
@@ -150,7 +162,9 @@ export function EventSchedulePanel({
           ) : null}
         </div>
         <p className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Day {selectedDay}
+          {selectedDayInfo
+            ? formatLaunchEventDayName(selectedDayInfo)
+            : `Day ${selectedDay}`}
           {selectedDateLabel ? ` · ${selectedDateLabel}` : null}
           {selectedTitle ? ` · ${selectedTitle}` : null}
         </p>

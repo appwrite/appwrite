@@ -82,6 +82,12 @@ class Transfer extends Model
                 'default' => '',
                 'example' => 'Their Organization',
             ])
+            ->addRule('status', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Transfer status. Possible values: pending, accepted. An accepted transfer can\'t be claimed again.',
+                'default' => '',
+                'example' => 'pending',
+            ])
             ->addRule('expire', [
                 'type' => self::TYPE_DATETIME,
                 'description' => 'Transfer expiration date in ISO 8601 format.',
@@ -90,6 +96,7 @@ class Transfer extends Model
             ])
             ->addRule('secret', [
                 'type' => self::TYPE_STRING,
+                'format' => 'password',
                 'description' => 'Secret the recipient uses to claim the resource. Only returned to the sender.',
                 'default' => '',
                 'example' => '919c2d18fb5d4...a2ae413da83346ad2',

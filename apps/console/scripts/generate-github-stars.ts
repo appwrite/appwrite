@@ -177,49 +177,57 @@ async function writeStarsFile(data: GeneratedStarsFile): Promise<void> {
 
 async function run() {
   const existing = await readExisting()
+  if (process.env.SKIP_GITHUB_STARS === '1' && existing) {
+    return
+  }
   const fetchedAt = new Date()
 
   try {
-    const repo = (await fetchJson(GITHUB_REPO, githubHeaders())) as {
-      stargazers_count?: unknown
-      forks_count?: unknown
-    }
+    const [repoResult, commitsResult, historyResult] = await Promise.all([
+      fetchJson(GITHUB_REPO, githubHeaders()) as Promise<{
+        stargazers_count?: unknown
+        forks_count?: unknown
+      }>,
+      fetchCountFromLastPage(`${GITHUB_REPO}/commits?per_page=1`).catch((err) => {
+        console.warn(
+          'GitHub commit count unavailable, keeping existing.',
+          err instanceof Error ? err.message : err,
+        )
+        return null
+      }),
+      fetchGitHubHistory()
+        .then((weeks) => ({ source: 'github' as const, weeks }))
+        .catch(async (err) => {
+          console.warn(
+            'GitHub star history unavailable, trying OSS Insight.',
+            err instanceof Error ? err.message : err,
+          )
+          return {
+            source: 'ossinsight' as const,
+            points: await fetchOssInsightHistory(),
+          }
+        }),
+    ])
+
     const stars =
-      typeof repo.stargazers_count === 'number' ? repo.stargazers_count : 0
+      typeof repoResult.stargazers_count === 'number'
+        ? repoResult.stargazers_count
+        : 0
     const forks =
-      typeof repo.forks_count === 'number' ? repo.forks_count : existing?.forks
+      typeof repoResult.forks_count === 'number'
+        ? repoResult.forks_count
+        : existing?.forks
 
     // Contributors stay a curated marketing figure: the REST contributors
     // endpoint undercounts badly (caps out far below the repo page's number).
-    let commits = existing?.commits
-    try {
-      commits =
-        (await fetchCountFromLastPage(`${GITHUB_REPO}/commits?per_page=1`)) ??
-        commits
-    } catch (err) {
-      console.warn(
-        'GitHub commit count unavailable, keeping existing.',
-        err instanceof Error ? err.message : err,
-      )
-    }
+    const commits = commitsResult ?? existing?.commits
 
-    let history: GitHubStarHistoryPoint[] = []
-    try {
-      const weeks = await fetchGitHubHistory()
-      history = downsampleStarHistoryMonthly(
-        buildCumulativeStarHistory(stars, weeks, fetchedAt),
-      )
-    } catch (err) {
-      console.warn(
-        'GitHub star history unavailable, trying OSS Insight.',
-        err instanceof Error ? err.message : err,
-      )
-      history = withCurrentCount(
-        await fetchOssInsightHistory(),
-        stars,
-        fetchedAt,
-      )
-    }
+    let history: GitHubStarHistoryPoint[] =
+      historyResult.source === 'github'
+        ? downsampleStarHistoryMonthly(
+            buildCumulativeStarHistory(stars, historyResult.weeks, fetchedAt),
+          )
+        : withCurrentCount(historyResult.points, stars, fetchedAt)
 
     if (history.length < 2 && existing?.history?.length) {
       history = withCurrentCount(existing.history, stars, fetchedAt)

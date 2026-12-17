@@ -15,7 +15,6 @@ function resolveCliTokenColor(
   token: string,
   index: number,
   colors: CodeSyntaxColors,
-  defaultColor: string,
 ): string {
   if (token.startsWith('"') || token.startsWith("'")) return colors.string
   if (token.startsWith('-')) return colors.keyword
@@ -57,7 +56,7 @@ export function tokenizeCoverCliCodeLine(
     const part = match[0]
     tokens.push({
       content: part,
-      color: resolveCliTokenColor(part, tokenIndex, colors, defaultColor),
+      color: resolveCliTokenColor(part, tokenIndex, colors),
     })
 
     lastIndex = CLI_TOKEN_PATTERN.lastIndex

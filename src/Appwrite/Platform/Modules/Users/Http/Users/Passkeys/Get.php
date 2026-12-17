@@ -28,6 +28,7 @@ class Get extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users/:userId/passkeys/:passkeyId')
+            ->label('graphql.rust', true)
             ->desc('Get user passkey')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')

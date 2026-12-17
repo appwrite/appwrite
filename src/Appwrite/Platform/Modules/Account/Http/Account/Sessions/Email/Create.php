@@ -15,6 +15,7 @@ use Appwrite\Geo\Geo;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Http\Account\LockedUser;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -44,6 +45,7 @@ use Utopia\Validator\Range;
 class Create extends Action
 {
     use HTTP;
+    use LockedUser;
 
     public static function getName(): string
     {
@@ -150,7 +152,13 @@ class Create extends Action
 
         $userProofForPassword = ProofsPassword::createHash($profile->getAttribute('hash', $proofForPassword->getHash()->getName()), $profile->getAttribute('hashOptions', $proofForPassword->getHash()->getOptions()));
 
-        if ($profile->isEmpty() || empty($profile->getAttribute('passwordUpdate')) || !$userProofForPassword->verify($password, $profile->getAttribute('password'))) {
+        if ($profile->isEmpty() || empty($profile->getAttribute('passwordUpdate'))) {
+            // Spend what a password check costs, so an email without a password answers as slowly as a wrong password
+            $proofForPassword->hash($password);
+            throw new Exception(Exception::USER_INVALID_CREDENTIALS);
+        }
+
+        if (!$userProofForPassword->verify($password, $profile->getAttribute('password'))) {
             throw new Exception(Exception::USER_INVALID_CREDENTIALS);
         }
 
@@ -166,13 +174,22 @@ class Create extends Action
             throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
         }
 
+        // A project-wide password reset refuses every password set before it
+        $passwordsInvalidatedAt = $project->getAttribute('auths', [])['passwordsInvalidatedAt'] ?? null;
+        if (
+            $passwordsInvalidatedAt !== null
+            && new \DateTime($profile->getAttribute('passwordUpdate')) <= new \DateTime($passwordsInvalidatedAt)
+        ) {
+            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
+        }
+
         $user->setAttributes($profile->getArrayCopy());
 
         $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, false]);
 
         $detector = new Detector($request->getUserAgent('UNKNOWN'));
         $secret = $proofForToken->generate();
-        $geoRecord = $geo->get($request->getIP());
+        $geoRecord = $geo->get($request->getClientIP());
         $session = new Document(array_merge(
             [
                 '$id' => Id::unique(),
@@ -185,7 +202,7 @@ class Create extends Action
                 'providerUid' => $email,
                 'secret' => $proofForToken->hash($secret), // One way hash encryption to protect DB leak
                 'userAgent' => $request->getUserAgent('UNKNOWN'),
-                'ip' => $request->getIP(),
+                'ip' => $request->getClientIP(),
                 'factors' => ['password'],
                 'countryCode' => \strtolower($geoRecord->getCountryCode()),
                 'continentCode' => $geoRecord->getContinentCode() === '--' ? null : $geoRecord->getContinentCode(),
@@ -232,15 +249,22 @@ class Create extends Action
             $user->getAttribute('hash') !== $proofForPassword->getHash()->getName()
             || \password_needs_rehash($user->getAttribute('password'), PASSWORD_ARGON2ID, $proofForPassword->getHash()->getOptions())
         ) {
-            $user
-                ->setAttribute('password', $proofForPassword->hash($password))
-                ->setAttribute('hash', $proofForPassword->getHash()->getName())
-                ->setAttribute('hashOptions', $proofForPassword->getHash()->getOptions());
-            $dbForProject->updateDocument('users', $user->getId(), new Document([
-                'password' => $user->getAttribute('password'),
-                'hash' => $user->getAttribute('hash'),
-                'hashOptions' => $user->getAttribute('hashOptions'),
-            ]));
+            $verified = (string) $user->getAttribute('password');
+            $upgraded = [
+                'password' => $proofForPassword->hash($password),
+                'hash' => $proofForPassword->getHash()->getName(),
+                'hashOptions' => $proofForPassword->getHash()->getOptions(),
+            ];
+
+            $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $password, $verified, $upgraded) {
+                $current = $this->lockUser($dbForProject, $authorization, $user->getId(), $password, $verified);
+
+                // Only the hash that was verified is replaced: another sign-in may have upgraded it already
+                if ($current->getAttribute('password') === $verified) {
+                    $dbForProject->updateDocument('users', $user->getId(), new Document($upgraded));
+                }
+            });
+            $user->setAttributes($upgraded);
         }
 
         $session = $dbForProject->createDocument('sessions', $session->setAttribute('$permissions', [

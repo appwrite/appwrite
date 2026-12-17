@@ -1,0 +1,1 @@
+Get a list of videos in the current project. Sessions and guests receive only videos they can read according to each video's `$permissions`. API keys and admins receive the full project catalog. Each video includes its ready renditions. Guests hold `videos.read`, so a video that grants `read("any")` or `read("guests")` appears in this list and can be streamed.

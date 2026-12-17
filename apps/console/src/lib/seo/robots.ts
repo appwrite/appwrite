@@ -36,8 +36,6 @@ const CONSOLE_PATHS = [
   '/debug/',
   '/_protected/',
   '/comps',
-  '/blocks',
-  '/cache',
 ] as const
 
 function userAgentBlock(userAgent: string): string {
@@ -59,5 +57,6 @@ ${RETRIEVAL_BOTS.map(userAgentBlock).join('\n\n')}
 
 Sitemap: https://appwrite.io/sitemap.xml
 Sitemap: https://appwrite.io/sitemap/news.xml
+Schemamap: https://appwrite.io/schemamap.xml
 `
 }

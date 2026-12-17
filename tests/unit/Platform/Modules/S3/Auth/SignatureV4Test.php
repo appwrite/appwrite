@@ -27,8 +27,38 @@ final class SignatureV4Test extends TestCase
             ['files.read']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
-        $this->assertContains('files.read', $key->getScopes());
+        $this->assertSame('key-test', $key->getId());
+        $this->assertContains('files.read', $key->getAttribute('scopes'));
+    }
+
+    public function testReturnsTheKeyThatSignedTheRequest(): void
+    {
+        $secret = 'second-api-key-secret';
+        $request = $this->signedRequest('GET', '/v1/s3/bucket/object.txt', '', $secret);
+        $project = new Document([
+            '$id' => 'project-test',
+            'keys' => [
+                [
+                    '$id' => 'key-first',
+                    'name' => 'First Key',
+                    'secret' => 'first-api-key-secret',
+                    'scopes' => ['files.read'],
+                    'expire' => null,
+                ],
+                [
+                    '$id' => 'key-second',
+                    'name' => 'Second Key',
+                    'secret' => $secret,
+                    'scopes' => ['files.read'],
+                    'expire' => null,
+                ],
+            ],
+        ]);
+
+        $key = (new SignatureV4())->verify($request, $project, new Document(), new User(), ['files.read']);
+
+        $this->assertSame('key-second', $key->getId());
+        $this->assertSame('Second Key', $key->getAttribute('name'));
     }
 
     public function testVerifiesUnsignedPayloadSignature(): void
@@ -44,7 +74,7 @@ final class SignatureV4Test extends TestCase
             ['files.read']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
+        $this->assertSame('key-test', $key->getId());
     }
 
     public function testRejectsExpiredPresignedRequest(): void
@@ -89,7 +119,7 @@ final class SignatureV4Test extends TestCase
             ['files.read']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
+        $this->assertSame('key-test', $key->getId());
     }
 
     public function testVerifiesOpenDalDeleteSignature(): void
@@ -111,7 +141,7 @@ final class SignatureV4Test extends TestCase
             ['files.write']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
+        $this->assertSame('key-test', $key->getId());
     }
 
     public function testVerifiesSignatureWithOriginalAcceptEncodingPreservedByFastly(): void
@@ -135,8 +165,8 @@ final class SignatureV4Test extends TestCase
             ['buckets.read']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
-        $this->assertContains('buckets.read', $key->getScopes());
+        $this->assertSame('key-test', $key->getId());
+        $this->assertContains('buckets.read', $key->getAttribute('scopes'));
     }
 
     public function testRejectsValidSignatureWhenApiKeyMissingRequiredScope(): void
@@ -242,7 +272,7 @@ final class SignatureV4Test extends TestCase
             ['files.read']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
+        $this->assertSame('key-test', $key->getId());
     }
 
     public function testRejectsHeadSignatureReplayedAsGetObject(): void
@@ -285,7 +315,7 @@ final class SignatureV4Test extends TestCase
             ['files.write']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
+        $this->assertSame('key-test', $key->getId());
     }
 
     public function testRejectsUnsignedAmzHeader(): void
@@ -320,7 +350,7 @@ final class SignatureV4Test extends TestCase
             ['files.write']
         );
 
-        $this->assertSame('project-test', $key->getProjectId());
+        $this->assertSame('key-test', $key->getId());
     }
 
     public function testRejectsPresignedRequestWithUnsignedAmzHeader(): void

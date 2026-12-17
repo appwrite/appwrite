@@ -370,6 +370,23 @@ export async function retryDomainVerification(domainId: string) {
 }
 
 /**
+ * Send the registrant verification email of a domain again.
+ *
+ * The pinned SDK predates this route; call
+ * `sdk.forConsole.domains.createRegistrantVerification()` once it has it.
+ */
+export async function resendRegistrantVerification(domainId: string) {
+  const { client } = sdk.forConsole.domains
+  await client.call(
+    'post',
+    new URL(
+      `${client.config.endpoint}/domains/${encodeURIComponent(domainId)}/registrant/verification`,
+    ),
+    { 'content-type': 'application/json' },
+  )
+}
+
+/**
  * Mutation function to move a domain to a different organization
  *
  * @param domainId - The domain ID
@@ -409,6 +426,28 @@ export async function updateDomainAutoRenewal(
     domainId,
     autoRenewal,
   })
+}
+
+/**
+ * Read or change the WHOIS privacy of a domain.
+ *
+ * The pinned SDK predates this route; call `sdk.forConsole.domains.getPrivacy()`
+ * and `updatePrivacy()` once it has them.
+ */
+async function callDomainPrivacy(
+  method: 'get' | 'patch',
+  domainId: string,
+  payload: { enabled?: boolean } = {},
+): Promise<{ enabled: boolean }> {
+  const { client } = sdk.forConsole.domains
+  return await client.call(
+    method,
+    new URL(
+      `${client.config.endpoint}/domains/${encodeURIComponent(domainId)}/privacy`,
+    ),
+    { 'content-type': 'application/json' },
+    payload,
+  )
 }
 
 /**
@@ -1339,6 +1378,37 @@ export function useUpdateDomainAutoRenewal(
 }
 
 /**
+ * Hook to fetch the WHOIS privacy of a domain registered with Appwrite
+ */
+export function useDomainPrivacy(domainId: string) {
+  return useQuery({
+    queryKey: ['domain', domainId, 'privacy'],
+    queryFn: () => callDomainPrivacy('get', domainId),
+    staleTime: DEFAULT_STALE_TIME,
+  })
+}
+
+/**
+ * Mutation hook to turn the WHOIS privacy of a domain on or off
+ */
+export function useUpdateDomainPrivacy() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      domainId,
+      enabled,
+    }: {
+      domainId: string
+      enabled: boolean
+    }) => callDomainPrivacy('patch', domainId, { enabled }),
+    onSuccess: (privacy, { domainId }) => {
+      queryClient.setQueryData(['domain', domainId, 'privacy'], privacy)
+    },
+  })
+}
+
+/**
  * Hook to fetch DNS records for a domain
  *
  * @param domainId - The domain ID
@@ -1358,6 +1428,7 @@ export function useDomainRecords(
     data: recordsData,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   } = useQuery(
@@ -1383,10 +1454,12 @@ export function useDomainRecords(
 
   return {
     dnsRecords,
-    total: recordsData?.total || 0,
+    // Leave a missing total undefined so callers can tell "not loaded" from 0.
+    total: recordsData?.total,
     totalPages,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }

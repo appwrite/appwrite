@@ -13,8 +13,15 @@ This project follows semantic versioning.
 ### Added
 
 - `Utopia\Client\Destinations` decides where a client may connect. `Client` takes one as an optional second constructor argument and through `withDestinations()`; the default is `Anywhere`.
+- Under destinations that refuse a proxy, the cURL adapter resolves the host and checks its addresses before connecting, then pins curl to the allowed ones with `CURLOPT_RESOLVE`, so a refused host is never contacted and the error cannot tell whether it would have answered. Outside a Swoole coroutine this needs `ext-sockets`.
 - `Destinations\Anywhere` (any address, any proxy), `Destinations\PublicInternet` (refuses private, reserved and special-use ranges, except the `IPRange`s it is given), and `Destinations\IPRange` (validated in its constructor).
 - `Utopia\Client\PHPStan\DisallowRawCurlExtension`, a PHPStan extension that reports `curl_init()` and `curl_multi_init()` outside the cURL adapter.
+
+### Fixed
+
+- The cURL adapter applies `CURLOPT_MAXFILESIZE` / `CURLOPT_MAXFILESIZE_LARGE` to the decoded body as well. Older libcurl checks the cap only against the bytes on the wire, so a small gzip or brotli response could expand far past it in memory; the transfer now aborts with a `NetworkException` (code `CURLE_FILESIZE_EXCEEDED`) once the decoded bytes pass the cap. The check reads a numeric-string limit the way cURL does and takes the smaller limit when both options are set.
+- The cURL adapter owns the response body: a `CURLOPT_WRITEFUNCTION`, `CURLOPT_FILE` or `CURLOPT_RETURNTRANSFER` in the constructor options is ignored. Before, the adapter's own `CURLOPT_RETURNTRANSFER` overrode such an option, so the body went to standard output, the response came back empty, and the decoded-size cap did not apply.
+- `Decorator\Retry::stream()` now retries a transient error response that carries a body, such as a proxy's `503` error page, when the adapter supports response streaming. Up to 64 KiB of the error body is held until the strategy decides, then discarded on retry or delivered to the sink once; a longer error body streams through and is not retried. Previously the body counted as delivered bytes, so the strategy was never consulted.
 
 ### Removed
 
@@ -24,6 +31,7 @@ This project follows semantic versioning.
 
 - Move `Utopia\Client` to `Utopia\Client\Client` and `Utopia\Psr18\StreamingClientInterface` to `Utopia\Client\Psr18\StreamingClientInterface`, so the package declares a single `Utopia\Client\` prefix. The old names remained available as aliases in 0.5.
 - Require `utopia-php/psr7` `^0.2.1` so `Request\Factory::multipart` always sets `Content-Type` with the body boundary.
+- `Decorator\Retry::stream()` always passes an `onResponse` callback to an adapter that supports response streaming, so every request it streams through the cURL adapter parses headers before the body and rejects a final status outside `200`–`599` with an `InvalidResponseException`.
 
 ### Added
 

@@ -3,7 +3,7 @@ import { useLocation } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import { useProject } from '@/lib/react-query/hooks'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import { organizationPlanQueryOptions } from '@/lib/react-query/hooks/organizations'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
@@ -51,14 +51,10 @@ function extractCurrentService(pathname: string): string | null {
 }
 
 /**
- * Provider component that sets Sentry context with user and navigation data.
- * This can be placed anywhere in the app - it gracefully handles missing auth.
+ * Sibling component that syncs Sentry user, route, and plan context on Console
+ * routes without wrapping children (safe to lazy-mount outside marketing pages).
  */
-export function SentryContextProvider({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export function SentryContextSync() {
   const location = useLocation()
   const { account, isAuthenticated } = useAuth()
   const accountUser = account as Models.User | undefined
@@ -183,5 +179,22 @@ export function SentryContextProvider({
     }
   }, [orgPlan, skipMarketing])
 
-  return <>{children}</>
+  return null
+}
+
+/**
+ * Provider component that sets Sentry context with user and navigation data.
+ * This can be placed anywhere in the app - it gracefully handles missing auth.
+ */
+export function SentryContextProvider({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return (
+    <>
+      <SentryContextSync />
+      {children}
+    </>
+  )
 }

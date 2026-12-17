@@ -59,7 +59,7 @@ abstract class Request
     /**
      * Container for parsed cookies
      *
-     * @var array<string, string>|null
+     * @var array<string, string|array<mixed>>|null
      */
     protected ?array $cookies = null;
 
@@ -284,13 +284,15 @@ abstract class Request
     /**
      * Get cookie
      *
-     * Method for querying a single HTTP cookie. If $key is not found $default value will be returned.
+     * Method for querying a single HTTP cookie. If $key is not found, or its value is not a string, $default value will be returned.
      */
     public function getCookie(string $key, string $default = ''): string
     {
         $cookies = $this->generateCookies();
+        $value = $cookies[$key] ?? $default;
 
-        return $cookies[$key] ?? $default;
+        // A cookie named with brackets, such as `key[]=value`, is parsed into an array.
+        return \is_string($value) ? $value : $default;
     }
 
     /**
@@ -298,7 +300,7 @@ abstract class Request
      *
      * Method for getting all HTTP cookies as an associative array, following PSR-7.
      *
-     * @return array<string, string>
+     * @return array<string, string|array<mixed>>
      */
     public function getCookieParams(): array
     {
@@ -599,7 +601,7 @@ abstract class Request
      *
      * Parse request cookies into an associative array of cookie name to value.
      *
-     * @return array<string, string>
+     * @return array<string, string|array<mixed>>
      */
     abstract protected function generateCookies(): array;
 
