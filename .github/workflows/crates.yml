@@ -1,9 +1,7 @@
 name: Crates
 
-# An `rs/<name>/<version>` tag publishes that crate to crates.io, downloads the
-# published .crate back and checks it against the registry's checksum, attests
-# that file with build provenance, then pushes it to its read-only mirror at
-# utopia-rs/<name>.
+# An `rs/<name>/<version>` tag publishes that crate to crates.io, then pushes
+# exactly what was published to its read-only mirror at utopia-rs/<name>.
 # Cargo writes the published crate's standalone Cargo.toml, so the crates here
 # keep inheriting from the workspace. See rfc/monorepo.md.
 
@@ -32,7 +30,12 @@ jobs:
     permissions:
       contents: read
       id-token: write # crates.io trusted publishing exchanges the OIDC token for a short-lived one
-      attestations: write
+    env:
+      USER_AGENT: 'appwrite/appwrite crates.yml (https://github.com/appwrite/appwrite)'
+    outputs:
+      attest: ${{ steps.artifact.outputs.attest }}
+      file: ${{ steps.artifact.outputs.file }}
+      sha256: ${{ steps.artifact.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,55 +78,62 @@ jobs:
       # A run after a publish that succeeded skips the publish instead of failing on "already
       # exists", so the mirror step still runs.
       - name: Publish to crates.io
-        id: publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
           PACKAGE: ${{ steps.crate.outputs.package }}
           VERSION: ${{ steps.crate.outputs.version }}
         run: |
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            --user-agent 'appwrite/appwrite crates.yml' "https://crates.io/api/v1/crates/$PACKAGE/$VERSION")
-          if [ "$status" = "200" ]; then
-            echo "$PACKAGE $VERSION is already on crates.io"
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          else
-            cargo publish --package "$PACKAGE" --locked
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          fi
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --retry 5 --retry-all-errors --user-agent "$USER_AGENT" \
+            "https://crates.io/api/v1/crates/$PACKAGE/$VERSION")
+          case "$status" in
+            200) echo "$PACKAGE $VERSION is already on crates.io" ;;
+            404) cargo publish --package "$PACKAGE" --locked ;;
+            *) echo "crates.io answered $status for $PACKAGE $VERSION" >&2; exit 1 ;;
+          esac
 
       # The registry's copy is what users install, so attest and mirror that file rather than a
-      # local repackage. The CDN can lag the publish by a few seconds, hence the retries.
+      # local repackage. static.crates.io can cache a 404 briefly, and cargo's wait for the index
+      # can time out with only a warning, hence the retries.
+      # Only the push run that crates.io records as the publisher attests: a re-run of it keeps
+      # its run id and commit, while a dispatch or a hand publish did not build this file.
       - name: Download the published crate
         id: artifact
         env:
           PACKAGE: ${{ steps.crate.outputs.package }}
           VERSION: ${{ steps.crate.outputs.version }}
+          COMMIT: ${{ steps.crate.outputs.commit }}
         run: |
           directory="$RUNNER_TEMP/crate"
-          path="$directory/$PACKAGE-$VERSION.crate"
+          file="$PACKAGE-$VERSION.crate"
+          path="$directory/$file"
           mkdir -p "$directory"
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 \
-            --user-agent 'appwrite/appwrite crates.yml' --output "$path" \
-            "https://static.crates.io/crates/$PACKAGE/$PACKAGE-$VERSION.crate"
-          expected=$(curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 \
-            --user-agent 'appwrite/appwrite crates.yml' "https://crates.io/api/v1/crates/$PACKAGE/$VERSION" |
-            jq -r '.version.checksum // empty')
+          curl --fail --silent --show-error --location --retry 10 --retry-delay 10 --retry-all-errors \
+            --user-agent "$USER_AGENT" --output "$path" \
+            "https://static.crates.io/crates/$PACKAGE/$file"
+          record=$(curl --fail --silent --show-error --location --retry 10 --retry-delay 10 --retry-all-errors \
+            --user-agent "$USER_AGENT" "https://crates.io/api/v1/crates/$PACKAGE/$VERSION")
+          expected=$(jq -r '.version.checksum // empty' <<< "$record")
           [ -n "$expected" ] || { echo "crates.io gave no checksum for $PACKAGE $VERSION" >&2; exit 1; }
           actual=$(sha256sum "$path" | cut -d ' ' -f 1)
           if [ "$actual" != "$expected" ]; then
-            echo "$PACKAGE-$VERSION.crate from static.crates.io has sha256 $actual, but crates.io records $expected" >&2
+            echo "$file from static.crates.io has sha256 $actual, but crates.io records $expected" >&2
             exit 1
           fi
+          attest=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && jq --exit-status \
+            --arg repository "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" --arg commit "$COMMIT" \
+            '.version.trustpub_data | .repository == $repository and (.run_id | tostring) == $run and .sha == $commit' \
+            <<< "$record" > /dev/null; then
+            attest=true
+          fi
+          echo "attest $file: $attest"
           {
             echo "path=$path"
+            echo "file=$file"
             echo "sha256=$actual"
+            echo "attest=$attest"
           } >> "$GITHUB_OUTPUT"
-
-      # A run that found the version already published did not build it, so it attests nothing.
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        if: steps.publish.outputs.published == 'true'
-        with:
-          subject-path: ${{ steps.artifact.outputs.path }}
 
       - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         id: app-token
@@ -165,3 +175,16 @@ jobs:
             --message "sha256:$SHA256"
           git -C "$mirror" tag "$VERSION"
           git -C "$mirror" push --quiet origin HEAD "refs/tags/$VERSION"
+
+  attest:
+    needs: publish
+    if: needs.publish.outputs.attest == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.publish.outputs.file }}
+          subject-digest: sha256:${{ needs.publish.outputs.sha256 }}
