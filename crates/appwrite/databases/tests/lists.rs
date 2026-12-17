@@ -240,6 +240,37 @@ async fn a_ttl_serves_the_list_from_the_cache() {
 
     // Without a ttl, nothing is cached and nothing said.
     assert_eq!(cached(&keyed(&stack, BOOKS).await), None);
+
+    // GET and POST share the query cache, including when only the reader skips the count.
+    let token = support::key(&["documents.read", "rows.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    let limit = Query::limit(1).to_json().unwrap();
+    for (path, group) in [(BOOKS, "documents"), (PEOPLE, "rows")] {
+        let get = format!("{}&ttl=86400", with_json(path, &[&limit]));
+        let post = format!("{path}/query");
+        let body = json!({"queries": [limit], "ttl": 86400});
+        let written = support::send_json(&stack.platform, "POST", &post, &headers, Some(&body)).await;
+        assert_eq!(written.status, 200, "{path}");
+        assert_eq!(cached(&written).as_deref(), Some("miss"));
+        assert_eq!(ids(&written, group).len(), 1);
+        let served = stack.get(&get, &headers).await;
+        assert_eq!(cached(&served).as_deref(), Some("hit"));
+        assert_eq!(served.raw, written.raw);
+
+        let other = Query::limit(2).to_json().unwrap();
+        let other_get = format!("{}&ttl=86400", with_json(path, &[&other]));
+        let counted = stack.get(&other_get, &headers).await;
+        assert_eq!(cached(&counted).as_deref(), Some("miss"));
+        assert!(counted.body["total"].as_i64().unwrap() > 0);
+        let body = json!({"queries": [other], "ttl": 86400, "total": false});
+        let uncounted = support::send_json(&stack.platform, "POST", &post, &headers, Some(&body)).await;
+        assert_eq!(cached(&uncounted).as_deref(), Some("hit"));
+        assert_eq!(uncounted.body["total"], 0);
+        assert_eq!(uncounted.body[group], counted.body[group]);
+        let again = stack.get(&other_get, &headers).await;
+        assert_eq!(cached(&again).as_deref(), Some("hit"));
+        assert_eq!(again.raw, counted.raw);
+    }
     remove_databases("cached");
 }
 
