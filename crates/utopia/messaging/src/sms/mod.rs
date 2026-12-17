@@ -1,0 +1,252 @@
+//! SMS providers configured by the messaging worker.
+mod geo;
+pub use geo::{GeoSms, calling_code};
+
+use async_trait::async_trait;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use php_std::encoding::rawurlencode;
+use serde::Serialize;
+use serde_json::{Value, json};
+use utopia_client::{Client, RequestBuilder};
+
+use crate::{Adapter, Channel, Error, Failure, Sms, Status, api};
+
+/// Bird content classification.
+#[derive(Clone, Copy, Default)]
+pub enum Category {
+    #[default]
+    Transactional,
+    Marketing,
+    Authentication,
+    Service,
+}
+
+impl Category {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Transactional => "transactional",
+            Self::Marketing => "marketing",
+            Self::Authentication => "authentication",
+            Self::Service => "service",
+        }
+    }
+}
+
+/// Credentials stay with the adapter. A configured sender takes precedence
+/// over the message sender. The mock endpoint must be explicitly supplied.
+pub enum Provider {
+    Twilio { account_sid: String, auth_token: String, from: Option<String>, service_sid: Option<String> },
+    Telnyx { key: String, from: Option<String> },
+    Vonage { key: String, secret: String, from: Option<String> },
+    TextMagic { username: String, key: String, from: Option<String> },
+    Telesign { customer_id: String, key: String },
+    Inforu { sender_id: String, token: String },
+    Fast2Sms { key: String, dlt: Option<Dlt> },
+    Msg91 { sender_id: String, auth_key: String, template_id: String },
+    Bird { key: String, from: Option<String>, category: Category },
+    Mock { endpoint: String, user: String, secret: String },
+}
+
+pub struct Dlt {
+    pub sender_id: String,
+    pub message_id: String,
+}
+
+mod twilio;
+pub use twilio::{Twilio, TwilioConfig};
+mod telnyx;
+pub use telnyx::{Telnyx, TelnyxConfig};
+mod vonage;
+pub use vonage::{Vonage, VonageConfig};
+mod textmagic;
+pub use textmagic::{TextMagic, TextMagicConfig};
+mod telesign;
+pub use telesign::{Telesign, TelesignConfig};
+mod inforu;
+pub use inforu::{Inforu, InforuConfig};
+mod fast2sms;
+pub use fast2sms::{Fast2Sms, Fast2SmsConfig};
+mod msg91;
+pub use msg91::{Msg91, Msg91Config};
+mod bird;
+pub use bird::{Bird, BirdConfig};
+fn basic(user: &str, key: &str) -> String {
+    format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
+}
+
+fn form<'a>(request: RequestBuilder<'a>, fields: &[(&str, Option<&str>)]) -> RequestBuilder<'a> {
+    let body = fields
+        .iter()
+        .filter_map(|(name, value)| value.map(|s| format!("{name}={}", rawurlencode(s.as_bytes()))))
+        .collect::<Vec<_>>()
+        .join("&");
+    request.header("content-type", "application/x-www-form-urlencoded").body(body)
+}
+
+fn tracking(value: &Value) -> Result<&str, Error> {
+    value
+        .as_str()
+        .filter(|s| (1..=80).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)))
+        .ok_or(Error::Metadata)
+}
+
+trait Vendor: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn limit(&self) -> usize;
+    fn request<'a>(&self, client: &'a Client, message: &Sms, to: &[String]) -> Result<RequestBuilder<'a>, Error>;
+    fn classify(&self, status: u16, body: &Value) -> Status;
+}
+
+/// Shared HTTP delivery for the typed SMS adapters.
+pub struct HttpSms<C> {
+    config: C,
+    client: Client,
+}
+impl<C> HttpSms<C> {
+    pub fn with_client(mut self, client: Client) -> Self {
+        self.client = client;
+        self
+    }
+}
+#[async_trait]
+impl<C: Vendor> Adapter<Sms> for HttpSms<C> {
+    fn name(&self) -> &'static str {
+        self.config.name()
+    }
+    fn channel(&self) -> Channel {
+        Channel::Sms
+    }
+    fn max_messages_per_request(&self) -> usize {
+        self.config.limit()
+    }
+    async fn process(&self, message: &Sms, to: &[String]) -> Result<Vec<Status>, Error> {
+        if to.is_empty() {
+            return Err(Error::EmptyMessage);
+        }
+        if to.len() > self.config.limit() {
+            return Err(Error::TooManyRecipients);
+        }
+        let request = self
+            .config
+            .request(&self.client, message, to)?
+            .header("user-agent", format!("Appwrite {} Message Sender", self.name()))
+            .build()
+            .map_err(|_| Error::Request)?;
+        let result = match self.client.send(request).await {
+            Ok(reply) if reply.status().is_server_error() => Status::Unconfirmed("SMS delivery unconfirmed"),
+            Ok(reply) => {
+                self.config.classify(reply.status().as_u16(), &serde_json::from_slice(reply.body()).unwrap_or_default())
+            }
+            Err(_) => Status::Unconfirmed("Unknown error"),
+        };
+        Ok(vec![result; to.len()])
+    }
+}
+trait Builtin: Adapter<Sms> {
+    fn set_client(&mut self, client: Client);
+}
+impl<C: Vendor> Builtin for HttpSms<C> {
+    fn set_client(&mut self, client: Client) {
+        self.client = client;
+    }
+}
+
+/// Compatibility entry point for callers selecting providers at runtime.
+pub struct Sender(Box<dyn Builtin>);
+impl Sender {
+    pub fn new(provider: Provider) -> Result<Self, Error> {
+        match provider {
+            Provider::Twilio { account_sid, auth_token, from, service_sid } => {
+                Ok(Self(Box::new(Twilio::new(TwilioConfig { account_sid, auth_token, from, service_sid })?)))
+            }
+            Provider::Telnyx { key, from } => Ok(Self(Box::new(Telnyx::new(TelnyxConfig { key, from })?))),
+            Provider::Vonage { key, secret, from } => {
+                Ok(Self(Box::new(Vonage::new(VonageConfig { key, secret, from })?)))
+            }
+            Provider::TextMagic { username, key, from } => {
+                Ok(Self(Box::new(TextMagic::new(TextMagicConfig { username, key, from })?)))
+            }
+            Provider::Telesign { customer_id, key } => {
+                Ok(Self(Box::new(Telesign::new(TelesignConfig { customer_id, key })?)))
+            }
+            Provider::Inforu { sender_id, token } => {
+                Ok(Self(Box::new(Inforu::new(InforuConfig { sender_id, token })?)))
+            }
+            Provider::Fast2Sms { key, dlt } => Ok(Self(Box::new(Fast2Sms::new(Fast2SmsConfig { key, dlt })?))),
+            Provider::Msg91 { sender_id, auth_key, template_id } => {
+                Ok(Self(Box::new(Msg91::new(Msg91Config { sender_id, auth_key, template_id })?)))
+            }
+            Provider::Bird { key, from, category } => {
+                Ok(Self(Box::new(Bird::new(BirdConfig { key, from, category })?)))
+            }
+            provider => {
+                let client = if matches!(provider, Provider::Mock { .. }) {
+                    Client::new().with_follow_redirects(false)
+                } else {
+                    api::client()
+                };
+                Ok(Self(Box::new(HttpSms { config: provider, client })))
+            }
+        }
+    }
+    pub fn with_client(mut self, client: Client) -> Self {
+        self.0.set_client(client);
+        self
+    }
+}
+#[async_trait]
+impl Adapter<Sms> for Sender {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+    fn channel(&self) -> Channel {
+        Channel::Sms
+    }
+    fn max_messages_per_request(&self) -> usize {
+        self.0.max_messages_per_request()
+    }
+    async fn process(&self, message: &Sms, to: &[String]) -> Result<Vec<Status>, Error> {
+        self.0.process(message, to).await
+    }
+}
+impl Vendor for Provider {
+    fn request<'a>(&self, client: &'a Client, message: &Sms, to: &[String]) -> Result<RequestBuilder<'a>, Error> {
+        let text = message.content.as_str();
+        let fallback = message.from.as_deref();
+        match self {
+            Provider::Mock { endpoint, user, secret } => api::json(
+                client.post(endpoint.as_str()).header("x-username", user.as_str()).header("x-key", secret.as_str()),
+                &json!({"message":text,"from":fallback,"to":to.join(",")}),
+            ),
+            _ => unreachable!("already converted to typed adapter"),
+        }
+    }
+    fn classify(&self, status: u16, _body: &Value) -> Status {
+        match self {
+            Provider::Mock { .. } => {
+                let ok = (200..300).contains(&status);
+                if status == 200 {
+                    return Status::Success;
+                }
+                if ok {
+                    return Status::Unconfirmed("Unknown error");
+                }
+                let reason = "Unknown Error.";
+                Status::Failure(Failure::rejected(reason, ""))
+            }
+            _ => unreachable!("already converted to typed adapter"),
+        }
+    }
+    fn name(&self) -> &'static str {
+        match self {
+            Provider::Mock { .. } => "Mock",
+            _ => unreachable!("already converted to typed adapter"),
+        }
+    }
+    fn limit(&self) -> usize {
+        match self {
+            Provider::Mock { .. } => 1000,
+            _ => unreachable!("already converted to typed adapter"),
+        }
+    }
+}

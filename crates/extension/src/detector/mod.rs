@@ -407,6 +407,7 @@ fn peek<R>(this: &mut ZendObject, declared_in: usize, property: &Property, look:
     {
         let value = slot.dereference();
         // `IS_UNDEF`: uninitialized, which the engine reports.
+        // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
         if unsafe { value.u1.type_info } != 0 {
             return Some(look(value));
         }

@@ -447,6 +447,11 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Verified but could not open the console':
     'האימות הצליח אך לא ניתן היה לפתוח את הקונסולה',
   Verify: 'אימות',
+  'Change email': 'שינוי אימייל',
+  'Change your email': 'שנו את האימייל שלכם',
+  'Enter the right address and your password. We will send a new verification link there.':
+    'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
+  'Wrong email?': 'האימייל שגוי?',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret
@@ -465,6 +470,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   // Account access blocked screen
   'Account access blocked': 'הגישה לחשבון חסומה',
   // pragma: allowlist secret
+  'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.':
+    'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת. פנו למנהל של מופע Appwrite זה כדי לשחזר את הגישה.',
   'This account cannot use the Appwrite Console - access is blocked or restricted, which may include a Terms of Service violation. For questions about this restriction or to request a review of your account, contact support@appwrite.io.':
     'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת, ייתכן שבשל הפרת תנאי השימוש. לשאלות על ההגבלה או לבקשת בדיקה מחודשת של החשבון, פנו אל support@appwrite.io.', // pragma: allowlist secret
 
@@ -1540,4 +1547,19 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'לא הצלחנו לבדוק את הארגונים שלכם',
   'Your account can only be deleted once we know no paid organization is left without an owner.':
     'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
+  // Appwrite Beep header phone
+  'Get alerts on your phone': 'קבלו התראות לטלפון',
+  'The free Appwrite Cloud app for iPhone, iPad and Android.':
+    'האפליקציה החינמית של Appwrite Cloud ל-iPhone, ל-iPad ול-Android.',
+  'A push when a monitor fires': 'התראת push כשמוניטור מופעל',
+  'Usage and budget monitors, plus HTTP, DNS, TCP and SMTP checks. Acknowledge, snooze or mute right from the push.':
+    'מוניטורים של שימוש ותקציב, וגם בדיקות HTTP, DNS, TCP ו-SMTP. אשרו טיפול, השתיקו זמנית או השתיקו לגמרי ישר מההתראה.',
+  'Every project at a glance': 'כל פרויקט במבט אחד',
+  'Requests, bandwidth, storage, executions and compute over 24 hours, 7 or 30 days.':
+    'בקשות, רוחב פס, אחסון, הרצות ומשאבי מחשוב לאורך 24 שעות, 7 ימים או 30 ימים.',
+  'Snooze during an incident': 'השתקה זמנית בזמן תקרית',
+  "Quiet an organization's pushes while you fix things, from a push or the app icon.":
+    'השתיקו את התראות ה-push של ארגון בזמן שאתם מתקנים, מתוך התראה או מאייקון האפליקציה.',
+  'Scan to install': 'סרקו להתקנה',
+  'Sign in with your Console account.': 'התחברו עם חשבון Console שלכם.',
 }

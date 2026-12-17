@@ -906,15 +906,13 @@ fn tables_equal(a: &Array, b: &Array) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && values_equal(va, vb))
 }
 
-// ---- The default filters (the closures of `registerDefaultFilters()`) ----
-
 /// Where PHP's `Database.php` is in the image the PHP runtime runs: the
 /// default filters' signatures (`file:line` of their closures) name it, and
 /// cache keys shared with PHP carry them.
 const DATABASE_PHP: &str = "/usr/src/code/vendor/utopia-php/database/src/Database/Database.php";
 
 /// The signature of a default filter whose closures start on `encode` and
-/// `decode` of `Database.php` 10.4.1.
+/// `decode` of `Database.php` 10.5.0.
 fn default_signature(encode: u32, decode: u32) -> String {
     format!("{DATABASE_PHP}:{encode}:{DATABASE_PHP}:{decode}")
 }
@@ -1105,7 +1103,7 @@ mod tests {
     use super::*;
 
     /// Separate documents with the same attributes are equal, as in
-    /// utopia-php/database 10.4.1, at any depth; a changed attribute is not.
+    /// utopia-php/database 10.5.0, at any depth; a changed attribute is not.
     #[test]
     fn documents_equal_by_value() {
         let document = |json: &str| {
@@ -1183,7 +1181,7 @@ mod tests {
     }
 
     /// The default filters' signatures against the PHP source they name:
-    /// `Database.php` of utopia-php/database 10.4.1 at the path
+    /// `Database.php` of utopia-php/database 10.5.0 at the path
     /// `UTOPIA_DATABASE_PHP` names, when set. Each `self::addFilter(` of
     /// `registerDefaultFilters()` gives the start lines of its two closures.
     #[test]

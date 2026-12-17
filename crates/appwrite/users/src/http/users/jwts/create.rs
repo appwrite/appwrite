@@ -35,7 +35,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if !context.request.header_or_empty("x-appwrite-jwt").is_empty() {
         return Err(Error::new(ErrorType::UserJwtCreationDenied));
     }
-    let user = base::user_for_change(context, &user_id, &[base::SESSIONS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let session =
         if session_id == "recent()" { user.sessions.last() } else { user.sessions.iter().find(|s| s.id == session_id) };
     if duration <= 0 {

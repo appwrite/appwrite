@@ -23,9 +23,6 @@ export const COVER_CLI_CODE = {
 export const DEFAULT_CLI_CODE = `appwrite login
 appwrite init project
 appwrite deploy function`
-
-export const DEFAULT_CLI_CODE_TITLE = 'Deploy from the CLI'
-export const DEFAULT_CLI_CODE_SUBTITLE = 'Ship functions and sites from your terminal'
 export const DEFAULT_CLI_TERMINAL_TITLE = 'Appwrite CLI'
 export const DEFAULT_CLI_TERMINAL_ICON = 'lucide:terminal'
 

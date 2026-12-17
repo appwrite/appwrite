@@ -187,6 +187,7 @@ async function mockEducationApi(page: Page, scenario: Scenario) {
                 providerAccessToken: '',
                 providerAccessTokenExpiry: '',
                 providerRefreshToken: '',
+                providerIdToken: '',
               },
             ]
           : []

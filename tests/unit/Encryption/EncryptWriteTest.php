@@ -6,6 +6,7 @@ namespace Tests\Unit\Encryption;
 
 use Appwrite\Database\Factory;
 use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\KeyCache;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\TestCase;
@@ -72,6 +73,7 @@ final class EncryptWriteTest extends TestCase
         $register->set('pools', fn () => $pools);
         $register->set('cache', fn () => $cache);
         $register->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new Factory($pools, $cache, $authorization));
+        $register->set('projectKeysCache', fn () => new KeyCache());
         $this->register = $GLOBALS['register'] ?? null;
         $GLOBALS['register'] = $register;
 
@@ -212,6 +214,23 @@ final class EncryptWriteTest extends TestCase
             $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', $id, 'secret')['key']);
             $this->assertSame('after', $this->read($database, 'secrets', $id, 'secret'));
         }
+    }
+
+    public function testAWriteHoldingItsPoolsOnlyConnectionDoesNotWaitForAnother(): void
+    {
+        $sequence = $this->newProject('alpha');
+        // An earlier write of the project, in this process, through its own pool
+        $this->skip(fn () => $this->projectDatabase($sequence)->createDocument('secrets', new Document(['$id' => 'earlier', 'secret' => 'earlier'])));
+
+        // The project's tables on the platform's pool, whose one connection the transaction holds
+        $database = $this->factory->project(new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'database' => 'mysql://console']));
+        $database->create();
+        $this->secrets($database);
+
+        $this->skip(fn () => $database->withTransaction(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text']))));
+
+        $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', 'one', 'secret')['key']);
+        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
     }
 
     public function testConsoleValuesUseTheConsoleKey(): void

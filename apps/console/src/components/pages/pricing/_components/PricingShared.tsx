@@ -91,7 +91,7 @@ export const pricingCompactCardsReserveClassName =
   'min-h-[17.5rem] sm:min-h-[18.75rem]'
 
 export const pricingPlanCardsFadeClassName =
-  'animate-in fade-in-0 slide-in-from-bottom-1 duration-500 ease-out motion-reduce:animate-none'
+  'animate-gpu-fade-in-up motion-reduce:animate-none'
 
 export function PricingPlanCardsShell({
   ready,

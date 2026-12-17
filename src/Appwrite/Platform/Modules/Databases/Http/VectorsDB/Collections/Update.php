@@ -12,6 +12,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Collection\Update as CollectionUpdate;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Permissions;
@@ -84,35 +85,39 @@ class Update extends CollectionAction
             throw new Exception(Exception::DATABASE_NOT_FOUND);
         }
 
-        $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
-            throw new Exception($this->getNotFoundException());
-        }
-
-        $permissions ??= $collection->getPermissions();
-
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
-        // Omitted flags keep their stored values, so an update that only renames cannot turn document security off or re-enable a disabled collection.
-        $documentSecurity ??= $collection->getAttribute('documentSecurity', false);
-        $enabled ??= $collection->getAttribute('enabled', true);
-        $description ??= $collection->getAttribute('description', '');
+        $updates = \array_filter([
+            'name' => $name,
+            'dimension' => $dimensions,
+            'description' => $description,
+            '$permissions' => $permissions,
+            'documentSecurity' => $documentSecurity,
+            'enabled' => $enabled,
+        ], static fn (mixed $value): bool => $value !== null);
 
-        $updated = $dbForProject->updateDocument(
-            'database_' . $database->getSequence(),
-            $collectionId,
-            $collection
-                ->setAttribute('name', $name ?? $collection->getAttribute('name'))
-                ->setAttribute('dimension', $dimensions ?? $collection->getAttribute('dimension'))
-                ->setAttribute('$permissions', $permissions)
-                ->setAttribute('documentSecurity', $documentSecurity)
-                ->setAttribute('enabled', $enabled)
-                ->setAttribute('description', $description)
-                ->setAttribute('search', \implode(' ', [$collectionId, $name ?? $collection->getAttribute('name'), $description]))
-        );
+        $updated = $dbForProject->withTransaction(function () use ($dbForProject, $database, $collectionId, $name, $description, $updates): Document {
+            $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId, forUpdate: true);
+            if ($collection->isEmpty()) {
+                throw new Exception($this->getNotFoundException());
+            }
 
-        $dbForDatabases = $getDatabasesDB($database, $collection);
+            return $dbForProject->updateDocument(
+                'database_' . $database->getSequence(),
+                $collectionId,
+                new Document([
+                    ...$updates,
+                    'search' => \implode(' ', [
+                        $collectionId,
+                        $name ?? $collection->getAttribute('name'),
+                        $description ?? $collection->getAttribute('description', ''),
+                    ]),
+                ])
+            );
+        });
+
+        $dbForDatabases = $getDatabasesDB($database, $updated);
         $dbForDatabases->updateCollection('database_' . $database->getSequence() . '_collection_' . $updated->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $documentSecurity));
 
         $queueForEvents

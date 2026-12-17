@@ -1,6 +1,6 @@
 [package]
 name = "utopia-auth"
-description = "The password hash algorithms of utopia-php/auth: PECL scrypt, Firebase's modified scrypt and phpass."
+description = "Password hash algorithms (scrypt, Firebase's modified scrypt, phpass) and, behind features, JWTs, proofs, session stores, OAuth2 values and passkeys."
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
@@ -39,3 +39,6 @@ zeroize.workspace = true
 [package.metadata.utopia]
 category = "security"
 php-sync = "57748900ad9d8217892a42d315ad025b2ecaf5dc"
+
+[lints]
+workspace = true

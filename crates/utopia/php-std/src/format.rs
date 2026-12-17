@@ -471,7 +471,7 @@ fn get_argnum(fmt: &[u8], pos: &mut usize) -> Result<Option<usize>, Error> {
     Ok(Some(n as usize - 1))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "mirrors the PHP engine function it ports, argument for argument")]
 fn append_string(
     out: &mut Vec<u8>,
     add: &[u8],
@@ -530,7 +530,7 @@ fn append_uint(out: &mut Vec<u8>, number: u64, width: usize, padding: u8, align:
     append_string(out, number.to_string().as_bytes(), width, 0, padding, align, false, false, false);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "mirrors the PHP engine function it ports, argument for argument")]
 fn append_2n(
     out: &mut Vec<u8>,
     number: i64,
@@ -636,7 +636,7 @@ fn conv_fp(out: &mut Vec<u8>, value: f64, precision: usize, exp: Option<u8>) -> 
     negative
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "mirrors the PHP engine function it ports, argument for argument")]
 fn append_double(
     out: &mut Vec<u8>,
     number: f64,

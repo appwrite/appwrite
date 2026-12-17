@@ -22,7 +22,9 @@ import {
   useUpdateMfaFactorsPolicy,
   useProject,
   useOrganizationPlan,
-  MAX_AUTH_POLICY_TOTAL,
+  MAX_AUTH_USERS,
+  MAX_AUTH_SESSIONS,
+  MAX_PASSWORD_HISTORY,
 } from '@/lib/react-query/hooks'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -171,15 +173,11 @@ export function UsersLimitCard({
                 id="users-limit-value"
                 type="number"
                 min={1}
-                max={MAX_AUTH_POLICY_TOTAL}
+                max={MAX_AUTH_USERS}
                 value={limit}
                 onChange={(e) => {
                   const value = parseInt(e.target.value, 10)
-                  if (
-                    !isNaN(value) &&
-                    value >= 1 &&
-                    value <= MAX_AUTH_POLICY_TOTAL
-                  ) {
+                  if (!isNaN(value) && value >= 1 && value <= MAX_AUTH_USERS) {
                     setLimit(value)
                   }
                 }}
@@ -187,7 +185,7 @@ export function UsersLimitCard({
                 className="max-w-[200px]"
               />
               <p className="text-[12px] text-muted-foreground">
-                {t('Between 1 and')} {MAX_AUTH_POLICY_TOTAL.toLocaleString()}{' '}
+                {t('Between 1 and')} {MAX_AUTH_USERS.toLocaleString()}{' '}
                 {t('users')}
               </p>
             </div>
@@ -418,7 +416,6 @@ export function SessionsLimitCard({
   currentLimit: number
 }) {
   const t = useT()
-  const [isUnlimited, setIsUnlimited] = useState(currentLimit === 0)
   const [limit, setLimit] = useState(
     currentLimit === 0 ? DEFAULT_AUTH_SECURITY.authSessionsLimit : currentLimit,
   )
@@ -431,7 +428,6 @@ export function SessionsLimitCard({
         lastSubmittedValue.current === null ||
         currentLimit === lastSubmittedValue.current
       ) {
-        setIsUnlimited(currentLimit === 0)
         setLimit(
           currentLimit === 0
             ? DEFAULT_AUTH_SECURITY.authSessionsLimit
@@ -447,15 +443,11 @@ export function SessionsLimitCard({
     }
   }, [currentLimit, mutation.isPending])
 
-  const hasChanges = useMemo(() => {
-    const newLimit = isUnlimited ? 0 : limit
-    return newLimit !== currentLimit
-  }, [isUnlimited, limit, currentLimit])
+  const hasChanges = limit !== currentLimit
 
   const handleSubmit = () => {
-    const newLimit = isUnlimited ? 0 : limit
-    lastSubmittedValue.current = newLimit
-    mutation.mutate(newLimit, {
+    lastSubmittedValue.current = limit
+    mutation.mutate(limit, {
       onSuccess: () => {
         toast.success(t('Sessions limit has been updated'))
         // Track analytics: Submit.SessionsLimitUpdate
@@ -484,50 +476,28 @@ export function SessionsLimitCard({
       </div>
       <div className="border-t border-border" />
       <div className="px-6 py-4">
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <Switch
-              id="sessions-limit-unlimited"
-              checked={isUnlimited}
-              onCheckedChange={setIsUnlimited}
-              disabled={mutation.isPending}
-            />
-            <Label
-              htmlFor="sessions-limit-unlimited"
-              className="text-[13px] text-foreground cursor-pointer"
-            >
-              {t('Allow unlimited sessions per user')}
-            </Label>
-          </div>
-          {!isUnlimited && (
-            <div className="space-y-2 max-w-[200px]">
-              <Label htmlFor="sessions-limit-value" className="text-[13px]">
-                {t('Limit')}
-              </Label>
-              <Input
-                id="sessions-limit-value"
-                type="number"
-                min={1}
-                max={MAX_AUTH_POLICY_TOTAL}
-                value={limit}
-                onChange={(e) => {
-                  const value = parseInt(e.target.value, 10)
-                  if (
-                    !isNaN(value) &&
-                    value >= 1 &&
-                    value <= MAX_AUTH_POLICY_TOTAL
-                  ) {
-                    setLimit(value)
-                  }
-                }}
-                disabled={mutation.isPending}
-              />
-              <p className="text-[12px] text-muted-foreground">
-                {t('Between 1 and')} {MAX_AUTH_POLICY_TOTAL.toLocaleString()}{' '}
-                {t('sessions')}
-              </p>
-            </div>
-          )}
+        <div className="space-y-2 max-w-[200px]">
+          <Label htmlFor="sessions-limit-value" className="text-[13px]">
+            {t('Limit')}
+          </Label>
+          <Input
+            id="sessions-limit-value"
+            type="number"
+            min={1}
+            max={MAX_AUTH_SESSIONS}
+            value={limit}
+            onChange={(e) => {
+              const value = parseInt(e.target.value, 10)
+              if (!isNaN(value) && value >= 1 && value <= MAX_AUTH_SESSIONS) {
+                setLimit(value)
+              }
+            }}
+            disabled={mutation.isPending}
+          />
+          <p className="text-[12px] text-muted-foreground">
+            {t('Between 1 and')} {MAX_AUTH_SESSIONS.toLocaleString()}{' '}
+            {t('sessions')}
+          </p>
         </div>
       </div>
       <div className="px-6 py-4 border-t border-border bg-muted/30">
@@ -643,14 +613,14 @@ export function PasswordHistoryCard({
                 id="password-history-limit"
                 type="number"
                 min={1}
-                max={MAX_AUTH_POLICY_TOTAL}
+                max={MAX_PASSWORD_HISTORY}
                 value={limit}
                 onChange={(e) => {
                   const value = parseInt(e.target.value, 10)
                   if (
                     !isNaN(value) &&
                     value >= 1 &&
-                    value <= MAX_AUTH_POLICY_TOTAL
+                    value <= MAX_PASSWORD_HISTORY
                   ) {
                     setLimit(value)
                   }
@@ -658,7 +628,7 @@ export function PasswordHistoryCard({
                 disabled={mutation.isPending}
               />
               <p className="text-[12px] text-muted-foreground">
-                {t('Between 1 and')} {MAX_AUTH_POLICY_TOTAL.toLocaleString()}{' '}
+                {t('Between 1 and')} {MAX_PASSWORD_HISTORY.toLocaleString()}{' '}
                 {t('passwords')}
               </p>
             </div>

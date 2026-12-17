@@ -1,5 +1,5 @@
 import type {
-  LaunchEvent,
+  InitDisplayEvent,
   LaunchEventScheduleItem,
   LaunchSchedulePlatform,
 } from '@/lib/init/types'
@@ -31,7 +31,7 @@ export function InitScheduleRow({
   inlineWhenWide = false,
   newTab = false,
 }: {
-  event: LaunchEvent
+  event: InitDisplayEvent
   item: LaunchEventScheduleItem
   isRecapMode?: boolean
   inlineWhenWide?: boolean

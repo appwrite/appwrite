@@ -35,13 +35,15 @@ const CONSOLE: &str = "console";
 /// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
 
-/// `Project\Cipher::METHOD`.
-const METHOD: &str = "aes-256-gcm";
+/// `Project\Cipher::FIELDS`: the only fields a value naming a project key carries. A `key`
+/// means AES-256-GCM with that key, so there is no `method` or `version`.
+const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
 /// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
 /// `database`: the plain text of a value encrypted with the project key it names. Fails when the
-/// owning project cannot be told, the key is another project's, its row is missing or does not
-/// unwrap, or the value was encrypted for another project, collection or attribute.
+/// owning project cannot be told, the value carries other fields, the key is another project's,
+/// its row is missing or does not unwrap, or the value was encrypted for another project,
+/// collection or attribute.
 pub async fn decrypt(
     fields: &Map<String, Value>,
     database: &Database,
@@ -84,8 +86,9 @@ pub async fn decrypt(
             "Encrypted value of {name} names project key {key_id}, but is stored in project {project}."
         ));
     }
-    if fields.get("method").and_then(Value::as_str) != Some(METHOD) {
-        return Err(format!("Encrypted value of {name} is not {METHOD}."));
+    let unexpected: Vec<&str> = fields.keys().map(String::as_str).filter(|field| !FIELDS.contains(field)).collect();
+    if !unexpected.is_empty() {
+        return Err(format!("Encrypted value of {name} has unexpected fields: {}.", unexpected.join(", ")));
     }
     let data = fields.get("data").and_then(Value::as_str);
     let iv = fields.get("iv").and_then(bytes::<12>);

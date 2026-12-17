@@ -39,6 +39,8 @@ class Cache
         $this->telemetry = $telemetry;
         $this->operationDuration = null;
         $this->loadResults = null;
+        // Temporary, while the cache moves off igbinary: see Compat::observe().
+        Codec\Compat::observe($telemetry);
 
         if ($this->adapter instanceof Feature\Telemetry) {
             $this->adapter->setTelemetry($telemetry);

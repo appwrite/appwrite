@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
+  useMemo,
   useCallback,
   useEffect,
   useRef,
@@ -88,7 +89,10 @@ export function InlineTableCell({
   const editContainerRef = useRef<HTMLDivElement>(null)
   const commitLocalEditRef = useRef<() => boolean>(() => false)
 
-  const resolvedColumnInfo = resolveInlineColumnInfo(columnKey, columnInfo)
+  const resolvedColumnInfo = useMemo(
+    () => resolveInlineColumnInfo(columnKey, columnInfo),
+    [columnKey, columnInfo],
+  )
 
   const editable =
     canWrite &&
@@ -128,7 +132,7 @@ export function InlineTableCell({
       setIsEditing(true)
     },
     [
-      columnInfo,
+      resolvedColumnInfo,
       columnKey,
       displayValue,
       editable,
@@ -177,7 +181,7 @@ export function InlineTableCell({
     editSession.endInlineEdit(tableId, rowId, columnKey)
     return true
   }, [
-    columnInfo,
+    resolvedColumnInfo,
     columnKey,
     draft,
     editSession,
