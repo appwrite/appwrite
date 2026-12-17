@@ -1067,14 +1067,13 @@ jobs:
           persist-credentials: false
 
       - name: Compare all SDK and canonical documents byte for byte
-        run: |
-          set -eo pipefail
-          registry="${GCRUNNER_REGISTRY_PULL}/appwrite"
-          docker run --rm --network none "${registry}:rust-${GITHUB_SHA}" spec-routes |
-            docker run --rm -i --network none --entrypoint sh \
-              -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro" \
-              -e _APP_STORAGE_LIMIT=5368709120 "${registry}:${IMAGE}-${GITHUB_SHA}" \
-              tests/e2e/specs/compare.sh
+        run: >-
+          docker run --rm --network none --entrypoint php
+          -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro"
+          -e _APP_STORAGE_LIMIT=5368709120
+          "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
+          vendor/bin/phpunit --no-configuration --bootstrap app/init.php
+          --fail-on-skipped --fail-on-empty-test-suite tests/e2e/specs/SpecParityTest.php
 
   unit:
     name: Tests / Unit

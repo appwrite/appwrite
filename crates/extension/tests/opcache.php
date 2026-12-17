@@ -1406,6 +1406,18 @@ if (class_exists(\Utopia\Http\Router::class)) {
     }
 }
 
+if (class_exists(\Utopia\Abuse\Challenge\Token::class)) {
+    readonly class ExtendsUtopiaAbuseChallengeToken extends \Utopia\Abuse\Challenge\Token
+    {
+    }
+}
+
+if (class_exists(\Utopia\Abuse\Challenge\Result::class)) {
+    readonly class ExtendsUtopiaAbuseChallengeResult extends \Utopia\Abuse\Challenge\Result
+    {
+    }
+}
+
 $extended = [];
 foreach ((new ReflectionExtension('utopia'))->getClassNames() as $name) {
     $class = new ReflectionClass($name);

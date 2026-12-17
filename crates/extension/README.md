@@ -69,6 +69,9 @@ utopia.libraries = "validators,dsn,domains"
 
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
+| `abuse-challenge-types` | `Utopia\Abuse\Challenge\Status`, `Token`, `Result`, `ProofOfWork\Token` and `ProofOfWork\Result` (switchable) |
+| `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
+| `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth-hashes` | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*` (stable)                            |
 | `auth`        | `Utopia\Auth\Enums\Prompt`, `Utopia\Auth\OAuth2\Prompts` (switchable)         |
 | `balancer`    | `Utopia\Balancer\*`                                                              |
@@ -125,11 +128,16 @@ CI's PHPStan and Rector use `utopia.libraries = "system"` because their bootstra
 (`app/init/constants.php`) calls `System::getEnv()`. They use stubs for the other native classes.
 
 With the default configuration, Composer loads the PHP implementations of OIDC prompts and
-the optional Query types. To select their native implementations, set the following before PHP starts.
+the optional Query types. The PHP rate limit result remains active until you select `abuse-result`. To select their native implementations, set the following before PHP starts.
 
 ```sh
-export _APP_EXTENSION_LIBRARIES=auth,query-types
+export _APP_EXTENSION_LIBRARIES=abuse-result,auth,query-types
 ```
+
+The optional switch `abuse-result` registers `Utopia\Abuse\Result`.
+Fixed and sliding windows pass their counts to it and token buckets pass their available balance.
+The independent `abuse-identity` switch registers `Utopia\Abuse\Challenge\Identity` for IP prefixes and User-Agent hashes.
+PHP retains the clocks, keys and storage adapters.
 
 The stable libraries stay enabled. Some stable classes still ship in PHP.
 `Id`, `Role`, `Permission` and
@@ -159,6 +167,8 @@ from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with t
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
 before enabling the library. The Auth package compares both selections in its PHPUnit PromptsTest.
+For `abuse-result`, `abuse-identity` and `abuse-challenge-types`, `packages/abuse/tests/E2E/AbuseParityTest.php` compares the two selections in PHPUnit.
+The full abuse suite also needs MySQL, Redis, a Redis cluster and a disposable Appwrite project.
 Older switchable libraries use `tests/<name>.php` alongside their package tests.
 
 `tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register

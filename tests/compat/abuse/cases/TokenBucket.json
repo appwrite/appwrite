@@ -1,0 +1,73 @@
+{
+    "source": "packages/abuse/tests/TokenBucketTest.php",
+    "cases": [
+        {
+            "name": "fractional check",
+            "op": "result.bucket",
+            "args": {
+                "tokens": 2,
+                "refillRate": 0.1,
+                "available": 1.5,
+                "now": 1000,
+                "consumed": true
+            },
+            "expect": [
+                false,
+                2,
+                0,
+                1015
+            ]
+        },
+        {
+            "name": "fractional peek",
+            "op": "result.bucket",
+            "args": {
+                "tokens": 2,
+                "refillRate": 0.1,
+                "available": 1.5,
+                "now": 1000,
+                "consumed": false
+            },
+            "expect": [
+                false,
+                2,
+                0,
+                1005
+            ]
+        },
+        {
+            "name": "limited",
+            "op": "result.bucket",
+            "args": {
+                "tokens": 2,
+                "refillRate": 0.1,
+                "available": 0.5,
+                "now": 1000,
+                "consumed": true
+            },
+            "expect": [
+                true,
+                2,
+                0,
+                1015
+            ]
+        },
+        {
+            "name": "full",
+            "op": "result.bucket",
+            "args": {
+                "tokens": 2,
+                "refillRate": 0.1,
+                "available": 2,
+                "now": 1000.25,
+                "consumed": false
+            },
+            "expect": [
+                false,
+                2,
+                1,
+                1001
+            ]
+        }
+    ]
+}

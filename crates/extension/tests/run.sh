@@ -40,6 +40,11 @@ php -d opcache.enable_cli=1 "$tests/geo.php" > /dev/null
 for library in $libraries; do
     echo "== $library" >&2
     case $library in
+        abuse-result|abuse-identity|abuse-challenge-types)
+            _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
+                --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!AbuseParityTest)' packages/abuse/tests
+            continue
+            ;;
         auth)
             _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
                 --fail-on-skipped --fail-on-empty-test-suite packages/auth/tests
@@ -62,7 +67,7 @@ done
 
 [ -z "$libraries" ] || echo "== $all" >&2
 for library in $libraries; do
-    case $library in auth|query-types) continue ;; esac
+    case $library in abuse-result|abuse-identity|abuse-challenge-types|auth|query-types) continue ;; esac
     _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
 done

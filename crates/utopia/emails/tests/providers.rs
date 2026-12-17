@@ -555,3 +555,23 @@ async fn ses_raw_throttling_is_retryable_without_replaying_accepted_mail() {
     assert!(!failed.permanent);
     assert_eq!(mock.requests().len(), 2);
 }
+
+#[tokio::test]
+async fn injected_clients_attempt_each_single_send_once_on_a_lost_reply() {
+    use utopia_emails::{
+        MailgunConfig, MailgunTransport, ResendConfig, ResendTransport, SendGridConfig, SendGridTransport,
+    };
+    let mock = MockClient::new((0..3).map(|_| Err(utopia_client::Error::Connection("lost".into()).into())).collect());
+    let client = || Client::with_adapter(mock.clone());
+    let transports: Vec<Box<dyn Transport>> = vec![
+        Box::new(ResendTransport::new(ResendConfig::new("test")).with_client(client())),
+        Box::new(SendGridTransport::new(SendGridConfig::new("test")).with_client(client())),
+        Box::new(MailgunTransport::new(MailgunConfig::new("test", "example.org", false)).with_client(client())),
+    ];
+    for (i, transport) in transports.iter().enumerate() {
+        assert!(
+            matches!(transport.send(&mail()).await, Err(TransportError::Delivery(e)) if e.code == 0 && !e.permanent)
+        );
+        assert_eq!(mock.requests().len(), i + 1);
+    }
+}

@@ -15,9 +15,6 @@ use utopia_http::Method;
 /// The Teams module.
 pub struct Teams;
 
-/// SDK declarations in service order, including operations still served by PHP.
-pub const SPEC: &str = include_str!("http/spec.json");
-
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
 const READ: &[&str] = &["teams.read"];
 
@@ -32,6 +29,12 @@ macro_rules! route {
         name: $name:literal,
         sdk: $sdk:literal,
         scopes: $scopes:expr,
+        summary: $summary:literal,
+        description: $description:literal,
+        group: $group:literal,
+        auth: $auth:expr,
+        params: $params:ident,
+        responses: $responses:expr,
         action: $action:path
     ) => {
         appwrite_core::route! {
@@ -42,6 +45,12 @@ macro_rules! route {
             scopes: $scopes,
             groups: $crate::GROUPS,
             labels: $crate::LABELS,
+            summary: $summary,
+            description: $description,
+            group: $group,
+            auth: $auth,
+            params: $params,
+            responses: $responses,
             action: $action,
         }
     };
