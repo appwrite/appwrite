@@ -1,0 +1,15 @@
+---
+layout: changelog
+title: "Run Java functions on Appwrite Cloud"
+date: 2026-12-18
+cover: /images/blog/announcing-java-runtime/cover.avif
+tags: functions, cli
+---
+
+Java runtimes are now available for [Appwrite Functions](/docs/products/functions/runtimes) on Cloud. Pick `java-25` or `java-27` to write functions in Java, add Maven dependencies through `deps.gradle`, and call Appwrite from your function with the Appwrite SDK and the ephemeral API key each execution receives.
+
+Scaffold a Java function with `appwrite init functions` in the Appwrite CLI, then deploy it with `appwrite push functions` or from a connected Git repository.
+
+{% arrow_link href="/blog/post/announcing-java-runtime" %}
+Read the announcement
+{% /arrow_link %}

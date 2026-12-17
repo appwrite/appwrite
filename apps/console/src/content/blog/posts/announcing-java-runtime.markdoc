@@ -1,0 +1,189 @@
+---
+layout: post
+title: "Announcing Java runtimes for Appwrite Functions on Cloud"
+description: Appwrite Cloud now runs Java functions. Write serverless functions on Java 25 or Java 27, add Maven dependencies with Gradle, and call Appwrite from your code.
+date: 2026-12-18
+cover: /images/blog/announcing-java-runtime/cover.avif
+timeToRead: 6
+author: jayesh-somani
+category: announcements
+featured: false
+callToAction: true
+faqs:
+  - question: "Which Java versions can I use with Appwrite Functions on Cloud?"
+    answer: "Appwrite Cloud offers Java 25 as the `java-25` runtime and Java 27 as the `java-27` runtime. Self-hosted Appwrite also offers Java 8, 11, 17, 21, and 22, and the deprecated 18 runtime. The full list is on the [runtimes page](/docs/products/functions/runtimes)."
+  - question: "How do I create a Java function on Appwrite Cloud?"
+    answer: "Run `appwrite init functions` with the [Appwrite CLI](/docs/tooling/command-line/functions) and pick Java as the runtime. The CLI scaffolds a starter project with `src/Main.java` as the entrypoint and a `deps.gradle` file for dependencies. Deploy it with `appwrite push functions`, or commit it to a repository and [deploy from Git](/docs/products/functions/deploy-from-git)."
+  - question: "How do I add Maven dependencies to a Java function?"
+    answer: "Add an `implementation` line for each library to the `dependencies` block in the `deps.gradle` file in your function folder, using the same `group:artifact:version` coordinates you would use in Maven. During the build, Appwrite applies that file to the runtime's Gradle build, and Gradle downloads the libraries from Maven Central. You don't need a build command for this."
+  - question: "How do I call Appwrite from a Java function?"
+    answer: "Use the Appwrite SDK that the starter project already depends on, `io.appwrite:sdk-for-kotlin`, which also serves Java. Create a `Client` with the `APPWRITE_FUNCTION_API_ENDPOINT` and `APPWRITE_FUNCTION_PROJECT_ID` environment variables and the ephemeral API key from the `x-appwrite-key` request header. From Java, each SDK method takes a `CoroutineCallback`, so wait for the result with a `CompletableFuture` before you respond. Grant the function the [scopes](/docs/products/functions/develop#ephemeral-api-key) it needs, such as `rows.write` to create rows."
+  - question: "Do Java functions need a larger function specification?"
+    answer: "No. The `java-25` and `java-27` runtimes work with every function specification on Appwrite Cloud, including the smallest, 0.5 vCPU and 512 MB. Choose a larger [specification](/docs/advanced/billing/compute#specifications) only when your own code needs more CPU or memory."
+  - question: "Should I use Java 25 or Java 27 for Appwrite Functions?"
+    answer: "Use Java 25 for most functions. It is a long-term support release, and Oracle's Premier Support for it runs until September 2030. Java 27 is a feature release that stops receiving updates in March 2027, when Java 28 ships, so pick it when you want the newest JDK and plan to move to Java 29, the next long-term support release, in September 2027."
+  - question: "Which Java language features can I use in an Appwrite function?"
+    answer: "Each runtime compiles your code at its own language level, so `java-25` accepts Java 25 code and `java-27` accepts Java 27 code. Records, sealed classes, text blocks, pattern matching for `instanceof` and `switch`, and `switch` expressions all work. Preview features are not enabled."
+---
+
+We're excited to announce **Java runtimes for [Appwrite Functions](/docs/products/functions) on Cloud**. You can now write serverless functions on **Java 25** or **Java 27**, add libraries from Maven Central with Gradle, and call Appwrite from your function, so the business logic in your Spring Boot or Jakarta EE services doesn't need a second implementation in another language.
+
+Both runtimes work with every function specification, and we have tested them internally before opening them up to everyone. They are available on Cloud today: pick `java-25` or `java-27` as the runtime when you create a function.
+
+# What ships with Java on Appwrite Cloud
+
+- **Java 25 and Java 27.** The `java-25` runtime builds and runs functions on JDK 25, the current long-term support release, and the `java-27` runtime uses JDK 27. Each compiles your code at its own language level, so records, sealed classes, and pattern matching for `switch` all work.
+- **Maven dependencies through Gradle.** Add libraries to the `deps.gradle` file in your function folder. Gradle resolves them from Maven Central during the build.
+- **The same function contract as every other runtime.** Read the request from `context.getReq()`, respond with `context.getRes()`, and write execution logs with `context.log` and `context.error`.
+- **The Appwrite SDK inside your function.** Each execution receives an [ephemeral API key](/docs/products/functions/develop#ephemeral-api-key), so a function can work with TablesDB, Storage, or Users without you storing a key.
+- **Every function specification.** Java functions run on every CPU and memory [specification](/docs/advanced/billing/compute#specifications) Appwrite Cloud offers, including the smallest, 0.5 vCPU and 512 MB.
+- **Every deployment path.** Scaffold and deploy with the [Appwrite CLI](/docs/tooling/command-line/functions), connect a repository to [deploy from Git](/docs/products/functions/deploy-from-git), or [upload code manually](/docs/products/functions/deploy-manually).
+
+# Choosing between Java 25 and Java 27
+
+[Java 25](https://openjdk.org/projects/jdk/25/) shipped in September 2025 as a long-term support (LTS) release, and [Java 27](https://openjdk.org/projects/jdk/27/) shipped in September 2026 as a feature release. According to Oracle's [Java SE support roadmap](https://www.oracle.com/java/technologies/java-se-support-roadmap.html), Premier Support for Java 25 runs until September 2030. Java 27 stops receiving updates in March 2027, when Java 28 ships, and the next LTS release, Java 29, is planned for September 2027.
+
+That makes `java-25` the default for most functions. Pick `java-27` when you want the newest JDK. For example, it turns on compact object headers by default ([JEP 534](https://openjdk.org/jeps/534)), which shrink each object's header from 96 to 64 bits and reduce heap use. If you choose Java 27, plan to move to Java 29 when it ships. Moving a function between runtimes means changing its runtime and redeploying.
+
+# A Java function on Appwrite, end to end
+
+Here is a small but complete function. A payment provider calls it as a webhook, and the function checks the request's HMAC signature with the JDK's own crypto classes, stores the payment event in a TablesDB table, and returns the new row's ID. It needs no dependencies beyond the Appwrite SDK.
+
+```java
+package io.openruntimes.java.src;
+
+import io.appwrite.Client;
+import io.appwrite.ID;
+import io.appwrite.coroutines.CoroutineCallback;
+import io.appwrite.services.TablesDB;
+import io.openruntimes.java.RuntimeContext;
+import io.openruntimes.java.RuntimeOutput;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+public class Main {
+    public RuntimeOutput main(RuntimeContext context) throws Exception {
+        String signature = context.getReq().getHeaders().getOrDefault("x-signature", "");
+        if (!isSigned(context.getReq().getBodyText(), signature)) {
+            return context.getRes().text("Invalid signature.", 401);
+        }
+
+        if (!(context.getReq().getBody() instanceof Map<?, ?> body)
+                || !(body.get("orderId") instanceof String orderId)
+                || !(body.get("status") instanceof String status)) {
+            return context.getRes().text("Expected a JSON body with orderId and status.", 400);
+        }
+
+        String note = switch (status) {
+            case "succeeded" -> "Payment received";
+            case "refunded" -> "Payment refunded";
+            case "failed" -> "Payment failed";
+            default -> null;
+        };
+
+        if (note == null) {
+            return context.getRes().text("Ignored event with status " + status, 202);
+        }
+
+        // Every execution receives an ephemeral API key in this header
+        Client client = new Client()
+            .setEndpoint(System.getenv("APPWRITE_FUNCTION_API_ENDPOINT"))
+            .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"))
+            .setKey(context.getReq().getHeaders().get("x-appwrite-key"));
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("orderId", orderId);
+        data.put("status", status);
+        data.put("note", note);
+
+        // The SDK reports the result to a callback, so wait for it before responding
+        CompletableFuture<String> rowId = new CompletableFuture<>();
+        new TablesDB(client).createRow(
+            "<DATABASE_ID>",
+            "payment_events",
+            ID.unique(),
+            data,
+            new CoroutineCallback<>((row, error) -> {
+                if (error != null) {
+                    rowId.completeExceptionally(error);
+                } else {
+                    rowId.complete(row.getId());
+                }
+            })
+        );
+
+        String id = rowId.get();
+        context.log("Stored " + status + " event " + id + " for order " + orderId);
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("id", id);
+        return context.getRes().json(response, 201);
+    }
+
+    private boolean isSigned(String payload, String signature) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(
+            System.getenv("WEBHOOK_SECRET").getBytes(StandardCharsets.UTF_8),
+            "HmacSHA256"
+        ));
+        String expected = HexFormat.of().formatHex(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+
+        // Compare in constant time so the response time doesn't leak the signature
+        return MessageDigest.isEqual(
+            expected.getBytes(StandardCharsets.UTF_8),
+            signature.getBytes(StandardCharsets.UTF_8)
+        );
+    }
+}
+```
+
+A few things to notice:
+
+- **The entrypoint is a plain class.** Appwrite calls `main` on the `Main` class in `src/Main.java` on every execution and sends back the `RuntimeOutput` you return. The package, `io.openruntimes.java.src`, matches the folder the entrypoint lives in.
+- **The JDK covers the crypto.** `javax.crypto.Mac` computes the HMAC-SHA256 signature over the raw body from `getBodyText()`, and `MessageDigest.isEqual` compares it in constant time. Store the signing secret as a `WEBHOOK_SECRET` [environment variable](/docs/products/functions/environment-variables) on the function.
+- **Modern Java works as-is.** Pattern matching for `instanceof` checks the body's shape and binds `orderId` and `status` in one condition, and a `switch` expression maps each status to a note.
+- **The SDK answers through a callback.** Appwrite's Java support comes from the same package as its Kotlin SDK, `io.appwrite:sdk-for-kotlin`. From Java, each method takes a `CoroutineCallback`, and a `CompletableFuture` waits for the result before the function responds. Give the function the `rows.write` scope so the ephemeral key can create rows.
+
+The request and response helpers, streaming responses, and the native Javalin request are all covered in the [Functions development guide](/docs/products/functions/develop).
+
+# Deploy a Java function with the Appwrite CLI
+
+The fastest way to start is the CLI. It scaffolds the official Java starter, which already depends on the Appwrite SDK.
+
+```bash
+appwrite init functions
+```
+
+Pick Java 25 or Java 27 when the CLI asks which runtime to use. It creates the function folder with `src/Main.java` as the entrypoint and a `deps.gradle` file for dependencies, and it leaves the build commands empty because Gradle resolves dependencies during the build. Replace the starter code with your own, then deploy:
+
+```bash
+appwrite push functions
+```
+
+If you would rather deploy from Git, create the function in the Appwrite Console under **Functions**, connect your repository, and set the runtime to Java 25 or Java 27 with `src/Main.java` as the entrypoint. Every push to the production branch then builds a new deployment. Once a build finishes, open the function's **Executions** tab and click **Execute now** to test it.
+
+# When to reach for Java on Appwrite Functions
+
+Every Appwrite runtime can call the same APIs, so the language choice comes down to what your team already has. Java makes sense when:
+
+- Your backend runs on Spring Boot, Quarkus, Micronaut, or Jakarta EE, and you want event handlers, webhooks, and scheduled jobs in the same language, with the same models.
+- You maintain a Java library with business rules, such as pricing, tax, or validation, and you want functions to depend on it from your Maven repository instead of reimplementing it.
+- A service you integrate with ships its best-supported client library for the JVM, and you want to call it directly instead of wrapping its REST API.
+- You run Java functions on self-hosted Appwrite and want to move them to Cloud.
+
+If none of these apply, pick the language your team writes fastest. Appwrite Cloud runs functions written in JavaScript or TypeScript on Node.js, Bun, and Deno, and in Python, PHP, Ruby, Dart, Go, Rust, C# on .NET, Kotlin, and now Java. The [runtimes page](/docs/products/functions/runtimes) lists every version. Functions in every runtime get the same [triggers](/docs/products/functions/execute), [environment variables](/docs/products/functions/environment-variables), and deployment options.
+
+# Start building Java functions on Appwrite Cloud
+
+Java 25 and Java 27 functions run on Appwrite Cloud today. Create a project on [Appwrite Cloud](/sign-in), run `appwrite init functions`, and pick Java.
+
+- [Functions runtimes](/docs/products/functions/runtimes)
+- [Develop Appwrite Functions](/docs/products/functions/develop)
+- [Functions with the Appwrite CLI](/docs/tooling/command-line/functions)
+- [Java starter template on GitHub](https://github.com/appwrite/templates/tree/main/java/starter)
