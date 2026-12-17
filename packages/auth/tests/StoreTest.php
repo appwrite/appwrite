@@ -140,6 +140,29 @@ final class StoreTest extends TestCase
         self::assertSame($encoded, $store->decode('invalid-base64')->decode(base64_encode('{'))->encode());
     }
 
+    public function testDecodeStopsOnlyOnJsonExceptionsFromSetter(): void
+    {
+        $store = new class () extends Store {
+            #[\Override]
+            public function setProperty(string $key, mixed $value): static
+            {
+                return match ($key) {
+                    'json' => throw new class () extends \JsonException {},
+                    'other' => throw new \RuntimeException('setter failed'),
+                    default => parent::setProperty($key, $value),
+                };
+            }
+        };
+
+        self::assertSame($store, $store->decode(base64_encode('{"first":1,"json":2,"last":3}')));
+        self::assertSame(1, $store->getProperty('first'));
+        self::assertNull($store->getProperty('last'));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('setter failed');
+        $store->decode(base64_encode('{"other":4}'));
+    }
+
     public function testDecodeInvalidData(): void
     {
         $store = new Store();

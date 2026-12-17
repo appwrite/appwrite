@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ext_php_rs::types::{ZendObject, Zval};
-use ext_php_rs::zend::{ClassEntry, ExecuteData};
+use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals};
 use php_std::types::KeyRef;
 use utopia_auth::Store;
 
@@ -153,6 +153,14 @@ fn decode(ex: &mut ExecuteData, retval: &mut Zval) {
                 Key::Name(bytes) => engine::string(&bytes),
             };
             if engine::call_own_method(object, "setProperty", &[&name, &value]).is_none() {
+                // PHP's JsonException catch also covers the setter loop.
+                let is_json_error = ClassEntry::try_find("JsonException").is_some_and(|json| {
+                    ExecutorGlobals::get().exception().is_some_and(|error| error.instance_of(json))
+                });
+                if is_json_error {
+                    ExecutorGlobals::clear_exception();
+                    break;
+                }
                 return;
             }
         }
