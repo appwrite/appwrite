@@ -81,13 +81,7 @@ export function UploadFileDialog({
       const fileExtension = fileToValidate.name.split('.').pop()?.toLowerCase()
       if (
         !fileExtension ||
-        !bucket.allowedFileExtensions.some((allowed) => {
-          const normalized = allowed.trim().toLowerCase()
-          return (
-            (normalized.startsWith('.') ? normalized.slice(1) : normalized) ===
-            fileExtension
-          )
-        })
+        !bucket.allowedFileExtensions.includes(fileExtension)
       ) {
         return `${t('Only')} ${bucket.allowedFileExtensions.join(', ')} ${t('files allowed')}`
       }
