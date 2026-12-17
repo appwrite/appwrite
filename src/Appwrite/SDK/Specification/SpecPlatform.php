@@ -42,6 +42,7 @@ use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\JSON\FCM;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -169,6 +170,7 @@ final class SpecPlatform extends Appwrite
                 'Bcrypt' => new Bcrypt(),
                 'PHPass' => new PHPass(),
                 'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
+                'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
                 'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
