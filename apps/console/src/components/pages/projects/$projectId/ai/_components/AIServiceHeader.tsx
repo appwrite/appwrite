@@ -34,7 +34,7 @@ export function AIServiceHeader({
   const t = useT()
   const projectConnect = useProjectConnectDialog()
   const { supportsAI } = useProjectSupportsAI(projectId)
-  const { canSeeProviders } = useAIAccess(projectId)
+  const { canSeeProviders, canSeeGuardrails } = useAIAccess(projectId)
 
   const tabs = useMemo<Tab[]>(() => {
     const params = { projectId }
@@ -45,7 +45,7 @@ export function AIServiceHeader({
         to: '/projects/$projectId/ai',
         params,
       },
-      // Providers have a read scope of their own.
+      // Providers and guardrails have read scopes of their own.
       ...(canSeeProviders
         ? [
             {
@@ -56,12 +56,16 @@ export function AIServiceHeader({
             },
           ]
         : []),
-      {
-        id: 'guardrails',
-        label: t('Guardrails'),
-        to: '/projects/$projectId/ai/guardrails',
-        params,
-      },
+      ...(canSeeGuardrails
+        ? [
+            {
+              id: 'guardrails',
+              label: t('Guardrails'),
+              to: '/projects/$projectId/ai/guardrails',
+              params,
+            },
+          ]
+        : []),
       {
         id: 'router',
         label: t('Router'),
@@ -75,7 +79,7 @@ export function AIServiceHeader({
         params,
       },
     ]
-  }, [projectId, canSeeProviders, t])
+  }, [projectId, canSeeProviders, canSeeGuardrails, t])
 
   return (
     <ServiceHeader

@@ -17,7 +17,6 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
  * asks to hear about an AI feature. Must stay free of commas, since that
  * pref is a comma-separated list.
  */
-export const AI_GUARDRAILS_INTEREST_FEATURE_ID = 'ai-guardrails'
 export const AI_ROUTER_INTEREST_FEATURE_ID = 'ai-router'
 
 type ComingSoonProps = {

@@ -208,6 +208,22 @@ export function canWriteAIGenerations(
   return whenOrgRoles(access, features, access.canWriteAIGenerations)
 }
 
+/** List AI guardrails (`ai.guardrails.read`). */
+export function canSeeAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGuardrails)
+}
+
+/** Create, update and delete AI guardrails (`ai.guardrails.write`). */
+export function canWriteAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGuardrails)
+}
+
 /** List AI providers and their models (`ai.providers.read`). */
 export function canSeeAIProviders(
   access: ConsoleAccess,

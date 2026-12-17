@@ -517,21 +517,107 @@ export const heAIDictionary: Record<string, string> = {
   Singapore: 'סינגפור',
   India: 'הודו',
 
-  // AI: coming soon (guardrails and router)
-  'Rules that flag, redact or block secrets, sensitive data, words and patterns in what goes to a model and in what comes back.':
-    'כללים שמסמנים, מסתירים או חוסמים סודות, מידע רגיש, מילים ותבניות במה שנשלח למודל ובמה שחוזר ממנו.',
-  'Guardrails are coming soon': 'Guardrails יגיעו בקרוב',
-  'Get notified when guardrails can be added to your project.':
-    'קבלו התראה כשאפשר יהיה להוסיף Guardrails לפרויקט שלכם.',
+  // AI: guardrails
+  'Create guardrail': 'יצירת Guardrail',
+  'Update guardrail': 'עדכון Guardrail',
+  'Delete guardrail': 'מחיקת Guardrail',
+  'Add guardrail': 'הוספת Guardrail',
+  'Guardrail ID': 'מזהה Guardrail',
+  'No guardrails yet': 'עדיין אין Guardrails',
+  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations. Create one, then add it to the API keys, functions and sites it should check.':
+    'Guardrails מסמנים, מסתירים או חוסמים סודות, מידע אישי, תבניות ומילים ביצירות טקסט. צרו אחד והוסיפו אותו למפתחות ה-API, לפונקציות ולאתרים שהוא צריך לבדוק.',
+  'A guardrail checks text generations of the API keys, functions and sites you add it to.':
+    'Guardrail בודק יצירות טקסט של מפתחות ה-API, הפונקציות והאתרים שאליהם הוספתם אותו.',
+  'Guardrail created. Add it to an API key, function or site to use it.':
+    'ה-Guardrail נוצר. כדי להשתמש בו, הוסיפו אותו למפתח API, לפונקציה או לאתר.',
+  'Guardrail updated': 'ה-Guardrail עודכן',
+  'Guardrails updated': 'ה-Guardrails עודכנו',
+  'Guardrail deleted': 'ה-Guardrail נמחק',
+  'Failed to create guardrail': 'יצירת ה-Guardrail נכשלה',
+  'Failed to update guardrail': 'עדכון ה-Guardrail נכשל',
+  'Failed to update guardrails': 'עדכון ה-Guardrails נכשל',
+  'Failed to delete guardrail': 'מחיקת ה-Guardrail נכשלה',
+  'Failed to load guardrails': 'טעינת ה-Guardrails נכשלה',
+  'Loading guardrails...': 'טוען Guardrails...',
+  "You don't have permission to create guardrails.":
+    'אין לכם הרשאה ליצור Guardrails.',
+  "You don't have permission to update guardrails.":
+    'אין לכם הרשאה לעדכן Guardrails.',
+  'A project can have up to {count} guardrails.':
+    'בפרויקט יכולים להיות עד {count} Guardrails.',
+  'A guardrail with this ID already exists.':
+    'כבר קיים Guardrail עם המזהה הזה.',
+  'Are you sure you want to delete {name}? It is taken off every API key, function and site that uses it, and their requests are no longer checked by it. This action cannot be undone.':
+    'למחוק את {name}? הוא יוסר מכל מפתח API, פונקציה ואתר שמשתמשים בו, ולא יבדוק עוד את הבקשות שלהם. אי אפשר לבטל את הפעולה.',
+  'Looks for': 'מה מחפשים',
+  'What it checks': 'מה נבדק',
+  'Keys, tokens and passwords': 'מפתחות, טוקנים וסיסמאות',
+  'Input and output': 'קלט ופלט',
+  Secrets: 'סודות',
+  Words: 'מילים',
+  Patterns: 'תבניות',
+  'Finds API keys and tokens of popular services, JWTs, private keys and passwords in URLs.':
+    'מאתר מפתחות API וטוקנים של שירותים נפוצים, JWT, מפתחות פרטיים וסיסמאות בכתובות URL.',
+  'Finds personal data (PII) by its shape, such as emails and card numbers.':
+    'מאתר מידע אישי (PII) לפי המבנה שלו, למשל כתובות אימייל ומספרי כרטיסים.',
+  'Finds what your regular expressions match.':
+    'מאתר כל מה שתואם לביטויים הרגולריים שלכם.',
+  'Finds the words and phrases you list, whole and in any case.':
+    'מאתר את המילים והביטויים שברשימה, כמילים שלמות ובלי תלות באותיות גדולות או קטנות.',
+  'When it finds something': 'כשיש ממצא',
+  Flag: 'סימון',
+  'Only reports it. The request goes through unchanged.':
+    'רק מדווח על הממצא. הבקשה ממשיכה ללא שינוי.',
+  Redact: 'הסתרה',
+  'Replaces it with [REDACTED]. The request goes through.':
+    'מחליף את הממצא ב-[REDACTED]. הבקשה ממשיכה.',
+  'Replaces it with a placeholder such as [EMAIL_1]. Input values are put back in the answer.':
+    'מחליף את הממצא במציין כמו [EMAIL_1]. ערכים מהקלט מוחזרים בתשובה.',
+  'Refuses the request, or returns the answer without its text.':
+    'דוחה את הבקשה, או מחזיר את התשובה בלי הטקסט שלה.',
+  'The messages, before they reach the model.':
+    'ההודעות, לפני שהן מגיעות למודל.',
+  'The answer, before it is returned.': 'התשובה, לפני שהיא מוחזרת.',
+  'Streamed requests will fail: a stream sends the answer before it can be checked. To keep them working, use Flag or check the input only.':
+    'בקשות בסטרימינג ייכשלו: התשובה נשלחת לפני שאפשר לבדוק אותה. כדי שימשיכו לעבוד, בחרו בסימון או בדקו רק את הקלט.',
+  'Personal data to find': 'המידע האישי לאיתור',
+  'Card numbers, IBANs and other values with a checksum are found only when it is correct.':
+    'מספרי כרטיסים, מספרי IBAN וערכים אחרים עם ספרת ביקורת מאותרים רק כשהיא נכונה.',
+  'Card number': 'מספר כרטיס',
+  IBAN: 'IBAN',
+  'Bank account': 'חשבון בנק',
+  'National ID': 'מספר זהות',
+  'Passport number': 'מספר דרכון',
+  'Date of birth': 'תאריך לידה',
+  'PCRE regular expressions, such as {example}. Case-sensitive, unless a pattern starts with {flag}.':
+    'ביטויים רגולריים בתחביר PCRE, למשל {example}. יש הבחנה בין אותיות גדולות לקטנות, אלא אם התבנית מתחילה ב-{flag}.',
+  'Each entry can have spaces, such as a company name.':
+    'כל ערך יכול לכלול רווחים, למשל שם של חברה.',
+  'Type a pattern and press Enter': 'הקלידו תבנית והקישו Enter',
+  'Type a word or phrase and press Enter': 'הקלידו מילה או ביטוי והקישו Enter',
+  'You can add at most {count}.': 'אפשר להוסיף עד {count}.',
+  'This project has no guardrails yet.': 'עדיין אין Guardrails בפרויקט הזה.',
+  'Search guardrails...': 'חיפוש Guardrails...',
+  'Every guardrail is already added': 'כל ה-Guardrails כבר נוספו',
+  'No guardrails match this search': 'אין Guardrails שתואמים לחיפוש הזה',
+  'They run from top to bottom, and the first that blocks ends the request.':
+    'הם פועלים מלמעלה למטה, והראשון שחוסם עוצר את הבקשה.',
+  'Choose the AI guardrails that check the text this function sends to a model and gets back, with the API key generated for every execution.':
+    'בחרו אילו Guardrails של AI יבדקו את הטקסט שהפונקציה הזו שולחת למודל ומקבלת ממנו, עם מפתח ה-API שנוצר לכל הרצה.',
+  'Choose the AI guardrails that check the text this site sends to a model and gets back, with the API key generated for every build and SSR execution.':
+    'בחרו אילו Guardrails של AI יבדקו את הטקסט שהאתר הזה שולח למודל ומקבל ממנו, עם מפתח ה-API שנוצר לכל Build ולכל הרצת SSR.',
+  'They check the text this API key sends to an AI model and gets back.':
+    'הם בודקים את הטקסט שמפתח ה-API הזה שולח למודל AI ומקבל ממנו.',
+  'Triggered guardrails': 'Guardrails שהופעלו',
+  'A guardrail blocked the messages, so nothing was sent to the model.':
+    'Guardrail חסם את ההודעות, ולכן דבר לא נשלח למודל.',
+
+  // AI: coming soon (router)
   'One model name that picks the real model for each request, by price, latency or your own order, and falls back to the next one when a provider fails.':
     'שם מודל אחד שבוחר את המודל בפועל לכל בקשה, לפי מחיר, זמן תגובה או סדר שקבעתם, ועובר למודל הבא כשספק נכשל.',
   'The router is coming soon': 'ה-Router יגיע בקרוב',
   'Get notified when a router can be added to your project.':
     'קבלו התראה כשאפשר יהיה להוסיף Router לפרויקט שלכם.',
-  "You'll be notified when guardrails are available.":
-    'נודיע לכם כש-Guardrails יהיו זמינים.',
-  "You'll no longer be notified about guardrails.":
-    'לא תקבלו עוד התראות על Guardrails.',
   "You'll be notified when the router is available.":
     'נודיע לכם כשה-Router יהיה זמין.',
   "You'll no longer be notified about the router.":

@@ -2,7 +2,7 @@
  * React Query hooks for AI
  *
  * Handles the project's AI generations, its model providers with the models
- * each one offers, and its AI data policy.
+ * each one offers, its guardrails, and its AI data policy.
  */
 
 import {
@@ -13,6 +13,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import {
+  AIGuardrailType,
   AIProviderType,
   ProjectPolicyId,
   Query,
@@ -21,6 +22,7 @@ import {
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { AIGeneration, AIMethodParams } from '@/lib/ai/generations'
+import { AI_MAX_GUARDRAILS } from '@/lib/ai/guardrails'
 import type { AIProviderCreateType } from '@/lib/ai/providers'
 import {
   AI_GENERATIONS_DEFAULT_PAGE_SIZE,
@@ -53,6 +55,8 @@ export const aiKeys = {
     projectId: string | null | undefined,
     providerId: string | null | undefined,
   ) => ['ai-provider', 'project', projectId, providerId] as const,
+  guardrails: (projectId: string | null | undefined) =>
+    ['ai-guardrails', 'project', projectId] as const,
   /** Every model query of the project, or of one provider. */
   models: (projectId: string | null | undefined, providerId?: string | null) =>
     providerId === undefined
@@ -133,6 +137,25 @@ export async function fetchAIProvider(
     throw new Error('Project ID and Provider ID are required')
   }
   return await sdk.forProject(projectId).ai.getProvider({ providerId })
+}
+
+/**
+ * Query function to fetch the project's guardrails, oldest first. One page
+ * holds as many as a project can have.
+ */
+export async function fetchAIGuardrails(
+  projectId: string,
+): Promise<Models.AiGuardrailList> {
+  return await sdk.forProject(projectId).ai.listGuardrails({
+    queries: [Query.limit(AI_MAX_GUARDRAILS)],
+  })
+}
+
+export async function fetchAIGuardrail(
+  projectId: string,
+  guardrailId: string,
+): Promise<Models.AiGuardrail> {
+  return await sdk.forProject(projectId).ai.getGuardrail({ guardrailId })
 }
 
 /**
@@ -274,6 +297,19 @@ export function aiProviderQueryOptions(
   })
 }
 
+export function aiGuardrailsQueryOptions(projectId: string | null | undefined) {
+  return queryOptions({
+    queryKey: aiKeys.guardrails(projectId),
+    queryFn: () => fetchAIGuardrails(projectId!),
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 export function aiModelsQueryOptions(
   projectId: string | null | undefined,
   providerId: string | null | undefined,
@@ -372,6 +408,17 @@ export function useAIProvider(
   providerId: string | null | undefined,
 ) {
   return useQuery(aiProviderQueryOptions(projectId, providerId))
+}
+
+export function useAIGuardrails(projectId: string | null | undefined) {
+  const query = useQuery(aiGuardrailsQueryOptions(projectId))
+  return {
+    guardrails: query.data?.guardrails ?? [],
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    error: query.error,
+    refetch: query.refetch,
+  }
 }
 
 /** `enabled: false` skips the request, e.g. while a provider is disabled. */
@@ -554,6 +601,119 @@ export function useDeleteAIProvider(projectId: string) {
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: aiKeys.providers(projectId),
+      })
+    },
+  })
+}
+
+type AIGuardrailLists = {
+  /** Personal data guardrails only. */
+  personalDataTypes?: AIMethodParams<'createPersonalDataGuardrail'>['personalDataTypes']
+  /** Regex guardrails only. */
+  regexPatterns?: string[]
+  /** Words guardrails only. */
+  wordsList?: string[]
+}
+
+export type CreateAIGuardrailData = AIMethodParams<'createSecretsGuardrail'> &
+  AIGuardrailLists & { type: AIGuardrailType }
+
+export type UpdateAIGuardrailData = AIMethodParams<'updateSecretsGuardrail'> &
+  AIGuardrailLists & { type: AIGuardrailType }
+
+/** Each guardrail type has its own create method, like the providers. */
+export async function createAIGuardrail(
+  projectId: string,
+  {
+    type,
+    personalDataTypes = [],
+    regexPatterns = [],
+    wordsList = [],
+    ...params
+  }: CreateAIGuardrailData,
+): Promise<Models.AiGuardrail> {
+  const ai = sdk.forProject(projectId).ai
+  switch (type) {
+    case AIGuardrailType.Secrets:
+      return await ai.createSecretsGuardrail(params)
+    case AIGuardrailType.PersonalData:
+      return await ai.createPersonalDataGuardrail({
+        ...params,
+        personalDataTypes,
+      })
+    case AIGuardrailType.Regex:
+      return await ai.createRegexGuardrail({ ...params, regexPatterns })
+    case AIGuardrailType.Words:
+      return await ai.createWordsGuardrail({ ...params, wordsList })
+  }
+}
+
+/** A guardrail is updated through the method of its own type. Only the params sent change. */
+export async function updateAIGuardrail(
+  projectId: string,
+  {
+    type,
+    personalDataTypes,
+    regexPatterns,
+    wordsList,
+    ...params
+  }: UpdateAIGuardrailData,
+): Promise<Models.AiGuardrail> {
+  const ai = sdk.forProject(projectId).ai
+  switch (type) {
+    case AIGuardrailType.Secrets:
+      return await ai.updateSecretsGuardrail(params)
+    case AIGuardrailType.PersonalData:
+      return await ai.updatePersonalDataGuardrail({
+        ...params,
+        personalDataTypes,
+      })
+    case AIGuardrailType.Regex:
+      return await ai.updateRegexGuardrail({ ...params, regexPatterns })
+    case AIGuardrailType.Words:
+      return await ai.updateWordsGuardrail({ ...params, wordsList })
+  }
+}
+
+export function useCreateAIGuardrail(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: CreateAIGuardrailData) =>
+      createAIGuardrail(projectId, data),
+    onSuccess: () =>
+      queryClient.refetchQueries({ queryKey: aiKeys.guardrails(projectId) }),
+  })
+}
+
+export function useUpdateAIGuardrail(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: UpdateAIGuardrailData) =>
+      updateAIGuardrail(projectId, data),
+    onSuccess: () =>
+      queryClient.refetchQueries({ queryKey: aiKeys.guardrails(projectId) }),
+  })
+}
+
+export function useDeleteAIGuardrail(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (guardrailId: string) =>
+      sdk.forProject(projectId).ai.deleteGuardrail({ guardrailId }),
+    onSuccess: async () => {
+      // The API took it off every API key, function and site that listed it,
+      // and their queries are not read again when their page opens.
+      for (const queryKey of [
+        ['apiKeys', projectId],
+        ['function', 'project', projectId],
+        ['functions', 'project', projectId],
+        ['site', 'project', projectId],
+        ['sites', 'project', projectId],
+      ]) {
+        queryClient.removeQueries({ queryKey, type: 'inactive' })
+      }
+      await queryClient.refetchQueries({
+        queryKey: aiKeys.guardrails(projectId),
       })
     },
   })

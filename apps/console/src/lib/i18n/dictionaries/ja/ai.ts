@@ -528,21 +528,109 @@ export const jaAIDictionary: Record<string, string> = {
   Singapore: 'シンガポール',
   India: 'インド',
 
-  // AI: coming soon (guardrails and router)
-  'Rules that flag, redact or block secrets, sensitive data, words and patterns in what goes to a model and in what comes back.':
-    'モデルに送る内容とモデルから返る内容に含まれるシークレット、機密データ、特定の語句やパターンを、検出、マスク、ブロックするルールです。',
-  'Guardrails are coming soon': 'ガードレールは近日公開予定です',
-  'Get notified when guardrails can be added to your project.':
-    'プロジェクトにガードレールを追加できるようになったら通知を受け取れます。',
+  // AI: guardrails
+  'Create guardrail': 'ガードレールを作成',
+  'Update guardrail': 'ガードレールを更新',
+  'Delete guardrail': 'ガードレールを削除',
+  'Add guardrail': 'ガードレールを追加',
+  'Guardrail ID': 'ガードレール ID',
+  'No guardrails yet': 'ガードレールはまだありません',
+  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations. Create one, then add it to the API keys, functions and sites it should check.':
+    'ガードレールは、テキスト生成に含まれるシークレット、個人データ、パターン、語句を検出、マスク、ブロックします。作成したら、チェックしたい API キー、関数、サイトに追加してください。',
+  'A guardrail checks text generations of the API keys, functions and sites you add it to.':
+    'ガードレールは、追加先の API キー、関数、サイトのテキスト生成をチェックします。',
+  'Guardrail created. Add it to an API key, function or site to use it.':
+    'ガードレールを作成しました。使用するには、API キー、関数、またはサイトに追加してください。',
+  'Guardrail updated': 'ガードレールを更新しました',
+  'Guardrails updated': 'ガードレールの設定を更新しました',
+  'Guardrail deleted': 'ガードレールを削除しました',
+  'Failed to create guardrail': 'ガードレールを作成できませんでした',
+  'Failed to update guardrail': 'ガードレールを更新できませんでした',
+  'Failed to update guardrails': 'ガードレールの設定を更新できませんでした',
+  'Failed to delete guardrail': 'ガードレールを削除できませんでした',
+  'Failed to load guardrails': 'ガードレールを読み込めませんでした',
+  'Loading guardrails...': 'ガードレールを読み込み中...',
+  "You don't have permission to create guardrails.":
+    'ガードレールを作成する権限がありません。',
+  "You don't have permission to update guardrails.":
+    'ガードレールを更新する権限がありません。',
+  'A project can have up to {count} guardrails.':
+    '1 つのプロジェクトに作成できるガードレールは {count} 個までです。',
+  'A guardrail with this ID already exists.':
+    'この ID のガードレールはすでに存在します。',
+  'Are you sure you want to delete {name}? It is taken off every API key, function and site that uses it, and their requests are no longer checked by it. This action cannot be undone.':
+    '{name} を削除しますか？使用しているすべての API キー、関数、サイトから外れ、それらのリクエストはチェックされなくなります。この操作は取り消せません。',
+  'Looks for': '検出対象',
+  'What it checks': 'チェック対象',
+  'Keys, tokens and passwords': 'キー、トークン、パスワード',
+  'Input and output': '入力と出力',
+  Secrets: 'シークレット',
+  Words: '語句',
+  Patterns: 'パターン',
+  'Finds API keys and tokens of popular services, JWTs, private keys and passwords in URLs.':
+    '主要サービスの API キーとトークン、JWT、秘密鍵、URL 内のパスワードを検出します。',
+  'Finds personal data (PII) by its shape, such as emails and card numbers.':
+    'メールアドレスやカード番号などの個人データ（PII）を、その形式から検出します。',
+  'Finds what your regular expressions match.':
+    '指定した正規表現に一致するものを検出します。',
+  'Finds the words and phrases you list, whole and in any case.':
+    'リストの語句を、完全一致で検出します。大文字と小文字は区別しません。',
+  'When it finds something': '検出したときの動作',
+  Flag: '記録のみ',
+  'Only reports it. The request goes through unchanged.':
+    '検出したことだけを記録し、リクエストはそのまま処理します。',
+  Redact: 'マスク',
+  'Replaces it with [REDACTED]. The request goes through.':
+    '[REDACTED] に置き換えて、リクエストを処理します。',
+  'Replaces it with a placeholder such as [EMAIL_1]. Input values are put back in the answer.':
+    '[EMAIL_1] のようなプレースホルダーに置き換えます。入力にあった値は回答内で元に戻します。',
+  'Refuses the request, or returns the answer without its text.':
+    'リクエストを拒否するか、テキストなしの回答を返します。',
+  'The messages, before they reach the model.': 'モデルに届く前のメッセージ。',
+  'The answer, before it is returned.': '返される前の回答。',
+  'Streamed requests will fail: a stream sends the answer before it can be checked. To keep them working, use Flag or check the input only.':
+    'ストリーミングのリクエストは失敗します。チェックする前に回答が送信されるためです。引き続き使う場合は「記録のみ」を選ぶか、入力だけをチェックしてください。',
+  'Personal data to find': '検出する個人データ',
+  'Card numbers, IBANs and other values with a checksum are found only when it is correct.':
+    'カード番号や IBAN など、チェックディジットを持つ値は、それが正しい場合にのみ検出されます。',
+  'Card number': 'カード番号',
+  IBAN: 'IBAN',
+  'Bank account': '銀行口座',
+  'National ID': '国民識別番号',
+  'Passport number': 'パスポート番号',
+  'Date of birth': '生年月日',
+  'PCRE regular expressions, such as {example}. Case-sensitive, unless a pattern starts with {flag}.':
+    '{example} のような PCRE 形式の正規表現です。{flag} で始まるパターン以外は、大文字と小文字を区別します。',
+  'Each entry can have spaces, such as a company name.':
+    '会社名のように、スペースを含む語句も追加できます。',
+  'Type a pattern and press Enter': 'パターンを入力して Enter キーを押します',
+  'Type a word or phrase and press Enter':
+    '語句を入力して Enter キーを押します',
+  'You can add at most {count}.': '追加できるのは {count} 件までです。',
+  'This project has no guardrails yet.':
+    'このプロジェクトにはまだガードレールがありません。',
+  'Search guardrails...': 'ガードレールを検索...',
+  'Every guardrail is already added': 'すべてのガードレールが追加済みです',
+  'No guardrails match this search':
+    'この検索に一致するガードレールはありません',
+  'They run from top to bottom, and the first that blocks ends the request.':
+    '上から順に実行され、最初にブロックしたガードレールでリクエストが終了します。',
+  'Choose the AI guardrails that check the text this function sends to a model and gets back, with the API key generated for every execution.':
+    'この関数が、実行ごとに生成される API キーでモデルに送受信するテキストをチェックする AI ガードレールを選択します。',
+  'Choose the AI guardrails that check the text this site sends to a model and gets back, with the API key generated for every build and SSR execution.':
+    'このサイトが、ビルドと SSR の実行ごとに生成される API キーでモデルに送受信するテキストをチェックする AI ガードレールを選択します。',
+  'They check the text this API key sends to an AI model and gets back.':
+    'この API キーで AI モデルに送受信するテキストをチェックします。',
+  'Triggered guardrails': '検出したガードレール',
+  'A guardrail blocked the messages, so nothing was sent to the model.':
+    'ガードレールがメッセージをブロックしたため、モデルには何も送信されませんでした。',
+
+  // AI: coming soon (router)
   'One model name that picks the real model for each request, by price, latency or your own order, and falls back to the next one when a provider fails.':
     '1 つのモデル名で、価格、レイテンシー、または指定した順序に基づいてリクエストごとに実際のモデルを選び、プロバイダーで障害が起きたときは次のモデルにフォールバックします。',
   'The router is coming soon': 'ルーターは近日公開予定です',
   'Get notified when a router can be added to your project.':
     'プロジェクトにルーターを追加できるようになったら通知を受け取れます。',
-  "You'll be notified when guardrails are available.":
-    'ガードレールが利用可能になったらお知らせします。',
-  "You'll no longer be notified about guardrails.":
-    'ガードレールに関する通知を停止しました。',
   "You'll be notified when the router is available.":
     'ルーターが利用可能になったらお知らせします。',
   "You'll no longer be notified about the router.":

@@ -109,3 +109,13 @@ export function parseJsonObjectArrayParam(
     return { error: { message: 'Enter valid JSON.' } }
   }
 }
+
+export const MAX_CUSTOM_ID_LENGTH = 36
+
+/** A custom ID as the API takes it: a-z, A-Z, 0-9, period, hyphen and underscore, no leading special char. Empty asks for a unique one. */
+export function isValidCustomId(id: string | undefined): boolean {
+  if (!id) return true
+  return (
+    id.length <= MAX_CUSTOM_ID_LENGTH && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)
+  )
+}

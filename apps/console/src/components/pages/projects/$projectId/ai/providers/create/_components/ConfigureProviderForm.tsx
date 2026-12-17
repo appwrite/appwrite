@@ -14,6 +14,7 @@ import {
   RESERVED_PROVIDER_IDS,
   type AIProviderCreateType,
 } from '@/lib/ai/providers'
+import { MAX_CUSTOM_ID_LENGTH } from '@/lib/ai/param-validation'
 import { useT, type Translator } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import {
@@ -27,7 +28,6 @@ import {
 
 /** Limits of the create provider routes. */
 const MAX_NAME_LENGTH = 128
-const MAX_PROVIDER_ID_LENGTH = 36
 const MAX_ENDPOINT_LENGTH = 2048
 const MAX_API_KEY_LENGTH = 1024
 
@@ -39,15 +39,6 @@ export type ConfigureProviderValues = {
   endpoint: string
   apiKey: string
   terms: DataTermsValue
-}
-
-/** A custom ID as the API takes it: a-z, A-Z, 0-9, period, hyphen and underscore, no leading special char. */
-export function isValidProviderId(providerId: string | undefined): boolean {
-  if (!providerId) return true
-  return (
-    providerId.length <= MAX_PROVIDER_ID_LENGTH &&
-    /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(providerId)
-  )
 }
 
 /** Why the API would refuse a well-formed provider ID, before it is asked. */
@@ -141,7 +132,7 @@ export function ConfigureProviderForm({
           id="ai-provider-id"
           value={values.providerId}
           onChange={(providerId) => onChange({ ...values, providerId })}
-          maxLength={MAX_PROVIDER_ID_LENGTH}
+          maxLength={MAX_CUSTOM_ID_LENGTH}
           disabled={disabled}
           placeholder={t('Leave blank to auto-generate')}
         />

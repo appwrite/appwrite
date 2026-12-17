@@ -19,6 +19,7 @@ import {
   getAIProviderTypeInfo,
   type AIProviderCreateType,
 } from '@/lib/ai/providers'
+import { isValidCustomId } from '@/lib/ai/param-validation'
 import { useT } from '@/lib/i18n/translate'
 import {
   useCreateAIProvider,
@@ -38,7 +39,6 @@ import {
 import {
   ConfigureProviderForm,
   getProviderIdError,
-  isValidProviderId,
   type ConfigureProviderValues,
 } from './_components/ConfigureProviderForm'
 import { ConnectionTest } from './_components/ConnectionTest'
@@ -119,7 +119,7 @@ export function CreateProviderWizardView() {
     values.name.trim().length > 0 &&
     values.apiKey.trim().length > 0 &&
     (type !== 'custom' || values.endpoint.trim().length > 0) &&
-    isValidProviderId(values.providerId) &&
+    isValidCustomId(values.providerId) &&
     providerIdError === null
 
   const handlePick = (nextType: AIProviderCreateType) => {

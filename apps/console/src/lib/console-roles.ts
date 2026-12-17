@@ -45,6 +45,8 @@ export const DEFAULT_SCOPES = [
   'sandboxes.write',
   'ai.generations.read',
   'ai.generations.write',
+  'ai.guardrails.read',
+  'ai.guardrails.write',
   'ai.providers.read',
   'ai.providers.write',
   'domains.write',
@@ -78,6 +80,7 @@ export type ConsoleAccess = {
   canSeeReviews: boolean
   canSeeSandboxes: boolean
   canSeeAIGenerations: boolean
+  canSeeAIGuardrails: boolean
   canSeeAIProviders: boolean
   /** Activity / audit log events (`GET /activities/events`). */
   canSeeEvents: boolean
@@ -104,6 +107,7 @@ export type ConsoleAccess = {
   canWriteReviews: boolean
   canWriteSandboxes: boolean
   canWriteAIGenerations: boolean
+  canWriteAIGuardrails: boolean
   canWriteAIProviders: boolean
   canWriteDomains: boolean
   canWriteExecutions: boolean
@@ -142,6 +146,7 @@ export function deriveAccessFromRolesScopes(
     canSeeReviews: has('reviews.read'),
     canSeeSandboxes: has('sandboxes.read'),
     canSeeAIGenerations: has('ai.generations.read'),
+    canSeeAIGuardrails: has('ai.guardrails.read'),
     canSeeAIProviders: has('ai.providers.read'),
     canSeeEvents: has('events.read'),
     canSeeBilling: has('billing.read'),
@@ -174,6 +179,7 @@ export function deriveAccessFromRolesScopes(
     canWriteReviews: has('reviews.write'),
     canWriteSandboxes: has('sandboxes.write'),
     canWriteAIGenerations: has('ai.generations.write'),
+    canWriteAIGuardrails: has('ai.guardrails.write'),
     canWriteAIProviders: has('ai.providers.write'),
     canWriteDomains: has('domains.write'),
     canWriteExecutions: has('executions.write'),

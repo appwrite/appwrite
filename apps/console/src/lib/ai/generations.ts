@@ -173,6 +173,8 @@ export const AI_GENERATION_ERROR_DESCRIPTIONS: Record<string, string> = {
   ai_model_not_found: 'The model could not be found.',
   ai_data_policy_blocked:
     'The AI data policy of this project does not allow this model.',
+  ai_guardrail_blocked:
+    'A guardrail blocked the messages, so nothing was sent to the model.',
   ai_generation_canceled:
     'The connection closed while the answer was streamed. The model still finished, and its tokens are counted.',
   ai_generation_too_large:
