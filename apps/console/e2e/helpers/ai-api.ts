@@ -521,6 +521,8 @@ export type AIState = {
   /** The signed-in account. `PATCH /account/prefs` replaces its prefs. */
   account: MockAccount
   plan: Json
+  /** The plan request fails, as an API that is down. */
+  planFails: boolean
   scopes: string[]
   generations: MockGeneration[]
   providers: MockProvider[]
@@ -571,6 +573,7 @@ export function createAIState(overrides: Partial<AIState> = {}): AIState {
   return {
     account: { ...ACCOUNT, prefs: accountPrefs() },
     plan: { ...PLAN },
+    planFails: false,
     scopes: [...SCOPES],
     generations: sampleGenerations(),
     providers: sampleProviders(),
@@ -790,8 +793,11 @@ export async function mockAIApi(
       apiPath === `/teams/${ORGANIZATION.$id}`
     )
       return json(200, ORGANIZATION)
-    if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`)
+    if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`) {
+      if (state.planFails)
+        return json(503, error(503, 'general_unknown', 'Service unavailable'))
       return json(200, state.plan)
+    }
     if (apiPath.endsWith('/memberships'))
       return json(200, { total: 0, memberships: [] })
     if (apiPath === '/projects' || apiPath === '/organization/projects')

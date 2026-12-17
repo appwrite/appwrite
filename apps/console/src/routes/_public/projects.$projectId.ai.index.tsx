@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 import { View } from '@/components/pages/projects/$projectId/ai/View'
 import {
@@ -9,6 +9,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { AI_GENERATIONS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { loadProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
+import { getAITabRedirect } from '@/lib/console-rbac-loader'
 import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import { parseListSearch } from '@/lib/table-filters/url'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -44,6 +45,15 @@ export const Route = createFileRoute('/_public/projects/$projectId/ai/')({
     if (typeof window === 'undefined') return
     const { projectId } = params
     const { queryClient } = context
+    // A member without this tab's read scope opens the first tab they can.
+    const redirectTo = await getAITabRedirect(
+      queryClient,
+      projectId,
+      'generations',
+    )
+    if (redirectTo) {
+      throw redirect({ to: redirectTo, params: { projectId }, replace: true })
+    }
 
     const { page, limit, filterQueries, sort } = parseListSearch(deps, {
       page: 1,

@@ -547,6 +547,64 @@ test.describe('ai availability', () => {
     ).toEqual([])
   })
 
+  test('a plan that fails to load shows the error with a retry, not the upgrade curtain', async ({
+    page,
+  }) => {
+    const state = createAIState({ planFails: true })
+    await open(page, AI, state)
+
+    await expect(page.getByText('Failed to load your plan')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(page.getByText('AI is not part of your plan')).toHaveCount(0)
+    expect(
+      state.requests.filter((request) => request.path.startsWith('/ai/')),
+    ).toEqual([])
+
+    // Once the plan can be read, the page loads.
+    state.planFails = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(row(page, 'gen-text-async')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Failed to load your plan')).toHaveCount(0)
+  })
+
+  test('a member with only the providers scope opens Providers and sees only the tabs they can use', async ({
+    page,
+  }) => {
+    const state = createAIState()
+    state.scopes = state.scopes.filter(
+      (scope) =>
+        !scope.startsWith('ai.') && !scope.startsWith('project.policies.'),
+    )
+    state.scopes.push('ai.providers.read')
+    await open(page, AI, state)
+
+    await expect(page).toHaveURL((url) => url.pathname === `${AI}/providers`, {
+      timeout: 30_000,
+    })
+    const tabs = page.getByRole('main').getByRole('tablist').first()
+    await expect(tabs.getByRole('tab')).toHaveText(['Providers', 'Router'])
+    await expect(page.getByText('OpenAI production')).toBeVisible()
+
+    // The sidebar item leads to the same tab.
+    const nav = page.getByRole('navigation', { name: 'Main navigation' })
+    await expect(
+      nav.getByRole('link', { name: 'AI', exact: true }),
+    ).toBeVisible()
+
+    // A link to a tab they can't open lands on the first one they can.
+    for (const path of [`${AI}/guardrails`, `${AI}/data-policy`]) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' })
+      await expect(page).toHaveURL(
+        (url) => url.pathname === `${AI}/providers`,
+        { timeout: 30_000 },
+      )
+    }
+
+    expect(sent(state, 'GET', '/ai/generations')).toEqual([])
+    expect(sent(state, 'GET', '/ai/guardrails')).toEqual([])
+  })
+
   test('with the ai flag off every route redirects and the sidebar has no AI', async ({
     page,
   }) => {

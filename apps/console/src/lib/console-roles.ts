@@ -49,6 +49,7 @@ export const DEFAULT_SCOPES = [
   'ai.guardrails.write',
   'ai.providers.read',
   'ai.providers.write',
+  'project.policies.read',
   'domains.write',
   'executions.write',
   'migrations.write',
@@ -82,6 +83,8 @@ export type ConsoleAccess = {
   canSeeAIGenerations: boolean
   canSeeAIGuardrails: boolean
   canSeeAIProviders: boolean
+  /** Project policies, such as the AI data policy (`project.policies.read`). */
+  canSeeProjectPolicies: boolean
   /** Activity / audit log events (`GET /activities/events`). */
   canSeeEvents: boolean
   canSeeBilling: boolean
@@ -148,6 +151,7 @@ export function deriveAccessFromRolesScopes(
     canSeeAIGenerations: has('ai.generations.read'),
     canSeeAIGuardrails: has('ai.guardrails.read'),
     canSeeAIProviders: has('ai.providers.read'),
+    canSeeProjectPolicies: has('project.policies.read'),
     canSeeEvents: has('events.read'),
     canSeeBilling: has('billing.read'),
     canWriteProjects: has('projects.write'),

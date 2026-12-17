@@ -494,6 +494,7 @@ export const jaAIDictionary: Record<string, string> = {
 
   // AI: data policy
   'Data policy updated': 'データポリシーを更新しました',
+  'Failed to load your plan': 'ご利用のプランを読み込めませんでした',
   'Failed to load the data policy': 'データポリシーを読み込めませんでした',
   "You don't have permission to update the data policy.":
     'データポリシーを更新する権限がありません。',

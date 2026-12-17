@@ -13,7 +13,12 @@ import {
   splitModel,
   type AIDataTerms,
 } from '@/lib/ai/providers'
-import { canSeeProjectNavItem } from '@/lib/console-access-checks'
+import {
+  AI_TABS,
+  canAccessAITab,
+  canSeeProjectNavItem,
+  getFirstAllowedAIPath,
+} from '@/lib/console-access-checks'
 import { deriveAccessFromRolesScopes } from '@/lib/console-roles'
 
 function policy(
@@ -311,9 +316,57 @@ describe('AI sidebar item', () => {
       'ai',
     )
 
-  test('shows to a member who can read generations or providers', () => {
+  test('shows to a member who can read any AI tab', () => {
     expect(visible(['ai.generations.read'])).toBe(true)
     expect(visible(['ai.providers.read'])).toBe(true)
+    expect(visible(['ai.guardrails.read'])).toBe(true)
+    expect(visible(['project.policies.read'])).toBe(true)
     expect(visible(['files.read'])).toBe(false)
+  })
+})
+
+describe('AI tabs', () => {
+  const ALL_AI_SCOPES = [
+    'ai.generations.read',
+    'ai.providers.read',
+    'ai.guardrails.read',
+    'project.policies.read',
+  ]
+  const openTabs = (scopes: string[], orgRoles = true) =>
+    AI_TABS.filter((tab) =>
+      canAccessAITab(
+        deriveAccessFromRolesScopes([], scopes),
+        { orgRoles },
+        tab,
+      ),
+    )
+  const firstPath = (scopes: string[]) =>
+    getFirstAllowedAIPath(deriveAccessFromRolesScopes([], scopes), {
+      orgRoles: true,
+    })
+
+  test('each tab that reads something needs its read scope', () => {
+    expect(openTabs(ALL_AI_SCOPES)).toEqual([...AI_TABS])
+    expect(openTabs(['ai.providers.read'])).toEqual(['providers', 'router'])
+    expect(openTabs(['ai.guardrails.read'])).toEqual(['guardrails', 'router'])
+    expect(openTabs(['project.policies.read'])).toEqual([
+      'router',
+      'data-policy',
+    ])
+  })
+
+  test('without organization roles every tab opens', () => {
+    expect(openTabs([], false)).toEqual([...AI_TABS])
+  })
+
+  test('a member without the generations scope starts on the first tab they can open', () => {
+    expect(firstPath(ALL_AI_SCOPES)).toBe('/projects/$projectId/ai')
+    expect(firstPath(['ai.providers.read'])).toBe(
+      '/projects/$projectId/ai/providers',
+    )
+    expect(firstPath(['ai.guardrails.read'])).toBe(
+      '/projects/$projectId/ai/guardrails',
+    )
+    expect(firstPath([])).toBe('/projects/$projectId/ai/router')
   })
 })

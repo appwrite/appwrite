@@ -485,6 +485,7 @@ export const heAIDictionary: Record<string, string> = {
 
   // AI: data policy
   'Data policy updated': 'מדיניות הנתונים עודכנה',
+  'Failed to load your plan': 'טעינת התוכנית שלכם נכשלה',
   'Failed to load the data policy': 'טעינת מדיניות הנתונים נכשלה',
   "You don't have permission to update the data policy.":
     'אין לכם הרשאה לעדכן את מדיניות הנתונים.',
