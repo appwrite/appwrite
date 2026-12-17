@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     description: "Delete a team using its ID. Only team members with the owner role can delete the team.",
     group: "teams",
     auth: &["Admin", "Session", "Key", "JWT"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     serve: Php

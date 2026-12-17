@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     description: "This endpoint allows a user to leave a team or for a team owner to delete the membership of any other team member. You can also use this endpoint to delete a user membership even if it is not accepted.",
     group: "memberships",
     auth: &["Admin", "Session", "Key", "JWT"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     serve: Php
