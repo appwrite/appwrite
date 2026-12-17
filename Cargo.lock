@@ -233,6 +233,7 @@ dependencies = [
  "http",
  "http-body-util",
  "indexmap",
+ "serde",
  "serde_json",
  "tower",
  "tracing",
