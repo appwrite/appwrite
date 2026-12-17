@@ -6,7 +6,7 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! The writes stay on PHP.
+//! The write contracts are exported for the SDK. Only PHP executes them.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
@@ -16,6 +16,7 @@ use utopia_http::Method;
 pub struct Teams;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
+const WRITE: &[&str] = &["teams.write"];
 const READ: &[&str] = &["teams.read"];
 
 /// The team and membership reads start while the request is authenticated ([`read_ahead`]).
@@ -35,7 +36,8 @@ macro_rules! route {
         auth: $auth:expr,
         params: $params:ident,
         responses: $responses:expr,
-        action: $action:path
+        $(abuse: $abuse:expr,)?
+        serve: $serve:ident $(($action:path))?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -44,16 +46,20 @@ macro_rules! route {
             sdk: $sdk,
             scopes: $scopes,
             groups: $crate::GROUPS,
-            labels: $crate::LABELS,
+            labels: route!(@labels $serve $(, $abuse)?),
             summary: $summary,
             description: $description,
             group: $group,
             auth: $auth,
             params: $params,
             responses: $responses,
-            action: $action,
+            serve: $serve $(($action))?,
         }
     };
+    (@labels Php $(, $abuse:expr)?) => {
+        $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
+    };
+    (@labels Rust) => { $crate::LABELS };
 }
 
 mod http;
@@ -77,8 +83,14 @@ mod tests {
     #[test]
     fn routes_keep_their_order() {
         let routes = Teams.routes();
-        let routes: Vec<(&str, &str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method)).collect();
+        assert_eq!(routes.len(), 13);
+        assert!(routes.iter().all(|route| route.spec().is_some()));
+        assert!(routes.iter().all(|route| route.is_rust() == (route.method == Method::GET)));
+        let routes: Vec<(&str, &str, &str, &str)> = routes
+            .iter()
+            .filter(|route| route.is_rust())
+            .map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method))
+            .collect();
         let expected = [
             ("GET", "/v1/teams/:teamId", "getTeam", "get"),
             ("GET", "/v1/teams", "listTeams", "list"),
@@ -93,7 +105,7 @@ mod tests {
     /// names no event, audit or label.
     #[test]
     fn routes_carry_the_php_labels() {
-        for route in Teams.routes() {
+        for route in Teams.routes().into_iter().filter(Route::is_rust) {
             assert_eq!(route.groups, [Group::Api, Group::Teams], "{}", route.path);
             assert_eq!(route.scopes, ["teams.read"], "{}", route.path);
             assert_eq!(route.namespace, "teams", "{}", route.path);

@@ -68,10 +68,12 @@ macro_rules! route {
             auth: $auth:expr,
             params: $params:ident,
             responses: $responses:expr,
+            $(sdk_options: $options:expr,)?
             $(sdk_current: $sdk_current:literal,)?
             $(sdk_aliases: $sdk_aliases:expr,)?
         )?
-        action: $action:path
+        $(serve: $serve:ident $(($handler:path))?)?
+        $(action: $action:path)?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -91,10 +93,12 @@ macro_rules! route {
                 auth: $auth,
                 params: $params,
                 responses: $responses,
+                $(sdk_options: $options,)?
                 $(sdk_current: $sdk_current,)?
                 $(sdk_aliases: $sdk_aliases,)?
             )?
-            action: $action,
+            $(serve: $serve $(($handler))?,)?
+            $(action: $action,)?
         }
     };
     (@aliases) => { &[] };
@@ -128,7 +132,13 @@ impl Module for Account {
     }
 
     fn routes(&self) -> Vec<Route> {
-        http::ROUTES.to_vec()
+        http::ROUTES.iter().map(|(route, _)| route.clone()).collect()
+    }
+
+    fn rust_routes(&self) -> std::vec::IntoIter<Route> {
+        let mut routes: Vec<_> = http::ROUTES.iter().filter(|(route, _)| route.is_rust()).collect();
+        routes.sort_unstable_by_key(|(_, order)| *order);
+        routes.into_iter().map(|(route, _)| route.clone()).collect::<Vec<_>>().into_iter()
     }
 }
 
@@ -138,7 +148,7 @@ mod tests {
 
     #[test]
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
-        for route in Account.routes() {
+        for route in Account.rust_routes() {
             let write = route.method.as_str() != "GET";
             assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
         }
@@ -146,7 +156,7 @@ mod tests {
 
     #[test]
     fn routes_keep_their_order() {
-        let routes = Account.routes();
+        let routes: Vec<_> = Account.rust_routes().collect();
         let routes: Vec<(&str, &str, &str)> =
             routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
         let expected = [

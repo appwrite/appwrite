@@ -1,16 +1,20 @@
 //! `PATCH /v1/account/mfa`: `Modules/Account/Http/Account/MFA/Update.php`.
 
-use php_std::value as php;
 use utopia_database::{Document, Value};
 use utopia_http::Response;
-use utopia_validators::object::Boolean;
 
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::params;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account;
 use crate::http::account::mfa::TOTP;
+use crate::http::inputs::MfaEnabled;
 use crate::{ACCOUNT, audit};
+
+params! { Params {
+    mfa: param!("mfa", MfaEnabled, "Enable or disable MFA."),
+} }
 
 pub const ROUTE: Route = route!(
     PATCH "/v1/account/mfa",
@@ -20,19 +24,25 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].update.mfa",
     audit: audit("user.update", "user/{response.$id}"),
     dry_run: true,
-    action: action
+    summary: "Update MFA",
+    description: "/docs/references/account/update-mfa.md",
+    group: "mfa",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(200, "user")],
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/account/mfa`. Turning off MFA that is in force needs a recent
 /// challenge; turning it on gives the session the factors the account
 /// already verified. Either way the user's MQTT connections are revoked.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let mfa = php::truthy(&context.required("mfa", &Boolean::STRICT)?);
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let mfa = params.mfa;
     // PHP's action takes a `Document $session`: without one it fails.
-    let Some(session) = context.session.clone() else {
+    let Some(session) = context.session().cloned() else {
         return Err(Error::internal("The request has no session"));
     };
-    let enforced = context.user.as_ref().is_some_and(|user| user.minimum_factors() > 1);
+    let enforced = context.user().is_some_and(|user| user.minimum_factors() > 1);
     if !mfa && enforced && !session.challenge_recent() {
         return Err(Error::new(ErrorType::UserChallengeRequired));
     }

@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     params: Params,
     responses: &[ok!("mfaChallengeSecret")],
     sdk_aliases: &[],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/users/:userId/mfa/challenges/:challengeId`.

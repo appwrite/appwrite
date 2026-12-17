@@ -26,15 +26,34 @@ fn msg91() -> Provider {
 
 #[tokio::test]
 async fn php_request_fixtures() {
-    let mock =
-        MockClient::new(vec![MockClient::json(201, "{}"), MockClient::json(200, "{}"), MockClient::json(202, "{}")]);
+    use utopia_messaging::sms::{Msg91, Msg91Config};
+
+    let mock = MockClient::new(vec![
+        MockClient::json(201, "{}"),
+        MockClient::json(200, "{}"),
+        MockClient::json(202, "{}"),
+        MockClient::json(200, "{}"),
+    ]);
     let bird = Provider::Bird { key: "bk_eu1_test".into(), from: None, category: Category::Transactional };
     for provider in [twilio(), msg91(), bird] {
         let result = send(&sender(provider, &mock), &sms(), &["+91000".into()]).await.unwrap();
         assert_eq!(result.delivered_to(), 1);
     }
+    let typed =
+        Msg91::new(Msg91Config { sender_id: "sender".into(), auth_key: "test".into(), template_id: "template".into() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+    assert_eq!(typed.max_messages_per_request(), 100);
+    assert_eq!(send(&typed, &sms(), &["+91000".into()]).await.unwrap().delivered_to(), 1);
     let requests = mock.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
+    let (legacy, direct) = (&requests[1], &requests[3]);
+    assert!(direct.method == legacy.method && direct.uri == legacy.uri);
+    assert!(direct.headers == legacy.headers && direct.body == legacy.body);
+    assert!(direct.method == "POST" && direct.uri == "https://api.msg91.com/api/v5/flow/");
+    assert!(direct.headers["authkey"] == "test");
+    assert!(direct.headers["user-agent"] == "Appwrite Msg91 Message Sender");
+    assert!(direct.headers["content-type"] == "application/json" && direct.headers["accept"] == "application/json");
     assert_eq!(requests[0].method, "POST");
     assert_eq!(requests[0].uri, "https://api.twilio.com/2010-04-01/Accounts/demo/Messages.json");
     assert_eq!(requests[0].headers["user-agent"], "Appwrite Twilio Message Sender");
@@ -89,6 +108,38 @@ async fn provider_specific_success_and_formatting() {
         let response = send(&adapter, &sms(), &["+91000".into()]).await.unwrap();
         assert_eq!(response.delivered_to(), 1);
         assert!(mock.requests()[0].body.contains(expected));
+    }
+}
+
+#[tokio::test]
+async fn typed_mock_counts_only_confirmed_recipients() {
+    use utopia_messaging::sms::{Mock, MockConfig};
+
+    for code in [200, 202, 400] {
+        let client = MockClient::new(vec![MockClient::json(code, "{}")]);
+        let adapter = Mock::new(MockConfig {
+            endpoint: "http://localhost/test".into(),
+            user: "fake".into(),
+            secret: "test".into(),
+        })
+        .unwrap()
+        .with_client(Client::with_adapter(client.clone()));
+        let result = deliver(&adapter, &sms(), &["+91000".into(), "+91001".into()]).await.unwrap();
+        assert_eq!(result.delivered_to(), if code == 200 { 2 } else { 0 });
+        assert_eq!(result.results.len(), 2);
+        for entry in result.results {
+            assert!(matches!(
+                (code, entry.status),
+                (200, Status::Success) | (202, Status::Unconfirmed(_)) | (400, Status::Failure(_))
+            ));
+        }
+        let requests = client.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert!(request.method == "POST" && request.uri == "http://localhost/test");
+        assert!(request.headers["x-username"] == "fake" && request.headers["x-key"] == "test");
+        assert!(request.headers["user-agent"] == "Appwrite Mock Message Sender");
+        assert!(request.body == r#"{"message":"a + b","from":"Test","to":"+91000,+91001"}"#);
     }
 }
 
@@ -167,6 +218,8 @@ async fn php_rejections_only_retry_on_documented_error_fields() {
 
 #[tokio::test]
 async fn bird_splits_after_deduplication_and_preserves_a_lost_last_reply() {
+    use utopia_messaging::sms::{Bird, BirdConfig};
+
     let mock = MockClient::new(vec![MockClient::json(202, "{}")]);
     let adapter = sender(bird(), &mock);
     let mut to: Vec<_> = (0..101).map(|i| format!("+155501{i:05}")).collect();
@@ -193,6 +246,25 @@ async fn bird_splits_after_deduplication_and_preserves_a_lost_last_reply() {
     assert!(requests[1].uri.ends_with("/sms/messages"));
     let last: Value = serde_json::from_str(&requests[1].body).unwrap();
     assert!(last["to"] == to[101]);
+
+    let direct = MockClient::new(vec![MockClient::json(202, "{}")]);
+    let typed = Bird::new(BirdConfig { key: "bk_eu1_test".into(), from: None, category: Category::Transactional })
+        .unwrap()
+        .with_client(Client::with_adapter(direct.clone()));
+    assert_eq!(typed.max_messages_per_request(), 100);
+    let typed_result = deliver(&typed, &sms(), &to).await.unwrap();
+    assert_eq!(typed_result.delivered_to(), 100);
+    assert_eq!(typed_result.results.len(), 101);
+    assert!(matches!(typed_result.results[100].status, Status::Unconfirmed(_)));
+    assert!(typed_result.results[100].recipient == to[101]);
+    let typed_requests = direct.requests();
+    assert_eq!(typed_requests.len(), 2);
+    for (a, b) in typed_requests.iter().zip(&requests) {
+        assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+        assert!(a.method == "POST" && a.headers["authorization"] == "Bearer bk_eu1_test");
+        assert!(a.headers["user-agent"] == "Appwrite Bird Message Sender");
+        assert!(a.headers["content-type"] == "application/json" && a.headers["accept"] == "application/json");
+    }
 }
 
 #[tokio::test]
@@ -203,6 +275,32 @@ async fn malformed_success_is_not_a_rejection_or_a_retry() {
     assert_eq!(result.results.len(), 2);
     assert!(result.results.iter().all(|r| matches!(r.status, Status::Unconfirmed(_))));
     assert_eq!(mock.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn telesign_confirms_only_http_200_and_never_replays_an_unclear_batch() {
+    use utopia_messaging::Failure;
+    use utopia_messaging::sms::{Telesign, TelesignConfig};
+
+    let rejected = r#"{"errors":[{"description":"private provider detail"}]}"#;
+    let to = ["+91000".into(), "+91001".into()];
+    for (code, body, expected) in [
+        (200, "{}", Status::Success),
+        (202, "{}", Status::Unconfirmed("Unknown error")),
+        (400, rejected, Status::Failure(Failure::rejected("Unknown error", ""))),
+    ] {
+        let mock = MockClient::new(vec![MockClient::json(code, body)]);
+        let adapter = Telesign::new(TelesignConfig { customer_id: "demo".into(), key: "test".into() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+        let result = deliver(&adapter, &sms(), &to).await.unwrap();
+        assert_eq!(mock.requests().len(), 1);
+        assert_eq!(result.results.len(), to.len());
+        for (entry, recipient) in result.results.iter().zip(&to) {
+            assert!(&entry.recipient == recipient);
+            assert!(entry.status == expected, "unexpected Telesign result for HTTP {code}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -263,6 +361,42 @@ async fn vonage_text_status_distinguishes_success_throttling_and_permanent_refus
 }
 
 #[tokio::test]
+async fn typed_fast2sms_and_sender_share_php_request_bytes() {
+    use utopia_messaging::sms::{Fast2Sms, Fast2SmsConfig};
+
+    for (use_dlt, expected) in [
+        (false, r#"{"numbers":"000,001","flash":0,"route":"q","message":"a + b"}"#),
+        (
+            true,
+            r#"{"numbers":"000,001","flash":0,"route":"dlt","sender_id":"FSTSMS","message":"template","variables_values":"a + b"}"#,
+        ),
+    ] {
+        let dlt = || use_dlt.then(|| Dlt { sender_id: "FSTSMS".into(), message_id: "template".into() });
+        let accepted = || MockClient::json(200, r#"{"return":true}"#);
+        let mock = MockClient::new(vec![accepted(), accepted()]);
+        let typed = Fast2Sms::new(Fast2SmsConfig { key: "test".into(), dlt: dlt() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+        let legacy = sender(Provider::Fast2Sms { key: "test".into(), dlt: dlt() }, &mock);
+        let adapters: [&dyn Adapter<Sms>; 2] = [&typed, &legacy];
+        for adapter in adapters {
+            assert_eq!(adapter.max_messages_per_request(), 1000);
+            let result = send(adapter, &sms(), &["+91000".into(), "+91001".into()]).await.unwrap();
+            assert_eq!(result.delivered_to(), 2);
+        }
+        let requests = mock.requests();
+        assert_eq!(requests.len(), 2);
+        let (a, b) = (&requests[0], &requests[1]);
+        assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+        assert!(a.method == "POST" && a.uri == "https://www.fast2sms.com/dev/bulkV2");
+        assert!(a.headers["authorization"] == "test");
+        assert!(a.headers["user-agent"] == "Appwrite Fast2SMS Message Sender");
+        assert!(a.headers["content-type"] == "application/json" && a.headers["accept"] == "application/json");
+        assert!(a.body == expected);
+    }
+}
+
+#[tokio::test]
 async fn fast2sms_timeout_text_without_return_never_replays() {
     let mock = MockClient::new(vec![MockClient::json(200, r#"{"message":"request timed out"}"#)]);
     let adapter = sender(Provider::Fast2Sms { key: "test".into(), dlt: None }, &mock);
@@ -293,4 +427,31 @@ async fn typed_twilio_and_sender_share_php_request_bytes() {
     assert_eq!(requests.len(), 2);
     let (a, b) = (&requests[0], &requests[1]);
     assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+}
+
+#[tokio::test]
+async fn typed_telnyx_and_sender_share_php_request_bytes() {
+    use utopia_messaging::sms::{Telnyx, TelnyxConfig};
+
+    for (from, expected) in [(None, "Test"), (Some("Configured".to_owned()), "Configured")] {
+        let mock = MockClient::new(vec![MockClient::json(202, "{}"), MockClient::json(202, "{}")]);
+        let typed = Telnyx::new(TelnyxConfig { key: "test".into(), from: from.clone() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+        let legacy = sender(Provider::Telnyx { key: "test".into(), from }, &mock);
+        let adapters: [&dyn Adapter<Sms>; 2] = [&typed, &legacy];
+        for adapter in adapters {
+            assert_eq!(adapter.max_messages_per_request(), 1);
+            assert_eq!(send(adapter, &sms(), &["+91000".into()]).await.unwrap().delivered_to(), 1);
+        }
+        let requests = mock.requests();
+        assert_eq!(requests.len(), 2);
+        let (a, b) = (&requests[0], &requests[1]);
+        assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+        assert!(a.method == "POST" && a.uri == "https://api.telnyx.com/v2/messages");
+        assert!(a.headers["authorization"] == "Bearer test");
+        assert!(a.headers["user-agent"] == "Appwrite Telnyx Message Sender");
+        assert!(a.headers["content-type"] == "application/json" && a.headers["accept"] == "application/json");
+        assert!(a.body == format!(r#"{{"text":"a + b","from":"{expected}","to":"+91000"}}"#));
+    }
 }

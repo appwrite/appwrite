@@ -1,7 +1,7 @@
 //! The AST's engines: `AST\Grammar`, `AST\Parser`, and `AST\Serializer` with its dialects
 //! `MySQL`, `MariaDB`, `PostgreSQL`, `SQLite` and `ClickHouse`.
 //!
-//! The nodes are readonly objects (some native with `query-types`) that PHP code builds,
+//! The nodes stay the package's own PHP classes: they are readonly data that PHP code builds,
 //! reads and matches with `instanceof`. The parser returns them and the serializers read them,
 //! both through their property slots. `AST\Walker` and the visitors stay PHP too, since a walk
 //! is calls into a PHP visitor and nothing else.

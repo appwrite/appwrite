@@ -3,6 +3,8 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\Password;
+use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
@@ -12,6 +14,8 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response;
+use Appwrite\SDK\Specification\Validator\PasswordFormat;
+use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
@@ -22,10 +26,17 @@ use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\UID;
+use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
+use Utopia\Validator\ArrayList;
+use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Range;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
@@ -63,14 +74,14 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             foreach ($service->getActions() as $name => $action) {
-                // OAuth GETs participate in sign-in. QR tokens are still PHP-only.
+                // OAuth GETs participate in sign-in.
                 if ($module === 'account' && \in_array($name, [
                     'createOAuth2Session', 'getOAuth2Callback', 'getOAuth2Redirect',
-                    'createOAuth2Token', 'getQRToken', 'getQRTokenStatus',
+                    'createOAuth2Token',
                 ], true)) {
                     continue;
                 }
-                if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
+                if (!isset($registered[$name]) && ($module === 'teams' || \in_array('GET', $action->getHttpMethods(), true))) {
                     throw new \LogicException("Missing Rust $module declaration for $name");
                 }
             }
@@ -131,7 +142,17 @@ final class SpecPlatform extends Appwrite
 
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
+                'Password' => new Password(),
+                'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
+                'Range' => new Range($param['min'], $param['max']),
+                'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
                 'UID' => new UID(),
+                'CustomId' => new CustomId(),
+                'Assoc' => new Assoc(),
+                'Email' => new Email(),
+                'Phone' => new Phone(),
+                'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
+                'Redirect' => static fn ($redirectValidator) => $redirectValidator,
                 'Text' => new Text($param['max']),
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
@@ -153,6 +174,7 @@ final class SpecPlatform extends Appwrite
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
+                enum: isset($param['enum']) ? new Enum(...$param['enum']) : null,
                 deprecated: $param['deprecated'] ?? false,
                 example: $param['example'] ?? '',
             );

@@ -5,6 +5,7 @@ pub mod bulk;
 pub mod delete;
 pub mod email;
 pub mod get;
+pub mod id_token;
 pub mod list;
 pub mod magic_url;
 pub mod oauth2;

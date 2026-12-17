@@ -64,6 +64,34 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// The request's scoped platform database. It stays read-only in shadow mode
+    /// and never uses the project database's dry-run overlay.
+    pub fn platform_db(&self) -> Result<Database> {
+        self.0.platform_db()
+    }
+
+    /// Mark the request immediately before its first side effect so PHP cannot
+    /// replay it, even if the operation later fails. See [`Context::commit`].
+    pub fn commit(&mut self) {
+        self.0.commit();
+    }
+
+    /// Check this and [`crate::shadow::dry_run`] before external delivery.
+    pub fn is_shadow(&self) -> bool {
+        self.0.state.is_shadow()
+    }
+
+    /// Borrow a typed value supplied by an edition's request hooks.
+    pub fn extension<T: Send + Sync + 'static>(&self) -> Option<&T> {
+        self.0.extensions.get::<T>()
+    }
+
+    /// Decline with a fixed reason. After commit this returns a server error
+    /// without a fallback header.
+    pub fn refuse(&mut self, reason: impl crate::unported::Reason) -> crate::Error {
+        crate::unported::refuse(self.0, reason)
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -134,15 +162,87 @@ impl<'a> ActionContext<'a> {
         self.0.render()
     }
 
+    pub fn session(&self) -> Option<&crate::database::documents::Session> {
+        self.0.session.as_ref()
+    }
+
+    pub fn user_mut(&mut self) -> Option<&mut User> {
+        self.0.user.as_mut()
+    }
+
+    pub fn password_dictionary(&self) -> &std::collections::HashSet<String> {
+        &self.0.state.dictionary
+    }
+
+    pub async fn is_pwned(&self, password: &str) -> Result<bool> {
+        self.0.state.pwned.is_pwned(password).await
+    }
+
+    pub fn check_email_policy(&self, meta: &crate::database::users::Metadata) -> Result<()> {
+        crate::database::users::check_email_policy(self.0, meta)
+    }
+
+    pub async fn validate_password(&self, password: &str, user: Option<&User>) -> Result<()> {
+        self.0.state.hooks.password_validator(self.0, password, user).await
+    }
+
+    pub fn user_agent(&self, default: &str) -> String {
+        self.0.user_agent(default)
+    }
+
+    pub fn events(&mut self) -> &mut super::EventState {
+        &mut self.0.events
+    }
+
+    pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
+        self.0.event_param(key, value);
+    }
+
+    pub fn event_payload<T: Serialize>(&mut self, payload: &T) {
+        self.0.event_payload(payload);
+    }
+
+    pub fn event_payload_sensitive<T: Serialize>(&mut self, payload: &T, sensitive: &[&'static str]) {
+        self.0.event_payload_sensitive(payload, sensitive);
+    }
+
+    pub async fn mqtt_revoke(&self, user_id: &str) {
+        self.0.mqtt_revoke(user_id).await;
+    }
+
+    pub async fn delete_presences(&mut self, user: &User) {
+        self.0.delete_presences(user).await;
+    }
+
+    pub fn clear_fallback_cookies(&self, response: &mut super::Reply) {
+        self.0.clear_fallback_cookies(response);
+    }
+
+    pub fn clear_session_cookies(&self, response: &mut super::Reply) {
+        self.0.clear_session_cookies(response);
+    }
+
+    pub fn created<T: Serialize>(&self, model: &T) -> super::Reply {
+        self.0.created(model)
+    }
+
+    pub fn no_content(&self) -> super::Reply {
+        self.0.no_content()
+    }
+
     pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
         self.0.ok(model)
     }
 }
 
-pub trait Input {
+/// A validator's SDK declaration. Only Rust handlers need a runtime input reader.
+pub trait Parameter {
+    fn metadata(&self) -> Value;
+}
+
+pub trait Input: Parameter {
     type Output;
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output>;
-    fn metadata(&self) -> Value;
 }
 
 pub struct Uid;
@@ -151,6 +251,8 @@ impl Input for Uid {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &crate::validators::uid())
     }
+}
+impl Parameter for Uid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
     }
@@ -164,6 +266,8 @@ impl Input for ProjectUid {
         let db = context.db()?;
         context.required_str(name, &crate::validators::uid_for(&db))
     }
+}
+impl Parameter for ProjectUid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
     }
@@ -176,6 +280,8 @@ impl Input for CurrentUid {
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         context.optional_str(name, "current", &crate::validators::uid())
     }
+}
+impl Parameter for CurrentUid {
     fn metadata(&self) -> Value {
         json!({"default": "current", "validator": "UID", "optional": true})
     }
@@ -187,6 +293,8 @@ impl Input for RequiredText {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &utopia_validators::object::Text::new(self.0))
     }
+}
+impl Parameter for RequiredText {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "Text", "max": self.0})
     }
@@ -198,6 +306,8 @@ impl Input for Bool {
     fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
         context.optional_bool(name, self.0)
     }
+}
+impl Parameter for Bool {
     fn metadata(&self) -> Value {
         json!({"default": self.0, "validator": "Boolean", "optional": true})
     }
@@ -210,6 +320,8 @@ impl Input for Text {
         let validator = utopia_validators::object::Text::new(self.0);
         Ok(context.optional_str(name, self.1, &validator)?.unwrap_or_default())
     }
+}
+impl Parameter for Text {
     fn metadata(&self) -> Value {
         json!({"default": self.1, "validator": "Text", "max": self.0, "optional": true})
     }
@@ -221,6 +333,8 @@ impl Input for QueryList {
     fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
         context.named_queries(name, &self.0.validator()).map(Queries)
     }
+}
+impl Parameter for QueryList {
     fn metadata(&self) -> Value {
         json!({"default": [], "validator": self.1, "optional": true})
     }
@@ -278,7 +392,9 @@ impl<K: Input> Param<K> {
     pub fn read(&self, context: &mut Context) -> Result<K::Output> {
         self.input.read(context, self.name)
     }
+}
 
+impl<K: Parameter> Param<K> {
     pub fn metadata(&self) -> Value {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
@@ -334,6 +450,13 @@ macro_rules! param {
 /// ```
 #[macro_export]
 macro_rules! params {
+    // PHP supplies the runtime validator. Emit only the ordered field declarations.
+    (spec $params:ident { $($param:expr),* $(,)? }) => {
+        struct $params;
+        impl $params {
+            const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
+        }
+    };
     ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
@@ -353,7 +476,15 @@ macro_rules! params {
 pub type Field = fn() -> Value;
 
 #[derive(Clone, Copy, Debug)]
+pub enum SdkOptions {
+    Default,
+    /// The deprecated SDK spelling remains visible in generated documentation.
+    PublicAlias,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Contract {
+    pub options: SdkOptions,
     /// PHP preserves a list label even when only the current SDK method remains.
     pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
     /// Account keeps the first (legacy) PHP SDK name for runtime labels.
@@ -414,7 +545,7 @@ impl Route {
                     json!({
                         "sdk": name,
                         "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, current)},
-                        "public": false,
+                        "public": matches!(contract.options, SdkOptions::PublicAlias),
                     })
                 })
                 .collect();

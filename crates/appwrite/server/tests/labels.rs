@@ -393,7 +393,7 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in MODULES.iter().flat_map(|(module, _)| module.routes()) {
+    for route in MODULES.iter().flat_map(|(module, _)| module.rust_routes()) {
         let method = route.method.as_str();
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path).collect();

@@ -127,7 +127,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let created = store_user(context, user).await?;
     let target = match store_target(context, &created, "email", &email).await? {
         Some(target) => Some(target),
-        None => appwrite_core::database::users::target_by_identifier(&db, &email).await?,
+        None => appwrite_core::database::users::target_by_identifier(&db, &email, None).await?,
     };
     db.purge_cached_document("users", created.id()).await?;
     let mut user = User::from(&created);
