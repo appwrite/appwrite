@@ -41,6 +41,7 @@ import {
   VectorsDB,
   Embeddings,
   Postgresql,
+  Mongo,
   Mysql,
   Domains,
   Organization,
@@ -59,7 +60,6 @@ import { Agent } from '@/lib/appwrite/agent'
 import { AI } from '@/lib/appwrite/ai'
 import { Gateway } from '@/lib/appwrite/gateway'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
-import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
 import { subscribeToDebugEndpointChange } from '@/lib/debug-endpoint'
 import {

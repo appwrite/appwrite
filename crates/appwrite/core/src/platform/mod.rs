@@ -19,6 +19,7 @@ mod lifecycle;
 mod read_ahead;
 mod state;
 
+pub mod params;
 pub mod pwned;
 
 use std::collections::{HashMap, HashSet};
@@ -35,6 +36,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
 
@@ -88,9 +90,13 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
+/// A contract for an operation served by PHP. It cannot be installed in the Rust router.
+#[derive(Clone, Copy)]
+pub struct Php;
+
 /// A route and its labels (`Utopia\Platform\Action`).
 #[derive(Clone)]
-pub struct Route {
+pub struct Route<A = Action> {
     pub method: Method,
     pub path: &'static str,
     /// `httpAlias()`: other paths that reach the route. The route keeps its
@@ -109,7 +115,7 @@ pub struct Route {
     pub audit: Option<Audit>,
     pub groups: &'static [Group],
     pub labels: Labels,
-    pub action: Action,
+    pub action: A,
 }
 
 /// A route group (`groups()`): which init and shutdown hooks wrap the route.
@@ -181,6 +187,8 @@ pub enum Impersonation {
 /// The labels the generic hooks read.
 #[derive(Debug, Clone, Copy)]
 pub struct Labels {
+    /// Typed action inputs and SDK response declarations.
+    pub contract: Option<&'static params::Contract>,
     /// `abuse`: the route's rate limits, each counted on its own.
     pub abuse: &'static [Limit],
     /// `auth.type`: the authentication method the route uses.
@@ -233,6 +241,7 @@ pub struct Labels {
 impl Labels {
     /// PHP's defaults for a route that sets none of them.
     pub const NONE: Labels = Labels {
+        contract: None,
         abuse: &[],
         authentication: None,
         session_allow_active: false,
@@ -354,6 +363,17 @@ impl Route {
 /// Wraps an `async fn(&mut Context) -> Result<Response>` into an [`Action`].
 #[macro_export]
 macro_rules! action {
+    ($f:path, $params:ident) => {{
+        fn __action(
+            context: &mut $crate::platform::Context,
+        ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
+            Box::pin(async move {
+                let params = $params::read(context)?;
+                $f(&mut $crate::platform::ActionContext::new(context), params).await
+            })
+        }
+        __action as $crate::platform::Action
+    }};
     ($f:path) => {{
         fn __action(
             context: &mut $crate::platform::Context,
@@ -380,7 +400,15 @@ macro_rules! route {
         $(audit: $audit:expr,)?
         groups: $groups:expr,
         labels: $labels:expr,
-        action: $action:path $(,)?
+        $(summary: $summary:expr,
+          description: $description:expr,
+          group: $group:expr,
+          auth: $auth:expr,
+          params: $params:ident,
+          responses: $responses:expr,
+          $(sdk_current: $sdk_current:expr,)?
+          $(sdk_aliases: $sdk_aliases:expr,)?)?
+        action: $($action:tt)+
     ) => {
         $crate::platform::Route {
             method: $method,
@@ -393,10 +421,20 @@ macro_rules! route {
             event: $crate::route!(@or [None] $($event)?),
             audit: $crate::route!(@or [None] $($audit)?),
             groups: $groups,
-            labels: $labels,
-            action: $crate::action!($action),
+            labels: $crate::platform::Labels {
+                $(contract: Some(&$crate::platform::params::Contract {
+                    summary: $summary, description: $description, group: $group, auth: $auth,
+                    params: $params::FIELDS, responses: $responses,
+                    sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),
+                    sdk_aliases: $crate::route!(@or [None] $(Some($sdk_aliases))?),
+                }),)?
+                ..$labels
+            },
+            action: $crate::route!(@handler [$($params)?] $($action)+),
         }
     };
+    (@handler [$params:ident] php $(,)?) => { $crate::platform::Php };
+    (@handler [$($params:ident)?] $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -408,6 +446,11 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
+
+    /// SDK declarations for operations that still execute exclusively in PHP.
+    fn php_routes(&self) -> &'static [Route<Php>] {
+        &[]
+    }
 }
 
 /// Inputs available to an edition after project resolution and before authentication.
