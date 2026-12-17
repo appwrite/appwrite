@@ -28,3 +28,31 @@ pub mod smtp {
     pub mod create;
     pub mod update;
 }
+pub mod bird_sms {
+    pub mod create;
+    pub mod update;
+}
+pub mod msg91 {
+    pub mod create;
+    pub mod update;
+}
+pub mod telesign {
+    pub mod create;
+    pub mod update;
+}
+pub mod telnyx {
+    pub mod create;
+    pub mod update;
+}
+pub mod textmagic {
+    pub mod create;
+    pub mod update;
+}
+pub mod twilio {
+    pub mod create;
+    pub mod update;
+}
+pub mod vonage {
+    pub mod create;
+    pub mod update;
+}

@@ -100,7 +100,7 @@ mod tests {
     }
 
     #[test]
-    fn email_provider_writes_are_documented_in_service_order_and_stay_on_php() {
+    fn provider_writes_are_documented_in_service_order_and_stay_on_php() {
         let routes = Messaging.routes();
         let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
         let expected = [
@@ -116,6 +116,20 @@ mod tests {
             "updateSmtpProvider",
             "createBirdEmailProvider",
             "updateBirdEmailProvider",
+            "createMsg91Provider",
+            "updateMsg91Provider",
+            "createTelesignProvider",
+            "updateTelesignProvider",
+            "createTelnyxProvider",
+            "updateTelnyxProvider",
+            "createTextmagicProvider",
+            "updateTextmagicProvider",
+            "createTwilioProvider",
+            "updateTwilioProvider",
+            "createVonageProvider",
+            "updateVonageProvider",
+            "createBirdSMSProvider",
+            "updateBirdSMSProvider",
         ];
         assert_eq!(writes.len(), expected.len());
         for (route, name) in writes.into_iter().zip(expected) {

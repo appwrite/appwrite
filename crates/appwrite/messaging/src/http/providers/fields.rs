@@ -9,6 +9,7 @@ pub(super) enum Field {
     AutoTls,
     DisplayName,
     Email,
+    Phone { allow_empty: bool },
     Port,
     NullablePort,
     Password,
@@ -27,6 +28,9 @@ impl Parameter for Field {
                 json!({"validator": "Boolean", "default": null, "optional": true, "nullable": true, "loose": false})
             }
             Self::DisplayName => json!({"validator": "Text", "max": 128, "min": 0, "default": "", "optional": true}),
+            Self::Phone { allow_empty } => json!({
+                "validator": "Phone", "default": "", "optional": true, "allowEmpty": allow_empty,
+            }),
             Self::Email => json!({"validator": "Email", "default": "", "optional": true}),
             Self::Port => {
                 json!({"validator": "Range", "min": 1, "max": 65535, "default": 587, "optional": true, "example": "587"})
