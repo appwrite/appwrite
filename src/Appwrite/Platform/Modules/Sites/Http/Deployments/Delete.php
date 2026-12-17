@@ -175,12 +175,6 @@ class Delete extends Action
             ])));
         }
 
-        if (!empty($deployment->getAttribute('sourcePath', ''))) {
-            if (!($deviceForSites->delete($deployment->getAttribute('sourcePath', '')))) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from storage');
-            }
-        }
-
         // The provider stops offering the deployed resource's links
         $authorization->skip(fn () => GitAction::report('deleted', $deployment, $project, $dbForProject, $dbForPlatform, $vcsFactory, $platform));
 
