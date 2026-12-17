@@ -3,6 +3,22 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-vs-nhost",
+    "href": "/blog/post/appwrite-vs-nhost",
+    "title": "Appwrite vs Nhost: which backend to choose?",
+    "description": "Appwrite vs Nhost: compare APIs, databases, auth, functions, and pricing, and see why Appwrite is the more complete open-source backend.",
+    "date": "2026-12-15",
+    "lastUpdated": "2026-12-15",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite vs Nhost: features, auth, and pricing compared",
+    "cover": "/images/blog/appwrite-vs-nhost/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
