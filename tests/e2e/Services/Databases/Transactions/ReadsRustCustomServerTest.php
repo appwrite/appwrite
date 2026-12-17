@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
+use Utopia\Database\Operator;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
@@ -310,6 +311,54 @@ final class ReadsRustCustomServerTest extends Scope
                     $this->assertSame(200, $finished['headers']['status-code']);
                     $this->assertRowView($path, $headers, [], $finish === 'commit' ? ['position' => 2] : null);
                 }
+            }
+        }
+    }
+
+    public function testUpdateItemsAcrossBothApis(): void
+    {
+        $key = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]], $database);
+        $permissions = [Permission::read(Role::users())];
+
+        foreach (["/databases/$database/collections/books/documents", $rows] as $path) {
+            foreach ([$this->php, $this->rust] as $writer) {
+                $id = Id::unique();
+                $seed = $this->php->call(Client::METHOD_POST, $rows, $key, ['rowId' => $id, 'data' => ['position' => 3]]);
+                $this->assertSame(201, $seed['headers']['status-code']);
+                $headers = $writer === $this->rust ? $key + ['x-appwrite-fallback' => '1'] : $key;
+                $url = "$path/$id";
+                $increment = ['data' => ['position' => Operator::increment(2)->toString()]];
+                $updated = $writer->call(Client::METHOD_PATCH, $url, $headers, $increment, followRedirects: false);
+                $this->assertSame(200, $updated['headers']['status-code']);
+                $this->assertSame(5, $updated['body']['position']);
+                $this->assertSame($seed['body']['$permissions'], $updated['body']['$permissions']);
+
+                $changed = $writer->call(Client::METHOD_PATCH, $url, $headers, ['permissions' => $permissions], followRedirects: false);
+                $this->assertSame(200, $changed['headers']['status-code']);
+                $this->assertSame($permissions, $changed['body']['$permissions']);
+                $this->assertSame(5, $changed['body']['position']);
+
+                $empty = $writer->call(Client::METHOD_PATCH, $url, $headers, [], followRedirects: false);
+                $this->assertSame(400, $empty['headers']['status-code']);
+                $this->assertSame($path === $rows ? 'row_missing_payload' : 'document_missing_payload', $empty['body']['type']);
+                $stored = $this->php->call(Client::METHOD_GET, $url, $key);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                \ksort($changed['body']);
+                \ksort($stored['body']);
+                $this->assertSame($changed['body'], $stored['body']);
+
+                // An explicit empty permissions list clears the grants and preserves the data.
+                $cleared = $writer->call(Client::METHOD_PATCH, $url, $headers, ['permissions' => []], followRedirects: false);
+                $this->assertSame(200, $cleared['headers']['status-code']);
+                $this->assertSame([], $cleared['body']['$permissions']);
+                $this->assertSame(5, $cleared['body']['position']);
+                $stored = $this->php->call(Client::METHOD_GET, $url, $key, followRedirects: false);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                \ksort($cleared['body']);
+                \ksort($stored['body']);
+                $this->assertSame($cleared['body'], $stored['body']);
             }
         }
     }
