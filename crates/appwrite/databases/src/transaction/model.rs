@@ -45,7 +45,7 @@ impl From<&Document> for Transaction {
 }
 
 impl Transaction {
-    /// The database has already checked read permission. Cursors must also belong to this API family.
+    /// The database has already checked read permission. Lookups and cursors also require a matching API family.
     pub(crate) fn is_visible(&self) -> bool {
         self.visible
     }

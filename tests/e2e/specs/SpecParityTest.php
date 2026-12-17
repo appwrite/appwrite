@@ -59,6 +59,29 @@ final class SpecParityTest extends TestCase
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
         $this->assertSame($reference, $this->collect($directory, 'rust'));
+
+        if ($mode === 'normal') {
+            $spec = \json_decode(\file_get_contents("$directory/rust/open-api3-$version.json"), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertNullableParameterSchemas($spec['paths']);
+        }
+    }
+
+    /** @param array<string, mixed> $paths */
+    private function assertNullableParameterSchemas(array $paths): void
+    {
+        // A second Nullable wrapper hides the inner validator from the OpenAPI renderer.
+        foreach ([
+            ['/account/sessions/email', 'duration', 'integer', 'int32', 60],
+            ['/users', 'email', 'string', 'email', 'email@example.com'],
+            ['/users', 'phone', 'string', 'phone', '+12065550100'],
+            ['/users', 'password', 'string', 'password', 'password'],
+        ] as [$path, $name, $type, $format, $example]) {
+            $param = $paths[$path]['post']['requestBody']['content']['application/json']['schema']['properties'][$name];
+            $this->assertTrue($param['nullable'], "$path $name");
+            $this->assertSame($type, $param['type'], "$path $name");
+            $this->assertSame($format, $param['format'], "$path $name");
+            $this->assertSame($example, $param['example'], "$path $name");
+        }
     }
 
     #[RunInSeparateProcess]

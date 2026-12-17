@@ -14,6 +14,7 @@ use utopia_http::Method;
 pub struct Messaging;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Messaging];
+const PROVIDERS_WRITE: &[&str] = &["providers.write"];
 const PROVIDERS_READ: &[&str] = &["providers.read"];
 const TOPICS_READ: &[&str] = &["topics.read"];
 const SUBSCRIBERS_READ: &[&str] = &["subscribers.read"];
@@ -26,12 +27,14 @@ macro_rules! route {
         $method:ident $path:literal,
         name: $name:literal,
         scopes: $scopes:expr,
+        $(event: $event:literal, audit: ($audit:literal, $resource_id:literal),)?
         resource: $resource:literal,
         summary: $summary:literal,
         description: $description:literal,
         group: $group:literal,
         params: $params:ident,
         responses: $responses:expr,
+        $(sdk_current: $current:literal, sdk_aliases: $aliases:expr,)?
         serve: $serve:ident $(($handler:path))?
     ) => {
         appwrite_core::route! {
@@ -40,6 +43,8 @@ macro_rules! route {
             name: $name,
             sdk: $name,
             scopes: $scopes,
+            $(event: Some($event),
+            audit: Some(appwrite_core::platform::Audit { event: $audit, resource: $resource_id }),)?
             groups: $crate::GROUPS,
             labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
             summary: $summary,
@@ -48,6 +53,7 @@ macro_rules! route {
             auth: &["Admin", "Key"],
             params: $params,
             responses: $responses,
+            $(sdk_current: $current, sdk_aliases: $aliases,)?
             serve: $serve $(($handler))?,
         }
     };
@@ -76,6 +82,7 @@ mod tests {
         let routes = Messaging.routes();
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
+            .filter(|route| route.is_rust())
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
@@ -92,14 +99,45 @@ mod tests {
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `messaging` groups and names no event, audit, alias,
-    /// usage resource, cache or abuse limit.
+    #[test]
+    fn email_provider_writes_are_documented_in_service_order_and_stay_on_php() {
+        let routes = Messaging.routes();
+        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
+        let expected = [
+            "createMailgunProvider",
+            "updateMailgunProvider",
+            "createSendgridProvider",
+            "updateSendgridProvider",
+            "createSesProvider",
+            "updateSesProvider",
+            "createResendProvider",
+            "updateResendProvider",
+            "createSmtpProvider",
+            "updateSmtpProvider",
+            "createBirdEmailProvider",
+            "updateBirdEmailProvider",
+        ];
+        assert_eq!(writes.len(), expected.len());
+        for (route, name) in writes.into_iter().zip(expected) {
+            assert_eq!(route.name(), name);
+            let spec = route.spec().expect("provider SDK declaration");
+            assert_eq!(spec["name"], name);
+            assert_eq!(spec["sdk"], name.replace("Smtp", "SMTP"));
+        }
+    }
+
+    /// Provider declarations stay on PHP. Only reads are served by Rust.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Messaging.routes() {
             assert_eq!(route.groups(), [Group::Api, Group::Messaging], "{}", route.path());
             assert_eq!(route.namespace(), "messaging", "{}", route.path());
-            assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            if route.is_rust() {
+                assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            } else {
+                assert_eq!(route.scopes(), PROVIDERS_WRITE);
+                assert!(route.event().is_some() && route.audit().is_some());
+            }
             assert!(route.aliases().is_empty() && route.labels().usage_resource.is_empty(), "{}", route.path());
             assert!(
                 !route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty(),
