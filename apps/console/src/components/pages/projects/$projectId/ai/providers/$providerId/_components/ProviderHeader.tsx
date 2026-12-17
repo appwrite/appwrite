@@ -18,10 +18,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { providerFilter } from '@/lib/ai/generation-links'
 import { useT } from '@/lib/i18n/translate'
 import { useAIProviders } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { ServiceHeader, type Tab } from '../../../../shared/ServiceHeader'
+import { ViewGenerationsButton } from '../../../../shared/ViewGenerations'
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
 import { ProviderStatusBadge } from '../../_components/ProviderStatusBadge'
 import { getProviderUpdateType } from '../../../_components/use-ai-access'
@@ -145,8 +147,8 @@ type ProviderHeaderProps = Omit<
 
 /**
  * Header of a provider's page, the same on both of its tabs: back, the
- * provider's logo, name, ID and status, and the link to create a generation
- * with it. Each tab adds its own toolbar through the `ServiceHeader` props.
+ * provider's logo, name, ID and status, and the links to its generations and to
+ * create one with it. Each tab adds its own toolbar through the `ServiceHeader` props.
  */
 export function ProviderHeader({
   projectId,
@@ -203,11 +205,19 @@ export function ProviderHeader({
         </div>
       }
       titleRightContent={
-        <CreateGenerationButton
-          projectId={projectId}
-          prefill={{ provider: provider.$id }}
-          disabledTooltip={createGenerationTooltip}
-        />
+        <>
+          {/* A phone has no room for both next to the title. */}
+          <ViewGenerationsButton
+            projectId={projectId}
+            filters={[providerFilter(provider.$id)]}
+            className="max-sm:hidden"
+          />
+          <CreateGenerationButton
+            projectId={projectId}
+            prefill={{ provider: provider.$id }}
+            disabledTooltip={createGenerationTooltip}
+          />
+        </>
       }
       tabs={tabs}
       activeTab={activeTab}

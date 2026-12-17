@@ -612,6 +612,13 @@ export const heAIDictionary: Record<string, string> = {
   'A guardrail blocked the messages, so nothing was sent to the model.':
     'Guardrail חסם את ההודעות, ולכן דבר לא נשלח למודל.',
 
+  // AI: links between its pages and the rest of the project
+  'View generations': 'הצגת יצירות',
+  'Manage guardrails': 'ניהול Guardrails',
+  'Open guardrail': 'פתיחת ה-Guardrail',
+  'Open provider settings': 'פתיחת הגדרות הספק',
+  'Open data policy': 'פתיחת מדיניות הנתונים',
+
   // AI: coming soon (router)
   'One model name that picks the real model for each request, by price, latency or your own order, and falls back to the next one when a provider fails.':
     'שם מודל אחד שבוחר את המודל בפועל לכל בקשה, לפי מחיר, זמן תגובה או סדר שקבעתם, ועובר למודל הבא כשספק נכשל.',

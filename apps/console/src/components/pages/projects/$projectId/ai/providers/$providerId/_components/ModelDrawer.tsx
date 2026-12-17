@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
+import { modelFilter } from '@/lib/ai/generation-links'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { ViewGenerationsButton } from '../../../../shared/ViewGenerations'
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
 import { DataTermsBadges } from '../../_components/DataTermsBadges'
 import { isAppwriteProvider } from '../../../_components/use-ai-access'
@@ -142,6 +145,15 @@ export function ModelDrawer({
                       ) : (
                         <ModelAvailabilityBadge model={shown} policy={policy} />
                       )}
+                      {blocked ? (
+                        <Link
+                          to="/projects/$projectId/ai/data-policy"
+                          params={{ projectId }}
+                          className="link-neutral mt-1.5 block w-fit text-[12px]"
+                        >
+                          {t('Open data policy')}
+                        </Link>
+                      ) : null}
                     </DetailField>
                     <DetailField label={t('Context window')}>
                       {formatTokens(shown.contextTokens)}
@@ -204,6 +216,11 @@ export function ModelDrawer({
                       ? t("The project's AI data policy blocks this model.")
                       : undefined
                 }
+              />
+              <ViewGenerationsButton
+                projectId={projectId}
+                filters={[modelFilter(fullName)]}
+                className="h-9"
               />
             </div>
           </div>

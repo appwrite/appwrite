@@ -1,8 +1,10 @@
 import type { Models } from '@appwrite.io/console'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
+  canSeeAIGenerations,
   canSeeAIGuardrails,
   canSeeAIProviders,
+  canSeeProjectNavItem,
   canWriteAIDataPolicy,
   canWriteAIGenerations,
   canWriteAIGuardrails,
@@ -32,6 +34,10 @@ export function useAIAccess(projectId: string | null | undefined) {
     canSeeGuardrails: canSeeAIGuardrails(access, features),
     /** Create, update and delete guardrails. */
     canWriteGuardrails: canWriteAIGuardrails(access, features),
+    /** Open the project's API keys page. */
+    canSeeApiKeys: canSeeProjectNavItem(access, features, 'api-keys'),
+    /** List generations. */
+    canSeeGenerations: canSeeAIGenerations(access, features),
     /** Create and delete generations. */
     canCreateGenerations: canWriteAIGenerations(access, features),
     /** Update the project's AI data policy. */

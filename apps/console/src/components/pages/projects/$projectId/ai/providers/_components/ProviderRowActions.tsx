@@ -28,6 +28,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { providerFilter } from '@/lib/ai/generation-links'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
@@ -40,6 +41,7 @@ import {
   openInNewWindow,
 } from '@/lib/utils/context-menu'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
+import { ViewGenerationsMenuItem } from '../../../shared/ViewGenerations'
 import { getCreateGenerationSearch } from '../../_components/CreateGenerationButton'
 
 interface ProviderRowActionsProps {
@@ -114,6 +116,10 @@ export function ProviderRowActions({
             </MenuItemContent>
           </Link>
         </DropdownMenuItem>
+        <ViewGenerationsMenuItem
+          projectId={projectId}
+          filters={[providerFilter(provider.$id)]}
+        />
         <DropdownMenuItem
           disabled={!canWrite || togglePending}
           onClick={() => onToggleEnabled(provider)}

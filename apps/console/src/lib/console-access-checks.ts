@@ -200,6 +200,14 @@ export function canWriteSandboxes(
   return whenOrgRoles(access, features, access.canWriteSandboxes)
 }
 
+/** List AI generations (`ai.generations.read`). */
+export function canSeeAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGenerations)
+}
+
 /** Create and delete AI generations (`ai.generations.write`). */
 export function canWriteAIGenerations(
   access: ConsoleAccess,

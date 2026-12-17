@@ -625,6 +625,13 @@ export const jaAIDictionary: Record<string, string> = {
   'A guardrail blocked the messages, so nothing was sent to the model.':
     'ガードレールがメッセージをブロックしたため、モデルには何も送信されませんでした。',
 
+  // AI: links between its pages and the rest of the project
+  'View generations': '生成を表示',
+  'Manage guardrails': 'ガードレールを管理',
+  'Open guardrail': 'ガードレールを開く',
+  'Open provider settings': 'プロバイダーの設定を開く',
+  'Open data policy': 'データポリシーを開く',
+
   // AI: coming soon (router)
   'One model name that picks the real model for each request, by price, latency or your own order, and falls back to the next one when a provider fails.':
     '1 つのモデル名で、価格、レイテンシー、または指定した順序に基づいてリクエストごとに実際のモデルを選び、プロバイダーで障害が起きたときは次のモデルにフォールバックします。',

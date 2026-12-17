@@ -23,6 +23,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { guardrailFilter } from '@/lib/ai/generation-links'
 import { useT } from '@/lib/i18n/translate'
 import { fetchAIGuardrail } from '@/lib/react-query/hooks'
 import {
@@ -33,6 +34,7 @@ import {
   openInNewWindow,
 } from '@/lib/utils/context-menu'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
+import { ViewGenerationsMenuItem } from '../../../shared/ViewGenerations'
 
 interface GuardrailRowActionsProps {
   projectId: string
@@ -71,6 +73,10 @@ export function GuardrailRowActions({
         >
           <MenuItemContent icon={Pencil}>{t('Update')}</MenuItemContent>
         </DropdownMenuItem>
+        <ViewGenerationsMenuItem
+          projectId={projectId}
+          filters={[guardrailFilter(guardrail.$id)]}
+        />
         <DropdownMenuSeparator />
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
