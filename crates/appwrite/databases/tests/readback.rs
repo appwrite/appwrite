@@ -10,20 +10,38 @@ use serde_json::json;
 use tower::Service;
 use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
 use utopia_async::net::{TcpListener, TcpStream};
-use utopia_database::database::readback::{Verdict, capture};
+use utopia_database::database::readback::{Verdict, capture, capture_update};
 use utopia_database::{Document, Value};
 use utopia_telemetry::{Kind, MemoryTelemetry};
 
 #[utopia_async::test]
-async fn live_creates_check_the_writer_after_send() {
-    check_http("readback-http", "cloud", 1.0, 3).await;
-    check_http("readback-off", "cloud", 0.0, 3).await;
+async fn live_creates_and_updates_check_the_writer_after_send() {
+    support::set_encryption_key();
+    check_http("readback-http", "cloud", 1.0, 5).await;
+    check_http("readback-off", "cloud", 0.0, 5).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
 async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let pools = support::pools(test).await;
     let seeded = support::seed(&pools).await;
+    use utopia_database::Attribute;
+    let vaults = support::collection_of(
+        &seeded.db,
+        &seeded.legacy,
+        "legacy",
+        "vaults",
+        &[],
+        false,
+        true,
+        vec![
+            support::column(Attribute::string("text", 128), "string"),
+            support::column(Attribute::string("secret", 2048).filters(["encrypt"]), "string"),
+        ],
+    )
+    .await;
+    let fields = [("text", Value::from("old")), ("secret", Value::from("sealed"))];
+    seeded.db.create_document(&vaults, support::document("v", &["any"], &fields)).await.unwrap();
     let redis = support::fake_redis(Default::default());
     let telemetry = Arc::new(MemoryTelemetry::new());
     let state = support::state_configured(
@@ -51,24 +69,55 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     ));
     let key = support::key(&["documents.write", "rows.write"]);
     let points = || telemetry.points(Kind::Counter, "databases.creates.readback").unwrap_or_default();
-    for (path, body) in [
+    for (method, path, body) in [
         (
+            "POST",
             "/v1/databases/legacy/collections/books/documents",
             json!({"documentId":"unique()", "data":{"title":"First","tags":["one"],"pages":3},"permissions":["read(\"any\")"]}),
         ),
-        ("/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"next","data":{"name":"Second"}})),
-        ("/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"another","data":{"name":"Third"}})),
+        ("POST", "/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"next","data":{"name":"Second"}})),
+        ("POST", "/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"another","data":{"name":"Third"}})),
+        ("PATCH", "/v1/tablesdb/tables/tables/people/rows/r1", json!({"permissions":["read(\"any\")"]})),
+        (
+            "PATCH",
+            "/v1/databases/legacy/collections/vaults/documents/v",
+            json!({"data":{"text":"new"},"permissions":[]}),
+        ),
     ] {
+        if expected > 0 && method == "PATCH" {
+            utopia_async::timeout(Duration::from_secs(5), async {
+                while points().len() < 3 {
+                    utopia_async::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
         let body = body.to_string();
         let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: localhost\r\nX-Appwrite-Project: p1\r\nX-Appwrite-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Appwrite-Project: p1\r\nX-Appwrite-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         let mut stream = TcpStream::connect(addr).await.unwrap();
         stream.write_all(request.as_bytes()).await.unwrap();
         let mut answer = Vec::new();
         stream.read_to_end(&mut answer).await.unwrap();
-        assert!(answer.starts_with(b"HTTP/1.1 201"));
+        if method == "PATCH" {
+            assert!(answer.starts_with(b"HTTP/1.1 200"));
+            if expected > 0 {
+                // MemoryTelemetry retains only the last per-request receipt counter.
+                let receipts = telemetry.points(Kind::Counter, "databases.writes.committed").unwrap();
+                let route = if path.ends_with("/v") { "updateDocument" } else { "updateRow" };
+                assert_eq!(receipts.len(), 1);
+                assert_eq!(receipts[0].attributes, vec![("operation".into(), route.into())]);
+            }
+            if path.ends_with("/v") {
+                let body = String::from_utf8_lossy(&answer);
+                assert!(body.contains(r#""secret":"sealed""#) && body.contains(r#""$permissions":[]"#));
+            }
+        } else {
+            assert!(answer.starts_with(b"HTTP/1.1 201"));
+        }
     }
     if expected == 0 {
         utopia_async::sleep(Duration::from_millis(100)).await;
@@ -87,14 +136,40 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     assert_eq!(eligible().len(), expected);
     if expected > 0 {
         let (word, reason) = if rate == 0.0 { ("skipped", "sampling") } else { ("match", "none") };
-        for (operation, count) in [("createDocument", 1), ("createRow", 2)] {
+        for (operation, count) in [("createDocument", 1), ("createRow", 2), ("updateDocument", 1), ("updateRow", 1)] {
             let labels = vec![("operation".into(), operation.into())];
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
-            assert_eq!(count_outcomes(&telemetry, operation, word, reason), count);
+            assert_eq!(count_outcomes(&telemetry, operation, word, reason), count, "{operation} {word}");
         }
         if rate == 1.0 {
+            // A missing encrypted column in both response and storage must not
+            // agree with the independent reference captured under the row lock.
+            let db = &seeded.db;
+            let table = format!("{}_{vaults}", db.namespace());
+            let sql = db.adapter().raw_query().unwrap();
+            let mut patch = Document::default();
+            patch.put("text", Value::from("edited"));
+            let (result, snapshot) = capture_update(async {
+                let mut answer = db.update_document(&vaults, "v", patch).await?;
+                answer.remove("secret");
+                Ok(answer)
+            })
+            .await;
+            result.unwrap();
+            let loss = format!("UPDATE {table} SET secret = NULL WHERE _uid = 'v'");
+            assert_eq!(sql.raw_mutation(&loss, Default::default()).await.unwrap(), 1);
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+
+            // Inline permissions still agree with the response. Only the access rows differ.
+            let mut patch = Document::default();
+            patch.put("$permissions", support::strings(&[r#"read("any")"#]));
+            let (result, snapshot) = capture_update(db.update_document(&vaults, "v", patch)).await;
+            result.unwrap();
+            let loss = format!("DELETE FROM {table}_perms WHERE _document = 'v'");
+            assert_eq!(sql.raw_mutation(&loss, Default::default()).await.unwrap(), 1);
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
             exercise_drops_and_failure(platform, &seeded, &telemetry).await;
-            assert_eq!(eligible().len(), expected + 5);
+            assert_eq!(eligible().len(), expected + 6);
             assert_eq!(points().len(), eligible().len());
         }
     }
@@ -103,6 +178,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
 
 #[utopia_async::test]
 async fn permission_change_with_preserved_date_is_a_mismatch() {
+    support::set_encryption_key();
     let test = "readback-writer";
     let seeded = support::seed(&support::pools(test).await).await;
     let db = &seeded.db;
@@ -148,6 +224,7 @@ async fn permission_change_with_preserved_date_is_a_mismatch() {
 
 #[utopia_async::test]
 async fn readback_uses_primary_after_stickiness_ends() {
+    support::set_encryption_key();
     use utopia_database::adapter::pool::Pool;
     use utopia_database::{Authorization, Collection, Database};
 
@@ -215,6 +292,20 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     }
     let count = |word, reason| count_outcomes(telemetry, "createRow", word, reason);
     assert_eq!(count("skipped", "capacity"), 1);
+    let request = Request::new(
+        "PATCH",
+        "/v1/tablesdb/tables/tables/people/rows/another",
+        [
+            ("host", "localhost"),
+            ("x-appwrite-project", "p1"),
+            ("x-appwrite-key", key.as_str()),
+            ("content-type", "application/json"),
+        ],
+        json!({"data":{"name":"Updated"}}).to_string().into(),
+    );
+    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    assert_eq!(service.call(request).await.unwrap().status().as_u16(), 200);
+    assert_eq!(count_outcomes(telemetry, "updateRow", "skipped", "capacity"), 1);
     let response = held.remove(0);
     drop(held);
     assert_eq!(count("skipped", "send"), 3);

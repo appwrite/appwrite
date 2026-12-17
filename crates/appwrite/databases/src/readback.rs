@@ -1,4 +1,4 @@
-//! Temporary Cloud rollout check for live single creates. Count at the
+//! Temporary Cloud rollout check for live single creates and updates. Count at the
 //! commit boundary, even if the request never reaches a successful flush.
 
 use std::sync::{Arc, Mutex};
@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use appwrite_core::platform::Context;
 use utopia_async::sync::{Semaphore, SemaphorePermit};
-use utopia_database::database::readback::{Created, Verdict};
+use utopia_database::database::readback::{Snapshot, Verdict};
 use utopia_http::Response;
 use utopia_telemetry::Counter;
 
@@ -43,7 +43,12 @@ impl Commit {
         }
     }
 
-    pub(crate) fn schedule(self, response: &mut Response, slot: Result<Slot, &'static str>, snapshot: Option<Created>) {
+    pub(crate) fn schedule(
+        self,
+        response: &mut Response,
+        slot: Result<Slot, &'static str>,
+        snapshot: Option<Snapshot>,
+    ) {
         let Some(mut outcome) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
@@ -54,7 +59,7 @@ impl Commit {
                 return;
             }
         };
-        let Some(created) = snapshot else {
+        let Some(snapshot) = snapshot else {
             outcome.skip = Some("snapshot");
             return;
         };
@@ -62,7 +67,7 @@ impl Commit {
         response.after_send(async move {
             let _permit = permit;
             outcome.skip = Some("cancelled");
-            let word = match utopia_async::timeout(Duration::from_secs(2), created.verify()).await {
+            let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.verify()).await {
                 Ok(Ok(Verdict::Match)) => "match",
                 Ok(Ok(Verdict::Mismatch)) => "mismatch",
                 Ok(Ok(Verdict::Changed)) => "changed",
@@ -86,7 +91,11 @@ struct Outcome {
 impl Outcome {
     fn record(&self, word: &'static str, reason: &'static str) {
         self.counter.add(1, &[("operation", self.route.into()), ("word", word.into()), ("reason", reason.into())]);
-        tracing::info!(parent: None, route = self.route, word, reason, "database create readback");
+        if matches!(self.route, "updateDocument" | "updateRow") {
+            tracing::info!(parent: None, route = self.route, word, reason, "database update readback");
+        } else {
+            tracing::info!(parent: None, route = self.route, word, reason, "database create readback");
+        }
     }
 }
 

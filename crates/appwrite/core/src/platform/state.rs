@@ -54,9 +54,9 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
-    /// Confirmed Cloud creates eligible for verification, before sampling.
+    /// Confirmed Cloud creates and updates eligible for verification, before sampling.
     pub eligible_creates: Counter,
-    /// Temporary Cloud create readbacks by operation, verdict and skip reason.
+    /// Temporary Cloud create and update readbacks by operation, verdict and skip reason.
     pub create_readbacks: Counter,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
     pub dry_run_results: Counter,
