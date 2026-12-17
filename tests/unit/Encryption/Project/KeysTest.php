@@ -193,6 +193,28 @@ final class KeysTest extends TestCase
         $this->projectKeys->get($this->project('8'), 1);
     }
 
+    public function testAKeyForAnAlgorithmThisServerDoesNotKnowIsRefused(): void
+    {
+        $project = $this->project('7');
+        $this->projectKeys->create($project, 1);
+        $key = $this->projectKeys->get($project, 1);
+
+        $this->setAlgorithm('7-1', 'chacha20-poly1305');
+        $error = null;
+        try {
+            $this->projectKeys->get($project, 1);
+        } catch (\RuntimeException $caught) {
+            $error = $caught;
+        }
+
+        $this->assertInstanceOf(\RuntimeException::class, $error, 'A key for an unknown algorithm was returned');
+        $this->assertSame('Project key 7-1 is for chacha20-poly1305, which this server does not support.', $error->getMessage());
+
+        // The algorithm alone refused it: the same row back on the known algorithm gives the same key
+        $this->setAlgorithm('7-1', Keys::ALGORITHM);
+        $this->assertSame($key, $this->projectKeys->get($project, 1));
+    }
+
     public function testMissingVersionIsAnError(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -290,6 +312,12 @@ final class KeysTest extends TestCase
     private function project(string $sequence): Document
     {
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence]);
+    }
+
+    private function setAlgorithm(string $id, string $algorithm): void
+    {
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projectKeys', $id, new Document(['algorithm' => $algorithm])));
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', $id);
     }
 
     private function row(string $id): Document
