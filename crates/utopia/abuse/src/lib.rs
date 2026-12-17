@@ -130,14 +130,10 @@ impl Verdict {
         if refill_rate == 0.0 {
             return Err(Error::DivisionByZero("Division by zero".into()));
         }
-        let floor = php_std::format::dval_to_lval(available.floor());
+        // The float-to-integer cast saturates, including when i64::MAX rounded up to 2^63.
+        let floor = available.floor() as i64;
         let full = now + (tokens as f64 - balance) / refill_rate;
-        Ok(Verdict {
-            limited,
-            limit: tokens,
-            remaining: floor.checked_sub(1).unwrap_or(0).max(0),
-            reset: php_std::format::dval_to_lval(full.ceil()),
-        })
+        Ok(Verdict { limited, limit: tokens, remaining: floor.saturating_sub(1).max(0), reset: full.ceil() as i64 })
     }
 }
 
