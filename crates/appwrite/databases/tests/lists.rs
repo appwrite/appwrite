@@ -97,6 +97,25 @@ async fn queries_shape_the_list() {
     assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
     let answer = keyed(&stack, &format!("{BOOKS}?queries[]=nope")).await;
     assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
+
+    let token = key(&["documents.read", "rows.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    // Keep the predicate identical across the GET limit and the longer POST body.
+    let limit = Query::limit(1).to_json().unwrap();
+    let boundary = limit.replacen('{', &format!("{{{}", " ".repeat(4096 - limit.len())), 1);
+    let long = boundary.replacen('{', "{ ", 1);
+    assert_eq!((boundary.len(), long.len()), (4096, 4097));
+    for (path, group) in [(BOOKS, "documents"), (PEOPLE, "rows")] {
+        let allowed = stack.get(&with_json(path, &[&boundary]), &headers).await;
+        assert_eq!(allowed.status, 200, "{path}");
+        assert_eq!(ids(&allowed, group).len(), 1);
+        let get = stack.get(&with_json(path, &[&long]), &headers).await;
+        assert_eq!((get.status, get.kind()), (400, "general_argument_invalid"), "{path}");
+        let body = json!({"queries": [long]});
+        let posted = support::send_json(&stack.platform, "POST", &format!("{path}/query"), &headers, Some(&body)).await;
+        assert_eq!(posted.status, 200, "{path}");
+        assert_eq!(posted.body, allowed.body);
+    }
     remove_databases("queries");
 }
 
