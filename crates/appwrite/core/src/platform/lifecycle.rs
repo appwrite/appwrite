@@ -62,7 +62,7 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
             let reason = "A dry run needs the shadow key.";
             return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralAccessForbidden, reason));
         }
-        if !route.labels.dry_run {
+        if !route.labels().dry_run {
             counted(&state, Outcome::Refused, &route);
             return layers::shadow_refusal(&state);
         }
@@ -88,7 +88,7 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
     let write = !crate::shadow::serves(request.method());
-    let path = route.path;
+    let path = route.path();
     let response = serve(platform, request, route, params).await;
     if write {
         let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
@@ -128,20 +128,20 @@ async fn routed_preflight(context: &mut Context) -> Result<()> {
 fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate::ErrorType) -> Response {
     tracing::info!(
         reason = reason.name(),
-        route = route.path,
+        route = route.path(),
         mode = unported::mode(state),
         "declined before dispatch"
     );
-    unported::count(state, reason, route.path);
+    unported::count(state, reason, route.path());
     let mut response = refusal(state, &crate::Error::with_message(kind, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path), ..Matched::default() });
+    response.extensions_mut().insert(Matched { route: Some(route.path()), ..Matched::default() });
     response
 }
 
 /// Counts a dry run under `outcome` and its route (`shadow.dry_runs`).
 fn counted(state: &super::State, outcome: Outcome, route: &Route) {
-    state.dry_runs.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route.path))]);
+    state.dry_runs.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route.path()))]);
 }
 
 /// An early refusal, before the response hooks run.
@@ -175,7 +175,7 @@ async fn dry_run(
     route: Arc<Route>,
     params: Vec<(String, String)>,
 ) -> Response {
-    let (results, path) = (platform.state.dry_run_results.clone(), route.path);
+    let (results, path) = (platform.state.dry_run_results.clone(), route.path());
     let mut response = run.scope(serve(platform, request, route, params)).await;
     let body = response.staged().cloned().unwrap_or_default();
     let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
@@ -248,7 +248,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             if context.route.has_group(Group::Api) {
                 authenticate(&mut context, !unmatched).await?;
                 state.hooks.init(&mut context).await?;
-            } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
+            } else if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
                 resources::project::resolve_alone(&mut context).await;
             }
             // Hooks run group by group, in the route's order: these groups'
@@ -259,7 +259,9 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             if context.sent.is_some() {
                 return Ok(Response::new());
             }
-            let action = context.route.action;
+            let super::Serve::Rust(action) = context.route.action() else {
+                return Err(crate::Error::internal("PHP route in Rust router"));
+            };
             action(&mut context).await
         })
         .catch_unwind(),
@@ -286,7 +288,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     }
     let matched = Matched {
         route: (!std::ptr::eq(Arc::as_ptr(&context.route), Arc::as_ptr(&platform.routes.wildcard)))
-            .then_some(context.route.path),
+            .then_some(context.route.path()),
         project: context.project.id.clone(),
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
@@ -346,7 +348,7 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
         return Err(unported::refuse(context, reason));
     }
     // A site or function owns its body even when the matching API route's fallback is retired.
-    // Leave unmatched writes to the wildcard, which never forwards them as API requests.
+    // Leave unmatched requests to the wildcard so PHP can parse the original body.
     if matched && context.request.has_invalid_form_encoding() {
         unported::decline(context, unported::InvalidFormEncoding);
         return Err(crate::Error::with_message(
@@ -354,7 +356,7 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
             unported::InvalidFormEncoding.message(),
         ));
     }
-    if let Some(check) = context.route.labels.before_auth {
+    if let Some(check) = context.route.labels().before_auth {
         check(context)?;
     }
     let supplied_project = supplied_project?;

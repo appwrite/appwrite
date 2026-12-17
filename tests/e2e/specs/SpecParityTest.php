@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
+use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
+use Appwrite\SDK\Method;
 use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -14,7 +16,10 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Http\Http;
+use Utopia\Http\Router;
 use Utopia\Platform\Service;
+use Utopia\Validator\Boolean;
 
 final class SpecParityTest extends TestCase
 {
@@ -31,39 +36,58 @@ final class SpecParityTest extends TestCase
     {
         $root = \dirname(__DIR__, 3);
         $directory = $root . '/app/config/specs';
-        $this->assertSame([], \glob("$directory/*"), 'Requires a disposable container with an empty specs directory');
+        $this->assertSame([], $this->outputs($directory), 'Requires a disposable container with an empty specs directory');
+        $version = $preview === 'enabled' ? 'preview' : 'latest';
         \putenv("_APP_SDK_PREVIEW=$preview");
         Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
         require $root . '/app/controllers/general.php';
-        (new Specs())->action('latest', $mode, 'no', null, null);
-        $reference = $this->collect($directory);
-        $version = $mode === 'mocks' ? 'mocks' : 'latest';
+        (new Specs())->action($version, $mode, 'no', null, null);
+        $reference = $this->collect($directory, 'php');
+        $prefix = $mode === 'mocks' ? 'mocks' : $version;
+        $this->assertCount(4, $reference);
         foreach (['', '-client', '-server', '-console'] as $suffix) {
-            $this->assertArrayHasKey("open-api3-$version$suffix.json", $reference);
+            $this->assertArrayHasKey("open-api3-$prefix$suffix.json", $reference);
         }
 
         $command = (new Command(PHP_BINARY))
             ->argument($root . '/app/cli.php')
             ->argument('specs')
-            ->argument('--version=latest')
+            ->argument("--version=$version")
             ->argument("--mode=$mode")
             ->argument('--git=no');
         $stdout = '';
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
-        $this->assertSame($reference, $this->collect($directory));
+        $this->assertSame($reference, $this->collect($directory, 'rust'));
+
+        if ($mode === 'normal') {
+            $spec = \json_decode(\file_get_contents("$directory/rust/open-api3-$version.json"), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertNullableParameterSchemas($spec['paths']);
+        }
+    }
+
+    /** @param array<string, mixed> $paths */
+    private function assertNullableParameterSchemas(array $paths): void
+    {
+        // A second Nullable wrapper hides the inner validator from the OpenAPI renderer.
+        foreach ([
+            ['/account/sessions/email', 'duration', 'integer', 'int32', 60],
+            ['/users', 'email', 'string', 'email', 'email@example.com'],
+            ['/users', 'phone', 'string', 'phone', '+12065550100'],
+            ['/users', 'password', 'string', 'password', 'password'],
+        ] as [$path, $name, $type, $format, $example]) {
+            $param = $paths[$path]['post']['requestBody']['content']['application/json']['schema']['properties'][$name];
+            $this->assertTrue($param['nullable'], "$path $name");
+            $this->assertSame($type, $param['type'], "$path $name");
+            $this->assertSame($format, $param['format'], "$path $name");
+            $this->assertSame($example, $param['example'], "$path $name");
+        }
     }
 
     #[RunInSeparateProcess]
     public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
     {
-        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
-        $stdout = '';
-        $stderr = '';
-        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
-        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
-        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
-
+        $routes = $this->loadRustDeclarations();
         $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
         $this->assertSame([], $loaded);
 
@@ -74,14 +98,83 @@ final class SpecParityTest extends TestCase
         );
     }
 
-    /** @return array<string, string> */
-    private function collect(string $directory): array
+    #[RunInSeparateProcess]
+    public function testUsersContentTypesAndBooleanCoercionBeforeRendering(): void
     {
+        $routes = $this->loadRustDeclarations();
+        $registered = Http::getRoutes();
+        $actions = (new UsersService())->getActions();
+        $this->assertEqualsCanonicalizing(\array_keys($actions), \array_column($routes['users'], 'name'));
+
+        foreach ($actions as $name => $action) {
+            [$path] = Router::preparePath($action->getHttpPath());
+            $route = $registered[$action->getHttpMethods()[0]][$path];
+
+            // OpenAPI removes response content for 204 and omits Boolean coercion rules.
+            $this->assertSame(
+                $this->contentTypes($action->getLabels()['sdk']),
+                $this->contentTypes($route->getLabel('sdk', [])),
+                $name,
+            );
+            foreach ($action->getParams() as $key => $param) {
+                $expected = $param['validator'];
+                if (!$expected instanceof Boolean) {
+                    continue;
+                }
+                $actual = $route->getParams()[$key]['validator'];
+                $this->assertInstanceOf(Boolean::class, $actual);
+                foreach ([true, false, 'true', 'false', 0, 1] as $value) {
+                    $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                }
+            }
+        }
+    }
+
+    /** @param Method|list<Method> $sdk */
+    private function contentTypes(Method|array $sdk): array
+    {
+        $types = [];
+        foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
+            $types[$method->getMethodName()] = $method->getContentType();
+        }
+
+        return $types;
+    }
+
+    /** @return array<string, list<array<string, mixed>>> */
+    private function loadRustDeclarations(): array
+    {
+        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
+        $stdout = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
+        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
+
+        return $routes;
+    }
+
+    /** @return list<string> */
+    private function outputs(string $directory): array
+    {
+        return \array_values(\array_diff(\scandir($directory), ['.', '..', 'php', 'rust']));
+    }
+
+    /** @return array<string, string> */
+    private function collect(string $directory, string $source): array
+    {
+        if (!\is_dir("$directory/$source")) {
+            $this->assertTrue(\mkdir("$directory/$source"));
+        }
+
         $files = [];
-        foreach (\glob("$directory/*") as $file) {
+        foreach ($this->outputs($directory) as $name) {
+            $file = "$directory/$name";
+            $destination = "$directory/$source/$name";
+            $this->assertFileDoesNotExist($destination);
             $this->assertGreaterThan(0, \filesize($file));
-            $files[\basename($file)] = \hash_file('sha256', $file);
-            \unlink($file);
+            $files[$name] = \hash_file('sha256', $file);
+            $this->assertTrue(\rename($file, $destination));
         }
 
         return $files;

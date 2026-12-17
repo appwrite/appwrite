@@ -673,6 +673,8 @@ async fn a_key_creates_reads_and_deletes_a_transaction() {
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     for (path, kind) in TRANSACTIONS.into_iter().zip(["legacy", "tablesdb"]) {
+        let invalid = stack.get(&format!("{path}/_invalid"), &keyed).await;
+        assert_eq!((invalid.status, invalid.kind()), (400, "general_argument_invalid"));
         for (body, ttl) in [(json!({}), 300), (json!({"ttl": 900}), 900), (json!({"ttl": "60"}), 60)] {
             let created = send_json(&stack.platform, "POST", path, &keyed, Some(&body)).await;
             assert_eq!(created.status, 201, "{path} {body}: {}", created.raw);
@@ -734,6 +736,29 @@ async fn a_deleted_transaction_is_queued_for_the_worker() {
         let ids: Vec<_> =
             list.body["transactions"].as_array().unwrap().iter().map(|doc| doc["$id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["t1", "old"]);
+
+        // Pagination does not change the count, and the internal type filter is not a public input.
+        let offset = urlencode(r#"{"method":"offset","values":[2]}"#);
+        let empty = stack.get(&format!("{path}?queries[]={offset}"), &keyed).await;
+        assert_eq!(empty.status, 200);
+        assert_eq!(empty.body["total"], 2);
+        assert_eq!(empty.body["transactions"], json!([]));
+        let internal = urlencode(r#"{"method":"equal","attribute":"type","values":["legacy"]}"#);
+        let refused = stack.get(&format!("{path}?queries[]={internal}"), &keyed).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_argument_invalid"));
+
+        // A legacy transaction can anchor a page. An excluded product cannot, even for a key.
+        let before = |id: &str| {
+            let query = json!({"method": "cursorBefore", "values": [id]});
+            format!("{path}?queries[]={}&total=false", urlencode(&query.to_string()))
+        };
+        let page = stack.get(&before("old"), &keyed).await;
+        assert_eq!(page.status, 200);
+        assert_eq!(page.body["total"], 0);
+        assert_eq!(page.body["transactions"].as_array().unwrap().len(), 1);
+        assert_eq!(page.body["transactions"][0]["$id"], "t1");
+        let excluded = stack.get(&before("docs"), &keyed).await;
+        assert_eq!((excluded.status, excluded.kind()), (400, "general_cursor_not_found"));
     }
     let deleted = send_json(&stack.platform, "DELETE", &format!("{}/t1", TRANSACTIONS[1]), &keyed, None).await;
     assert_eq!((deleted.status, deleted.raw.as_str()), (204, ""));

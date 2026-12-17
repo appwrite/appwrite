@@ -40,13 +40,19 @@ export const enCatalog = {
         newAgent: 'New Agent',
         buildSection: 'Build',
         deploySection: 'Deploy',
+        observeSection: 'Observe',
         protectSection: 'Protect',
         newDatabase: 'New Database',
         newUser: 'New User',
         newBucket: 'New Bucket',
         newFunction: 'New Function',
+        newSandbox: 'New Sandbox',
         newMessage: 'New Message',
+        newVideo: 'New Video',
+        newAnalyticsProperty: 'New Analytics Property',
+        newMonitor: 'New Monitor',
         newFirewallRule: 'New Firewall Rule',
+        reviewRepository: 'Review a Repository',
         newSite: 'New Site',
       },
       permissions: {
@@ -59,6 +65,13 @@ export const enCatalog = {
         createFirewallRules:
           "You don't have permission to create firewall rules.",
         createSites: "You don't have permission to create sites.",
+        createSandboxes: "You don't have permission to create sandboxes.",
+        createVideos: "You don't have permission to create videos.",
+        createAnalyticsProperties:
+          "You don't have permission to create analytics properties.",
+        createMonitors: "You don't have permission to manage monitors.",
+        addReviewRepositories:
+          "You don't have permission to add repositories.",
       },
       accountMenu: {
         user: 'User',

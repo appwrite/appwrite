@@ -1,5 +1,5 @@
 use appwrite_core::platform::params::{RequiredText, Uid};
-use appwrite_core::platform::{Limit, Part, Php, Route};
+use appwrite_core::platform::{Limit, Part, Route};
 use appwrite_core::{ok, param, params};
 
 params! { spec Params {
@@ -9,7 +9,7 @@ params! { spec Params {
     param!("secret", RequiredText(256), "Secret key."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     PATCH "/v1/teams/:teamId/memberships/:membershipId/status",
     name: "updateTeamMembershipStatus",
     sdk: "updateMembershipStatus",
@@ -21,5 +21,5 @@ pub const ROUTE: Route<Php> = route!(
     params: Params,
     responses: &[ok!("membership")],
     abuse: &[Limit::attempts(&[Part::Ip, Part::Url], 10, 3600)],
-    action: php
+    serve: Php
 );

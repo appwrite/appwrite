@@ -10,7 +10,7 @@ use crate::platform::context::Mode;
 
 impl Job {
     pub(super) async fn audit(&self) {
-        let Some(audit) = self.route.audit else { return };
+        let Some(audit) = self.route.audit() else { return };
         if self.state.config.edition == "self-hosted" {
             return;
         }

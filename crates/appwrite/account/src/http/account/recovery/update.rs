@@ -1,17 +1,24 @@
 //! `PUT /v1/account/recovery`: `Modules/Account/Http/Account/Recovery/Update.php`.
 
 use utopia_http::Response;
-use utopia_validators::object::{AllOf, Text, Validator};
 
 use appwrite_core::auth::proofs;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
-use appwrite_core::validators::{PasswordDictionary, PasswordStrength, uid};
+use appwrite_core::params;
+use appwrite_core::platform::params::{RequiredText, Uid};
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::recovery::{reset, reset_response};
+use crate::http::inputs::NewPassword;
 use crate::{SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("userId")], 10, 3600).everyone()];
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    secret: param!("secret", RequiredText(256), "Valid reset token."),
+    password: param!("password", NewPassword, "New user password. Must be between 8 and 256 chars."),
+} }
 
 pub const ROUTE: Route = route!(
     PUT "/v1/account/recovery",
@@ -22,14 +29,20 @@ pub const ROUTE: Route = route!(
     audit: audit("recovery.update", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Update password recovery (confirmation)",
+    description: "/docs/references/account/update-recovery.md",
+    group: "recovery",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(200, "token")],
+    serve: Rust(action)
 );
 
 /// `PUT /v1/account/recovery`: the emailed link's secret sets a new password.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let secret = context.required_str("secret", &Text::new(256))?;
-    let password = new_password(context)?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let user_id = params.user_id;
+    let secret = params.secret;
+    let password = params.password;
     let db = context.db()?;
     let profile = db.get_document("users", &user_id, Vec::new(), false).await?;
     // An unknown user answers like a wrong secret, so the route can't tell which accounts exist.
@@ -42,20 +55,4 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let id = profile.id().to_owned();
     let token = reset(context, profile, verified, &password).await?;
     Ok(reset_response(context, &id, &token))
-}
-
-/// The `password` param: the project's strength and dictionary policies.
-pub(crate) fn new_password(context: &mut Context) -> Result<String> {
-    let state = context.state.clone();
-    let validator = AllOf::new(vec![
-        Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), false))
-            as Box<dyn Validator + '_>,
-        Box::new(PasswordDictionary {
-            dictionary: &state.dictionary,
-            enabled: context.project.auth_bool("passwordDictionary", false),
-            allow_empty: false,
-            deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
-        }),
-    ]);
-    context.required_str("password", &validator)
 }
