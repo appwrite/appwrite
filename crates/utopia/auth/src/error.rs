@@ -168,7 +168,7 @@ impl Error {
         String::from_utf8_lossy(self.text())
     }
 
-    #[cfg(feature = "service")]
+    #[cfg(feature = "store")]
     pub(crate) fn json(e: php_std::json::Error) -> Error {
         match e {
             php_std::json::Error::Value(m) => Error::Value(m),

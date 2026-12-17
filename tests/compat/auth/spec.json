@@ -10,6 +10,10 @@
     "crate": "crates/utopia/auth"
   },
   "ops": {
+    "store.merge": {
+      "doc": "Merge encoded properties into a store and read its data, key and one property.",
+      "covers": ["Utopia\\Auth\\Store::getProperty", "Utopia\\Auth\\Store::setProperty", "Utopia\\Auth\\Store::getKey", "Utopia\\Auth\\Store::setKey", "Utopia\\Auth\\Store::encode", "Utopia\\Auth\\Store::decode"]
+    },
     "client.candidate": {
       "doc": "Recognize a client identifier URL before validation.",
       "covers": ["Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::isCandidate"]

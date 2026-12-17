@@ -19,6 +19,7 @@ use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\OAuth2\RedirectUris;
 use Utopia\Auth\OAuth2\ResourceIndicators;
+use Utopia\Auth\Store;
 
 final class Adapter implements Base, Benchmarks
 {
@@ -30,6 +31,14 @@ final class Adapter implements Base, Benchmarks
             'details.restrict' => static fn (array $args) => new AuthorizationDetails($args['raw'])
                 ->restrict('identifiers', static fn (string $type, array $values): ?array => $args['allowed'][$type] ?? null, $args['wildcard'] ?? null)
                 ->toArray(),
+            'store.merge' => static function (array $args) {
+                $store = new Store()->setKey($args['key']);
+                foreach ($args['properties'] as [$name, $value]) {
+                    $store->setProperty($name, $value);
+                }
+                $store->decode($args['data']);
+                return [$store->encode(), $store->getKey(), $store->getProperty($args['lookup'], 'missing')];
+            },
             'metadata.parse' => static function (array $args) {
                 $id = ClientIdentifierUrl::fromString($args['clientId']);
                 $doc = isset($args['json'])
@@ -118,6 +127,13 @@ final class Adapter implements Base, Benchmarks
                 'Look up a claim, a header and an authorization detail',
                 static fn () => static fn () => [Claim::tryFrom('client_id'), Header::tryFrom('kid'), AuthorizationDetail::tryFrom('actions')],
             ],
+            'store.merge' => ['Decode and encode a store with three properties', static function () {
+                $encoded = base64_encode('{"name":"example","active":true,"scores":[1,2,3]}');
+                if (new Store()->decode($encoded)->encode() !== $encoded) {
+                    throw new \LogicException('Unexpected store round trip');
+                }
+                return static fn () => new Store()->decode($encoded)->encode();
+            }],
             'metadata.parse' => ['Parse a client metadata document with two redirect URIs', static function () {
                 $id = ClientIdentifierUrl::fromString('https://client.example/metadata');
                 $json = '{"client_id":"https://client.example/metadata","token_endpoint_auth_method":"none","redirect_uris":["https://client.example/cb","myapp:/callback"]}';

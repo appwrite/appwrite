@@ -199,6 +199,7 @@ fn register() -> ext_php_rs::error::Result<()> {
     })?;
     leaf::build("Utopia\\Auth\\OAuth2\\InvalidClientMetadataException", parent, &[], |_, _| {})?;
 
+    super::session_store::register()?;
     client_identifier_url::register()?;
     par::register()?;
     redirect_uris::register()?;

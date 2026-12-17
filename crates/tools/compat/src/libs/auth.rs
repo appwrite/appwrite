@@ -3,12 +3,12 @@
 use std::hint::black_box;
 
 use serde_json::{Value, json};
-use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
 use utopia_auth::oauth2::{
     AuthorizationDetail, AuthorizationDetails, ClientIdMetadataDocument, ClientIdentifierUrl, Par, Prompt, Prompts,
     RedirectUris, ResourceIndicators, Resources,
 };
+use utopia_auth::{Error, Store};
 
 use crate::{
     adapter::{Fault, OpResult, Outcome, bytes, bytes_value},
@@ -30,9 +30,11 @@ pub const OPS: &[&str] = &[
     "prompt.try_from",
     "redirect.match",
     "resources.parse",
+    "store.merge",
 ];
 
 pub const BENCHES: &[(&str, &str)] = &[
+    ("store.merge", "Decode and encode a store with three properties"),
     ("client.parse", "Parse a client identifier URL and read its value and host"),
     ("details.grants", "Check an action on a typed authorization entry"),
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
@@ -44,6 +46,30 @@ pub const BENCHES: &[(&str, &str)] = &[
 ];
 
 pub fn call(op: &str, args: &Value) -> OpResult {
+    if op == "store.merge" {
+        let mut store = Store::new();
+        store.set_key(args["key"].as_str().map(str::as_bytes));
+        let properties = args["properties"].as_array().ok_or_else(|| Fault::new("auth: expected properties"))?;
+        for entry in properties {
+            let name = entry[0].as_str().ok_or_else(|| Fault::new("auth: expected property name"))?;
+            let value = match bytes(&entry[1]) {
+                Some(raw) => php_std::Value::Str(raw.into()),
+                None => php_std::Value::from_json(&entry[1]),
+            };
+            store.set_property(name.as_bytes(), value);
+        }
+        let data = bytes(&args["data"]).ok_or_else(|| Fault::new("auth: expected encoded store"))?;
+        let lookup = args["lookup"].as_str().ok_or_else(|| Fault::new("auth: expected lookup property"))?;
+        store.decode(&data);
+        return Ok(match store.encode() {
+            Ok(encoded) => {
+                let found =
+                    store.property(lookup.as_bytes()).map(|value| value.to_json()).unwrap_or_else(|| json!("missing"));
+                Outcome::ok(json!([encoded, store.key().map(bytes_value), found]))
+            }
+            Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
+        });
+    }
     if matches!(op, "client.candidate" | "client.parse") {
         let value = args.get("value").and_then(bytes).ok_or_else(|| Fault::new("auth: expected client identifier"))?;
         if op == "client.candidate" {
@@ -239,6 +265,13 @@ pub fn call(op: &str, args: &Value) -> OpResult {
 
 pub fn bench(name: &str) -> Result<Bench, Fault> {
     match name {
+        "store.merge" => {
+            let encoded = php_std::encoding::base64_encode(br#"{"name":"example","active":true,"scores":[1,2,3]}"#);
+            assert_eq!(Store::new().decode(encoded.as_bytes()).encode().expect("valid store"), encoded);
+            Ok(Bench::sync(move || {
+                black_box(Store::new().decode(black_box(encoded.as_bytes())).encode().expect("valid store"));
+            }))
+        }
         "client.parse" => {
             let input = b"https://client.example:8443/metadata?version=1";
             let id = ClientIdentifierUrl::from_string(input, false).expect("valid client URL");

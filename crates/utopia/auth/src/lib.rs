@@ -28,7 +28,8 @@
 //! | `Utopia\Auth\Proof`, `Proofs\*` | `proofs` (feature `service`) |
 //! | `Utopia\Auth\Issuer`, `Issuers\*`, `Verifier`, `Verifiers\*` | `jwt` (feature `jwt` or `service`) |
 //! | `Utopia\Auth\OAuth2\*` | `oauth2` (feature `oauth2` or `service`) |
-//! | `Utopia\Auth\Passkeys\*`, `Store` | `passkeys`, `Store` (feature `service`) |
+//! | `Utopia\Auth\Passkeys\*` | `passkeys` (feature `service`) |
+//! | `Utopia\Auth\Store` | `Store` (feature `store` or `service`) |
 //!
 //! With no features, the crate has the algorithms of `Utopia\Auth\Hashes` that PHP itself does
 //! not provide. The rest (`password_hash()`, `password_verify()`, `crypt()`, `hash()`) are
@@ -43,9 +44,8 @@ pub mod firebase;
 pub mod phpass;
 pub mod scrypt;
 
-// Pure-Rust HS256 JWTs (`jwt`) and full Rust services types (`service`).
-// The PHP extension leaves both features off and builds the checks above alone.
-#[cfg(any(feature = "jwt", feature = "oauth2", feature = "service"))]
+// Individual features let the extension bind values without pulling in the full service.
+#[cfg(any(feature = "jwt", feature = "oauth2", feature = "store"))]
 mod error;
 #[cfg(feature = "service")]
 mod hash;
@@ -63,16 +63,16 @@ pub mod passkeys;
 pub mod proofs;
 #[cfg(feature = "service")]
 pub mod random;
-#[cfg(feature = "service")]
+#[cfg(feature = "store")]
 mod store;
 
-#[cfg(any(feature = "jwt", feature = "oauth2", feature = "service"))]
+#[cfg(any(feature = "jwt", feature = "oauth2", feature = "store"))]
 pub use error::Error;
 #[cfg(feature = "service")]
 pub use hash::Hash;
 #[cfg(feature = "service")]
 pub use options::{OptionValue, Options};
-#[cfg(feature = "service")]
+#[cfg(feature = "store")]
 pub use store::Store;
 
 /// PHP `random_bytes($length)`: bytes from the operating system's CSPRNG.

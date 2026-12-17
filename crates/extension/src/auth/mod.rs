@@ -13,8 +13,10 @@
 //! call dispatched by the engine to its own method.
 
 pub mod hashes;
+mod json;
 mod native;
 pub mod oauth2;
+mod session_store;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 

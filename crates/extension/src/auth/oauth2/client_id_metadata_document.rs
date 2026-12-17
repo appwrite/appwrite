@@ -216,7 +216,7 @@ fn factory(ex: &mut ExecuteData, retval: &mut Zval, json: bool) {
         &mut object,
         [
             id,
-            original.unwrap_or_else(|| json_array(&metadata)),
+            original.unwrap_or_else(|| crate::auth::json::json_array(&metadata)),
             engine::string(&registration.token_endpoint_auth_method),
             strings(&registration.grant_types),
             strings(&registration.response_types),
@@ -272,30 +272,6 @@ fn map_array(value: &Zval, map: impl Fn(&Zval) -> Value) -> Value {
             })
             .collect(),
     )
-}
-
-fn json_array(items: &Array) -> Zval {
-    let mut table = ZendHashTable::new();
-    for (key, value) in items.iter() {
-        let key = match key {
-            php_std::types::KeyRef::Int(i) => Key::Index(i),
-            php_std::types::KeyRef::Str(name) => Key::Name(name.to_vec()),
-        };
-        let mut item = Zval::new();
-        match value {
-            Value::Null => {}
-            Value::Bool(v) => item.set_bool(*v),
-            Value::Int(v) => item.set_long(*v),
-            Value::Float(v) => item.set_double(*v),
-            Value::Str(v) => item = engine::string(v.as_bytes()),
-            Value::Array(v) | Value::Object(v) => item = json_array(v),
-            Value::Ext(never) => match *never {},
-        }
-        engine::update(&mut table, &key, item);
-    }
-    let mut result = Zval::new();
-    result.set_hashtable(table);
-    result
 }
 
 fn strings(values: &[Vec<u8>]) -> Zval {
