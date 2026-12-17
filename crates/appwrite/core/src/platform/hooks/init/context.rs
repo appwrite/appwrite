@@ -176,9 +176,10 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
                 authorization.skip(db.update_document(&collection, file.id(), updates)).await?;
             }
         }
-        // `cacheControlForStorage` (CE: the same private max-age).
+        // `cacheControlForStorage`.
         if preview {
-            cache_control = format!("private, max-age={CACHE_TTL}");
+            cache_control =
+                context.state.hooks.storage_cache_control(context, &bucket, &file, CACHE_TTL, !negotiated.is_empty());
         }
     }
 

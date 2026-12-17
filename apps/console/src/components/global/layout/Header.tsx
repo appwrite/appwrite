@@ -36,6 +36,7 @@ import {
   LayoutDashboard,
   BookOpen,
   Clock,
+  MessageSquarePlus,
 } from 'lucide-react'
 import {
   useAuth,
@@ -221,9 +222,9 @@ const SupportPopoverLazy = lazy(() =>
     default: m.SupportPopover,
   })),
 )
-const FeedbackPopoverLazy = lazy(() =>
-  import('@/components/global/shared/FeedbackPopover').then((m) => ({
-    default: m.FeedbackPopover,
+const FeedbackDialogLazy = lazy(() =>
+  import('@/components/global/shared/FeedbackDialog').then((m) => ({
+    default: m.FeedbackDialog,
   })),
 )
 const ExperimentsPopoverLazy = lazy(() =>
@@ -575,6 +576,7 @@ export function ConsoleHeader({
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [impersonateDialogOpen, setImpersonateDialogOpen] = useState(false)
   const [switchAccountDialogOpen, setSwitchAccountDialogOpen] = useState(false)
+  const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false)
   const projectConnectDialog = useProjectConnectDialog()
   const [themeMounted, setThemeMounted] = useState(false)
   const { theme, resolvedTheme } = useTheme()
@@ -1830,21 +1832,6 @@ export function ConsoleHeader({
                   <div
                     className={cn(
                       'hidden shrink-0',
-                      showMarketingLinks ? '@[1720px]:flex' : '@[800px]:flex',
-                    )}
-                  >
-                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
-                      <FeedbackPopoverLazy
-                        source="navbar"
-                        orgId={orgId}
-                        projectId={projectId ?? ''}
-                      />
-                    </Suspense>
-                  </div>
-
-                  <div
-                    className={cn(
-                      'hidden shrink-0',
                       showMarketingLinks ? '@[1720px]:flex' : '@[900px]:flex',
                     )}
                   >
@@ -2213,6 +2200,19 @@ export function ConsoleHeader({
                           )}
                         </DropdownMenuItem>
                       )}
+
+                      <DropdownMenuItem
+                        className={ACCOUNT_MENU_ITEM_CLASS}
+                        onSelect={() => {
+                          window.setTimeout(() => {
+                            setFeedbackDialogOpen(true)
+                          }, 0)
+                        }}
+                        {...analyticsAttrs('account-menu-feedback')}
+                      >
+                        <MessageSquarePlus className="h-4 w-4" />
+                        <span>{t('Feedback')}</span>
+                      </DropdownMenuItem>
                     </>
                   )}
 
@@ -2295,6 +2295,17 @@ export function ConsoleHeader({
                   <ConsoleAccountSwitcherDialogLazy
                     open={switchAccountDialogOpen}
                     onOpenChange={setSwitchAccountDialogOpen}
+                  />
+                </Suspense>
+              ) : null}
+              {feedbackDialogOpen ? (
+                <Suspense fallback={null}>
+                  <FeedbackDialogLazy
+                    open={feedbackDialogOpen}
+                    onOpenChange={setFeedbackDialogOpen}
+                    source="navbar"
+                    orgId={orgId}
+                    projectId={projectId ?? ''}
                   />
                 </Suspense>
               ) : null}

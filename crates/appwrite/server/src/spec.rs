@@ -36,3 +36,47 @@ pub(crate) fn routes() -> Value {
     }
     output
 }
+
+#[test]
+fn every_documented_account_route_is_exported() {
+    use appwrite_core::platform::Module;
+    let exported = routes();
+    let entries = exported["account"].as_array().expect("Account SDK declarations");
+    assert_eq!(entries.len(), 69);
+    let mut entries = entries.iter();
+    for route in appwrite_account::Account.routes() {
+        if matches!(route.name, "getOAuth2Callback" | "createOAuth2Callback" | "getOAuth2Redirect") {
+            assert!(route.is_rust() && route.spec().is_none());
+            continue;
+        }
+        let spec = entries.next().unwrap_or_else(|| panic!("missing Account action {}", route.name));
+        assert_eq!(spec["name"], route.name);
+        assert_eq!(spec["method"], route.method.as_str());
+        assert_eq!(spec["path"], route.path);
+    }
+    assert!(entries.next().is_none());
+}
+
+/// PHP can still supply undeclared writes during migration. Check the actual export
+/// independently of the rendered files so a missing contract cannot fall back silently.
+#[test]
+fn users_writes_are_exported() {
+    let exported = routes();
+    let users = exported["users"].as_array().expect("Users SDK declarations");
+    for (name, method) in [
+        ("updateUserName", "PATCH"),
+        ("updateUserLabels", "PUT"),
+        ("updateUserPrefs", "PATCH"),
+        ("updateUserImpersonator", "PATCH"),
+        ("updateUserEmailVerification", "PATCH"),
+        ("updateUserPhoneVerification", "PATCH"),
+        ("createUserTarget", "POST"),
+        ("updateUserTarget", "PATCH"),
+        ("deleteUserTarget", "DELETE"),
+        ("createUserSession", "POST"),
+        ("deleteUserSession", "DELETE"),
+        ("deleteUserSessions", "DELETE"),
+    ] {
+        assert!(users.iter().any(|route| route["name"] == name && route["method"] == method), "missing {name}");
+    }
+}

@@ -1003,13 +1003,24 @@ async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
     rig.assert_untouched(&untouched).await;
 
     // The other three routes of the first phase read the same row.
-    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new"]}"#, &state, &[]).await;
+    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new","beta"]}"#, &state, &[]).await;
     assert_eq!(labels["status"], 200, "{labels}");
     assert_eq!(labels["body"]["labels"], json!(["beta", "new"]));
     assert_eq!(labels["body"]["name"], row["name"]);
     let prefs = rig.replay("PATCH", "/v1/users/php1/prefs", r#"{"prefs":{"theme":"light"}}"#, &state, &[]).await;
     assert_eq!(prefs["status"], 200, "{prefs}");
     assert_eq!(prefs["body"], json!({ "theme": "light" }));
+    for input in [r#"{"prefs":{}}"#, r#"{"prefs":[]}"#] {
+        let empty = rig.replay("PATCH", "/v1/users/php1/prefs", input, &state, &[]).await;
+        assert_eq!(empty["status"], 200);
+        assert_eq!(empty["body"], json!({}));
+    }
+    let cleared = rig.replay("PATCH", "/v1/users/php1/name", r#"{"name":""}"#, &state, &[]).await;
+    assert_eq!(cleared["status"], 200);
+    assert_eq!(cleared["body"]["name"], "");
+    let invalid =
+        rig.replay("PATCH", "/v1/users/php1/verification", r#"{"emailVerification":"true"}"#, &state, &[]).await;
+    assert_eq!(invalid["status"], 400);
     let status = rig.replay("PATCH", "/v1/users/php1/status", r#"{"status":false}"#, &state, &[]).await;
     assert_eq!(status["status"], 200, "{status}");
     assert_eq!(status["body"]["status"], false);
@@ -1169,6 +1180,18 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
 async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it() {
     let rig = Rig::new("current").await;
     let untouched = rig.stores().await;
+    // These records belong to u2. A request through u1 must not mutate them.
+    for (method, path, body) in [
+        ("PATCH", "/v1/users/u1/targets/t-email", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/targets/t-email", ""),
+        ("DELETE", "/v1/users/u1/sessions/s1", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 404);
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
     let name = r#"{"name":"Bob"}"#;
 
     let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;

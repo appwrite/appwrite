@@ -627,6 +627,20 @@ pub struct Target {
     pub expired: Option<bool>,
 }
 
+impl Target {
+    /// Fields consumed by the target deletion event.
+    pub fn delete_payload(&self) -> serde_json::Value {
+        serde_json::json!({
+            "$id": self.id,
+            "$sequence": self.sequence.to_string(),
+            "$collection": "targets",
+            "providerType": self.provider_type,
+            "userId": self.user_id,
+            "identifier": self.identifier,
+        })
+    }
+}
+
 impl From<&Document> for Target {
     fn from(d: &Document) -> Self {
         Self {

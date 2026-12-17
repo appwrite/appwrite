@@ -411,8 +411,12 @@ macro_rules! route {
           description: $description:expr,
           group: $group:expr,
           auth: $auth:expr,
+          $(preview_only_platforms: $preview_only_platforms:expr,)?
+          $(method_type: $method_type:expr,)?
+          $(content_type: $content_type:expr,)?
           params: $params:ident,
           responses: $responses:expr,
+          $(sdk_options: $options:expr,)?
           $(sdk_current: $sdk_current:expr,)?
           $(sdk_aliases: $sdk_aliases:expr,)?)?
         $(serve: $serve:ident $(($handler:path))? $(,)?)?
@@ -432,7 +436,11 @@ macro_rules! route {
             labels: $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
                     summary: $summary, description: $description, group: $group, auth: $auth,
+                    preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
+                    method_type: $crate::route!(@or [None] $(Some($method_type))?),
+                    content_type: $crate::route!(@or [None] $(Some($content_type))?),
                     params: $params::FIELDS, responses: $responses,
+                    options: $crate::route!(@or [$crate::platform::params::SdkOptions::Default] $($options)?),
                     sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),
                     sdk_aliases: $crate::route!(@or [None] $(Some($sdk_aliases))?),
                 }),)?
@@ -455,11 +463,11 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
-}
 
-impl dyn Module + '_ {
-    pub fn rust_routes(&self) -> impl Iterator<Item = Route> {
-        self.routes().into_iter().filter(Route::is_rust)
+    fn rust_routes(&self) -> std::vec::IntoIter<Route> {
+        let mut routes = self.routes();
+        routes.retain(Route::is_rust);
+        routes.into_iter()
     }
 }
 
@@ -797,6 +805,22 @@ pub trait Hooks: Send + Sync + 'static {
     /// databases alone, so every other project's reads run no hook for it.
     fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
         HashMap::new()
+    }
+
+    /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).
+    ///
+    /// CE always answers `private, max-age={max_age}`. An edition may answer `public,
+    /// max-age={max_age}` for projects it caches at a CDN when the response is not negotiated
+    /// (`output=auto`), carries no resource token, and grants public read access.
+    fn storage_cache_control(
+        &self,
+        _context: &Context,
+        _bucket: &utopia_database::Document,
+        _file: &utopia_database::Document,
+        max_age: i64,
+        _negotiated: bool,
+    ) -> String {
+        format!("private, max-age={max_age}")
     }
 }
 
