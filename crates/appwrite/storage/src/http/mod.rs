@@ -13,4 +13,5 @@ pub const ROUTES: &[Route] = &[
     buckets::files::list::ROUTE,
     buckets::files::download::ROUTE,
     buckets::files::view::ROUTE,
+    buckets::files::preview::ROUTE,
 ];

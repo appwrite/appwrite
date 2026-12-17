@@ -116,7 +116,10 @@ impl<C: Client> CloudFront<C> {
     ///
     /// PHP: `new CloudFront($accessKeyId, $secretAccessKey, $domainKeyPrefix,
     /// $tenantId, $sessionToken, $client, $apiBase, $batchInterval)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn new(
         access_key_id: &str,
         secret_access_key: &str,

@@ -37,7 +37,6 @@ use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
-use Appwrite\Screenshots\Client as ScreenshotsClient;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Utopia\Database\Documents\Project;
@@ -168,14 +167,6 @@ $container->set('jobs', function () {
     }
 
     return new Jobs($client);
-}, []);
-
-$container->set('screenshots', function () {
-    $client = (new Client(new CurlAdapter()))
-        ->withBaseUri(System::getEnv('_APP_BROWSER_HOST', 'http://appwrite-browser:3000/v1'))
-        ->withTimeout((int) System::getEnv('_APP_SITES_TIMEOUT', 60));
-
-    return new ScreenshotsClient($client);
 }, []);
 
 $container->set('autogravity', function (Cache $cache) {
@@ -421,7 +412,7 @@ $container->set('databaseFactory', fn (Registry $register, Group $pools, Cache $
 $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
     APP_DATABASE_TIMEOUT_MILLISECONDS_API,
     APP_DATABASE_QUERY_MAX_VALUES,
-    ['host' => \gethostname(), 'project' => 'console']
+    ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
 
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {

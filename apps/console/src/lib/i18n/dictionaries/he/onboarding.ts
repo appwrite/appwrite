@@ -21,6 +21,20 @@ export const heOnboardingDictionary: Record<string, string> = {
     'צברתם {earned} מתוך {total} בקרדיטים.',
   'Credits are added to your organization and apply when you upgrade to Pro. They stay valid for 6 months.':
     'הקרדיטים נוספים לארגון שלכם ומנוצלים כשתשדרגו ל-Pro. הם בתוקף ל-6 חודשים.',
+  '{amount} added': 'נוספו {amount}',
+  '{amount} pending': '{amount} ממתינים',
+  '{amount} in credits added': 'נוספו {amount} בקרדיטים',
+  '{amount} in credits pending': '{amount} בקרדיטים ממתינים לכם',
+  'They are in your organization, ready for when you upgrade.':
+    'הם כבר בארגון שלכם, מוכנים לשדרוג.',
+  '{done} of {total} done': '{done} מתוך {total} הושלמו',
+  'Sign in to Appwrite from your agent over MCP.':
+    'התחברו ל-Appwrite מהסוכן שלכם דרך MCP.',
+  'Make your first API request': 'שלחו את בקשת ה-API הראשונה שלכם',
+  'From your app with an SDK, or from your agent with a prompt.':
+    'מהאפליקציה שלכם עם SDK, או מהסוכן שלכם עם פרומפט.',
+  'Added to your organization as soon as each step happens.':
+    'נוספים לארגון שלכם ברגע שכל שלב מתבצע.',
   'Join {count} developers who starred the open source code.':
     'הצטרפו ל-{count} מפתחים שנתנו כוכב לקוד הפתוח.',
   Star: 'תנו כוכב',
@@ -50,8 +64,8 @@ export const heOnboardingDictionary: Record<string, string> = {
   'Search engine (Google, Bing)': 'מנוע חיפוש (Google, Bing)',
   'AI assistant (ChatGPT, Claude, Perplexity)':
     'עוזר AI (ChatGPT, Claude, Perplexity)',
-  'Coding agent (Claude Code, Cursor, Codex)':
-    'סוכן פיתוח (Claude Code, Cursor, Codex)',
+  'Coding agent (Claude Code, Codex, Grok Build)':
+    'סוכן פיתוח (Claude Code, Codex, Grok Build)',
   'Blog, docs, or tutorial': 'בלוג, תיעוד או מדריך',
   'Social media (X, LinkedIn, Reddit)': 'רשתות חברתיות (X, LinkedIn, Reddit)',
   YouTube: 'YouTube',
@@ -124,13 +138,16 @@ export const heOnboardingDictionary: Record<string, string> = {
   'How will you build with Appwrite?': 'איך תבנו עם Appwrite?',
   'Choose how you will build to continue': 'בחרו איך תבנו כדי להמשיך',
   'With an AI agent': 'עם סוכן AI',
-  'Claude Code, Codex, Cursor, and more': 'Claude Code, Codex, Cursor ועוד',
+  'Claude Code, Codex, Grok Build, and more':
+    'Claude Code, Codex, Grok Build ועוד',
   'With the SDKs and API': 'עם ה-SDKs וה-API',
   'Web, mobile, and server SDKs, or REST': 'SDKs לווב, למובייל ולשרת, או REST',
   'Connect via MCP': 'חיבור דרך MCP',
   'Connect your Appwrite account from your coding agent. It signs in with your browser, so there is no API key to manage.':
     'חברו את חשבון ה-Appwrite שלכם מסוכן הפיתוח. ההתחברות מתבצעת בדפדפן, כך שאין מפתח API לנהל.',
   'Waiting for your agent': 'ממתין לסוכן שלכם',
+  'Waiting for your first request': 'ממתינים לבקשה הראשונה שלכם',
+  'Request received': 'הבקשה התקבלה',
   'Install in {app}': 'התקנה ב-{app}',
   'Your first prompt': 'הפרומפט הראשון שלכם',
   'Your project': 'הפרויקט שלכם',

@@ -93,7 +93,7 @@ final class ComposeTest extends TestCase
 
         $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
 
-        foreach (['worker-executions', 'worker-mails'] as $app) {
+        foreach (['worker-executions', 'worker-mails', 'worker-screenshots', 'worker-webhooks', 'task-stats-resources'] as $app) {
             $serviceName = 'appwrite-' . $app;
 
             $this->assertArrayHasKey($serviceName, $services);

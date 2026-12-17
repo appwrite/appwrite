@@ -220,10 +220,15 @@ export const OneClickSetup = forwardRef<
     } catch (error) {
       failWith(error, copy.loadFailed)
     }
-    // `values` is read for a default only; re-running on each keystroke would
-    // reload the domain list while the user types.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [callWith, copy, failWith, provider, sms])
+  }, [
+    callWith,
+    copy.loadFailed,
+    failWith,
+    provider,
+    sms,
+    values.from,
+    values.fromEmail,
+  ])
 
   useEffect(() => {
     if (!autoStart || startedRef.current || !connected) return

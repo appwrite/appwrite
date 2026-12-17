@@ -8,6 +8,7 @@
 //! cache.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 #[cfg(feature = "client")]
 mod client;

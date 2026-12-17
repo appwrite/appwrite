@@ -325,6 +325,30 @@ export function useDeleteSandbox(projectId: string | null | undefined) {
   })
 }
 
+/** Make a port public (`exposed`) or private again. */
+export function useUpdateSandboxPort(
+  projectId: string | null | undefined,
+  sandboxId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (params: { port: number; exposed: boolean }) => {
+      const sandboxes = sdk.forProject(projectId!).sandboxes
+      if (params.exposed) {
+        await sandboxes.createPort({ sandboxId: sandboxId!, port: params.port })
+      } else {
+        await sandboxes.deletePort({ sandboxId: sandboxId!, port: params.port })
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.refetchQueries({
+        queryKey: ['sandbox-ports', 'project', projectId, sandboxId],
+      })
+    },
+  })
+}
+
 export function useUploadSandboxFile(
   projectId: string | null | undefined,
   sandboxId: string | null | undefined,

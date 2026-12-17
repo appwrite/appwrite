@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
+use Appwrite\Alert\Acknowledgements;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Platform\Workers\Notifications;
 use PHPUnit\Framework\TestCase;
@@ -194,7 +195,10 @@ final class NotificationsTest extends TestCase
         $this->database->create();
         $this->database->createCollection(Collection::create(id: 'notifications', permissions: [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any()), Permission::delete(Role::any())], documentSecurity: false));
         $this->database->createCollection(Collection::create(id: 'monitorAlerts', permissions: [Permission::create(Role::any()), Permission::read(Role::any())], documentSecurity: false));
+        $this->database->createAttribute('monitorAlerts', Attribute::string(key: 'status', default: 'firing'));
+        $this->database->createAttribute('monitorAlerts', Attribute::string(key: 'acknowledgedByName'));
         $this->database->createAttribute('monitorAlerts', Attribute::datetime(key: 'acknowledgedAt'));
+        $this->database->createAttribute('monitorAlerts', Attribute::string(key: 'acknowledgedBy'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'messageId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'recipientHash', size: 64, required: true));
         $this->database->createAttribute('notifications', Attribute::string(key: 'type', size: 64, default: 'info'));
@@ -213,6 +217,7 @@ final class NotificationsTest extends TestCase
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'firstSeen'));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'lastSeen'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'teamId'));
+        $this->database->createAttribute('notifications', Attribute::id(key: 'teamInternalId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectType', size: 64, default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectId', default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'status', size: 16, default: ''));
@@ -771,6 +776,8 @@ final class NotificationsTest extends TestCase
                 'subject' => 'Heads up',
                 'body' => 'b',
                 'deduplicationKey' => 'persist-email',
+                // A message that names no type still carries the key.
+                'type' => null,
             ];
 
             $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
@@ -789,6 +796,7 @@ final class NotificationsTest extends TestCase
         $this->assertSame('user-7-internal', $row->getAttribute('resourceInternalId'));
         $this->assertFalse($row->getAttribute('read'), 'new alerts default to unread');
         $this->assertSame(\md5('persist-email'), $row->getAttribute('messageId'));
+        $this->assertSame('info', $row->getAttribute('type'));
     }
 
     /**
@@ -1114,14 +1122,37 @@ final class NotificationsTest extends TestCase
         $this->assertSame('firing', $rows[0]->getAttribute('status'));
 
         // A firing notice delivered after a member acknowledged the alert shows it acknowledged.
-        $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-2', 'acknowledgedAt' => DateTime::now()]));
+        $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-2', 'acknowledgedAt' => DateTime::now(), 'acknowledgedBy' => 'user-alert']));
         $payload['deduplicationKey'] = 'console-alert-acknowledged';
+        $payload['recipients'][] = $this->userRecipient('teammate', NOTIFICATION_TYPE_CONSOLE, 'teammate');
         $payload['push']['data']['alertId'] = 'alert-2';
         $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
         $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
-        $this->assertCount(1, $rows);
-        $this->assertSame('acknowledged', $rows[0]->getAttribute('status'));
+        $this->assertCount(2, $rows);
+        foreach ($rows as $row) {
+            $this->assertSame('acknowledged', $row->getAttribute('status'));
+            $this->assertSame($row->getAttribute('resourceId') === 'user-alert', $row->getAttribute('read'));
+        }
+        array_pop($payload['recipients']);
+
+        // A member can undo from either client. Acknowledging again from the other account
+        // marks its own copy read, without clearing the first handler's read history.
+        $alert = $this->database->getDocument('monitorAlerts', 'alert-2');
+        $service = new Acknowledgements($this->database);
+        $teammate = new Document(['$id' => 'teammate', 'name' => 'Second reader']);
+        $alert = $service->set($alert, false, $teammate);
+        $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
+        foreach ($rows as $row) {
+            $this->assertSame('firing', $row->getAttribute('status'));
+            $this->assertSame($row->getAttribute('resourceId') === 'user-alert', $row->getAttribute('read'));
+        }
+        $service->set($alert, true, $teammate);
+        $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
+        foreach ($rows as $row) {
+            $this->assertSame('acknowledged', $row->getAttribute('status'));
+            $this->assertTrue($row->getAttribute('read'));
+        }
 
         // A notice that read the alert before a member acknowledged it does not set the notification back to firing.
         $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-3', 'acknowledgedAt' => null]));
@@ -1328,6 +1359,62 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $rows[0]->getAttribute('channel'));
         $this->assertFalse($rows[0]->getAttribute('read'));
+    }
+
+    public function testConsoleChannelFilesAnOrganizationNotificationUnderItsTeam(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $payload = [
+            'project' => ['$id' => 'console'],
+            'recipients' => [[
+                'address' => 'user-billing',
+                'channel' => NOTIFICATION_TYPE_CONSOLE,
+                'resourceInternalId' => '7',
+                'parentResourceType' => RESOURCE_TYPE_TEAMS,
+                'parentResourceId' => 'team-1',
+                'parentResourceInternalId' => '42',
+            ]],
+            'type' => 'error',
+            'subject' => 'Payment failed for Acme',
+            'preview' => 'Update your payment method.',
+            'deduplicationKey' => 'billing-payment-failed',
+            'push' => ['data' => ['type' => 'billing', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $console, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('error', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'));
+        $this->assertSame('42', (string) $rows[0]->getAttribute('teamInternalId'));
+        $this->assertSame('console', $rows[0]->getAttribute('projectId'));
+        // The console project is not stored, so its sequence is 'console', which the BIGINT column refuses.
+        $this->assertSame('0', (string) $rows[0]->getAttribute('projectInternalId'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectType'));
+    }
+
+    public function testConsoleChannelTypeOutranksAlertSeverity(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+
+        $payload = [
+            'project' => ['$id' => 'project-x'],
+            'recipients' => [$this->userRecipient('user-typed', NOTIFICATION_TYPE_CONSOLE, 'user-typed')],
+            'type' => 'warning',
+            'subject' => 'Budget',
+            'deduplicationKey' => 'typed-alert',
+            'push' => ['data' => ['type' => 'alert', 'severity' => 'critical', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('warning', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'), 'the alert\'s organization still names the team');
     }
 
     public function testSnoozeHoldsBackPushesUntilItEnds(): void

@@ -307,8 +307,14 @@ export function EventResourceIdSelector({
     placeholderData: keepPreviousData,
   })
 
-  const items = useMemo(() => {
-    const baseItems =
+  type ResourceItem = {
+    $id?: string
+    key?: string
+    name?: string
+    email?: string
+  }
+  const items = useMemo<ResourceItem[]>(() => {
+    const baseItems: ResourceItem[] =
       type === 'database'
         ? (dbQuery.data?.databases ?? [])
         : type === 'table'
@@ -341,16 +347,14 @@ export function EventResourceIdSelector({
 
     if ((type === 'column' || type === 'index') && debouncedSearch.trim()) {
       const q = debouncedSearch.trim().toLowerCase()
-      return baseItems.filter(
-        (x: { $id?: string; key?: string; name?: string }) => {
-          const id = x.$id ?? x.key ?? ''
-          const name = x.name ?? ''
-          return (
-            String(id).toLowerCase().includes(q) ||
-            String(name).toLowerCase().includes(q)
-          )
-        },
-      )
+      return baseItems.filter((x) => {
+        const id = x.$id ?? x.key ?? ''
+        const name = x.name ?? ''
+        return (
+          String(id).toLowerCase().includes(q) ||
+          String(name).toLowerCase().includes(q)
+        )
+      })
     }
     return baseItems
   }, [
@@ -401,26 +405,11 @@ export function EventResourceIdSelector({
                               ? videoQuery.isFetching
                               : providerQuery.isFetching
 
-  const getItemId = (x: {
-    $id?: string
-    key?: string
-    name?: string
-    email?: string
-  }) => x.$id ?? x.key ?? ''
+  const selected = items.find((item) => (item.$id ?? item.key) === value)
   const displayValue =
     !value || value === '*'
       ? t(placeholder)
-      : (() => {
-          const item = items.find(
-            (x: {
-              $id?: string
-              key?: string
-              name?: string
-              email?: string
-            }) => getItemId(x) === value,
-          )
-          return item?.name ?? item?.key ?? item?.email ?? value
-        })()
+      : (selected?.name ?? selected?.key ?? selected?.email ?? value)
 
   const Icon = ICONS[type]
 
@@ -500,31 +489,24 @@ export function EventResourceIdSelector({
                   </span>
                 </CommandItem>
               ) : null}
-              {items.map(
-                (item: {
-                  $id?: string
-                  key?: string
-                  name?: string
-                  email?: string
-                }) => {
-                  const id = item.$id ?? item.key ?? ''
-                  return (
-                    <CommandItem
-                      key={id}
-                      value={`${id} ${item.name ?? ''} ${item.key ?? ''} ${item.email ?? ''}`}
-                      onSelect={() => {
-                        onSelect(id)
-                        setOpen(false)
-                      }}
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate">
-                        {item.name ?? item.key ?? item.email ?? id}
-                      </span>
-                    </CommandItem>
-                  )
-                },
-              )}
+              {items.map((item) => {
+                const id = item.$id ?? item.key ?? ''
+                return (
+                  <CommandItem
+                    key={id}
+                    value={`${id} ${item.name ?? ''} ${item.key ?? ''} ${item.email ?? ''}`}
+                    onSelect={() => {
+                      onSelect(id)
+                      setOpen(false)
+                    }}
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">
+                      {item.name ?? item.key ?? item.email ?? id}
+                    </span>
+                  </CommandItem>
+                )
+              })}
             </CommandGroup>
           </CommandList>
         </Command>

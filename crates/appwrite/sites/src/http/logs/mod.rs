@@ -29,7 +29,8 @@ pub(crate) fn timeout(site: &Document) -> i64 {
 /// Marks a `waiting` or `processing` log `failed` when it was created `timeout` seconds ago or
 /// more (`time() - strtotime($log->getCreatedAt()) >= $timeout`).
 pub(crate) fn fail_when_timed_out(log: &mut Document, timeout: i64) {
-    let pending = crate::http::is_text(log, "status", "waiting") || crate::http::is_text(log, "status", "processing");
+    let pending = appwrite_core::database::documents::is_text(log, "status", "waiting")
+        || appwrite_core::database::documents::is_text(log, "status", "processing");
     if !pending {
         return;
     }

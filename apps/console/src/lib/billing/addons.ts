@@ -50,7 +50,7 @@ export function isPaymentAuthentication(
     !!result &&
     typeof result === 'object' &&
     'clientSecret' in result &&
-    typeof (result as Models.PaymentAuthentication).clientSecret === 'string'
+    typeof result.clientSecret === 'string'
   )
 }
 

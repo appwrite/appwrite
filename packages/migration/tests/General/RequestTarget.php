@@ -43,4 +43,13 @@ final class RequestTarget extends Target
     {
         return $this->call($method, $path, [], $params);
     }
+
+    /**
+     * @param  array<string, string>  $headers
+     * @param  array<string, string>  $responseHeaders
+     */
+    public function file(string $path, array $headers = [], array &$responseHeaders = []): string
+    {
+        return $this->download($path, $headers, $responseHeaders);
+    }
 }

@@ -96,7 +96,7 @@ export function isInitDayHidden(
   return day.surprise === true && currentDay < day.day - 1
 }
 
-function getInitMaxDay(event: LaunchEvent): number {
+function getInitMaxDay(event: Pick<InitDisplayEvent, 'days'>): number {
   return event.days.reduce((max, day) => Math.max(max, day.day), 0)
 }
 
@@ -106,7 +106,7 @@ function getInitMaxDay(event: LaunchEvent): number {
  * Unlock state is always controlled (debug default / code default), never calendar.
  */
 export function resolveInitCurrentDay(
-  event: LaunchEvent,
+  event: Pick<InitDisplayEvent, 'days'>,
   currentDay: number = getInitMockCurrentDayDefault(),
 ): number {
   const maxDay = event.days.reduce((max, day) => Math.max(max, day.day), 0) || 1
@@ -115,7 +115,7 @@ export function resolveInitCurrentDay(
 
 /** True when the launch week has ended and the page should show recap mode. */
 export function resolveInitRecapMode(
-  event: LaunchEvent,
+  event: Pick<InitDisplayEvent, 'days'>,
   currentDay: number = getInitMockCurrentDayDefault(),
 ): boolean {
   const maxDay = getInitMaxDay(event)

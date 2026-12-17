@@ -7,12 +7,14 @@
 #
 # The build context is filtered by Dockerfile.rust.dockerignore.
 
-# Matches rust-toolchain.toml and the workspace rust-version.
-ARG RUST_VERSION=1.100
+ARG RUST_VERSION=1.100.0
 
 FROM rust:${RUST_VERSION}-slim-bookworm AS builder
 
 WORKDIR /usr/src/appwrite
+
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 # OpenSSL headers for utopia-auth's RSA keys; the runtime image ships libssl3.
 RUN apt-get update \
@@ -22,6 +24,9 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
