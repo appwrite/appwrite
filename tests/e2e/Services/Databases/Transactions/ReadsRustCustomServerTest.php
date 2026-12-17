@@ -143,16 +143,19 @@ final class ReadsRustCustomServerTest extends Scope
 
             foreach ([
                 [$owner, $first, 200],
+                [$owner, $second, 200],
+                [$owner, '_invalid', 400],
                 [$other, $first, 404],
                 [$owner, Id::unique(), 404],
                 [$denied, $first, 401],
             ] as [$headers, $target, $status]) {
-                $reference = $this->php->call(Client::METHOD_GET, "$path/$target", $headers, followRedirects: false);
-                $actual = $this->rust->call(Client::METHOD_GET, "$path/$target", $headers + ['x-appwrite-fallback' => '1'], followRedirects: false);
+                $reference = $this->php->call(Client::METHOD_GET, "$path/$target", $headers, decode: $status !== 200, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_GET, "$path/$target", $headers + ['x-appwrite-fallback' => '1'], decode: $status !== 200, followRedirects: false);
                 $this->assertSame($status, $reference['headers']['status-code']);
                 $this->assertSame($status, $actual['headers']['status-code']);
                 if ($status === 200) {
-                    $this->assertSame($reference['body'], $actual['body']);
+                    $this->assertSame(0, \strcmp($reference['body'], $actual['body']), "Transaction bytes differ for $path");
+                    $this->assertSame($target, \json_decode($actual['body'], true, flags: JSON_THROW_ON_ERROR)['$id']);
                 } else {
                     $this->assertSame($reference['body']['type'], $actual['body']['type']);
                 }
