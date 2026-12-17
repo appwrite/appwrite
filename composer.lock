@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "25674494d40e523dcd495662808bf1e4",
+    "content-hash": "7f88a8bd4468139eb7a1137194545587",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4880,16 +4880,16 @@
         },
         {
             "name": "webonyx/graphql-php",
-            "version": "v15.52.7",
+            "version": "v15.53.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/webonyx/graphql-php.git",
-                "reference": "2b18f319e91bae7200a2311850506f76ebee9f5f"
+                "reference": "7db02604230e26fcbc06cafc0dddead158fc1038"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/webonyx/graphql-php/zipball/2b18f319e91bae7200a2311850506f76ebee9f5f",
-                "reference": "2b18f319e91bae7200a2311850506f76ebee9f5f",
+                "url": "https://api.github.com/repos/webonyx/graphql-php/zipball/7db02604230e26fcbc06cafc0dddead158fc1038",
+                "reference": "7db02604230e26fcbc06cafc0dddead158fc1038",
                 "shasum": ""
             },
             "require": {
@@ -4942,7 +4942,7 @@
             ],
             "support": {
                 "issues": "https://github.com/webonyx/graphql-php/issues",
-                "source": "https://github.com/webonyx/graphql-php/tree/v15.52.7"
+                "source": "https://github.com/webonyx/graphql-php/tree/v15.53.2"
             },
             "funding": [
                 {
@@ -4954,8 +4954,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2026-12-16T07:43:50+00:00",
-            "published-time": "2026-12-16T07:43:57+00:00"
+            "time": "2026-12-17T08:01:11+00:00",
+            "published-time": "2026-12-17T08:01:17+00:00"
         }
     ],
     "packages-dev": [
