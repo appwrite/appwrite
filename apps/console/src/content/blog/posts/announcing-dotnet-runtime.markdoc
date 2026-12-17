@@ -28,7 +28,7 @@ faqs:
 
 We're excited to announce **.NET runtimes for [Appwrite Functions](/docs/products/functions) on Cloud**. You can now write serverless functions in C# on **.NET 10** or **.NET 11**, add NuGet packages, and call Appwrite with the .NET SDK, so your models, validation rules, and libraries stay in the language they were written in.
 
-Both runtimes work with every function specification, and we have tested them internally before opening them up to everyone. They are available on Cloud today: pick `dotnet-10` or `dotnet-11` as the runtime when you create a function.
+To get started, pick `dotnet-10` or `dotnet-11` as the runtime when you create a function.
 
 # What ships with .NET on Appwrite Cloud
 
@@ -41,9 +41,9 @@ Both runtimes work with every function specification, and we have tested them in
 
 # Choosing between .NET 10 and .NET 11
 
-Microsoft released [.NET 10](https://devblogs.microsoft.com/dotnet/announcing-dotnet-10/) in November 2025 as a Long Term Support release and [.NET 11](https://devblogs.microsoft.com/dotnet/announcing-dotnet-11/) in November 2026 as a Standard Term Support release. Standard Term Support releases now get two years of support, so both versions reach end of support on the same day, November 14, 2028, according to Microsoft's [support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core). The support window doesn't decide between them.
+Microsoft released [.NET 10](https://devblogs.microsoft.com/dotnet/announcing-dotnet-10/) in November 2025 as a Long Term Support release and [.NET 11](https://devblogs.microsoft.com/dotnet/announcing-dotnet-11/) in November 2026 as a Standard Term Support release. Standard Term Support releases now get two years of support, so both versions reach end of support on the same day, November 14, 2028, according to Microsoft's [support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core).
 
-The language version does. .NET 11 brings C# 15 and the newest libraries, so start new functions on `dotnet-11`. Pick `dotnet-10` when the rest of your .NET apps run on .NET 10, or when a NuGet package you depend on doesn't support .NET 11 yet. Moving a function between the two later means changing its runtime and the `TargetFramework` in your project file.
+With the same support window, start new functions on `dotnet-11` for C# 15 and the newest libraries. Pick `dotnet-10` when the rest of your .NET apps run on .NET 10, or when a NuGet package you depend on doesn't support .NET 11 yet. Moving a function between the two later means changing its runtime and the `TargetFramework` in your project file.
 
 # A .NET function on Appwrite, end to end
 
@@ -119,7 +119,7 @@ The fastest way to start is the CLI. It scaffolds the official .NET starter, whi
 appwrite init functions
 ```
 
-Pick .NET 10 or .NET 11 when the CLI asks which runtime to use. It creates the function folder with `src/Index.cs` as the entrypoint and `dotnet restore` as the build command. The starter's project file targets `net10.0`; if you picked .NET 11, change `TargetFramework` to `net11.0` so your editor compiles against the same version Appwrite does. Replace the starter code with your own, then deploy:
+When the CLI asks which runtime to use, pick `.NET (dotnet-10)` or `.NET (dotnet-11)`. It creates the function folder with `src/Index.cs` as the entrypoint and `dotnet restore` as the build command. The starter's project file targets `net10.0`; if you picked .NET 11, change `TargetFramework` to `net11.0` so your editor compiles against the same version Appwrite does. Replace the starter code with your own, then deploy:
 
 ```bash
 appwrite push functions
