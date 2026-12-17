@@ -11,6 +11,7 @@ pub(super) fn transaction_examples() -> Value {
 }
 
 pub(super) enum Field {
+    DocumentOperations { example: Option<&'static str> },
     TransactionTtl,
     TransactionFlag,
     Queries,
@@ -30,6 +31,13 @@ pub(super) enum Field {
 impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
+            Self::DocumentOperations { example } => {
+                let mut field = json!({"default": [], "validator": "DocumentOperations", "optional": true});
+                if let Some(value) = example {
+                    field["example"] = json!(value);
+                }
+                field
+            }
             Self::TransactionTtl => {
                 use crate::http::databases::transactions::create::{TTL_DEFAULT, TTL_MAX, TTL_MIN};
                 json!({"default": TTL_DEFAULT, "validator": "Range", "min": TTL_MIN, "max": TTL_MAX, "optional": true})

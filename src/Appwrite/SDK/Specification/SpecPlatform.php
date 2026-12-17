@@ -24,6 +24,7 @@ use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
+use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Database\Validator\Queries\Collections;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
@@ -186,6 +187,7 @@ final class SpecPlatform extends Appwrite
                 'Boolean' => new Boolean($param['loose'] ?? true),
                 'Collections' => new Collections(),
                 'Databases' => new Databases(),
+                'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
                 'Indexes' => new Indexes(),
                 'Key' => new Key(),
                 'Teams' => new Teams(),

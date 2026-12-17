@@ -483,6 +483,20 @@ mod tests {
                 "vectorsDB",
                 "deleteTransaction",
             ),
+            (
+                "POST",
+                "/v1/documentsdb/transactions/:transactionId/operations",
+                "createDocumentsDBOperations",
+                "documentsDB",
+                "createOperations",
+            ),
+            (
+                "POST",
+                "/v1/vectorsdb/transactions/:transactionId/operations",
+                "createVectorsDBOperations",
+                "vectorsDB",
+                "createOperations",
+            ),
         ];
         assert_eq!(routes, expected);
     }

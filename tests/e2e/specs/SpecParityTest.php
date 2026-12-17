@@ -106,6 +106,7 @@ final class SpecParityTest extends TestCase
             if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
                 $contracts['Transactions\\Create'] = "create{$database}Transaction";
                 $contracts['Transactions\\Delete'] = "delete{$database}Transaction";
+                $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
                 $contracts['Get'] = "get{$database}Database";
                 $contracts['XList'] = "list{$database}Databases";
                 $contracts['Collections\\Get'] = "get{$database}Collection";

@@ -174,6 +174,10 @@ fn every_route_is_its_php_action() {
                             assert_eq!(param.get("injections").is_some(), project, "{at}");
                         }
                     }
+                } else if sdk == "createOperations" {
+                    assert_eq!(spec["params"][1]["validator"], "DocumentOperations", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "transaction", "{at}");
                 } else if sdk == "createTransaction" {
                     assert_eq!(spec["params"][0]["default"], 300, "{at}");
                 } else if sdk == "updateTransaction" {
