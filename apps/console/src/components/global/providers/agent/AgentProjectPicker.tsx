@@ -160,6 +160,7 @@ export function AgentProjectPicker({
             <InitialsAvatar
               name={selectedProject.name}
               size="xs"
+              shape="square"
               className={cn(
                 'shrink-0 text-[8px]',
                 isFormSize ? 'h-4 w-4' : 'h-3.5 w-3.5',
@@ -257,6 +258,7 @@ export function AgentProjectPicker({
                         <InitialsAvatar
                           name={project.name}
                           size="xs"
+                          shape="square"
                           className={cn(
                             'shrink-0 text-[8px]',
                             isFormSize ? 'h-4 w-4' : 'h-3.5 w-3.5',

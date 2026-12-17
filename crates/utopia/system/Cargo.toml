@@ -23,7 +23,7 @@ thiserror.workspace = true
 utopia-async = { workspace = true, optional = true }
 
 [package.metadata.utopia]
-category = "platform"
+category = "observability"
 php-sync = "809d2819d7da00d8b2f486e3bcb4c98a5265e950"
 
 [lints]

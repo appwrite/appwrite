@@ -92,9 +92,7 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         write::parse_operators(&mut data, &relationship_keys)?;
     }
 
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
@@ -119,22 +117,28 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     if operation == Operation::Update && document.is_empty() {
         return Err(api.not_found(&document_id));
     }
+    // An existing document whose permissions were not sent keeps the ones its locked row holds.
     let permissions = match write::permissions(context, permissions)? {
-        Some(permissions) => permissions,
-        None if document.is_empty() => context
-            .roles_user()
-            .filter(|user| !user.id.is_empty() && user.id != "0")
-            .map(|user| {
-                let role = Role::user(&user.id, "");
-                vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
-            })
-            .unwrap_or_default(),
-        None => document.permissions().unwrap_or_default(),
+        Some(permissions) => Some(permissions),
+        None if document.is_empty() => Some(
+            context
+                .roles_user()
+                .filter(|user| !user.id.is_empty() && user.id != "0")
+                .map(|user| {
+                    let role = Role::user(&user.id, "");
+                    vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
+                })
+                .unwrap_or_default(),
+        ),
+        None => None,
     };
 
     let privileged = api::trusted(context);
     data.set(key("$id"), Value::from(document_id.as_str()));
-    data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    data.remove(&key("$permissions"));
+    if let Some(permissions) = &permissions {
+        data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    }
     let mut catalog = Catalog::new(&db, &parents);
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);

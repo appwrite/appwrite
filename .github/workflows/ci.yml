@@ -46,6 +46,7 @@ jobs:
         || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
       database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
       services: ${{ steps.matrix.outputs.services }}
+      shared: ${{ steps.matrix.outputs.shared }}
       groups: ${{ steps.matrix.outputs.groups }}
       databases: >-
         ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
@@ -79,7 +80,9 @@ jobs:
         run: |
           jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
             [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | [$services[] | select(.shared) | {service: ., database: "MariaDB", mode: "shared"}] as $shared
             | "services=\($services | tojson)",
+              "shared=\($shared | tojson)",
               "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
           ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
@@ -1049,6 +1052,30 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  spec-parity:
+    name: Tests / Rust SDK specs
+    needs: [changes, build, build-rust]
+    # Like build-rust, this job consumes images from the internal runners' registry.
+    if: needs.changes.outputs.gcrunner == 'true'
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare all SDK and canonical documents byte for byte
+        run: |
+          set -eo pipefail
+          registry="${GCRUNNER_REGISTRY_PULL}/appwrite"
+          docker run --rm --network none "${registry}:rust-${GITHUB_SHA}" spec-routes |
+            docker run --rm -i --network none --entrypoint sh \
+              -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro" \
+              -e _APP_STORAGE_LIMIT=5368709120 "${registry}:${IMAGE}-${GITHUB_SHA}" \
+              tests/e2e/specs/compare.sh
+
   unit:
     name: Tests / Unit
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
@@ -1399,7 +1426,7 @@ jobs:
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
-            "${schema_paths[@]}" \
+            /v1/databases/transactions /v1/tablesdb/transactions "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1433,6 +1460,8 @@ jobs:
           done
           for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "POST /v1/databases/unknown/collections/unknown/documents/query" \
+            "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
             "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
             "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
@@ -1455,27 +1484,37 @@ jobs:
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
-          schema='UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          filter="/$writes|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          lists='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::testListTransactions(?:Total|WithCursor)|ReadsRustCustomServerTest::test(TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          filter="/$writes|$lists|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
-              --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
+              --testdox --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
           done
 
           docker compose logs --no-log-prefix traefik \
             | awk -F'"' '/"appwrite_rust_http@docker"/ && $2 ~ /^GET / && $3 ~ /^ 200 / {
                 split($2, request, " ")
                 sub(/[?].*/, "", request[2])
-                if (request[2] !~ /^\/v1\/(databases|tablesdb)\/transactions$/) print request[2]
+                print request[2]
               }' > "$RUNNER_TEMP/rust-gets"
+          for api in databases tablesdb; do
+            if ! grep -Fxq "/v1/$api/transactions" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust transaction list for $api"
+              exit 1
+            fi
+          done
+          # A transaction list must not satisfy the database-by-ID check.
+          grep -Ev '^/v1/(databases|tablesdb)/transactions$' "$RUNNER_TEMP/rust-gets" > "$RUNNER_TEMP/schema-gets"
           while read -r path; do
             pattern=${path//unknown/[^\/]+}
-            if ! grep -Exq "$pattern" "$RUNNER_TEMP/rust-gets"; then
+            if ! grep -Exq "$pattern" "$RUNNER_TEMP/schema-gets"; then
               echo "::error::No successful Rust GET for $path"
               exit 1
             fi
@@ -1536,10 +1575,63 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit \
+            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
               /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+
+      - name: Compare transaction reads against PHP and Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: >-
+          docker compose exec -T
+          -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
+          -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
+          appwrite test tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-transaction-reads-${{ matrix.engine }}
+          path: tests/junit-transaction-reads.xml
+          if-no-files-found: error
+
+      - name: Compare arithmetic writes and receipts with SQL
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name arithmetic-rust -l traefik.enable=false -e _APP_EDITION=cloud appwrite-rust
+          trap 'docker rm -f arithmetic-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec arithmetic-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+          docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
+          docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
+            gsub(/"/, "")
+            for (i = 1; i <= NF; i++) {
+              split($i, part, "=")
+              fields[part[1]] = part[2]
+            }
+            if (fields["outcome"] != "committed" || fields["sequence_missing"] != "false") exit 1
+            print fields["operation"], fields["project_sequence"], fields["database_sequence"], fields["table_sequence"], fields["row_sequence"]
+            delete fields
+          }' | sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1576,13 +1668,7 @@ jobs:
           EXPECTED: |-
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
-            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement transaction
-            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment transaction
-            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement transaction
-            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
-            /v1/databases/:databaseId transactionList
-            /v1/tablesdb/:databaseId transactionList
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
@@ -1873,6 +1959,8 @@ jobs:
         database: ${{ fromJSON(needs.changes.outputs.databases) }}
         mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         service: ${{ fromJSON(needs.changes.outputs.services) }}
+        # Some services need tenant isolation coverage even on dedicated-only PR matrices.
+        include: ${{ fromJSON(contains(fromJSON(needs.changes.outputs.modes), 'shared') && '[]' || needs.changes.outputs.shared) }}
     env:
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728
@@ -2556,6 +2644,7 @@ jobs:
       - database-compat
       - database-crate
       - build-rust
+      - spec-parity
       - e2e-rust
       - e2e-rust-dry-run
       - e2e_general

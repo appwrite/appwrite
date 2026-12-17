@@ -89,9 +89,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
@@ -180,8 +178,18 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         Ok(created)
     });
     // Keep the nested relationship transaction off the stack through the receipt scopes.
-    let created =
-        crate::receipt::record(context, &parents, &databases_db, Box::pin(insert), |batch| batch.first()).await;
+    let commit = crate::readback::Commit::default();
+    let slot = crate::readback::sample(context);
+    let write = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &databases_db,
+        Box::pin(insert),
+        |batch| batch.first(),
+        commit.observer(context),
+    );
+    let (created, snapshot) =
+        if slot.is_ok() { utopia_database::database::readback::capture(write).await } else { (write.await, None) };
     let mut created = match created {
         Ok(created) => created,
         Err(error) => {
@@ -205,6 +213,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     let created_id = created.id().to_owned();
     let mut response = model::document(context, api, created.clone())?;
     response.set_status(StatusCode::CREATED);
+    commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &created_id)));
     context.events.event = Some(EVENT.to_owned());
     context.events.payload = Some(model::payload(api, created));
     context.events.sensitive = write::sensitive(&parents.collection);
