@@ -251,6 +251,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
+                        super::super::readback::observe_update(self, collection, &old, &requested);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),

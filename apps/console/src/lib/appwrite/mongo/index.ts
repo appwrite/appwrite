@@ -1,1 +1,0 @@
-export { Mongo } from './service'
