@@ -43,7 +43,7 @@ pub(in crate::platform) async fn team(
         (project.team_id.clone().unwrap_or_default(), project.team_internal_id.clone())
     } else {
         // The matched route's path; an unmatched request's URI.
-        let path = if route.name == "wildcard" { request.uri() } else { route.path };
+        let path = if route.name() == "wildcard" { request.uri() } else { route.path() };
         let organization = request.header_or_empty("x-appwrite-organization");
         if path.starts_with("/v1/projects/:projectId") {
             // The matched route's own `projectId`, not the outer request's
@@ -133,7 +133,10 @@ mod team_tests {
     }
 
     fn route(path: &'static str, groups: &'static [Group]) -> Route {
-        Route { path, name: "route", groups, ..crate::platform::hooks::wildcard::wildcard_route() }
+        crate::route!(
+            http::Method::GET, path, namespace: "", name: "route", sdk: "",
+            scopes: &["global"], groups: groups, labels: crate::platform::Labels::NONE, serve: Php,
+        )
     }
 
     async fn team_of(

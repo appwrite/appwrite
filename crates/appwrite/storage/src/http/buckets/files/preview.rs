@@ -90,16 +90,12 @@ const PROJECT_ACCESS: i64 = 24 * 60 * 60;
 const ABUSE: &[Limit] =
     &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, Part::UserId, Part::Param("fileId")], 60, 60)];
 
-pub const ROUTE: Route = Route {
-    method: crate::Method::GET,
-    path: PATH,
-    aliases: &[],
-    name: "getFilePreview",
+pub const ROUTE: Route = appwrite_core::route!(
+    crate::Method::GET, PATH,
     namespace: "storage",
-    sdk_method: "getFilePreview",
+    name: "getFilePreview",
+    sdk: "getFilePreview",
     scopes: FILES_READ,
-    event: None,
-    audit: None,
     groups: GROUPS,
     labels: appwrite_core::platform::Labels {
         usage_resource: "bucket/{request.bucketId}/file/{request.fileId}",
@@ -109,8 +105,8 @@ pub const ROUTE: Route = Route {
         cache_negotiate: &[("output", OUTPUTS_AUTO)],
         ..LABELS
     },
-    action: appwrite_core::action!(action),
-};
+    action: action,
+);
 
 /// The preview: a cached one when there is one, else one rendered here or refused to PHP.
 pub async fn action(context: &mut Context) -> Result<Response> {
