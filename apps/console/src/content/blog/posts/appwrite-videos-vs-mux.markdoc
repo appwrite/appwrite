@@ -81,7 +81,7 @@ Teams usually compare Appwrite Videos vs Mux when video is one important part of
 - **Permissions that already know your users.** Grant playback to a user, a team, or a role with the same [permissions](/docs/products/videos/permissions) you use everywhere else.
 - **Open source.** The backend your videos depend on is code you can read, audit, and run.
 
-# Appwrite Videos vs Mux: streaming formats
+# HLS, DASH, and CMAF streaming formats
 
 Streaming format decides which players and devices can play your videos without extra work.
 
@@ -94,7 +94,7 @@ Streaming format decides which players and devices can play your videos without 
 
 With Appwrite, each output has its own master manifest. See [outputs](/docs/products/videos/outputs) for the URLs players load.
 
-# Appwrite Videos vs Mux: encoding and quality control
+# Encoding ladders and quality control
 
 **Mux** asks you to pick a [video quality level](https://www.mux.com/docs/guides/use-video-quality-levels) (basic, plus, or premium) and a maximum resolution, and then builds the rendition ladder for you. That is simple, but you don't control the exact bitrates.
 
@@ -110,7 +110,7 @@ With Appwrite, each output has its own master manifest. See [outputs](/docs/prod
 
 Renditions encode in the background on every Appwrite plan and report their progress until they are ready to stream.
 
-# Appwrite Videos vs Mux: playback and players
+# Video players for web and mobile apps
 
 Both platforms give you a built-in player and support third-party players.
 
@@ -121,7 +121,7 @@ Appwrite builds manifests from metadata held in memory and serves segments from 
 
 Mux offers Mux Data for playback analytics, which is a strong choice if you already measure many different players with it.
 
-# Appwrite Videos vs Mux: captions and subtitles
+# Captions and subtitles
 
 | Captions feature | Appwrite Videos | Mux |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ Mux offers Mux Data for playback analytics, which is a strong choice if you alre
 
 With Appwrite, you attach a subtitle file from Storage to a video with a name and a language code. See [captions](/docs/products/videos/captions). If you need captions generated from speech, Mux offers them.
 
-# Appwrite Videos vs Mux: access control and security
+# Access control and secure playback
 
 This is one of the biggest differences.
 
@@ -152,7 +152,7 @@ The source file can stay private while its stream is public, because playback ch
 
 For private playback, requests must carry the viewer's Appwrite session or JWT. On the web, a custom domain that shares your application's domain can help avoid third-party cookie restrictions.
 
-# Appwrite Videos vs Mux: building video into your app
+# Building video into your app with one backend
 
 With Mux, a typical app runs two systems: Mux for video, and a separate backend for users and data, connected by webhooks.
 
