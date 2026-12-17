@@ -105,6 +105,14 @@ class Delete extends Action
             throw new Exception($this->getIndexDependencyException(), params: [$key]);
         }
 
+        // The worker only mirrors the library's index changes onto available records,
+        // so an index still being built would keep the deleted column.
+        foreach ($collection->getAttribute('indexes', []) as $index) {
+            if ($index->getAttribute('status') === 'processing' && \in_array($key, $index->getAttribute('attributes', []), true)) {
+                throw new Exception($this->getIndexDependencyException(), params: [$key]);
+            }
+        }
+
         if ($attribute->getAttribute('status') === 'available') {
             $attribute->setAttribute('status', 'deleting');
             $attribute = $dbForProject->updateDocument('attributes', $attribute->getId(), new Document(['status' => 'deleting']));
