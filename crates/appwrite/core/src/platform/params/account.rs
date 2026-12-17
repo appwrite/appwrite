@@ -60,10 +60,6 @@ impl ActionContext<'_> {
         !self.0.request.header_or_empty("x-appwrite-jwt").is_empty()
     }
 
-    pub fn client_ip(&self) -> String {
-        self.0.client_ip()
-    }
-
     pub fn geo(&self) -> &crate::geo::Geo {
         self.0.geo()
     }
