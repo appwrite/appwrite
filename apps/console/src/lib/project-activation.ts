@@ -58,13 +58,12 @@ export function buildProjectFirstPrompt(options: {
   projectName: string
   /** Onboarding "What are you building?" answers, in the order picked. */
   building: readonly string[]
-  /** Analytics and Videos join the prompt once they are available. */
+  /** Analytics joins the prompt where it is available. */
   analytics: boolean
-  videos: boolean
   /** Translates each sentence before the project name goes in. */
   translate?: (text: string) => string
 }): string {
-  const { projectName, building, analytics, videos } = options
+  const { projectName, building, analytics } = options
   const t = options.translate ?? ((text: string) => text)
   const idea = pickOnboardingFirstPrompt(building)
   const platform =
@@ -76,7 +75,7 @@ export function buildProjectFirstPrompt(options: {
     platform: t(platform.phrase).replace('{framework}', platform.label),
     launch: t(getOnboardingPromptLaunch(idea, platform.kind)),
     analytics: analytics ? t(idea.analytics) : null,
-    videos: videos && idea.videos ? t(idea.videos) : null,
+    videos: idea.videos ? t(idea.videos) : null,
   })
 }
 

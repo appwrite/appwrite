@@ -1,6 +1,7 @@
 import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
 import { useDeleteDomain } from '@/lib/react-query/hooks'
 import { toast } from 'sonner'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import type { Models } from '@appwrite.io/console'
 
@@ -29,7 +30,7 @@ export function DeleteDomainDialog({
       await deleteDomainMutation.mutateAsync(rule.$id)
       onDeleteSuccess()
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to delete domain'))
+      toast.error(getErrorMessage(error, t('Failed to delete domain')))
     }
   }
 

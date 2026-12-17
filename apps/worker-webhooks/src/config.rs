@@ -83,6 +83,9 @@ pub struct Redis {
     pub cache_dsn: Option<Secret<String>>,
     #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace", default = "")]
     pub cache_namespace: String,
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when empty.
+    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec", default = "")]
+    pub cache_codec: String,
     #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
     pub host: String,
     #[key(env = "_APP_REDIS_PORT", path = "redis.port", Range::new(1, 65535), default = 6379)]
@@ -179,10 +182,13 @@ impl Config {
         let scheme = match self.database.adapter.trim().to_ascii_lowercase().as_str() {
             "mariadb" | "mysql" => "mysql",
             "postgresql" | "postgres" | "pgsql" => "postgresql",
+            "mongodb" | "mongo" => "mongodb",
             _ => {
                 let host_lower = self.database.host.to_ascii_lowercase();
                 if host_lower.contains("mariadb") || host_lower.contains("mysql") || self.database.port == 3306 {
                     "mysql"
+                } else if host_lower.contains("mongo") || self.database.port == 27017 {
+                    "mongodb"
                 } else {
                     "postgresql"
                 }
@@ -396,5 +402,17 @@ mod tests {
         assert_eq!(ce.console_url(), "https://example.test");
         assert_eq!(ce.email_base_template(), "/usr/src/code/app/config/locale/templates/email-base-styled.tpl");
         assert!(!ce.usage_stats_enabled());
+
+        let mongo = Config::load(&[&Environment::from_iter([
+            ("_APP_DB_ADAPTER", "mongodb"),
+            ("_APP_DB_HOST", "mongodb"),
+            ("_APP_DB_PORT", "27017"),
+            ("_APP_DB_USER", "user"),
+            ("_APP_DB_PASS", "p@ss"),
+            ("_APP_DB_SCHEMA", "appwrite"),
+        ])])
+        .unwrap();
+        assert_eq!(mongo.platform_db_dsn(), "mongodb://user:p%40ss@mongodb:27017/appwrite");
+        assert_eq!(mongo.platform_schema(), "appwrite");
     }
 }

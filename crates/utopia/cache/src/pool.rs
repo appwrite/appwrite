@@ -167,6 +167,12 @@ impl<A: Adapter + Resource, S: Idle<A>> Adapter for Pool<A, S> {
         self.versioned
     }
 
+    async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        let c = self.pop().await?;
+        let r = c.refill_blocked(key).await;
+        self.done(c, r).await
+    }
+
     async fn version(&self, key: &str) -> Result<String> {
         let c = self.pop().await?;
         let r = c.version(key).await;
@@ -244,4 +250,35 @@ resources! {
     [] crate::Memcached;
     #[cfg(feature = "memcached")]
     [K] crate::Hazelcast<K>;
+}
+
+#[cfg(all(test, feature = "redis"))]
+mod tests {
+    use super::*;
+    use crate::{CircuitBreaker, Redis, Sharding};
+    use utopia_circuit_breaker::{CircuitBreaker as Breaker, Options};
+
+    #[utopia_async::test]
+    async fn versioned_wrappers_forward_refill_checks() {
+        let Ok(url) = std::env::var("UTOPIA_CACHE_REDIS") else { return };
+        let connection = redis::Client::open(url).unwrap().get_connection_manager().await.unwrap();
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Stack::new(),
+            "cache",
+            1,
+            move || {
+                let redis = Redis::new(connection.clone()).with_lease_grace_window(1000);
+                async move { Sharding::new(vec![redis]) }
+            },
+            0.0,
+        )
+        .unwrap();
+        let cache = CircuitBreaker::new(Pool::new(pool).await.unwrap(), Breaker::new(Options::default()).unwrap());
+        let key = crate::versioned::fresh();
+        assert!(cache.supports_versioning());
+        assert!(!cache.refill_blocked(&key).await.unwrap());
+        cache.purge(&key, "").await.unwrap();
+        assert!(cache.refill_blocked(&key).await.unwrap());
+        assert!(!cache.refill_blocked(&crate::versioned::fresh()).await.unwrap());
+    }
 }

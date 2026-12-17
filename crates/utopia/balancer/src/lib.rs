@@ -4,7 +4,9 @@
 //!
 //! A [`Balancer`] holds options of any type, [filters](Balancer::add_filter)
 //! and an [`Algorithm`]: [`First`], [`Last`], [`Random`] or [`RoundRobin`], or
-//! your own.
+//! your own. Each [`Random`] owns its generator: [`Random::seeded`] makes the
+//! same picks for the same seed, and [`Random::with_source`] draws from any
+//! [`Source`].
 //!
 //! ```
 //! use utopia_balancer::{Balancer, First};
@@ -38,7 +40,9 @@
 //! echo $balancer->run()->getState('dc'), "\n"; // lon-1
 //! ```
 //!
-//! PHP: ports `utopia-php/balancer`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/balancer`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -65,6 +69,7 @@
 //! from any [`Source`] instead, as the PHP extension does from PHP's engine.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod algorithm;
 mod balancer;

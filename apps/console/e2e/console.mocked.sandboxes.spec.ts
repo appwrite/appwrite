@@ -194,6 +194,14 @@ async function mockAppwriteApi(
       return json(200, { total: rows.length, sandboxes: rows })
     }
 
+    // Sandbox sizes follow the plan's function runtime sizes.
+    if (apiPath === '/functions/specifications') {
+      return json(200, {
+        total: SPECIFICATIONS.length,
+        specifications: SPECIFICATIONS,
+      })
+    }
+
     const [, , sandboxId, resource, , leaf] = apiPath.split('/')
     const item = sandboxes.find((s) => s.$id === sandboxId)
     if (!item) return json(404, { message: 'Sandbox not found', code: 404 })
@@ -207,7 +215,12 @@ async function mockAppwriteApi(
       return json(200, {
         total: 1,
         ports: [
-          { port: 5173, url: `https://5173-${item.$id}.fra.appwrite.run` },
+          {
+            port: 5173,
+            listening: true,
+            exposed: true,
+            url: `https://5173-${item.$id}.fra.appwrite.run`,
+          },
         ],
       })
     if (resource === 'files')
@@ -251,6 +264,19 @@ async function mockAppwriteApi(
     })
   })
 }
+
+/** A Pro-like plan: everything up to 4 vCPU / 4 GB. */
+const SPECIFICATIONS = [
+  ['s-0.5vcpu-512mb', 512, 0.5, true],
+  ['s-1vcpu-512mb', 512, 1, true],
+  ['s-1vcpu-1gb', 1024, 1, true],
+  ['s-2vcpu-2gb', 2048, 2, true],
+  ['s-2vcpu-4gb', 4096, 2, true],
+  ['s-4vcpu-4gb', 4096, 4, true],
+  ['s-4vcpu-8gb', 8192, 4, false],
+  ['s-8vcpu-4gb', 4096, 8, false],
+  ['s-8vcpu-8gb', 8192, 8, false],
+].map(([slug, memory, cpus, enabled]) => ({ slug, memory, cpus, enabled }))
 
 const row = (page: Page, id: string) =>
   page.getByRole('row').filter({ hasText: id })
@@ -331,13 +357,16 @@ test.describe('sandboxes', () => {
     await page.getByRole('button', { name: 'Create sandbox' }).first().click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByLabel('Image')).toHaveCount(0)
-    await expect(dialog.getByText(/Comes with Node\.js/)).toBeVisible()
     await dialog.getByLabel('Size').click()
-    await page.getByRole('option', { name: '1 vCPU, 1 GB' }).click()
+    await expect(
+      page.getByRole('option', { name: '8 vCPU, 8 GB' }),
+    ).toHaveCount(0)
+    await page.getByRole('option', { name: '4 vCPU, 4 GB' }).click()
+    await expect(dialog.getByText('Need more resources?')).toBeVisible()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
     await expect.poll(() => created.length).toBe(1)
-    expect(created[0]).toMatchObject({ specification: 's-1vcpu-1gb' })
+    expect(created[0]).toMatchObject({ specification: 's-4vcpu-4gb' })
     expect(created[0]).not.toHaveProperty('image')
   })
 })

@@ -30,7 +30,7 @@ jobs:
     # gate the whole release: images, manifests, assets and the deploy.
     version:
         environment: console-production
-        runs-on: ubuntu-24.04
+        runs-on: gcrunner=${{ github.run_id }}-console-version/runner=small
         outputs:
             tag: ${{ steps.version.outputs.tag }}
         steps:

@@ -7,9 +7,9 @@
 //! Executions are read from the executions store ([`appwrite_core::executions`]), as PHP reads
 //! them.
 //!
-//! The writes, the downloads, the builds and everything that calls an executor stay on PHP. What
-//! a ported route serves that this port does not is refused as not implemented, naming one of
-//! [`unported::Unported`]'s reasons.
+//! Immediate async execution creation queues work. Other writes, downloads, builds and calls
+//! to an executor stay on PHP. Unsupported requests name a reason from [`unported::Unported`].
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -19,6 +19,7 @@ pub struct Functions;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Functions];
 const READ: &[&str] = &["functions.read"];
+const EXECUTIONS_WRITE: &[&str] = &["executions.write", "execution.write"];
 const EXECUTIONS_READ: &[&str] = &["executions.read", "execution.read"];
 
 /// `resourceType` = `RESOURCE_TYPE_FUNCTIONS`.
@@ -35,26 +36,21 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "functions",
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }
 
 mod http;
 /// The response models, which Sites shares.
-pub mod model;
 pub mod unported;
 
 impl Module for Functions {
@@ -71,7 +67,7 @@ impl Module for Functions {
 mod tests {
     use super::*;
 
-    /// `Modules/Functions/Services/Http.php`: the reads, in the order it adds them.
+    /// `Modules/Functions/Services/Http.php`: the actions, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Functions.routes();
@@ -82,6 +78,7 @@ mod tests {
             ("GET", "/v1/functions", "listFunctions", "list"),
             ("GET", "/v1/functions/:functionId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("GET", "/v1/functions/:functionId/deployments", "listDeployments", "listDeployments"),
+            ("POST", "/v1/functions/:functionId/executions", "createExecution", "createExecution"),
             ("GET", "/v1/functions/:functionId/executions/:executionId", "getExecution", "getExecution"),
             ("GET", "/v1/functions/:functionId/executions", "listExecutions", "listExecutions"),
             ("GET", "/v1/functions/:functionId/variables/:variableId", "getVariable", "getVariable"),
@@ -90,7 +87,7 @@ mod tests {
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `functions` groups, acts on a function and names no
+    /// Every route is in the `api` and `functions` groups, acts on a function and each read names no
     /// event, audit, alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
@@ -98,6 +95,12 @@ mod tests {
             assert_eq!(route.groups, [Group::Api, Group::Functions], "{}", route.path);
             assert_eq!(route.namespace, "functions", "{}", route.path);
             assert_eq!(route.labels.resource_type, Some("functions"), "{}", route.path);
+            if route.method == Method::POST {
+                assert_eq!(route.event, Some("functions.[functionId].executions.[executionId].create"));
+                assert!(route.labels.dry_run && route.labels.before_auth.is_some());
+                assert_eq!(route.scopes, EXECUTIONS_WRITE);
+                continue;
+            }
             assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
             assert!(route.aliases.is_empty(), "{}", route.path);
             assert!(!route.labels.dry_run && !route.labels.cache && route.labels.abuse.is_empty(), "{}", route.path);

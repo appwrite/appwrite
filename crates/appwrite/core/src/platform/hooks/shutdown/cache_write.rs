@@ -227,6 +227,7 @@ impl Job {
     pub(super) async fn cache_write(&self) {
         let Some(entry) = &self.cache else { return };
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
+        Databases::scope(&db, &self.scope);
         entry.write(&db, &self.state.config.storage_cache, &self.project.id).await;
     }
 }

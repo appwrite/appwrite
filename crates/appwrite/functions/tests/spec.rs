@@ -36,6 +36,7 @@ fn every_route_is_its_php_action() {
         ("Functions/XList.php", vec!["queries", "search", "total"]),
         ("Deployments/Get.php", vec!["functionId", "deploymentId"]),
         ("Deployments/XList.php", vec!["functionId", "queries", "search", "total"]),
+        ("Executions/Create.php", vec!["functionId", "body", "async", "path", "method", "headers", "scheduledAt"]),
         ("Executions/Get.php", vec!["functionId", "executionId"]),
         ("Executions/XList.php", vec!["functionId", "queries", "total"]),
         ("Variables/Get.php", vec!["functionId", "variableId"]),
@@ -47,7 +48,7 @@ fn every_route_is_its_php_action() {
         let source = php(file);
         assert_eq!(quoted(&source, "->setHttpPath('"), [route.path], "{file}");
         assert!(
-            source.contains("setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)")
+            source.contains(&format!("setHttpMethod(Action::HTTP_REQUEST_METHOD_{})", route.method.as_str()))
                 || source.contains("setHttpMethod(self::HTTP_REQUEST_METHOD_GET)"),
             "{file}"
         );

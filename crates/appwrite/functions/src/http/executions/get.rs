@@ -9,7 +9,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::EXECUTIONS_READ;
 use crate::http::executions::{belongs_to, fail_when_timed_out, function, timeout};
-use crate::model::{self, EXECUTION};
+use appwrite_compute::model::{self, EXECUTION};
 
 pub const ROUTE: Route = route!(
     GET "/v1/functions/:functionId/executions/:executionId",

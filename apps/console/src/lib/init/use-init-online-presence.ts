@@ -67,7 +67,12 @@ import {
   resolveInitPresenceTheme,
   type InitPresenceTheme,
 } from '@/lib/init/init-presence-theme'
-import type { LaunchEvent, LaunchEventOnlineUser, InitCommunityCountry } from '@/lib/init/types'
+import type {
+  LaunchEventDayView,
+  LaunchEvent,
+  LaunchEventOnlineUser,
+  InitCommunityCountry,
+} from '@/lib/init/types'
 import { useTheme } from 'next-themes'
 
 const SIDEBAR_USER_LIMIT = INIT_ONLINE_PRESENCE_LIST_LIMIT
@@ -159,7 +164,7 @@ function reconcileMapsForEvent(maps: PresenceMaps, eventId: string): PresenceMap
 }
 
 export function useInitOnlinePresence(
-  event: LaunchEvent | undefined,
+  event: LaunchEvent<LaunchEventDayView> | undefined,
   options?: { enabled?: boolean },
 ): InitOnlinePresenceState {
   const eventId = event?.id
@@ -741,7 +746,7 @@ export function useInitOnlinePresence(
       presencePrefsDirtyRef.current = false
     }
 
-    const accountPrefs = account?.prefs as Record<string, unknown> | undefined
+    const accountPrefs = accountPrefsRef.current
     const fromAccount = readInitPresencePrefsFromAccountPrefs(accountPrefs, eventId)
     const fromStorage = readInitPresencePrefsFromStorage(eventId, accountUserId)
     const shouldApplyStoredPrefs =

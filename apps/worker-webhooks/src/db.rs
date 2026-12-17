@@ -1,5 +1,5 @@
-//! Platform database queries (`MySQL`/`MariaDB` and `PostgreSQL`), PHP-compatible AES-128-GCM
-//! decryption for `webhooks.httpPass`, atomic pause-claiming transactions, and Utopia cache purges.
+//! Platform database queries (`MySQL`/`MariaDB`, `PostgreSQL`, and `MongoDB`), PHP-compatible
+//! AES-128-GCM decryption for `webhooks.httpPass`, atomic pause-claiming updates, and Utopia cache purges.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,6 +7,9 @@ use std::time::Duration;
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce, Tag};
 use base64::Engine as _;
+use futures_util::TryStreamExt;
+use mongodb::bson::{Bson, DateTime as BsonDateTime, Document as BsonDocument, doc};
+use mongodb::options::{ClientOptions, Collation, CollationStrength, ConnectionString, ReturnDocument};
 use mysql_async::prelude::*;
 use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
 use serde::Deserialize;
@@ -31,22 +34,23 @@ pub struct PausedWebhook {
     pub updated_at: String,
 }
 
-/// Platform (console) SQL store backing `worker-webhooks`.
+/// Platform (console) database store backing `worker-webhooks`.
 pub struct PlatformDb {
-    backend: SqlBackend,
+    backend: DbBackend,
     namespace: String,
     schema: String,
     keys: OpenSslKeys,
 }
 
-enum SqlBackend {
+enum DbBackend {
     Mysql(MysqlPool),
     Postgres { cfg: Box<tokio_postgres::Config>, client: Arc<Mutex<Option<PgClient>>> },
+    Mongo(mongodb::Database),
 }
 
 impl PlatformDb {
     pub async fn connect(dsn: &str, namespace: String, schema: String, keys: OpenSslKeys) -> Result<Self, String> {
-        let backend = SqlBackend::connect(dsn).await?;
+        let backend = DbBackend::connect(dsn).await?;
         Ok(Self { backend, namespace, schema, keys })
     }
 
@@ -66,7 +70,7 @@ impl PlatformDb {
     pub async fn get_project(&self, project_id: &str) -> Result<Option<ProjectRecord>, String> {
         let table = self.table("projects");
         match &self.backend {
-            SqlBackend::Mysql(pool) => {
+            DbBackend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
                 let sql = format!(
                     "SELECT `_id`, `_uid`, `name`, `teamInternalId`, `region`, `database` \
@@ -76,13 +80,22 @@ impl PlatformDb {
                     conn.exec_first(sql, (project_id,)).await.map_err(|e| format!("mysql get_project: {e}"))?;
                 Ok(row.map(project_from_mysql))
             }
-            SqlBackend::Postgres { .. } => {
+            DbBackend::Postgres { .. } => {
                 let sql = format!(
                     r#"SELECT "_id", "_uid", "name", "teamInternalId", "region", "database"
                        FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#
                 );
                 let row = self.backend.pg_query_opt(&sql, &[&project_id]).await?;
                 Ok(row.map(project_from_pg))
+            }
+            DbBackend::Mongo(db) => {
+                let row = db
+                    .collection::<BsonDocument>(&table)
+                    .find_one(doc! { "_uid": project_id })
+                    .collation(mongo_uid_collation())
+                    .await
+                    .map_err(|e| format!("mongo get_project: {e}"))?;
+                Ok(row.map(project_from_mongo))
             }
         }
     }
@@ -91,7 +104,7 @@ impl PlatformDb {
     pub async fn list_webhooks(&self, project_internal_id: &str) -> Result<Vec<WebhookRecord>, String> {
         let table = self.table("webhooks");
         let rows = match &self.backend {
-            SqlBackend::Mysql(pool) => {
+            DbBackend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
                 let sql = format!(
                     "SELECT `_id`, `_uid`, `name`, `url`, `httpUser`, `httpPass`, \
@@ -102,7 +115,7 @@ impl PlatformDb {
                     conn.exec(sql, (project_internal_id,)).await.map_err(|e| format!("mysql list_webhooks: {e}"))?;
                 rows.into_iter().map(|r| webhook_from_mysql(r, &self.keys)).collect()
             }
-            SqlBackend::Postgres { .. } => {
+            DbBackend::Postgres { .. } => {
                 let sql = format!(
                     r#"SELECT "_id", "_uid", "name", "url", "httpUser", "httpPass",
                               "security", "events"::text, "signatureKey", "enabled", "attempts"
@@ -111,12 +124,26 @@ impl PlatformDb {
                 let rows = self.backend.pg_query(&sql, &[&project_internal_id]).await?;
                 rows.into_iter().map(|r| webhook_from_pg(r, &self.keys)).collect()
             }
+            DbBackend::Mongo(db) => {
+                let mut cursor = db
+                    .collection::<BsonDocument>(&table)
+                    .find(doc! { "projectInternalId": project_internal_id })
+                    .collation(mongo_uid_collation())
+                    .limit(LIMIT_SUBQUERY)
+                    .await
+                    .map_err(|e| format!("mongo list_webhooks: {e}"))?;
+                let mut out = Vec::new();
+                while let Some(doc) = cursor.try_next().await.map_err(|e| format!("mongo list_webhooks next: {e}"))? {
+                    out.push(webhook_from_mongo(doc, &self.keys));
+                }
+                out
+            }
         };
         Ok(rows)
     }
 
     /// Atomically increments `attempts`, writes `logs`, and disables the webhook (`enabled = false`)
-    /// under a `SELECT ... FOR UPDATE` row lock if it crosses `threshold` while still enabled.
+    /// if it crosses `threshold` while still enabled.
     /// Returns `Some(PausedWebhook)` iff this call claimed the pause transition.
     pub async fn record_failure_and_claim_pause(
         &self,
@@ -129,7 +156,7 @@ impl PlatformDb {
         let now_iso = datetime::format_tz(Some(&now_sql)).unwrap_or_else(|| now_sql.clone());
 
         match &self.backend {
-            SqlBackend::Mysql(pool) => {
+            DbBackend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
                 let mut tx = conn
                     .start_transaction(mysql_async::TxOpts::default())
@@ -171,7 +198,7 @@ impl PlatformDb {
                 tx.commit().await.map_err(|e| format!("mysql tx commit: {e}"))?;
                 Ok(pause.then_some(PausedWebhook { attempts, updated_at: now_iso }))
             }
-            SqlBackend::Postgres { .. } => {
+            DbBackend::Postgres { .. } => {
                 let mut guard = self.backend.pg_lock().await?;
                 let client = guard.as_mut().expect("connected pg client");
                 let tx = client.transaction().await.map_err(|e| format!("pg tx start: {}", pg_err(&e)))?;
@@ -215,6 +242,45 @@ impl PlatformDb {
                 tx.commit().await.map_err(|e| format!("pg tx commit: {}", pg_err(&e)))?;
                 Ok(pause.then_some(PausedWebhook { attempts, updated_at: now_iso }))
             }
+            DbBackend::Mongo(db) => {
+                let coll = db.collection::<BsonDocument>(&table);
+                let now_bson = BsonDateTime::parse_rfc3339_str(&now_iso).unwrap_or_else(|_| BsonDateTime::now());
+                let next_attempts = doc! { "$add": [{ "$ifNull": ["$attempts", 0_i64] }, 1_i64] };
+                let pipeline = vec![doc! {
+                    "$set": {
+                        "attempts": next_attempts.clone(),
+                        "logs": { "$literal": logs },
+                        "_updatedAt": now_bson,
+                        "enabled": {
+                            "$cond": {
+                                "if": {
+                                    "$and": [
+                                        { "$eq": ["$enabled", true] },
+                                        { "$gte": [next_attempts, threshold] },
+                                    ]
+                                },
+                                "then": false,
+                                "else": "$enabled",
+                            }
+                        }
+                    }
+                }];
+                let before = coll
+                    .find_one_and_update(doc! { "_uid": webhook_id }, pipeline)
+                    .collation(mongo_uid_collation())
+                    .return_document(ReturnDocument::Before)
+                    .await
+                    .map_err(|e| format!("mongo record_failure: {e}"))?;
+
+                let Some(before) = before else {
+                    return Ok(None);
+                };
+
+                let attempts = bson_i64(&before, "attempts") + 1;
+                let was_enabled = bson_bool(&before, "enabled");
+                let pause = was_enabled && attempts >= threshold;
+                Ok(pause.then_some(PausedWebhook { attempts, updated_at: now_iso }))
+            }
         }
     }
 
@@ -223,17 +289,30 @@ impl PlatformDb {
         let table = self.table("webhooks");
         let now_sql = format_sql_now();
         match &self.backend {
-            SqlBackend::Mysql(pool) => {
+            DbBackend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
                 let sql = format!("UPDATE `{table}` SET `attempts` = 0, `_updatedAt` = ? WHERE `_uid` = ?");
                 conn.exec_drop(sql, (&now_sql, webhook_id)).await.map_err(|e| format!("mysql reset_attempts: {e}"))?;
                 Ok(())
             }
-            SqlBackend::Postgres { .. } => {
+            DbBackend::Postgres { .. } => {
                 let sql = format!(
                     r#"UPDATE "{table}" SET "attempts" = 0, "_updatedAt" = $1::text::timestamp WHERE "_uid" = $2"#
                 );
                 self.backend.pg_execute(&sql, &[&now_sql, &webhook_id]).await?;
+                Ok(())
+            }
+            DbBackend::Mongo(db) => {
+                let now_iso = datetime::format_tz(Some(&now_sql)).unwrap_or_else(|| now_sql.clone());
+                let now_bson = BsonDateTime::parse_rfc3339_str(&now_iso).unwrap_or_else(|_| BsonDateTime::now());
+                db.collection::<BsonDocument>(&table)
+                    .update_one(
+                        doc! { "_uid": webhook_id },
+                        doc! { "$set": { "attempts": 0_i64, "_updatedAt": now_bson } },
+                    )
+                    .collation(mongo_uid_collation())
+                    .await
+                    .map_err(|e| format!("mongo reset_attempts: {e}"))?;
                 Ok(())
             }
         }
@@ -249,7 +328,7 @@ impl PlatformDb {
 
         let mut user_ids: Vec<String> = Vec::new();
         match &self.backend {
-            SqlBackend::Mysql(pool) => {
+            DbBackend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
                 let sql = format!(
                     "SELECT `userId`, `roles` FROM `{memberships_table}` \
@@ -289,7 +368,7 @@ impl PlatformDb {
                     })
                     .collect())
             }
-            SqlBackend::Postgres { .. } => {
+            DbBackend::Postgres { .. } => {
                 let sql = format!(
                     r#"SELECT "userId", "roles"::text FROM "{memberships_table}"
                        WHERE "teamInternalId" = $1 LIMIT {LIMIT_SUBQUERY}"#
@@ -322,6 +401,44 @@ impl PlatformDb {
                     })
                     .collect())
             }
+            DbBackend::Mongo(db) => {
+                let mut mcursor = db
+                    .collection::<BsonDocument>(&memberships_table)
+                    .find(doc! { "teamInternalId": team_internal_id })
+                    .collation(mongo_uid_collation())
+                    .limit(LIMIT_SUBQUERY)
+                    .await
+                    .map_err(|e| format!("mongo memberships: {e}"))?;
+                while let Some(row) = mcursor.try_next().await.map_err(|e| format!("mongo memberships next: {e}"))? {
+                    let roles = bson_json_or_string(&row, "roles");
+                    if has_owner_role(&roles) {
+                        let uid = bson_str(&row, "userId");
+                        if !uid.is_empty() && !user_ids.contains(&uid) {
+                            user_ids.push(uid);
+                        }
+                    }
+                }
+                if user_ids.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let mut ucursor = db
+                    .collection::<BsonDocument>(&users_table)
+                    .find(doc! { "_uid": { "$in": &user_ids } })
+                    .collation(mongo_uid_collation())
+                    .limit(LIMIT_SUBQUERY)
+                    .await
+                    .map_err(|e| format!("mongo users: {e}"))?;
+                let mut owners = Vec::new();
+                while let Some(row) = ucursor.try_next().await.map_err(|e| format!("mongo users next: {e}"))? {
+                    owners.push(OwnerUser {
+                        id: bson_str(&row, "_uid"),
+                        sequence: bson_id_str(&row, "_id"),
+                        email: bson_str(&row, "email"),
+                        name: bson_str(&row, "name"),
+                    });
+                }
+                Ok(owners)
+            }
         }
     }
 }
@@ -352,7 +469,7 @@ pub async fn purge_cached_platform_document(
     }
 }
 
-impl SqlBackend {
+impl DbBackend {
     async fn connect(raw_dsn: &str) -> Result<Self, String> {
         let dsn = Dsn::parse(raw_dsn).map_err(|e| format!("invalid database DSN: {e}"))?;
         match dsn.scheme() {
@@ -387,6 +504,20 @@ impl SqlBackend {
                 }
                 let client = connect_postgres(&cfg).await?;
                 Ok(Self::Postgres { cfg: Box::new(cfg), client: Arc::new(Mutex::new(Some(client))) })
+            }
+            "mongodb" | "mongodb+srv" => {
+                let mut connection =
+                    ConnectionString::parse(raw_dsn).map_err(|e| format!("invalid mongodb DSN: {e}"))?;
+                // PHP's Mongo client defaults authSource to admin even when the DSN selects a data database.
+                if let Some(credential) = connection.credential.as_mut() {
+                    credential.source.get_or_insert_with(|| "admin".into());
+                }
+                let options = ClientOptions::parse(connection).await.map_err(|e| format!("mongodb options: {e}"))?;
+                let db = mongodb::Client::with_options(options)
+                    .map_err(|e| format!("mongodb client: {e}"))?
+                    .default_database()
+                    .ok_or_else(|| "missing MongoDB database name".to_owned())?;
+                Ok(Self::Mongo(db))
             }
             scheme => Err(format!("unsupported database scheme '{scheme}'")),
         }
@@ -651,6 +782,101 @@ fn pg_bool(row: &PgRow, col: &str) -> bool {
     row.try_get::<_, Option<bool>>(col).ok().flatten().unwrap_or(false)
 }
 
+fn mongo_uid_collation() -> Collation {
+    Collation::builder().locale("en").strength(CollationStrength::Primary).build()
+}
+
+fn project_from_mongo(row: BsonDocument) -> ProjectRecord {
+    ProjectRecord {
+        id: bson_str(&row, "_uid"),
+        sequence: bson_id_str(&row, "_id"),
+        name: bson_str(&row, "name"),
+        team_internal_id: bson_str(&row, "teamInternalId"),
+        region: bson_str(&row, "region"),
+        database: bson_str(&row, "database"),
+    }
+}
+
+fn webhook_from_mongo(row: BsonDocument, keys: &OpenSslKeys) -> WebhookRecord {
+    let raw_pass = bson_str(&row, "httpPass");
+    let (http_pass, http_pass_error) = match decrypt_openssl_value(&raw_pass, keys) {
+        Ok(plain) => (plain, None),
+        Err(err) => (String::new(), Some(err)),
+    };
+    WebhookRecord {
+        id: bson_str(&row, "_uid"),
+        sequence: bson_id_str(&row, "_id"),
+        name: bson_str(&row, "name"),
+        url: bson_str(&row, "url"),
+        http_user: bson_str(&row, "httpUser"),
+        http_pass,
+        http_pass_error,
+        security: bson_bool(&row, "security"),
+        events: bson_events(&row, "events"),
+        signature_key: bson_str(&row, "signatureKey"),
+        enabled: bson_bool(&row, "enabled"),
+        attempts: bson_i64(&row, "attempts"),
+    }
+}
+
+fn bson_id_str(doc: &BsonDocument, key: &str) -> String {
+    match doc.get(key) {
+        Some(Bson::ObjectId(oid)) => oid.to_hex(),
+        Some(Bson::Int64(v)) => v.to_string(),
+        Some(Bson::Int32(v)) => v.to_string(),
+        Some(Bson::String(s)) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+fn bson_str(doc: &BsonDocument, key: &str) -> String {
+    match doc.get(key) {
+        Some(Bson::String(s)) => s.clone(),
+        Some(Bson::Int64(v)) => v.to_string(),
+        Some(Bson::Int32(v)) => v.to_string(),
+        Some(Bson::ObjectId(oid)) => oid.to_hex(),
+        _ => String::new(),
+    }
+}
+
+fn bson_i64(doc: &BsonDocument, key: &str) -> i64 {
+    match doc.get(key) {
+        Some(Bson::Int64(v)) => *v,
+        Some(Bson::Int32(v)) => i64::from(*v),
+        Some(Bson::Double(v)) => *v as i64,
+        Some(Bson::String(s)) => s.parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn bson_bool(doc: &BsonDocument, key: &str) -> bool {
+    match doc.get(key) {
+        Some(Bson::Boolean(b)) => *b,
+        Some(Bson::Int32(v)) => *v != 0,
+        Some(Bson::Int64(v)) => *v != 0,
+        Some(Bson::String(s)) => matches!(s.as_str(), "1" | "true" | "TRUE"),
+        _ => false,
+    }
+}
+
+fn bson_events(doc: &BsonDocument, key: &str) -> Vec<String> {
+    match doc.get(key) {
+        Some(Bson::Array(items)) => items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        Some(Bson::String(s)) => parse_events_array(s),
+        _ => Vec::new(),
+    }
+}
+
+fn bson_json_or_string(doc: &BsonDocument, key: &str) -> Value {
+    match doc.get(key) {
+        Some(Bson::Array(items)) => {
+            Value::Array(items.iter().filter_map(|v| v.as_str().map(|s| Value::String(s.to_owned()))).collect())
+        }
+        Some(Bson::String(s)) => serde_json::from_str(s).unwrap_or_else(|_| Value::String(s.clone())),
+        _ => Value::Null,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -660,7 +886,52 @@ mod tests {
     use base64::Engine as _;
     use serde_json::json;
 
-    use super::{OpenSslKeys, decrypt_openssl_value};
+    use super::{OpenSslKeys, bson_json_or_string, decrypt_openssl_value, project_from_mongo, webhook_from_mongo};
+    use mongodb::bson::{doc, oid::ObjectId};
+
+    #[test]
+    fn decodes_mongo_project_webhook_and_roles() {
+        let oid = ObjectId::parse_str("65a1b2c3d4e5f60708090a0b").unwrap();
+        let proj = project_from_mongo(doc! {
+            "_id": oid,
+            "_uid": "proj1",
+            "name": "Demo",
+            "teamInternalId": "65a1b2c3d4e5f60708090a0c",
+            "region": "default",
+            "database": "console",
+        });
+        assert_eq!(proj.id, "proj1");
+        assert_eq!(proj.sequence, "65a1b2c3d4e5f60708090a0b");
+        assert_eq!(proj.team_internal_id, "65a1b2c3d4e5f60708090a0c");
+
+        let wh = webhook_from_mongo(
+            doc! {
+                "_id": oid,
+                "_uid": "wh1",
+                "name": "Hook",
+                "url": "https://example.test/hook",
+                "httpUser": "alice",
+                "httpPass": "plain",
+                "security": true,
+                "events": ["users.*.create", "databases.*.documents.*.create"],
+                "signatureKey": "sig",
+                "enabled": true,
+                "attempts": 3_i32,
+            },
+            &OpenSslKeys::default(),
+        );
+        assert_eq!(wh.id, "wh1");
+        assert_eq!(wh.sequence, "65a1b2c3d4e5f60708090a0b");
+        assert_eq!(wh.http_pass, "plain");
+        assert!(wh.http_pass_error.is_none());
+        assert!(wh.security);
+        assert!(wh.enabled);
+        assert_eq!(wh.attempts, 3);
+        assert_eq!(wh.events, vec!["users.*.create", "databases.*.documents.*.create"]);
+
+        let roles = bson_json_or_string(&doc! { "roles": ["owner", "developer"] }, "roles");
+        assert!(crate::alert::has_owner_role(&roles));
+    }
 
     #[test]
     fn decrypts_php_aes_128_gcm_envelope() {

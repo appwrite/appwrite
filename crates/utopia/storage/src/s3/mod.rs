@@ -791,7 +791,10 @@ impl S3 {
     /// to read ([`ResponseBody::Stream`]), but for the head of an error.
     ///
     /// PHP: the protected `call()`, `$sink` standing for `streamed`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn call(
         &self,
         method: Method,

@@ -8,7 +8,9 @@ use Utopia\Database\Document;
 /**
  * Encrypts a stored value with its project's key, bound to the slot that holds it.
  *
- * The stored JSON names the key as `{projectInternalId}:{keyVersion}`. The
+ * The stored JSON is `{data, iv, tag, key}`, the key named as
+ * `{projectInternalId}:{keyVersion}`. A `key` means AES-256-GCM with that project
+ * key, so the value carries no `method` or `version`. The
  * authenticated data is built from the slot, where the row lives, not from the
  * value, so a value copied to another project, collection or attribute does not
  * decrypt. A value that does not decrypt is an error: it is never retried with
@@ -26,6 +28,9 @@ final class Cipher
 
     private const int TAG_LENGTH = 16;
 
+    /** The only fields a stored value naming a project key carries */
+    private const array FIELDS = ['data', 'iv', 'tag', 'key'];
+
     public function __construct(private readonly Keys $projectKeys)
     {
     }
@@ -33,11 +38,9 @@ final class Cipher
     /**
      * The JSON stored for a plaintext encrypted with the slot's project key of the given version.
      *
-     * @param string $wrapperVersion master key version that wraps the project key, stored for information only
-     *
      * @throws \RuntimeException When the project key is missing or does not unwrap, or encryption fails
      */
-    public function encrypt(#[\SensitiveParameter] string $plaintext, Slot $slot, int $keyVersion, string $wrapperVersion): string
+    public function encrypt(#[\SensitiveParameter] string $plaintext, Slot $slot, int $keyVersion): string
     {
         if ($keyVersion < 1) {
             throw new \RuntimeException('Project key version must be 1 or more.');
@@ -54,10 +57,8 @@ final class Cipher
 
         return \json_encode([
             'data' => $data,
-            'method' => self::METHOD,
             'iv' => \bin2hex($iv),
             'tag' => \bin2hex($tag),
-            'version' => $wrapperVersion,
             'key' => $slot->projectInternalId . ':' . $keyVersion,
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
@@ -67,7 +68,7 @@ final class Cipher
      *
      * @param array<string, mixed> $value
      *
-     * @throws \RuntimeException When the value is malformed, names another project's key, its key is missing, or it does not decrypt
+     * @throws \RuntimeException When the value is malformed or carries other fields, names another project's key, its key is missing, or it does not decrypt
      */
     public function decrypt(array $value, Slot $slot): string
     {
@@ -90,8 +91,10 @@ final class Cipher
             throw new \RuntimeException("Encrypted value of {$name} names project key {$keyId}, but is stored in project {$slot->projectInternalId}.");
         }
 
-        if (($value['method'] ?? null) !== self::METHOD) {
-            throw new \RuntimeException("Encrypted value of {$name} is not " . self::METHOD . '.');
+        $unexpected = \array_diff(\array_keys($value), self::FIELDS);
+
+        if ($unexpected !== []) {
+            throw new \RuntimeException("Encrypted value of {$name} has unexpected fields: " . \implode(', ', $unexpected) . '.');
         }
 
         $data = $value['data'] ?? null;

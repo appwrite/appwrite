@@ -5,13 +5,6 @@ import { pageTitle } from '@/lib/utils/page-title'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/messaging/providers/$providerId',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.provider?.name ?? 'Provider', 'Messaging'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
     const { projectId, providerId } = params
@@ -25,6 +18,13 @@ export const Route = createFileRoute(
     )
     return { provider }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.provider?.name ?? 'Provider', 'Messaging'),
+      },
+    ],
+  }),
   component: ProviderLayout,
 })
 

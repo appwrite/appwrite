@@ -697,6 +697,7 @@ export function MysqlSidebarProvider({
       duplicateQueryTab,
       reorderTabs,
       renameTab,
+      setActiveTabId,
       updateActiveTabSql,
       setActiveTabResult,
     ],

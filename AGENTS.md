@@ -33,7 +33,7 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
 - Utopia PHP (HTTP routing, CLI, DI, queue)
 - PostgreSQL (default platform DB); adapters: postgresql, mariadb, mongodb via utopia-php/database. DocumentsDB defaults to mongodb; VectorsDB to postgresql
 - Redis 7.x (cache, queue, pub/sub); Docker + Traefik 3.x
-- PHPUnit 12, Pint 1 (PSR-12), PHPStan 2 (level 4), Rector 2
+- PHPUnit 13, Pint 1 (PSR-12), PHPStan 2 (level 4), Rector 2
 
 ## Layout
 
@@ -53,6 +53,7 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
   - **Extend** -- shared exceptions
 - **src/Appwrite/Platform/** -- HTTP modules, workers, CLI tasks. Register modules in `src/Appwrite/Platform/Appwrite.php`. See [Modules](#modules).
 - **src/Executor/** -- Open Runtimes executor HTTP client (create/run/delete function and site runtimes)
+- **crates/** -- Rust workspace crates (`appwrite`, `extension`, `tools`, `utopia`) powering Rust workers and tasks. See [apps/README.md](apps/README.md)
 - **packages/** -- Utopia libraries absorbed into this repository and autoloaded directly (`agents`, `bus`); each is an independent Composer package mirrored to `utopia-php/<name>`, managed with `bin/monorepo`. See [rfc/monorepo.md](rfc/monorepo.md)
 - **apps/** -- deployable applications with their own runtime, image, and release (`console`: the web Console, Bun + TanStack Start, shipped as `appwrite/new`). Not Utopia packages: no Composer autoload, no split mirror. Do not confuse with `app/`, the PHP server. See [apps/README.md](apps/README.md) and [Console](#console).
 - **app/config/** -- static product config (collections, locales, SDKs, runtimes, scopes, errors, OAuth, storage)
@@ -300,8 +301,6 @@ Add a qualifier only when the verb or single name is ambiguous (`createStringCol
 
 Project collections are defined in [`app/config/collections/projects.php`](app/config/collections/projects.php) (merged with `common.php` into `Config::getParam('collections')['projects']`). That config is the source of truth for which collections a project owns.
 
-When a project is deleted, [`Deletes::cleanDatabaseCollections()`](src/Appwrite/Platform/Workers/Deletes.php) walks every collection in `_metadata`. On a shared-tables host, a collection **in** the config gets only the deleted tenant's rows removed; a collection **not** in the config gets `deleteCollection()`, which drops the shared table and its global (`_tenant` null) metadata for **every project on the host**.
-
 Order matters when a patch script creates a new project collection:
 
 1. **First** add the collection to `app/config/collections/projects.php`, then merge and deploy it.
@@ -309,7 +308,7 @@ Order matters when a patch script creates a new project collection:
 
 On a shared-tables host, the patch script must create the collection as a **global shared collection**: call `$dbForProject->setTenant(null)` before `createCollection()` so the table and its `_metadata` row belong to no tenant and are shared by every project on the host. If it is created while a project's tenant is set, its `_metadata` row gets that project's tenant and the collection is missing for every other project on the host.
 
-Never hardcode a collection schema only inside a patch script. If the collection exists before it is in the config, the next project deletion on that host wipes it for every tenant. This happened to `analyticsProperties` on every Cloud shared-tables host within minutes of the patch running.
+Never hardcode a collection schema only inside a patch script.
 
 ## Tests
 

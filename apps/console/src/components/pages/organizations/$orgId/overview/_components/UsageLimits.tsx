@@ -208,7 +208,8 @@ export function UsageLimits({
   )
 }
 
-function UsageLimitRow({ limit }: { limit: UsageLimit }) {
+/** One resource against its limit: name, share used and a bar. */
+export function UsageLimitRow({ limit }: { limit: UsageLimit }) {
   const t = useT()
   const name = t(limit.name)
 

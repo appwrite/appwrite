@@ -327,6 +327,24 @@ abstract class Base extends TestCase
         }
     }
 
+    public function testUpdatePrivacy(): void
+    {
+        $testDomain = $this->getTestDomain();
+        $registrar = $this->getRegistrar();
+
+        if ($registrar->getDomain($testDomain)->privacy === null) {
+            $this->markTestSkipped('The registrar does not report privacy');
+        }
+
+        $this->assertTrue($registrar->getDomain($testDomain)->privacy);
+
+        $this->assertTrue($registrar->updateDomain($testDomain, new UpdateDetails(privacy: false)));
+        $this->assertFalse($registrar->getDomain($testDomain)->privacy);
+
+        $this->assertTrue($registrar->updateDomain($testDomain, new UpdateDetails(privacy: true)));
+        $this->assertTrue($registrar->getDomain($testDomain)->privacy);
+    }
+
     public function testRenewDomain(): void
     {
         $testDomain = $this->getTestDomain();
@@ -392,6 +410,18 @@ abstract class Base extends TestCase
             TransferStatusEnum::Cancelled,
             TransferStatusEnum::ServiceUnavailable,
         ]);
+    }
+
+    public function testGetUnverifiedContacts(): void
+    {
+        $verifications = $this->getRegistrar()->getUnverifiedContacts();
+
+        foreach ($verifications as $verification) {
+            $this->assertNotEmpty($verification->id);
+            $this->assertNotEmpty($verification->email);
+            $this->assertNotEmpty($verification->domains);
+            $this->assertInstanceOf(\DateTime::class, $verification->verifyBy);
+        }
     }
 
     /**
