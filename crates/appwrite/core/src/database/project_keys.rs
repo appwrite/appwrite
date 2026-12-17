@@ -35,6 +35,9 @@ const CONSOLE: &str = "console";
 /// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
 
+/// `Project\Keys::ALGORITHM`: the only algorithm a key row may be for.
+const ALGORITHM: &str = "aes-256-gcm";
+
 /// `Project\Cipher::FIELDS`: the only fields a value naming a project key carries. A `key`
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
@@ -126,6 +129,10 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     let wrapper = text("wrapper");
     if wrapper != ENV_WRAPPER {
         return Err(format!("Project key {id} is wrapped by {wrapper}, not {ENV_WRAPPER}."));
+    }
+    let algorithm = text("algorithm");
+    if algorithm != ALGORITHM {
+        return Err(format!("Project key {id} is for {algorithm}, which this server does not support."));
     }
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&text("wrappedKey"), &text("wrapperVersion"), &context)?;

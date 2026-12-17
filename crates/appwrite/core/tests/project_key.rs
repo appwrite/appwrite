@@ -181,6 +181,8 @@ async fn databases(fixture: &Json) -> Databases {
     // Version 1's wrapped key stored as version 3: it was wrapped for version 1.
     let first = rows.iter().find(|row| row["projectInternalId"] == "42" && row["version"] == 1).unwrap();
     store_key(&platform, "42-3", first, ALGORITHM).await;
+    // A row for an algorithm this server does not have.
+    store_key(&platform, "42-4", first, "aes-128-gcm").await;
 
     Databases { platform, projects }
 }
@@ -276,6 +278,12 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let copied = text(&vectors[0], "value").replace("\"42:1\"", "\"42:3\"");
     let read = databases.store_and_read_case(&vectors[0], "copied", &copied).await;
     let reason = "Wrapped key does not open with master key version 3.";
+    assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
+
+    // A key row for another algorithm is refused, as `Keys::get()` refuses it.
+    let foreign = text(&vectors[0], "value").replace("\"42:1\"", "\"42:4\"");
+    let read = databases.store_and_read_case(&vectors[0], "foreign", &foreign).await;
+    let reason = "Project key 42-4 is for aes-128-gcm, which this server does not support.";
     assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
 
     // Plain text that is not UTF-8 reads byte for byte, and base64 without its padding is read
