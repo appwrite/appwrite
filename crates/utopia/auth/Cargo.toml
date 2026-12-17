@@ -13,9 +13,11 @@ publish.workspace = true
 jwt = ["dep:hmac", "dep:serde", "dep:serde_json", "dep:thiserror"]
 # OAuth2 request values without the RSA, passkey and random-token dependencies of `service`.
 oauth2 = ["dep:thiserror"]
+# Base64 JSON stores without service dependencies.
+store = ["dep:thiserror"]
 # Hashing, proofs, session stores, JWTs, OAuth2 values and passkeys as Rust values, for
 # Appwrite's Rust services. The PHP extension builds the checks alone.
-service = ["jwt", "oauth2", "dep:rand", "dep:hex", "dep:indexmap", "dep:num-bigint", "dep:num-integer", "dep:p256", "dep:rsa"]
+service = ["jwt", "oauth2", "store", "dep:rand", "dep:hex", "dep:indexmap", "dep:num-bigint", "dep:num-integer", "dep:p256", "dep:rsa"]
 
 [dependencies]
 rand = { workspace = true, optional = true }

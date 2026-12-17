@@ -3,6 +3,7 @@
 use super::{Proof, proof_hash};
 use crate::hash::random_int;
 use crate::hashes::Argon2;
+use crate::random::ProofFormat;
 use crate::{Error, Hash};
 
 /// A numeric one-time code, 6 digits by default.
@@ -33,10 +34,7 @@ pub struct Code {
 }
 
 fn check(length: i64) -> Result<i64, Error> {
-    if length <= 0 {
-        return Err(Error::Exception("Code length must be greater than 0".into()));
-    }
-    Ok(length)
+    ProofFormat::Code.check(length).map_err(|message| Error::Exception(message.into()))
 }
 
 impl Code {
@@ -77,7 +75,7 @@ impl Code {
 impl Default for Code {
     /// Codes of 6 digits, hashed with Argon2.
     fn default() -> Self {
-        Self { length: 6, hash: Box::new(Argon2::new()) }
+        Self { length: ProofFormat::Code.default_length(), hash: Box::new(Argon2::new()) }
     }
 }
 

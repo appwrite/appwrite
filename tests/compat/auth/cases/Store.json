@@ -1,0 +1,22 @@
+{
+  "source": ["packages/auth/tests/StoreTest.php"],
+  "cases": [
+    {"name": "empty", "op": "store.merge", "args": {"properties": [], "data": "", "lookup": "name", "key": null}, "expect": ["W10=", null, "missing"]},
+    {"name": "nested properties", "op": "store.merge", "args": {"properties": [["name", "John Doe"], ["age", 30], ["active", true], ["scores", [95, 87, 92]], ["details", {"city": "New York"}]], "data": "", "lookup": "details", "key": "test-key"}, "expect": ["eyJuYW1lIjoiSm9obiBEb2UiLCJhZ2UiOjMwLCJhY3RpdmUiOnRydWUsInNjb3JlcyI6Wzk1LDg3LDkyXSwiZGV0YWlscyI6eyJjaXR5IjoiTmV3IFlvcmsifX0=", "test-key", {"city": "New York"}]},
+    {"name": "overwrite in place", "op": "store.merge", "args": {"properties": [["name", "a"], ["keep", 1], ["name", "b"]], "data": "eyJuYW1lIjoiYyIsImV4dHJhIjpmYWxzZX0=", "lookup": "name", "key": "store"}, "expect": ["eyJuYW1lIjoiYyIsImtlZXAiOjEsImV4dHJhIjpmYWxzZX0=", "store", "c"]},
+    {"name": "null falls back", "op": "store.merge", "args": {"properties": [["name", "old"]], "data": "eyJuYW1lIjpudWxsfQ==", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjpudWxsfQ==", null, "missing"]},
+    {"name": "zero is present", "op": "store.merge", "args": {"properties": [["name", 0]], "data": "", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjowfQ==", null, 0]},
+    {"name": "false is present", "op": "store.merge", "args": {"properties": [["name", false]], "data": "", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjpmYWxzZX0=", null, false]},
+    {"name": "numeric list", "op": "store.merge", "args": {"properties": [["0", "first"], ["1", "second"]], "data": "WyJuZXciXQ==", "lookup": "0", "key": null}, "expect": ["WyJuZXciLCJzZWNvbmQiXQ==", null, "new"]},
+    {"name": "numeric gap", "op": "store.merge", "args": {"properties": [["2", 3], ["01", 4]], "data": "", "lookup": "01", "key": null}, "expect": ["eyIyIjozLCIwMSI6NH0=", null, 4]},
+    {"name": "Unicode and slashes", "op": "store.merge", "args": {"properties": [["name", "caf\u00e9/\ud83d\ude42"]], "data": "", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjoiY2FmXHUwMGU5XC9cdWQ4M2RcdWRlNDIifQ==", null, "caf\u00e9/\ud83d\ude42"]},
+    {"name": "binary property name encoded safely", "op": "store.merge", "args": {"properties": [["a\u0000b", true]], "data": "", "lookup": "a\u0000b", "key": null}, "expect": ["eyJhXHUwMDAwYiI6dHJ1ZX0=", null, true]},
+    {"name": "invalid UTF-8", "op": "store.merge", "args": {"properties": [["name", {"$bytes": "/w=="}]], "data": "", "lookup": "name", "key": null}, "expect": {"$error": {"class": "JsonException", "message": "Malformed UTF-8 characters, possibly incorrectly encoded"}}},
+    {"name": "invalid base64", "op": "store.merge", "args": {"properties": [["name", "keep"]], "data": "invalid-base64", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjoia2VlcCJ9", null, "keep"]},
+    {"name": "invalid JSON", "op": "store.merge", "args": {"properties": [["name", "keep"]], "data": "ew==", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjoia2VlcCJ9", null, "keep"]},
+    {"name": "scalar JSON", "op": "store.merge", "args": {"properties": [["name", "keep"]], "data": "NDI=", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjoia2VlcCJ9", null, "keep"]},
+    {"name": "empty object", "op": "store.merge", "args": {"properties": [["name", "keep"]], "data": "e30=", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjoia2VlcCJ9", null, "keep"]},
+    {"name": "nested decoded arrays", "op": "store.merge", "args": {"properties": [], "data": "eyJuYW1lIjp7Im5lc3RlZCI6W3RydWUsbnVsbCwwXX19", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjp7Im5lc3RlZCI6W3RydWUsbnVsbCwwXX19", null, {"nested": [true, null, 0]}]},
+    {"name": "base64 with whitespace", "op": "store.merge", "args": {"properties": [], "data": " eyJuYW1lIjoiZXhhbXBsZSJ9\n", "lookup": "name", "key": null}, "expect": ["eyJuYW1lIjoiZXhhbXBsZSJ9", null, "example"]}
+  ]
+}

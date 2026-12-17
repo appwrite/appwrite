@@ -5,10 +5,35 @@ declare(strict_types=1);
 namespace Utopia\Auth\Tests;
 
 use PHPUnit\Framework\TestCase;
+use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\Store;
 
 final class StoreTest extends TestCase
 {
+    public function testStoreFollowsAuthSelection(): void
+    {
+        self::assertSame(
+            new \ReflectionClass(Prompts::class)->isInternal(),
+            new \ReflectionClass(Store::class)->isInternal(),
+        );
+    }
+
+    public function testCloneAndObjectEncoding(): void
+    {
+        $value = new class () implements \JsonSerializable {
+            public function jsonSerialize(): string
+            {
+                return 'serialized';
+            }
+        };
+        $store = new Store()->setProperty('value', $value);
+        $copy = clone $store;
+        $copy->setProperty('value', 'changed');
+        self::assertSame($value, $store->getProperty('value'));
+        self::assertSame('changed', $copy->getProperty('value'));
+        self::assertSame(base64_encode('{"value":"serialized"}'), $store->encode());
+    }
+
     public function testGetAndSetProperty(): void
     {
         $store = new Store();
@@ -86,8 +111,33 @@ final class StoreTest extends TestCase
 
         // Verify all data was preserved
         foreach ($data as $key => $value) {
-            $this->assertEquals($value, $store->getProperty($key));
+            $this->assertSame($value, $newStore->getProperty($key));
         }
+    }
+
+    public function testDecodeMergesThroughSetterAndKeepsKey(): void
+    {
+        $store = new class () extends Store {
+            /** @var list<string> */
+            public array $keys = [];
+
+            public function setProperty(string $key, mixed $value): static
+            {
+                $this->keys[] = $key;
+                return parent::setProperty($key, $value);
+            }
+        };
+        $store->setKey('example')->setProperty('keep', 1)->setProperty('replace', 2);
+        $store->keys = [];
+        self::assertSame($store, $store->decode(base64_encode('{"replace":3,"nullable":null,"0":false}')));
+        self::assertSame(['replace', 'nullable', '0'], $store->keys);
+        self::assertSame('example', $store->getKey());
+        self::assertSame(1, $store->getProperty('keep'));
+        self::assertSame(3, $store->getProperty('replace'));
+        self::assertSame('fallback', $store->getProperty('nullable', 'fallback'));
+        self::assertFalse($store->getProperty('0'));
+        $encoded = $store->encode();
+        self::assertSame($encoded, $store->decode('invalid-base64')->decode(base64_encode('{'))->encode());
     }
 
     public function testDecodeInvalidData(): void

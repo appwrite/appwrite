@@ -10,15 +10,22 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
 use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\AuthorizationDetails;
+use Utopia\Auth\OAuth2\ClientIdentifierUrl;
+use Utopia\Auth\OAuth2\ClientIdMetadataDocument;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
 use Utopia\Auth\OAuth2\InvalidRequestUriException;
 use Utopia\Auth\OAuth2\InvalidResourceException;
+use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
+use Utopia\Auth\OAuth2\RedirectUris;
+use Utopia\Auth\OAuth2\ResourceIndicators;
 
 final class PromptsTest extends TestCase
 {
@@ -64,6 +71,40 @@ final class PromptsTest extends TestCase
     {
         $native = new ReflectionClass(Prompts::class)->isInternal();
         $results = [];
+        self::assertSame($native, new ReflectionClass(ClientIdMetadataDocument::class)->isInternal(), ClientIdMetadataDocument::class);
+        $client = ClientIdentifierUrl::fromString('https://client.example/metadata');
+        $extension = new \stdClass();
+        $metadata = [
+            'client_id' => $client->toString(),
+            'token_endpoint_auth_method' => 'none',
+            'redirect_uris' => ['https://client.example/cb', 'myapp:/callback'],
+            'extension' => $extension,
+            'nullable' => null,
+        ];
+        $document = ClientIdMetadataDocument::fromArray(clientId: $client, metadata: $metadata);
+        self::assertSame($client, $document->clientId());
+        self::assertSame($document->redirectUris(), $document->redirectUris());
+        self::assertSame($extension, $document->get('extension'));
+        self::assertSame($extension, $document->get('missing', $extension));
+        self::assertNull($document->get('nullable', $extension));
+        $recursive = ['marker' => $extension];
+        $recursive['self'] = &$recursive;
+        $withCycle = ClientIdMetadataDocument::fromArray($client, $metadata + ['cycle' => $recursive]);
+        $cycle = $withCycle->get('cycle');
+        self::assertIsArray($cycle);
+        self::assertIsArray($cycle['self']);
+        self::assertSame($extension, $cycle['self']['marker']);
+        $metadata['nested'] = ['empty' => [], 'numbers' => [1, 0.25], 'enabled' => false, 'name' => "a\0b"];
+        $decoded = ClientIdMetadataDocument::fromJson(clientId: $client, json: json_encode($metadata, JSON_THROW_ON_ERROR));
+        $results[] = [
+            serialize($document),
+            $decoded->toArray(),
+            $decoded->tokenEndpointAuthMethod(),
+            $decoded->grantTypes(),
+            $decoded->responseTypes(),
+            $decoded->redirectUris()->toArray(),
+        ];
+
         foreach ([AuthorizationDetail::class, Claim::class, Header::class, Prompt::class] as $enum) {
             self::assertSame($native, new ReflectionClass($enum)->isInternal(), $enum);
             foreach ($enum::cases() as $case) {
@@ -88,6 +129,109 @@ final class PromptsTest extends TestCase
                 $constant === false ? null : $constant->getValue(),
                 $constant === false ? null : (string) $constant->getType(),
             ];
+        }
+
+        self::assertSame($native, new ReflectionClass(ClientIdentifierUrl::class)->isInternal(), ClientIdentifierUrl::class);
+        foreach (['HTTPS://Client.example:8443/metadata?version=1', 'http://localhost/metadata', 'opaque-client-id'] as $value) {
+            $results[] = ClientIdentifierUrl::isCandidate($value);
+            foreach ([false, true] as $allowHttp) {
+                try {
+                    $identifier = ClientIdentifierUrl::fromString(value: $value, allowHttp: $allowHttp);
+                    $serialized = serialize($identifier);
+                    $restored = unserialize($serialized, ['allowed_classes' => [ClientIdentifierUrl::class]]);
+                    self::assertInstanceOf(ClientIdentifierUrl::class, $restored);
+                    $results[] = [$serialized, $restored->toString(), $restored->host()];
+                } catch (InvalidClientMetadataException $error) {
+                    $results[] = [$error::class, $error->getMessage()];
+                }
+            }
+        }
+
+        self::assertSame($native, new ReflectionClass(PAR::class)->isInternal(), PAR::class);
+        foreach ([[Prompts::class, 'fromString'], [PAR::class, 'fromId'], [PAR::class, 'fromRequestUri']] as [$class, $method]) {
+            $results[] = (string) new ReflectionMethod($class, $method)->getReturnType();
+        }
+
+        foreach (['grant123', "a\0b\xff"] as $id) {
+            $par = PAR::fromId(prefix: 'urn:test:', id: $id);
+            $parsed = PAR::fromRequestUri(prefix: 'urn:test:', requestUri: $par->requestUri());
+            $serialized = serialize($parsed);
+            $restored = unserialize($serialized, ['allowed_classes' => [PAR::class]]);
+            self::assertInstanceOf(PAR::class, $restored);
+            self::assertSame($id, $restored->id());
+            $results[] = [$serialized, (clone $restored)->requestUri()];
+        }
+
+        self::assertSame($native, new ReflectionClass(RedirectUris::class)->isInternal(), RedirectUris::class);
+        $callback = 'https://client.example/cb';
+        $registered = RedirectUris::from([3 => $callback, '', 42, null, ['nested'], $callback, 'http://localhost:3118/callback']);
+        $copy = $registered->toArray();
+        array_pop($copy);
+        $serialized = serialize($registered);
+        $restored = unserialize($serialized, ['allowed_classes' => [RedirectUris::class]]);
+        self::assertInstanceOf(RedirectUris::class, $restored);
+        $results[] = [
+            $serialized,
+            $copy,
+            $restored->toArray(),
+            $restored->matches($callback),
+            $restored->matches('http://localhost:54155/callback'),
+            $restored->matches('http://localhost:54155/callback', allowLoopback: true),
+            $restored->matches('http://localhost:54155/other', allowLoopback: true),
+            RedirectUris::from([])->toArray(),
+        ];
+
+        self::assertSame($native, new ReflectionClass(AuthorizationDetails::class)->isInternal(), AuthorizationDetails::class);
+        $details = new AuthorizationDetails([
+            ['type' => 'project', 'identifiers' => ['p2', 42, 'p1'], 'actions' => ['read']],
+            ['type' => 'organization', 'identifiers' => ['*']],
+            ['type' => 'payment', 'actions' => ['initiate']],
+        ]);
+        $calls = [];
+        $narrowed = $details->restrict('identifiers', static function (string $type, array $values) use (&$calls): ?array {
+            $calls[] = [$type, $values];
+            return match ($type) {
+                'project' => ['p3', 'p1'],
+                'organization' => ['o2', 'o1'],
+                default => null,
+            };
+        }, '*');
+        $results[] = [
+            $calls,
+            $details->toArray(),
+            serialize($narrowed),
+            $narrowed->grants('project', 'p1', 'identifiers'),
+            $narrowed->grants('project', 'p3', 'identifiers'),
+            $narrowed->grants('organization', 'o2', 'identifiers'),
+        ];
+        try {
+            $details->restrict('actions', static fn () => throw new \RuntimeException('resolver failed'));
+            self::fail('Expected the resolver exception');
+        } catch (\RuntimeException $error) {
+            self::assertSame('resolver failed', $error->getMessage());
+        }
+
+        self::assertSame($native, new ReflectionClass(ResourceIndicators::class)->isInternal(), ResourceIndicators::class);
+        $api = 'https://api.example/';
+        $files = 'https://files.example/';
+        $granted = ResourceIndicators::from([$api, $files]);
+        foreach ([[null, null], [null, $api], [$api, null], [[$files, $api, $files], $api], [[$api], $files], ['relative', null]] as [$value, $audience]) {
+            try {
+                $requested = ResourceIndicators::from(value: $value, audience: $audience);
+                $serialized = serialize($requested);
+                $restored = unserialize($serialized, ['allowed_classes' => [ResourceIndicators::class]]);
+                self::assertInstanceOf(ResourceIndicators::class, $restored);
+                $results[] = [
+                    $serialized,
+                    $restored->toArray(),
+                    $restored->audience('default'),
+                    $restored->isSubsetOf($granted),
+                    $granted->isSubsetOf($restored),
+                    $restored->equals($granted),
+                ];
+            } catch (InvalidResourceException $error) {
+                $results[] = [$error::class, $error->getMessage()];
+            }
         }
 
         foreach (['', 'login consent select_account consent', 'none', 'login unknown', 'none consent'] as $input) {

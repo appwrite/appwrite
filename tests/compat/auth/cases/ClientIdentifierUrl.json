@@ -1,0 +1,80 @@
+{
+  "source": [
+    "packages/auth/tests/OAuth2/ClientIdentifierUrlTest.php"
+  ],
+  "cases": [
+    {
+      "name": "mixed case scheme",
+      "op": "client.candidate",
+      "args": {
+        "value": "HTTPS://Client.example:8443/metadata?version=1"
+      },
+      "expect": true
+    },
+    {
+      "name": "HTTP candidate",
+      "op": "client.candidate",
+      "args": {
+        "value": "http://localhost/metadata"
+      },
+      "expect": true
+    },
+    {
+      "name": "opaque identifier",
+      "op": "client.candidate",
+      "args": {
+        "value": "opaque-client-id"
+      },
+      "expect": false
+    },
+    {
+      "name": "preserve case and query",
+      "op": "client.parse",
+      "args": {
+        "value": "HTTPS://Client.example:8443/metadata?version=1"
+      },
+      "expect": [
+        "HTTPS://Client.example:8443/metadata?version=1",
+        "Client.example"
+      ]
+    },
+    {
+      "name": "HTTP by default",
+      "op": "client.parse",
+      "args": {
+        "value": "http://localhost/metadata"
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidClientMetadataException",
+          "message": "Client Identifier URL must use the https scheme."
+        }
+      }
+    },
+    {
+      "name": "explicit development HTTP",
+      "op": "client.parse",
+      "args": {
+        "value": "http://localhost/metadata",
+        "allowHttp": true
+      },
+      "expect": [
+        "http://localhost/metadata",
+        "localhost"
+      ]
+    },
+    {
+      "name": "missing path",
+      "op": "client.parse",
+      "args": {
+        "value": "https://client.example"
+      },
+      "expect": {
+        "$error": {
+          "class": "Utopia\\Auth\\OAuth2\\InvalidClientMetadataException",
+          "message": "Client Identifier URL must contain a host and a path component."
+        }
+      }
+    }
+  ]
+}

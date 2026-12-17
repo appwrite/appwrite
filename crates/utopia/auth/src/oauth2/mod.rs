@@ -13,7 +13,7 @@ mod redirect_uris;
 mod resource_indicators;
 
 pub use authorization_details::AuthorizationDetails;
-pub use client_id_metadata_document::ClientIdMetadataDocument;
+pub use client_id_metadata_document::{ClientIdMetadataDocument, ClientRegistration};
 pub use client_identifier_url::ClientIdentifierUrl;
 pub use par::Par;
 pub use prompts::Prompts;

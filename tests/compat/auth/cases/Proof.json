@@ -1,0 +1,17 @@
+{
+  "source": ["packages/auth/tests/Proofs/CodeTest.php", "packages/auth/tests/Proofs/TokenTest.php"],
+  "cases": [
+    {"name": "code default", "op": "proof.generate", "args": {"format": "code"}, "expect": [6, 6, true]},
+    {"name": "code single", "op": "proof.generate", "args": {"format": "code", "length": 1}, "expect": [1, 1, true]},
+    {"name": "code odd", "op": "proof.generate", "args": {"format": "code", "length": 7}, "expect": [7, 7, true]},
+    {"name": "code changed", "op": "proof.generate", "args": {"format": "code", "length": 2, "change": 129}, "expect": [129, 129, true]},
+    {"name": "code invalid constructor", "op": "proof.generate", "args": {"format": "code", "length": 0}, "expect": {"$error": {"class": "Exception", "message": "Code length must be greater than 0"}}},
+    {"name": "code invalid setter", "op": "proof.generate", "args": {"format": "code", "change": -1}, "expect": {"$error": {"class": "Exception", "message": "Code length must be greater than 0"}}},
+    {"name": "token default", "op": "proof.generate", "args": {"format": "token"}, "expect": [256, 256, true]},
+    {"name": "token single", "op": "proof.generate", "args": {"format": "token", "length": 1}, "expect": [1, 1, true]},
+    {"name": "token odd", "op": "proof.generate", "args": {"format": "token", "length": 7}, "expect": [7, 7, true]},
+    {"name": "token changed", "op": "proof.generate", "args": {"format": "token", "length": 2, "change": 129}, "expect": [129, 129, true]},
+    {"name": "token invalid constructor", "op": "proof.generate", "args": {"format": "token", "length": 0}, "expect": {"$error": {"class": "Exception", "message": "Token length must be greater than 0"}}},
+    {"name": "token invalid setter", "op": "proof.generate", "args": {"format": "token", "change": -1}, "expect": {"$error": {"class": "Exception", "message": "Token length must be greater than 0"}}}
+  ]
+}

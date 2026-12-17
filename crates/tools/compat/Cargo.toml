@@ -57,7 +57,7 @@ utopia-circuit-breaker = { workspace = true, features = ["redis"] }
 utopia-validators = { workspace = true, features = ["object"] }
 http.workspace = true
 utopia-query.workspace = true
-utopia-auth = { workspace = true, features = ["oauth2", "jwt"] }
+utopia-auth = { workspace = true, features = ["oauth2", "jwt", "store"] }
 utopia-mongo.workspace = true
 utopia-mqtt.workspace = true
 

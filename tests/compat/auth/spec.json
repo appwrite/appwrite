@@ -10,11 +10,58 @@
     "crate": "crates/utopia/auth"
   },
   "ops": {
+    "proof.words": {
+      "doc": "Compare the complete ordered adjective and noun lists used for phrase generation."
+    },
+    "proof.generate": {
+      "doc": "Compare the length and alphabet of generated codes and tokens without exposing random output.",
+      "covers": ["Utopia\\Auth\\Proofs\\Code::__construct", "Utopia\\Auth\\Proofs\\Code::getLength", "Utopia\\Auth\\Proofs\\Code::setLength", "Utopia\\Auth\\Proofs\\Code::generate", "Utopia\\Auth\\Proofs\\Token::__construct", "Utopia\\Auth\\Proofs\\Token::getLength", "Utopia\\Auth\\Proofs\\Token::setLength", "Utopia\\Auth\\Proofs\\Token::generate"]
+    },
+    "store.merge": {
+      "doc": "Merge encoded properties into a store and read its data, key and one property.",
+      "covers": ["Utopia\\Auth\\Store::getProperty", "Utopia\\Auth\\Store::setProperty", "Utopia\\Auth\\Store::getKey", "Utopia\\Auth\\Store::setKey", "Utopia\\Auth\\Store::encode", "Utopia\\Auth\\Store::decode"]
+    },
+    "client.candidate": {
+      "doc": "Recognize a client identifier URL before validation.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::isCandidate"]
+    },
+    "client.parse": {
+      "doc": "Validate the client identifier URL and retain the original value and host.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::fromString", "Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::toString", "Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::host"]
+    },
+    "details.grants": {
+      "doc": "Check a typed authorization entry, including optional wildcard matching.",
+      "covers": ["Utopia\\Auth\\OAuth2\\AuthorizationDetails::__construct", "Utopia\\Auth\\OAuth2\\AuthorizationDetails::grants"]
+    },
+    "details.restrict": {
+      "doc": "Narrow grants using the per-type resolver and preserve entry order.",
+      "covers": ["Utopia\\Auth\\OAuth2\\AuthorizationDetails::restrict", "Utopia\\Auth\\OAuth2\\AuthorizationDetails::toArray"]
+    },
     "enums.values": {
       "doc": "Backed values in declaration order for authorization detail fields, JWT claims and headers."
     },
+    "metadata.parse": {
+      "doc": "Validate a client metadata document and read defaults and extension properties.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::fromJson", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::fromArray", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::clientId", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::tokenEndpointAuthMethod", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::grantTypes", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::responseTypes", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::redirectUris", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::get", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::toArray"]
+    },
     "oauth2.errors": {
       "doc": "OAuth2 exception class names and optional ERROR_CODE constants."
+    },
+    "par.from_id": {
+      "doc": "Build a pushed authorization request URI from its prefix and id.",
+      "covers": ["Utopia\\Auth\\OAuth2\\PAR::fromId", "Utopia\\Auth\\OAuth2\\PAR::id", "Utopia\\Auth\\OAuth2\\PAR::requestUri"]
+    },
+    "par.from_request_uri": {
+      "doc": "Parse a pushed authorization request URI with the configured prefix.",
+      "covers": ["Utopia\\Auth\\OAuth2\\PAR::fromRequestUri"]
+    },
+    "resources.parse": {
+      "doc": "Normalize requested resources, build an audience and compare with granted resources.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ResourceIndicators::from", "Utopia\\Auth\\OAuth2\\ResourceIndicators::audience", "Utopia\\Auth\\OAuth2\\ResourceIndicators::isSubsetOf", "Utopia\\Auth\\OAuth2\\ResourceIndicators::equals", "Utopia\\Auth\\OAuth2\\ResourceIndicators::toArray"]
+    },
+    "redirect.match": {
+      "doc": "Filter stored redirect URIs and compare the presented value with optional loopback port matching.",
+      "covers": ["Utopia\\Auth\\OAuth2\\RedirectUris::from", "Utopia\\Auth\\OAuth2\\RedirectUris::matches", "Utopia\\Auth\\OAuth2\\RedirectUris::toArray"]
     },
     "prompt.try_from": {
       "doc": "The OIDC prompt enum's backed-value lookup."

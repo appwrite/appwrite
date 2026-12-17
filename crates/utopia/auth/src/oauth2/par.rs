@@ -38,10 +38,16 @@ impl Par {
     ///
     /// PHP: `PAR::fromId($prefix, $id)`.
     pub fn from_id(prefix: &[u8], id: &[u8]) -> Result<Self, Error> {
+        Self::validate_parts(prefix, id)?;
+        Ok(Self { prefix: prefix.to_vec(), id: id.to_vec() })
+    }
+
+    /// Check the two parts when the caller already owns their storage.
+    pub fn validate_parts(prefix: &[u8], id: &[u8]) -> Result<(), Error> {
         if prefix.is_empty() || id.is_empty() {
             return Err(Error::InvalidRequestUri("request_uri prefix and id must be non-empty strings.".into()));
         }
-        Ok(Self { prefix: prefix.to_vec(), id: id.to_vec() })
+        Ok(())
     }
 
     /// Parses a `request_uri` a client sent back, extracting the request id.
@@ -51,6 +57,12 @@ impl Par {
     ///
     /// PHP: `PAR::fromRequestUri($prefix, $requestUri)`.
     pub fn from_request_uri(prefix: &[u8], request_uri: &[u8]) -> Result<Self, Error> {
+        let id = Self::parse_id(prefix, request_uri)?;
+        Ok(Self { prefix: prefix.to_vec(), id: id.to_vec() })
+    }
+
+    /// Validate the prefix and borrow the non-empty id from the original URI.
+    pub fn parse_id<'a>(prefix: &[u8], request_uri: &'a [u8]) -> Result<&'a [u8], Error> {
         let invalid = || Error::InvalidRequestUri("Invalid request_uri.".into());
         if prefix.is_empty() {
             return Err(invalid());
@@ -59,7 +71,7 @@ impl Par {
         if id.is_empty() {
             return Err(invalid());
         }
-        Ok(Self { prefix: prefix.to_vec(), id: id.to_vec() })
+        Ok(id)
     }
 
     /// The stored request id.

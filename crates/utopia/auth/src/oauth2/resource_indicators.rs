@@ -43,8 +43,8 @@ fn is_valid(resource: &[u8]) -> bool {
 }
 
 impl ResourceIndicators {
-    /// The private constructor's validation of a normalised list.
-    fn new(resources: Vec<Value>) -> Result<Self, Error> {
+    /// Validate a normalized list, rejecting duplicates as the PHP constructor does.
+    pub fn from_normalized(resources: Vec<Value>) -> Result<Self, Error> {
         let mut seen: Vec<Vec<u8>> = Vec::with_capacity(resources.len());
         for resource in resources {
             let Value::Str(resource) = resource else {
@@ -84,11 +84,11 @@ impl ResourceIndicators {
                 normalized.push(v);
             }
         }
-        let resources = Self::new(normalized)?;
+        let resources = Self::from_normalized(normalized)?;
         let Some(audience) = audience.filter(|a| !a.is_empty()) else {
             return Ok(resources);
         };
-        let audience = Self::new(vec![Value::Str(Str::copy_from(audience))])?;
+        let audience = Self::from_normalized(vec![Value::Str(Str::copy_from(audience))])?;
         if resources.0.is_empty() {
             return Ok(audience);
         }

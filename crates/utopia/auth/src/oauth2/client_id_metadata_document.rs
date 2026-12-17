@@ -31,10 +31,16 @@ const PRIVATE_JWK_PARAMETERS: [&str; 8] = ["d", "dp", "dq", "k", "oth", "p", "q"
 pub struct ClientIdMetadataDocument {
     client_id: ClientIdentifierUrl,
     metadata: Array,
-    token_endpoint_auth_method: Vec<u8>,
-    grant_types: Vec<Vec<u8>>,
-    response_types: Vec<Vec<u8>>,
-    redirect_uris: RedirectUris,
+    registration: ClientRegistration,
+}
+
+/// Validated registration fields for callers that retain their own metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientRegistration {
+    pub token_endpoint_auth_method: Vec<u8>,
+    pub grant_types: Vec<Vec<u8>>,
+    pub response_types: Vec<Vec<u8>>,
+    pub redirect_uris: RedirectUris,
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -125,6 +131,11 @@ impl ClientIdMetadataDocument {
     ///
     /// PHP: `fromJson($clientId, $json)`.
     pub fn from_json(client_id: ClientIdentifierUrl, json: &[u8]) -> Result<Self, Error> {
+        Self::from_array(client_id, Self::decode(json)?)
+    }
+
+    /// Decode the JSON object before validating its registration fields.
+    pub fn decode(json: &[u8]) -> Result<Array, Error> {
         let decoded = json::decode(json, None, json::DEFAULT_DEPTH, Flags::THROW_ON_ERROR)
             .map_err(|_| invalid("Client ID Metadata Document is not valid JSON."))?;
         if !matches!(decoded, Value::Object(_)) {
@@ -133,7 +144,7 @@ impl ClientIdMetadataDocument {
         let Value::Array(metadata) = normalize(decoded) else {
             return Err(invalid("Client ID Metadata Document must be a JSON object."));
         };
-        Self::from_array(client_id, metadata)
+        Ok(metadata)
     }
 
     /// Validates decoded metadata for `client_id`.
@@ -146,7 +157,17 @@ impl ClientIdMetadataDocument {
     ///
     /// PHP: `fromArray($clientId, $metadata)`.
     pub fn from_array(client_id: ClientIdentifierUrl, metadata: Array) -> Result<Self, Error> {
-        if metadata.get(&key("client_id")) != Some(&Value::Str(Str::copy_from(client_id.as_bytes()))) {
+        let registration = Self::validate(client_id.as_bytes(), &metadata)?;
+        Ok(Self { client_id, metadata, registration })
+    }
+
+    /// Standard string fields and prohibited JWK members exposed by the PHP class.
+    pub const STRING_METADATA_PROPERTIES: &'static [&'static str] = &STRING_PROPERTIES;
+    pub const PRIVATE_JWK_PARAMETERS: &'static [&'static str] = &PRIVATE_JWK_PARAMETERS;
+
+    /// Validate against the supplied identifier without reparsing its URL.
+    pub fn validate(client_id: &[u8], metadata: &Array) -> Result<ClientRegistration, Error> {
+        if metadata.get(&key("client_id")) != Some(&Value::Str(Str::copy_from(client_id))) {
             return Err(invalid("client_id must exactly match the Client Identifier URL."));
         }
         for property in ["client_secret", "client_secret_expires_at"] {
@@ -161,14 +182,14 @@ impl ClientIdMetadataDocument {
         if method.starts_with(b"client_secret_") {
             return Err(invalid("token_endpoint_auth_method must not use a shared symmetric secret."));
         }
-        let grant_types = string_list(&metadata, "grant_types", &["authorization_code"])?;
-        let response_types = string_list(&metadata, "response_types", &["code"])?;
-        let redirect_uris = string_list(&metadata, "redirect_uris", &[])?;
+        let grant_types = string_list(metadata, "grant_types", &["authorization_code"])?;
+        let response_types = string_list(metadata, "response_types", &["code"])?;
+        let redirect_uris = string_list(metadata, "redirect_uris", &[])?;
         for uri in &redirect_uris {
             validate_redirect_uri(uri)?;
         }
-        string_list(&metadata, "contacts", &[])?;
-        for uri in string_list(&metadata, "post_logout_redirect_uris", &[])? {
+        string_list(metadata, "contacts", &[])?;
+        for uri in string_list(metadata, "post_logout_redirect_uris", &[])? {
             validate_redirect_uri(&uri)?;
         }
         for property in STRING_PROPERTIES {
@@ -186,9 +207,7 @@ impl ClientIdMetadataDocument {
             validate_jwks(jwks)?;
         }
         let redirect_uris = RedirectUris::from_strings(redirect_uris.iter().map(Vec::as_slice));
-        Ok(Self {
-            client_id,
-            metadata,
+        Ok(ClientRegistration {
             token_endpoint_auth_method: method.to_vec(),
             grant_types,
             response_types,
@@ -208,28 +227,28 @@ impl ClientIdMetadataDocument {
     ///
     /// PHP: `tokenEndpointAuthMethod()`.
     pub fn token_endpoint_auth_method(&self) -> &[u8] {
-        &self.token_endpoint_auth_method
+        &self.registration.token_endpoint_auth_method
     }
 
     /// The `grant_types`, `authorization_code` when absent.
     ///
     /// PHP: `grantTypes()`.
     pub fn grant_types(&self) -> &[Vec<u8>] {
-        &self.grant_types
+        &self.registration.grant_types
     }
 
     /// The `response_types`, `code` when absent.
     ///
     /// PHP: `responseTypes()`.
     pub fn response_types(&self) -> &[Vec<u8>] {
-        &self.response_types
+        &self.registration.response_types
     }
 
     /// The registered `redirect_uris`.
     ///
     /// PHP: `redirectUris()`.
     pub fn redirect_uris(&self) -> &RedirectUris {
-        &self.redirect_uris
+        &self.registration.redirect_uris
     }
 
     /// The value of the metadata `property`, including a null value; `None`

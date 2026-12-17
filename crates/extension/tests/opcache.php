@@ -203,6 +203,61 @@ if (class_exists(\Utopia\Auth\OAuth2\InvalidResourceException::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\ClientIdentifierUrl::class)) {
+    class ExtendsUtopiaAuthOAuth2ClientIdentifierUrl extends \Utopia\Auth\OAuth2\ClientIdentifierUrl
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\PAR::class)) {
+    class ExtendsUtopiaAuthOAuth2PAR extends \Utopia\Auth\OAuth2\PAR
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\Proofs\Phrase::class)) {
+    class ExtendsUtopiaAuthProofsPhrase extends \Utopia\Auth\Proofs\Phrase
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\Proofs\Code::class)) {
+    class ExtendsUtopiaAuthProofsCode extends \Utopia\Auth\Proofs\Code
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\Proofs\Token::class)) {
+    class ExtendsUtopiaAuthProofsToken extends \Utopia\Auth\Proofs\Token
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\Proof::class)) {
+    abstract class ExtendsUtopiaAuthProof extends \Utopia\Auth\Proof
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\Store::class)) {
+    class ExtendsUtopiaAuthStore extends \Utopia\Auth\Store
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\ClientIdMetadataDocument::class)) {
+    class ExtendsUtopiaAuthOAuth2ClientIdMetadataDocument extends \Utopia\Auth\OAuth2\ClientIdMetadataDocument
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\AuthorizationDetails::class)) {
+    class ExtendsUtopiaAuthOAuth2AuthorizationDetails extends \Utopia\Auth\OAuth2\AuthorizationDetails
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\ResourceIndicators::class)) {
+    class ExtendsUtopiaAuthOAuth2ResourceIndicators extends \Utopia\Auth\OAuth2\ResourceIndicators
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\RedirectUris::class)) {
+    class ExtendsUtopiaAuthOAuth2RedirectUris extends \Utopia\Auth\OAuth2\RedirectUris
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\OAuth2\Prompts::class)) {
     class ExtendsUtopiaAuthOAuth2Prompts extends \Utopia\Auth\OAuth2\Prompts
     {

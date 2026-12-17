@@ -13,8 +13,11 @@
 //! call dispatched by the engine to its own method.
 
 pub mod hashes;
+mod json;
 mod native;
 pub mod oauth2;
+mod proof;
+mod session_store;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -232,6 +235,18 @@ pub fn args<'a>(ex: &mut ExecuteData, function: &str, required: usize, total: us
         return None;
     }
     Some((0..passed.min(total)).filter_map(|i| engine::arg(ex, i)).collect())
+}
+
+fn string_pair(ex: &mut ExecuteData, function: &str) -> Option<(Zval, Zval)> {
+    let count = engine::args_count(ex);
+    if count < 2 {
+        engine::too_few(ex, function, count, 2, 2);
+        return None;
+    }
+    let first = engine::arg(ex, 0)?;
+    let left = engine::str_zval_arg(ex, 1, first)?;
+    let second = engine::arg(ex, 1)?;
+    Some((left, engine::str_zval_arg(ex, 2, second)?))
 }
 
 fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {

@@ -1,4 +1,11 @@
-//! Switchable Auth enums and OpenID Connect prompt parser.
+//! Switchable Auth enums and OAuth2 values.
+
+mod authorization_details;
+mod client_id_metadata_document;
+mod client_identifier_url;
+mod par;
+mod redirect_uris;
+mod resource_indicators;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -10,6 +17,7 @@ use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ZendObject, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
 
+use super::string_pair;
 use crate::classes::engine::{self, Declared, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_STRING, Property, PropertyType};
 use crate::classes::leaf::{self, Method, PUBLIC};
 use crate::libraries::Library;
@@ -134,6 +142,7 @@ impl From<utopia_auth::oauth2::Prompt> for Prompt {
 }
 
 const ENUM: &str = "Utopia\\Auth\\Enums\\Prompt";
+const CLASS_NAME: &str = "Utopia\\Auth\\OAuth2\\Prompts";
 static CLASS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static PROMPTS: Property = Property::new("prompts");
 
@@ -179,8 +188,17 @@ fn register() -> ext_php_rs::error::Result<()> {
     })?;
     leaf::build("Utopia\\Auth\\OAuth2\\InvalidClientMetadataException", parent, &[], |_, _| {})?;
 
+    super::proof::register()?;
+    super::session_store::register()?;
+    client_identifier_url::register()?;
+    par::register()?;
+    redirect_uris::register()?;
+    client_id_metadata_document::register()?;
+    authorization_details::register()?;
+    resource_indicators::register()?;
+
     // An ordinary PHP object preserves the package's private readonly array across clones and serialization.
-    leaf::class("Utopia\\Auth\\OAuth2\\Prompts", METHODS)
+    leaf::class(CLASS_NAME, METHODS)
         .registration(|class, tables| {
             engine::declare_property(
                 class,
@@ -192,7 +210,7 @@ fn register() -> ext_php_rs::error::Result<()> {
             CLASS.store(class, Ordering::Release);
             leaf::patch(class, METHODS, tables, &["prompts"]);
             if let Some(info) = engine::arg_info(class, "fromstring") {
-                engine::set_class_type(&mut info[0], "self");
+                engine::set_class_type(&mut info[0], CLASS_NAME);
             }
             if let Some(info) = engine::arg_info(class, "contains") {
                 engine::set_class_type(&mut info[1], ENUM);
