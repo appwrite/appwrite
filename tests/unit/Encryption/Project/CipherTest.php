@@ -197,6 +197,21 @@ final class CipherTest extends TestCase
         $this->assertReadFails('42', 'database_1_collection_2', 'secret', \json_encode($value));
     }
 
+    /**
+     * The key row decides the cipher: a value whose key row names one this server does not know is never
+     * read, and the same value reads again once the row is back on the cipher it was written with.
+     */
+    public function testAValueWhoseKeyIsForAnUnknownAlgorithmIsAnError(): void
+    {
+        $vector = self::vector('secret of a user column');
+
+        $this->setKeyAlgorithm('42-1', 'chacha20-poly1305');
+        $this->assertReadFails('42', $vector['collection'], $vector['attribute'], $vector['value']);
+
+        $this->setKeyAlgorithm('42-1', Keys::ALGORITHM);
+        $this->assertSame($vector['plaintext'], $this->storeAndRead('42', $vector['collection'], $vector['attribute'], $vector['value']));
+    }
+
     public function testAValueReadsWithTheKeyItsProjectHadWhenItWasWritten(): void
     {
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
@@ -373,6 +388,12 @@ final class CipherTest extends TestCase
         $database->purgeCachedDocument($collection, $id);
 
         return $authorization->skip(fn () => $database->getDocument($collection, $id))->getAttribute($attribute);
+    }
+
+    private function setKeyAlgorithm(string $id, string $algorithm): void
+    {
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projectKeys', $id, new Document(['algorithm' => $algorithm])));
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', $id);
     }
 
     private function projectDatabase(string $projectInternalId): Database
