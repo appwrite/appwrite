@@ -162,7 +162,7 @@ class Update extends Action
 
         $claim = function (string $status) use ($dbForProject, $transactionId) {
             // Re-read under a lock, a concurrent commit of the same transaction must not apply its operations twice,
-            // a rollback must not mark a transaction failed after a commit claimed it,
+            // a rollback must not mark a transaction rolled back after a commit claimed it,
             // and staging, which takes the same lock, must not add operations after they are read below
             $current = $dbForProject->getDocument('transactions', $transactionId, forUpdate: true);
 
@@ -623,8 +623,8 @@ class Update extends Action
 
         if ($rollback) {
             $transaction = ($isAPIKey || $isPrivilegedUser)
-                ? $authorization->skip(fn () => $dbForProject->withTransaction(fn () => $claim('failed')))
-                : $dbForProject->withTransaction(fn () => $claim('failed'));
+                ? $authorization->skip(fn () => $dbForProject->withTransaction(fn () => $claim('rolled_back')))
+                : $dbForProject->withTransaction(fn () => $claim('rolled_back'));
 
             if ($transaction->isEmpty()) {
                 throw new Exception(Exception::TRANSACTION_NOT_READY);
