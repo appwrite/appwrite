@@ -1,6 +1,8 @@
 import { AlertCircle, Info } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import type { Models } from '@appwrite.io/console'
 import { isDomainClaimError } from '@/lib/utils/proxy-domains'
+import { isWaitingForDns } from '@/lib/utils/status-badge'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 
@@ -22,6 +24,20 @@ export function dnsPendingVerificationError(
     ),
     pending: true,
   }
+}
+
+/**
+ * Toast for a verify call the DNS check did not pass. Appwrite checks a rule on
+ * its own only for 3 days after it is added, so an older one is not checked
+ * again until the next verify.
+ */
+export function notVerifiedYetMessage(
+  t: (text: string) => string,
+  rule: Models.ProxyRule,
+): string {
+  return isWaitingForDns(rule)
+    ? t('Not verified yet. Appwrite keeps checking.')
+    : t('Not verified yet. Verify again once the records are in place.')
 }
 
 /**
