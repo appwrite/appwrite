@@ -4,6 +4,7 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
@@ -183,6 +184,28 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// Load the targets for one authorized page together, without per-user limits.
+    pub fn page_targets(users: &[Self]) -> Vec<utopia_database::Query> {
+        let sequences: Vec<_> = users.iter().map(|user| user.sequence.to_string()).collect();
+        vec![
+            utopia_database::Query::equal("userInternalId", sequences.as_slice()),
+            utopia_database::Query::limit(i64::MAX),
+        ]
+    }
+
+    /// Match each target to its user by internal sequence.
+    pub fn attach_targets(users: &mut [Self], targets: Vec<Target>) {
+        let mut positions = HashMap::with_capacity(users.len());
+        for user in users {
+            positions.entry(user.sequence.to_string()).or_insert(user);
+        }
+        for target in targets {
+            if let Some(user) = positions.get_mut(&target.user_internal_id) {
+                user.targets.push(target);
+            }
+        }
+    }
+
     /// Resolve a target only among the targets loaded for this user.
     pub fn target(&self, id: &str) -> Option<&Target> {
         self.targets.iter().find(|target| target.id == id)

@@ -1,5 +1,7 @@
 //! Route parameters share their validation rules and SDK metadata.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
@@ -13,6 +15,7 @@ use crate::database::{
     documents::{self, Team, User},
 };
 use crate::response::{Extension, ModelAttribute, Render};
+use crate::share::Share;
 
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
@@ -59,6 +62,15 @@ impl<'a> ActionContext<'a> {
 
     pub fn db(&mut self) -> Result<Database> {
         self.0.db()
+    }
+
+    /// Reserve the project's share before taking a connection. Shadow reads
+    /// already have a separate pool that bounds their concurrency.
+    pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
+        if self.0.state.is_shadow() {
+            return Ok(None);
+        }
+        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path).await
     }
 
     pub fn project(&self) -> &Project {

@@ -13,6 +13,7 @@ use Appwrite\SDK\Response;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
+use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Validator\Boolean;
@@ -52,7 +53,7 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             if ($module === 'users') {
-                foreach (['getUser', 'getUserPrefs', 'getUserTarget', 'listUserTargets'] as $name) {
+                foreach (['listUsers', 'getUser', 'getUserPrefs', 'getUserTarget', 'listUserTargets'] as $name) {
                     if (!isset($registered[$name])) {
                         throw new \LogicException("Missing Rust Users declaration for $name");
                     }
@@ -107,6 +108,7 @@ final class SpecPlatform extends Appwrite
                 'Text' => new Text($param['max']),
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
+                'Users' => new Users(),
                 'Targets' => new Targets(),
                 'Memberships' => new Memberships(),
                 default => throw new \LogicException('Unknown SDK parameter validator'),

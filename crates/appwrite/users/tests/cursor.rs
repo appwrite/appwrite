@@ -355,6 +355,8 @@ async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
     let users = body["users"].as_array().unwrap();
     assert_eq!(users.iter().map(|u| u["$id"].as_str().unwrap()).collect::<Vec<_>>(), ["u2", "u3"], "{body}");
     assert!(users.iter().all(|u| u["targets"].as_array().unwrap().len() == 1), "{body}");
+    assert_eq!(users[0]["targets"][0]["$id"], "target-u2");
+    assert_eq!(users[1]["targets"][0]["$id"], "target-u3");
     // The list's users, and their targets read for all of them at once.
     assert_eq!(*finds.0.lock().unwrap(), ["users", "targets"]);
 
@@ -388,6 +390,11 @@ async fn a_users_list_counts_its_total_while_it_reads_the_page() {
     assert_eq!(body["total"], 1, "{body}");
     assert_eq!(body["users"][0]["$id"], "u2", "{body}");
     assert!(!overlap.overlapped.load(Ordering::SeqCst), "a search read its page and its total at once");
+
+    let (status, body) = list(&platform, "total=false").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["total"], 0);
+    assert_eq!(body["users"].as_array().unwrap().len(), 3);
 
     remove_databases("total");
 }
