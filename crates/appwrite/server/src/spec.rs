@@ -57,39 +57,17 @@ fn every_documented_account_route_is_exported() {
     assert!(entries.next().is_none());
 }
 
-/// PHP can still supply undeclared writes during migration. Check the actual export
-/// independently of the rendered files so a missing contract cannot fall back silently.
+/// Check every Users handler against the export before any PHP fallback is possible.
 #[test]
-fn users_writes_are_exported() {
+fn every_users_action_is_exported() {
+    use appwrite_core::platform::Module;
     let exported = routes();
     let users = exported["users"].as_array().expect("Users SDK declarations");
-    for (name, method) in [
-        ("updateUserName", "PATCH"),
-        ("updateUserLabels", "PUT"),
-        ("updateUserPrefs", "PATCH"),
-        ("updateUserImpersonator", "PATCH"),
-        ("updateUserEmailVerification", "PATCH"),
-        ("updateUserPhoneVerification", "PATCH"),
-        ("createUserTarget", "POST"),
-        ("updateUserTarget", "PATCH"),
-        ("deleteUserTarget", "DELETE"),
-        ("createUserSession", "POST"),
-        ("deleteUserSession", "DELETE"),
-        ("deleteUserSessions", "DELETE"),
-        ("createUser", "POST"),
-        ("createArgon2User", "POST"),
-        ("createBcryptUser", "POST"),
-        ("createMD5User", "POST"),
-        ("createPHPassUser", "POST"),
-        ("createSHAUser", "POST"),
-        ("createScryptUser", "POST"),
-        ("createScryptModifiedUser", "POST"),
-        ("updateUserEmail", "PATCH"),
-        ("updateUserPhone", "PATCH"),
-        ("updateUserPassword", "PATCH"),
-        ("updateUserStatus", "PATCH"),
-        ("deleteUser", "DELETE"),
-    ] {
-        assert!(users.iter().any(|route| route["name"] == name && route["method"] == method), "missing {name}");
+    let handlers = appwrite_users::Users.routes();
+    assert_eq!(handlers.len(), users.len());
+    for (handler, spec) in handlers.iter().zip(users) {
+        assert_eq!(spec["name"], handler.name);
+        assert_eq!(spec["method"], handler.method.as_str());
+        assert_eq!(spec["path"], handler.path);
     }
 }

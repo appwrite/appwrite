@@ -6,17 +6,7 @@ pub mod list;
 pub mod update;
 
 use appwrite_core::database::documents::{self, Authenticator, User};
-use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
-
-pub(super) async fn owned(
-    context: &mut Context,
-    user: &User,
-    id: &str,
-    require_verified: bool,
-) -> Result<Authenticator> {
-    load_owned(&context.db()?, user, id, require_verified).await
-}
 
 pub(super) async fn load_owned(
     db: &utopia_database::Database,
