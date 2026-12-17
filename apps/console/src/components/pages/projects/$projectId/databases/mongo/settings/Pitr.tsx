@@ -3,6 +3,7 @@ import {
   type SettingsCardItem,
 } from '@/components/global/shared/settings-search/SettingsCardsList'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { dedicatedDatabaseSourceFromEngine } from '@/lib/databases/dedicated-database-source'
 import { DedicatedDatabasePitrRestoreCard } from '../../_components/RestorePitr'
 import { MongoDatabasePitrCard } from './_components/MongoDatabaseConfigSettings'
 import { useMongoDatabaseSettingsPage } from './useMongoDatabaseSettingsPage'
@@ -72,7 +73,7 @@ export function View() {
                 databaseId={databaseId}
                 database={database}
                 canWrite={canWrite}
-                engine="mongodb"
+                source={dedicatedDatabaseSourceFromEngine('mongodb')}
               />
             ),
           } satisfies SettingsCardItem,

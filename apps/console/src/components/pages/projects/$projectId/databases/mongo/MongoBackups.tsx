@@ -91,6 +91,7 @@ import { useT } from '@/lib/i18n/translate'
 import { toByteCount } from '@/lib/utils/byte-display-unit'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { resolveOrganizationPlanDisplayLabel } from '@/lib/utils/plan-filter'
+import { dedicatedDatabaseSourceFromEngine } from '@/lib/databases/dedicated-database-source'
 import { isEligiblePitrRestoreTarget } from '@/lib/databases/dedicated-pitr'
 import {
   getBackupPoliciesPlanLimit,
@@ -851,7 +852,7 @@ export function View({ projectId, databaseId }: ViewProps) {
                       projectId={projectId}
                       databaseId={databaseId}
                       database={database}
-                      engine="mongodb"
+                      source={dedicatedDatabaseSourceFromEngine('mongodb')}
                       canWrite={canWrite}
                     />
                   ) : null}

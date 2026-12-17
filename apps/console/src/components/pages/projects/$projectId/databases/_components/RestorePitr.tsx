@@ -3,13 +3,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { History } from 'lucide-react'
-import { sdk } from '@/lib/appwrite/sdk'
-import { dedicatedEngineService } from '@/lib/databases/dedicated-engine'
+import type { DedicatedDatabaseSource } from '@/lib/databases/dedicated-database-source'
 import {
   isTimeInPitrWindow,
   pitrWindowFromResponse,
 } from '@/lib/databases/dedicated-pitr'
 import {
+  createDedicatedDatabasePitrRestoration,
   useDedicatedDatabasePitrWindows,
   useDedicatedDatabaseRestorations,
 } from '@/lib/react-query/hooks'
@@ -77,11 +77,7 @@ function restorationTypeLabel(type: string): string {
   return type.toLowerCase() === 'pitr' ? 'PITR' : 'Backup'
 }
 
-function PitrRecoveryWindowTimestampSkeleton({
-  label,
-}: {
-  label: string
-}) {
+function PitrRecoveryWindowTimestampSkeleton({ label }: { label: string }) {
   return (
     <div className="flex flex-col gap-0.5">
       <span className="text-muted-foreground">{label}</span>
@@ -112,7 +108,7 @@ type RestorePitrSharedProps = {
   projectId: string
   databaseId: string
   database: Models.DedicatedDatabase
-  engine?: string | null
+  source: DedicatedDatabaseSource
   canWrite: boolean
 }
 
@@ -122,7 +118,7 @@ export function RestorePitrDialog({
   projectId,
   databaseId,
   database,
-  engine,
+  source,
   canWrite,
   initialTimeZone,
 }: RestorePitrSharedProps & {
@@ -136,7 +132,7 @@ export function RestorePitrDialog({
   const { data: windowsData } = useDedicatedDatabasePitrWindows(
     projectId,
     databaseId,
-    engine ?? database.engine,
+    source,
     open && pitrEnabled,
   )
   const recoveryWindow = useMemo(
@@ -153,9 +149,7 @@ export function RestorePitrDialog({
     if (!open) return
     setConfirmRestore(false)
     setTimeZone(initialTimeZone || getUserTimeZone())
-    setTargetTime(
-      latestMs != null ? new Date(latestMs).toISOString() : null,
-    )
+    setTargetTime(latestMs != null ? new Date(latestMs).toISOString() : null)
   }, [open, latestMs, initialTimeZone])
 
   const selectedDate = useMemo(() => {
@@ -174,15 +168,12 @@ export function RestorePitrDialog({
       if (!selectedDate) {
         throw new Error(t('Choose a restore time inside the recovery window.'))
       }
-      const projectSdk = sdk.forProject(projectId)
-      return dedicatedEngineService(
-        projectSdk,
-        engine ?? database.engine,
-      ).createRestoration({
+      return createDedicatedDatabasePitrRestoration(
+        projectId,
         databaseId,
-        type: 'pitr',
-        targetTime: selectedDate.toISOString(),
-      })
+        source,
+        selectedDate.toISOString(),
+      )
     },
     onSuccess: async () => {
       toast.success(t('Database restore initiated'))
@@ -197,7 +188,15 @@ export function RestorePitrDialog({
           queryKey: ['mongo-database', 'project', projectId, databaseId],
         }),
         queryClient.refetchQueries({
-          queryKey: ['dedicated-restorations', 'project', projectId, databaseId],
+          queryKey: ['database', 'project', projectId, databaseId],
+        }),
+        queryClient.refetchQueries({
+          queryKey: [
+            'dedicated-restorations',
+            'project',
+            projectId,
+            databaseId,
+          ],
         }),
         queryClient.refetchQueries({
           queryKey: ['dedicated-databases', 'project', projectId],
@@ -206,7 +205,9 @@ export function RestorePitrDialog({
       onOpenChange(false)
     },
     onError: (error) => {
-      toast.error(getErrorMessage(error, t('Failed to restore to this point in time')))
+      toast.error(
+        getErrorMessage(error, t('Failed to restore to this point in time')),
+      )
     },
   })
 
@@ -300,7 +301,7 @@ export function RestorePitrButton({
   projectId,
   databaseId,
   database,
-  engine,
+  source,
   canWrite,
 }: RestorePitrSharedProps) {
   const t = useT()
@@ -311,7 +312,7 @@ export function RestorePitrButton({
   const { data: windowsData } = useDedicatedDatabasePitrWindows(
     projectId,
     databaseId,
-    engine ?? database.engine,
+    source,
     showPitrRestore && pitrEnabled,
   )
   const recoveryWindow = pitrWindowFromResponse(windowsData)
@@ -362,7 +363,7 @@ export function RestorePitrButton({
         projectId={projectId}
         databaseId={databaseId}
         database={database}
-        engine={engine}
+        source={source}
         canWrite={canWrite}
       />
     </>
@@ -373,7 +374,7 @@ export function DedicatedDatabasePitrRestoreCard({
   projectId,
   databaseId,
   database,
-  engine,
+  source,
   canWrite,
 }: RestorePitrSharedProps) {
   const t = useT()
@@ -390,13 +391,13 @@ export function DedicatedDatabasePitrRestoreCard({
   } = useDedicatedDatabasePitrWindows(
     projectId,
     databaseId,
-    engine ?? database.engine,
+    source,
     showPitrRestore && pitrEnabled,
   )
   const { data: restorationsData } = useDedicatedDatabaseRestorations(
     projectId,
     databaseId,
-    engine ?? database.engine,
+    source,
     showPitrRestore && pitrEnabled,
   )
   const recoveryWindow = pitrWindowFromResponse(windowsData)
@@ -551,11 +552,7 @@ export function DedicatedDatabasePitrRestoreCard({
           <Tooltip>
             <TooltipTrigger asChild>
               <span>
-                <Button
-                  size="sm"
-                  className="h-9 text-[13px]"
-                  disabled
-                >
+                <Button size="sm" className="h-9 text-[13px]" disabled>
                   {t('Start restore')}
                 </Button>
               </span>
@@ -580,7 +577,7 @@ export function DedicatedDatabasePitrRestoreCard({
         projectId={projectId}
         databaseId={databaseId}
         database={database}
-        engine={engine}
+        source={source}
         canWrite={canWrite}
         initialTimeZone={timeZone}
       />
