@@ -42,6 +42,7 @@
 
 pub mod firebase;
 pub mod phpass;
+pub mod phrase_words;
 pub mod scrypt;
 
 // Individual features let the extension bind values without pulling in the full service.

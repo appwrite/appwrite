@@ -1,5 +1,6 @@
 //! A proof keeps its selected PHP Hash instance, including any user overrides.
 mod lengths;
+mod phrase;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -77,7 +78,8 @@ pub(super) fn register() -> ext_php_rs::error::Result<()> {
             }
         })
         .register()?;
-    lengths::register()
+    lengths::register()?;
+    phrase::register()
 }
 
 fn hash_arg(ex: &mut ExecuteData, arg: &Zval) -> Option<Zval> {

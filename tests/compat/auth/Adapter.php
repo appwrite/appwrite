@@ -20,6 +20,7 @@ use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\OAuth2\RedirectUris;
 use Utopia\Auth\OAuth2\ResourceIndicators;
 use Utopia\Auth\Proofs\Code;
+use Utopia\Auth\Proofs\Phrase;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
 
@@ -33,6 +34,10 @@ final class Adapter implements Base, Benchmarks
             'details.restrict' => static fn (array $args) => new AuthorizationDetails($args['raw'])
                 ->restrict('identifiers', static fn (string $type, array $values): ?array => $args['allowed'][$type] ?? null, $args['wildcard'] ?? null)
                 ->toArray(),
+            'proof.words' => static function () {
+                $properties = new \ReflectionClass(Phrase::class)->getDefaultProperties();
+                return [$properties['adjectives'], $properties['nouns']];
+            },
             'proof.generate' => static function (array $args) {
                 $class = $args['format'] === 'code' ? Code::class : Token::class;
                 $proof = isset($args['length']) ? new $class($args['length']) : new $class();

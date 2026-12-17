@@ -6,6 +6,7 @@ namespace Utopia\Auth\Tests\Proofs;
 
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
+use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\Proofs\Phrase;
 
 #[RequiresPhpExtension('utopia')]
@@ -16,6 +17,20 @@ final class PhraseTest extends TestCase
     protected function setUp(): void
     {
         $this->phrase = new Phrase();
+    }
+
+    public function testPhraseUsesItsOwnWordLists(): void
+    {
+        $class = new \ReflectionClass(Phrase::class);
+        self::assertSame(new \ReflectionClass(Prompts::class)->isInternal(), $class->isInternal());
+        $adjectives = $class->getProperty('adjectives');
+        $nouns = $class->getProperty('nouns');
+        $copy = clone $this->phrase;
+        $adjectives->setValue($copy, ['Brave']);
+        $nouns->setValue($copy, ['ice cream']);
+        self::assertSame('Brave ice cream', $copy->generate());
+        self::assertSame($adjectives->getDefaultValue(), $adjectives->getValue($this->phrase));
+        self::assertSame($nouns->getDefaultValue(), $nouns->getValue($this->phrase));
     }
 
     public function testGenerate(): void

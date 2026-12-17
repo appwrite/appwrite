@@ -30,6 +30,7 @@ pub const OPS: &[&str] = &[
     "prompts.parse",
     "prompt.try_from",
     "proof.generate",
+    "proof.words",
     "redirect.match",
     "resources.parse",
     "store.merge",
@@ -50,6 +51,10 @@ pub const BENCHES: &[(&str, &str)] = &[
 ];
 
 pub fn call(op: &str, args: &Value) -> OpResult {
+    if op == "proof.words" {
+        use utopia_auth::phrase_words::{ADJECTIVES, NOUNS};
+        return Ok(Outcome::ok(json!([ADJECTIVES.as_slice(), NOUNS.as_slice()])));
+    }
     if op == "proof.generate" {
         let format = match args["format"].as_str() {
             Some("code") => ProofFormat::Code,
