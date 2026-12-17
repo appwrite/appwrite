@@ -432,6 +432,8 @@ async fn php_serves_what_rust_declines() {
 
     // A module rollback sends transaction creates to PHP once, including through the TablesDB alias.
     let rollback = platform(Some(php.clone()), &["databases"], &[]).await;
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let silent = platform(Some(support::silent_php(received.clone())), &["databases"], &[]).await;
     let create = json!({"ttl": 120});
     let writer = support::key(&["documents.write", "rows.write"]);
     let auth = ("x-appwrite-key", writer.as_str());
@@ -448,6 +450,14 @@ async fn php_serves_what_rust_declines() {
         assert_eq!((refused.status, refused.kind()), (405, "general_not_implemented"));
         assert_eq!(refused.headers["x-appwrite-unported-reason"], "disabled");
         assert!(sent.lock().unwrap().is_empty());
+
+        // PHP may have committed before the connection closed. Never send the create twice.
+        let lost = support::send_json(&silent, "POST", path, &[auth], Some(&create)).await;
+        assert_eq!((lost.status, lost.kind()), (405, "general_not_implemented"));
+        assert_eq!(lost.headers["x-appwrite-unported-reason"], "disabled");
+        let mut requests = received.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests.pop().unwrap().ends_with(&format!("\r\n\r\n{create}")));
     }
 
     // Test for FAILURE
