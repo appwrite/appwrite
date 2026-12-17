@@ -455,11 +455,11 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
-}
 
-impl dyn Module + '_ {
-    pub fn rust_routes(&self) -> impl Iterator<Item = Route> {
-        self.routes().into_iter().filter(Route::is_rust)
+    fn rust_routes(&self) -> std::vec::IntoIter<Route> {
+        let mut routes = self.routes();
+        routes.retain(Route::is_rust);
+        routes.into_iter()
     }
 }
 

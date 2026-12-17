@@ -4,7 +4,9 @@
 pub mod email;
 pub mod magic_url;
 pub mod oauth2;
+pub mod passkey;
 pub mod phone;
+pub mod qr;
 
 use serde_json::{Map, Value as Json};
 use utopia_database::datetime::Timestamp;
