@@ -25,6 +25,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/users/delete-mfa-authenticator.md",
     group: "mfa",
     auth: &["Admin", "Key"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     sdk_aliases: &[("deleteMfaAuthenticator", "1.8.0")],

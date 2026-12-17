@@ -25,6 +25,7 @@ pub const ROUTE: Route = route!(
     description: "Delete a passkey from a user, for example when a device is lost. The passkey can no longer be used to sign in.",
     group: "passkeys",
     auth: &["Admin", "Key"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     audit: audit("passkey.delete", "user/{request.userId}"),

@@ -24,6 +24,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/users/delete-identity.md",
     group: "identities",
     auth: &["Admin", "Key"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     event: "users.[userId].identities.[identityId].delete",

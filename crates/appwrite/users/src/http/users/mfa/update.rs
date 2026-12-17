@@ -15,7 +15,7 @@ use crate::{WRITE, audit};
 
 params! { Params {
     user_id: param!("userId", Uid, "User ID."),
-    mfa: param!("mfa", MfaEnabled, "Enable or disable MFA."),
+    mfa: param!("mfa", MfaEnabled(Boolean::STRICT), "Enable or disable MFA."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -44,15 +44,15 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     Ok(context.ok(&UserModel { user: &user, render: context.render() }))
 }
 
-struct MfaEnabled;
+struct MfaEnabled(Boolean);
 impl Input for MfaEnabled {
     type Output = bool;
     fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
-        appwrite_core::platform::params::RequiredBool(Boolean::STRICT).read(context, name)
+        appwrite_core::platform::params::RequiredBool(self.0).read(context, name)
     }
 }
 impl Parameter for MfaEnabled {
     fn metadata(&self) -> serde_json::Value {
-        serde_json::json!({"default": null, "validator": "Boolean"})
+        serde_json::json!({"default": null, "validator": "Boolean", "loose": self.0.loose})
     }
 }

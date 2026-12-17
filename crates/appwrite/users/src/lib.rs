@@ -35,6 +35,7 @@ macro_rules! route {
             description: $description:literal,
             group: $group:literal,
             auth: $auth:expr,
+            $(content_type: $content_type:literal,)?
             params: $params:ident,
             responses: $responses:expr,
             $(public: $public:literal,)?
@@ -61,6 +62,7 @@ macro_rules! route {
                 description: $description,
                 group: $group,
                 auth: $auth,
+                $(content_type: $content_type,)?
                 params: $params,
                 responses: $responses,
                 $(public: $public,)?
