@@ -179,6 +179,7 @@ async fn unsupported_cancellation_and_term_specific_prices() {
         (1, Registration::New, 10.),
     ] {
         assert_eq!(a.get_price("example.net", years, kind, 3600).await.unwrap().price, expected);
+        assert!(!a.has_purchase_quote("example.net", years).await.unwrap());
     }
     assert_eq!(s.take().len(), 4);
 }
