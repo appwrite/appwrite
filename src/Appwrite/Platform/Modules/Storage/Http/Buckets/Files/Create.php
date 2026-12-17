@@ -515,7 +515,7 @@ class Create extends Action
 
                 $allowed = $bucket->getAttribute('allowedFileExtensions', []);
                 $signed = isset($formats['signatures'][\strtolower(\pathinfo($fileName, PATHINFO_EXTENSION))]);
-                $types = \array_merge(...\array_map(fn (string $extension): array => $formats['signatures'][\strtolower($extension)] ?? [], $allowed));
+                $types = \array_merge(...\array_map(fn (string $extension): array => $formats['signatures'][\strtolower(\ltrim(\trim($extension), '.'))] ?? [], $allowed));
                 if (!empty($allowed) && $signed && !\in_array($mimeType, $types, true)) {
                     $removed = $deviceForFiles->delete($path);
 
