@@ -20,6 +20,7 @@ const TOPICS_WRITE: &[&str] = &["topics.write"];
 const SUBSCRIBERS_WRITE: &[&str] = &["subscribers.write"];
 const TOPICS_READ: &[&str] = &["topics.read"];
 const SUBSCRIBERS_READ: &[&str] = &["subscribers.read"];
+const MESSAGES_WRITE: &[&str] = &["messages.write"];
 const MESSAGES_READ: &[&str] = &["messages.read"];
 
 /// A Messaging route: `METHOD "path"`, then its labels by name (`resource`: `resourceType`). No
@@ -38,6 +39,7 @@ macro_rules! route {
         $(content_type: $content_type:literal,)?
         params: $params:ident,
         responses: $responses:expr,
+        $(request_examples: $examples:expr,)?
         $(sdk_current: $current:literal, sdk_aliases: $aliases:expr,)?
         serve: $serve:ident $(($handler:path))?
     ) => {
@@ -58,6 +60,7 @@ macro_rules! route {
             $(content_type: $content_type,)?
             params: $params,
             responses: $responses,
+            $(request_examples: $examples,)?
             $(sdk_current: $current, sdk_aliases: $aliases,)?
             serve: $serve $(($handler))?,
         }
@@ -149,6 +152,13 @@ mod tests {
             "deleteTopic",
             "createSubscriber",
             "deleteSubscriber",
+            "createEmail",
+            "createSMS",
+            "createPush",
+            "updateEmail",
+            "updateSMS",
+            "updatePush",
+            "delete",
         ];
         assert_eq!(writes.len(), expected.len());
         for (route, name) in writes.into_iter().zip(expected) {
@@ -170,6 +180,7 @@ mod tests {
             } else {
                 let scope = match route.labels().resource_type {
                     Some("providers") => PROVIDERS_WRITE,
+                    Some("messages") => MESSAGES_WRITE,
                     Some("topics") => TOPICS_WRITE,
                     Some("subscribers") => SUBSCRIBERS_WRITE,
                     _ => panic!("missing write resource for {}", route.name()),

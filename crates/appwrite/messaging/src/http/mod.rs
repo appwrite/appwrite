@@ -56,7 +56,14 @@ pub const ROUTES: &[Route] = &[
     topics::subscribers::get::ROUTE,
     topics::subscribers::delete::ROUTE,
     // Messages
+    messages::email::create::ROUTE,
+    messages::sms::create::ROUTE,
+    messages::push::create::ROUTE,
     messages::list::ROUTE,
     messages::targets::list::ROUTE,
     messages::get::ROUTE,
+    messages::email::update::ROUTE,
+    messages::sms::update::ROUTE,
+    messages::push::update::ROUTE,
+    messages::delete::ROUTE,
 ];
