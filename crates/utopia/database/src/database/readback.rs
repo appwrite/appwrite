@@ -4,11 +4,8 @@
 
 use std::cell::RefCell;
 
-use utopia_query::schema::ColumnType;
-
 use super::Database;
 use super::filters::{key_text, values_equal};
-use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::datetime::format_tz;
 use crate::document::Document;
@@ -129,23 +126,18 @@ impl Mismatch {
     }
 }
 
-/// PATCH can echo an integer where the writer returns a double. Compare
-/// exactly in a wider integer type so rounding beyond 2^53 or saturating
-/// at i64::MAX cannot hide a different stored value.
-fn patch_value_matches(attribute: &Attribute, stored: &Value, expected: &Value) -> bool {
-    if !matches!(attribute.kind, ColumnType::Float | ColumnType::Double) {
-        return values_equal(stored, expected);
+/// Keep the integer exact even beyond 2^53 and avoid saturation at i64::MAX.
+/// Coordinates can nest inside lines and polygon rings. Preserve keys and order.
+fn numeric_match(stored: &Value, expected: &Value) -> bool {
+    match (stored, expected) {
+        (Value::Float(f), Value::Int(i)) | (Value::Int(i), Value::Float(f)) => {
+            f.fract() == 0.0 && *f as i128 == i128::from(*i)
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && numeric_match(va, vb))
+        }
+        _ => values_equal(stored, expected),
     }
-    let same = |actual: &Value, input: &Value| match (actual, input) {
-        (Value::Float(f), Value::Int(i)) => f.fract() == 0.0 && *f as i128 == i128::from(*i),
-        _ => values_equal(actual, input),
-    };
-    if attribute.array
-        && let (Value::Array(a), Value::Array(b)) = (stored, expected)
-    {
-        return a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && same(va, vb));
-    }
-    same(stored, expected)
 }
 
 fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
@@ -254,7 +246,13 @@ impl Snapshot {
                     }
                     continue;
                 }
-                if !patch_value_matches(attribute, stored, expected.get_or(key, &Value::Null)) {
+                let input = expected.get_or(key, &Value::Null);
+                let same = if attribute.is_numeric() || attribute.is_spatial() {
+                    numeric_match(stored, input)
+                } else {
+                    values_equal(stored, input)
+                };
+                if !same {
                     fields.push(("attribute", key.clone()));
                 }
                 if attribute.filters.iter().any(|f| f == "encrypt") {
@@ -273,9 +271,40 @@ impl Snapshot {
             // SQL returns NULL for omitted nullable columns. Check both directions.
             let left = expected.attributes();
             let right = actual.attributes();
+            let attributes: std::collections::HashMap<_, _> = self
+                .collection
+                .attributes()?
+                .iter()
+                .filter(|a| a.is_numeric() || a.is_spatial())
+                .map(|a| (a.key.as_str(), a))
+                .collect();
             for (key, value) in left.iter() {
-                if !values_equal(value, right.get(&key.to_owned()).unwrap_or(&Value::Null)) {
-                    fields.push(("attribute", key_text(&key)));
+                let stored = right.get(&key.to_owned()).unwrap_or(&Value::Null);
+                let name = key_text(&key);
+                let same = match attributes.get(name.as_str()) {
+                    Some(a) if a.is_spatial() => {
+                        // Inserts retain WKT while the writer can return binary geometry.
+                        let decode = |v: &Value| match (v, self.db.adapter().spatial()) {
+                            (Value::Str(bytes), Some(codec)) => codec.decode(bytes.as_bytes(), a.kind),
+                            _ => Ok(v.clone()),
+                        };
+                        numeric_match(&decode(stored)?, &decode(value)?)
+                    }
+                    Some(_) => {
+                        // Casting both sides to doubles could round the same integer twice.
+                        let input = self.document.get(&name).unwrap_or(value);
+                        numeric_match(
+                            stored,
+                            match input {
+                                Value::Int(_) | Value::Float(_) | Value::Array(_) => input,
+                                _ => value,
+                            },
+                        )
+                    }
+                    _ => values_equal(stored, value),
+                };
+                if !same {
+                    fields.push(("attribute", name));
                 }
             }
             for (key, value) in right.iter() {
