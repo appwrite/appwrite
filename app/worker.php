@@ -7,6 +7,7 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Certificates\External;
 use Appwrite\Certificates\LetsEncrypt;
 use Appwrite\Platform\Appwrite;
+use Appwrite\SMTP\Secure;
 use Appwrite\Workers\Jobs;
 use Swoole\Runtime;
 use Utopia\Config\Config;
@@ -147,6 +148,12 @@ try {
 $combined = $workerName === 'all';
 Console::title($combined ? 'Worker V1 (combined)' : 'Worker V1 (' . $workerName . ')');
 Console::success(APP_NAME . ' worker v1 has started');
+
+$smtpWarning = System::getEnv('_APP_SMTP_HOST', '') === '' ? null : Secure::tryFrom(System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value))?->warning();
+if ($smtpWarning !== null) {
+    Console::warning($smtpWarning);
+}
+
 Console::info('Mode: ' . ($combined ? 'combined — all queues in one process' : 'dedicated — single queue'));
 Console::info('Workers: ' . \count($jobs) . '  |  processes: ' . System::getEnv('_APP_WORKERS_NUM', 1));
 Console::info(str_pad('queue', 16) . str_pad('redis key', 28) . str_pad('coroutines', 14) . str_pad('prefetch', 14) . 'max in flight');
