@@ -55,6 +55,7 @@ use Utopia\Validator\Integer;
 use Utopia\Validator\JSON\FCM;
 use Utopia\Validator\JSON\ObjectValidator;
 use Utopia\Validator\Nullable;
+use Utopia\Validator\Numeric;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -175,6 +176,7 @@ final class SpecPlatform extends Appwrite
                 'CompoundUID' => new CompoundUID(),
                 'FutureDatetime' => new Datetime(requireDateInFuture: true),
                 'Integer' => new Integer(),
+                'Numeric' => new Numeric(),
                 'JSONObject' => new ObjectValidator(),
                 'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),

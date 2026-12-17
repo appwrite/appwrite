@@ -25,7 +25,10 @@ pub(super) enum Field {
     IndexAttributes { project: bool, example: &'static str },
     IndexOrders,
     IndexLengths,
-    DeleteIndexKey,
+    KeyWithEmptyDefault,
+    AttributeValue,
+    AttributeBound(&'static str),
+    TransactionId,
     ProjectIndexKey,
     ProjectCustomId,
     UpdateName { optional: bool },
@@ -78,7 +81,12 @@ impl Parameter for Field {
                 "default": [], "optional": true, "validator": "IndexLength", "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
             }),
             Self::IndexKey => json!({"default": null, "validator": "Key"}),
-            Self::DeleteIndexKey => json!({"default": "", "validator": "Key"}),
+            Self::AttributeValue => json!({"default": 1, "validator": "Numeric", "optional": true, "example": "1"}),
+            Self::AttributeBound(example) => {
+                json!({"default": null, "validator": "Numeric", "optional": true, "example": example})
+            }
+            Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
+            Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
             Self::ProjectIndexKey => json!({"default": "", "validator": "Key", "injections": ["dbForProject"]}),
             Self::ProjectCustomId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::UpdateName { optional } => json!({"validator":"Text","max":128,"default":null,"optional":optional}),

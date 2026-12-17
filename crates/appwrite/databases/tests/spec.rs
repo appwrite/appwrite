@@ -186,6 +186,11 @@ fn every_route_is_its_php_action() {
                     assert_eq!(spec["params"][5]["strict"], false, "{at}");
                     assert_eq!(spec["params"][5]["enum"]["name"], "OrderBy", "{at}");
                     assert_eq!(spec["params"][6]["validator"], "IndexLength", "{at}");
+                } else if matches!(sdk, "incrementDocumentAttribute" | "decrementDocumentAttribute") {
+                    assert_eq!(spec["params"][4]["default"], 1, "{at}");
+                    assert_eq!(spec["params"][5]["validator"], "Numeric", "{at}");
+                    assert_eq!(spec["params"][6]["default"], serde_json::Value::Null, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "document", "{at}");
                 } else if sdk == "createOperations" {
                     assert_eq!(spec["params"][1]["validator"], "DocumentOperations", "{at}");
                     assert_eq!(spec["responses"][0]["code"], 201, "{at}");

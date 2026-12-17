@@ -525,6 +525,20 @@ mod tests {
                 "vectorsDB",
                 "createIndex",
             ),
+            (
+                "PATCH",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+                "incrementDocumentsDBDocumentAttribute",
+                "documentsDB",
+                "incrementDocumentAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+                "decrementDocumentsDBDocumentAttribute",
+                "documentsDB",
+                "decrementDocumentAttribute",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -542,7 +556,10 @@ mod tests {
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
             assert_eq!(
                 !route.labels().abuse.is_empty(),
-                (write || post_query) && (route.is_rust() || transaction),
+                (write || post_query)
+                    && (route.is_rust()
+                        || transaction
+                        || matches!(route.sdk_method(), "incrementDocumentAttribute" | "decrementDocumentAttribute")),
                 "{}",
                 route.path()
             );

@@ -116,6 +116,10 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
             }
+            if ($api === 'DocumentsDB') {
+                $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentsDBDocumentAttribute';
+                $contracts['Collections\\Documents\\Attribute\\Decrement'] = 'decrementDocumentsDBDocumentAttribute';
+            }
             foreach ($contracts as $class => $name) {
                 $this->assertContains($name, $names);
                 $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\$class", false), $name);
