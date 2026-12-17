@@ -691,6 +691,10 @@ pub struct Membership {
 }
 
 impl Membership {
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
+
     /// Memberships link to teams by internal sequence.
     pub fn belongs_to(&self, team: &Team) -> bool {
         self.team_internal_id == team.sequence.to_string()
@@ -776,6 +780,13 @@ pub struct Challenge {
     pub expire: Option<Timestamp>,
 }
 
+impl Challenge {
+    /// A custom challenge belongs to its recipient through the expiration instant.
+    pub fn is_current_for(&self, user: &User, now: Timestamp) -> bool {
+        self.user_id == user.id && self.kind.as_deref() == Some("custom") && self.expire.is_some_and(|end| end >= now)
+    }
+}
+
 impl From<&Document> for Challenge {
     fn from(d: &Document) -> Self {
         Self {
@@ -800,6 +811,24 @@ pub struct Authenticator {
     pub verified: Option<bool>,
     pub name: Option<String>,
     pub accessed_at: Option<Timestamp>,
+}
+
+impl Authenticator {
+    const PASSKEY: &'static str = "passkey";
+
+    /// The cursor must be a passkey of this user. Verification filters the page.
+    pub fn is_passkey_of(&self, user: &User) -> bool {
+        self.kind.as_deref() == Some(Self::PASSKEY) && self.user_internal_id == user.sequence.to_string()
+    }
+
+    pub fn verified_passkeys(user: &User) -> [utopia_database::Query; 3] {
+        use utopia_database::Query;
+        [
+            Query::equal("userInternalId", [user.sequence.to_string()]),
+            Query::equal("type", [Self::PASSKEY]),
+            Query::equal("verified", [true]),
+        ]
+    }
 }
 
 impl From<&Document> for Authenticator {

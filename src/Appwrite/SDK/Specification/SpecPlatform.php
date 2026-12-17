@@ -10,7 +10,9 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response;
+use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
+use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
@@ -52,21 +54,29 @@ final class SpecPlatform extends Appwrite
                 $service->addAction($definition['name'], $registered[$definition['name']]);
             }
             // A missing declaration must never compare PHP to itself.
-            if ($module === 'users') {
-                foreach (['listUsers', 'getUser', 'getUserPrefs', 'getUserTarget', 'listUserTargets'] as $name) {
-                    if (!isset($registered[$name])) {
-                        throw new \LogicException("Missing Rust Users declaration for $name");
-                    }
-                }
-            } else {
-                foreach ($service->getActions() as $name => $action) {
-                    if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
-                        throw new \LogicException("Missing Rust Teams declaration for $name");
-                    }
+            foreach ($service->getActions() as $name => $action) {
+                if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
+                    throw new \LogicException("Missing Rust $module declaration for $name");
                 }
             }
             parent::initHttp([$service]);
         }
+    }
+
+    /** @param array<string, mixed> $definition */
+    private function method(array $definition): Method
+    {
+        return new Method(
+            namespace: $definition['namespace'],
+            group: $definition['group'],
+            name: $definition['sdk'],
+            description: $definition['description'],
+            auth: array_map(AuthType::from(...), $definition['auth']),
+            responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
+            deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
+            requestExamples: $definition['requestExamples'] ?? [],
+            public: $definition['public'] ?? true,
+        );
     }
 
     /** @param array<string, mixed> $definition */
@@ -79,24 +89,26 @@ final class SpecPlatform extends Appwrite
                 : Limit::attempts($limit['by'], $limit['limit'], $limit['seconds'], $limit['everyone']);
         }
 
+        // A list label preserves the SDK order, including deprecated spellings.
+        if (isset($definition['sdkAliases'])) {
+            $sdk = [];
+            foreach ($definition['sdkAliases'] as $alias) {
+                $sdk[] = $this->method($alias + $definition);
+            }
+            $sdk[] = $this->method($definition);
+        } else {
+            $sdk = $this->method($definition);
+        }
+
         $route = new class () extends Action {
         };
         $route->setHttpMethod($definition['method'])
             ->setHttpPath($definition['path'])
             ->callback(static fn () => throw new \LogicException('Documentation only'))
             ->desc($definition['summary'])
-            ->label('scope', $definition['scopes'][0])
+            ->label('scope', count($definition['scopes']) === 1 ? $definition['scopes'][0] : $definition['scopes'])
             ->label('abuse', $limits)
-            ->label('sdk', new Method(
-                namespace: $definition['namespace'],
-                group: $definition['group'],
-                name: $definition['sdk'],
-                description: $definition['description'],
-                auth: array_map(AuthType::from(...), $definition['auth']),
-                responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
-                deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
-                requestExamples: $definition['requestExamples'] ?? [],
-            ));
+            ->label('sdk', $sdk);
 
         foreach ($definition['aliases'] as $alias) {
             $route->httpAlias($alias);
@@ -109,7 +121,9 @@ final class SpecPlatform extends Appwrite
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
                 'Users' => new Users(),
+                'Passkeys' => new Passkeys(),
                 'Targets' => new Targets(),
+                'Identities' => new Identities(),
                 'Memberships' => new Memberships(),
                 default => throw new \LogicException('Unknown SDK parameter validator'),
             };

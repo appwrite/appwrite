@@ -89,6 +89,14 @@ impl<'a> ActionContext<'a> {
         self.0.is_privileged()
     }
 
+    pub fn country_name(&self, code: &str) -> String {
+        self.0.country_name(code)
+    }
+
+    pub fn session_attributes(&self) -> &'static [&'static str] {
+        self.0.state.hooks.session_attributes(self.0)
+    }
+
     pub fn team_attributes(&self) -> &'static [ModelAttribute] {
         self.0.state.hooks.team_attributes(self.0)
     }
@@ -120,6 +128,17 @@ impl Input for Uid {
     }
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
+    }
+}
+
+pub struct RequiredText(pub usize);
+impl Input for RequiredText {
+    type Output = String;
+    fn read(&self, context: &Context, name: &str) -> Result<String> {
+        context.required_str(name, &utopia_validators::object::Text::new(self.0))
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0})
     }
 }
 
@@ -284,6 +303,8 @@ pub type Field = fn() -> Value;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contract {
+    /// PHP preserves a list label even when only the current SDK method remains.
+    pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
     pub summary: &'static str,
     pub description: &'static str,
     pub group: &'static str,
@@ -331,6 +352,13 @@ impl Route {
         let contract = self.labels.contract?;
         let mut spec = self.runtime_metadata();
         spec["name"] = self.name.into();
+        if let Some(aliases) = contract.sdk_aliases {
+            spec["sdkAliases"] = aliases.iter().map(|(name, since)| json!({
+                "sdk": name,
+                "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, self.sdk_method)},
+                "public": false,
+            })).collect();
+        }
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();
         spec["group"] = contract.group.into();
