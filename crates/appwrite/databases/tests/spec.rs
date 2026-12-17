@@ -141,10 +141,17 @@ fn every_route_is_its_php_action() {
         let (group, resource) = (api.group_param(), api.resource_param());
         let spec = route.spec();
         let params: Vec<&str> = match route.method.as_str() {
-            "GET" if sdk == "listTransactions" => {
-                let spec = spec.as_ref().expect("transaction lists declare their SDK contract");
+            "GET" if matches!(sdk, "listTransactions" | "getTransaction") => {
+                let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
+                let model = if sdk == "getTransaction" {
+                    assert_eq!(spec["params"][0]["validator"], "UID", "{at}");
+                    assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                    "transaction"
+                } else {
+                    "transactionList"
+                };
                 assert_eq!(spec["responses"][0]["code"], 200, "{at}");
-                assert_eq!(spec["responses"][0]["model"], "transactionList", "{at}");
+                assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
             "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
