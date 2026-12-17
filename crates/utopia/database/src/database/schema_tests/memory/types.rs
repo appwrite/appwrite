@@ -5,6 +5,7 @@
 
 use utopia_query::schema::ColumnType;
 
+use super::super::text;
 use super::memory;
 use crate::attribute::{Attribute, Patch, Update};
 use crate::collection::Collection;
@@ -25,10 +26,6 @@ struct Sample {
     incrementable: bool,
 }
 
-fn s(v: &str) -> Value {
-    Value::Str(Str::from(v))
-}
-
 fn assoc(pairs: Vec<(&str, Value)>) -> Value {
     Value::Array(pairs.into_iter().map(|(k, v)| (ArrayKey::Str(Str::from(k)), v)).collect())
 }
@@ -39,19 +36,19 @@ fn samples() -> Vec<Sample> {
     let sample =
         |factory, value, default: Option<Value>, incrementable| Sample { factory, value, default, incrementable };
     vec![
-        sample("string", s("text"), Some(s("fallback")), false),
-        sample("varchar", s("text"), Some(s("fallback")), false),
-        sample("text", s("text"), Some(s("fallback")), false),
-        sample("mediumText", s("text"), Some(s("fallback")), false),
-        sample("longText", s("text"), Some(s("fallback")), false),
+        sample("string", text("text"), Some(text("fallback")), false),
+        sample("varchar", text("text"), Some(text("fallback")), false),
+        sample("text", text("text"), Some(text("fallback")), false),
+        sample("mediumText", text("text"), Some(text("fallback")), false),
+        sample("longText", text("text"), Some(text("fallback")), false),
         sample("integer", Value::Int(5), Some(Value::Int(1)), true),
         sample("bigInteger", Value::Int(5), Some(Value::Int(1)), true),
         sample("float", Value::Float(1.5), Some(Value::Float(0.5)), true),
         sample("double", Value::Float(1.5), Some(Value::Float(0.5)), true),
         sample("boolean", Value::Bool(true), Some(Value::Bool(false)), false),
-        sample("datetime", s("2024-01-01T00:00:00.000+00:00"), Some(s("2023-06-01T12:00:00.000+00:00")), false),
-        sample("id", s("7"), None, false),
-        sample("object", assoc(vec![("colour", s("red"))]), Some(assoc(vec![("colour", s("blue"))])), false),
+        sample("datetime", text("2024-01-01T00:00:00.000+00:00"), Some(text("2023-06-01T12:00:00.000+00:00")), false),
+        sample("id", text("7"), None, false),
+        sample("object", assoc(vec![("colour", text("red"))]), Some(assoc(vec![("colour", text("blue"))])), false),
     ]
 }
 
@@ -93,9 +90,9 @@ fn items(attributes: Vec<Attribute>) -> Collection {
 
 async fn write(db: &Database, values: Vec<(&str, Value)>) {
     let mut document = Document::empty();
-    document.set(document::ID, s("one")).unwrap();
+    document.set(document::ID, text("one")).unwrap();
     document
-        .set(document::PERMISSIONS, Value::Array(Array::from_list(permissions().iter().map(|p| s(p)).collect())))
+        .set(document::PERMISSIONS, Value::Array(Array::from_list(permissions().iter().map(|p| text(p)).collect())))
         .unwrap();
     for (k, v) in values {
         document.set(k, v).unwrap();
@@ -185,7 +182,7 @@ fn a_default_on_an_id_is_a_mismatch() {
         db.create_collection(items(Vec::new())).await.unwrap();
         db.create_attribute("items", Attribute::id("value")).await.unwrap();
         let error = db
-            .update_attribute("items", "value", Update { default: Patch::Set(s("5")), ..Update::default() })
+            .update_attribute("items", "value", Update { default: Patch::Set(text("5")), ..Update::default() })
             .await
             .unwrap_err();
         assert_eq!(error.message(), "Default value 5 does not match given type id");
@@ -253,7 +250,7 @@ fn unstorable_column_types_are_refused_up_front() {
             [ColumnType::TinyInteger, ColumnType::Decimal, ColumnType::Json, ColumnType::Uuid7, ColumnType::Array]
         {
             let key = |k: &str| ArrayKey::Str(Str::from(k));
-            let data: Array = [(key("key"), s("value")), (key("type"), s(kind.as_str()))].into_iter().collect();
+            let data: Array = [(key("key"), text("value")), (key("type"), text(kind.as_str()))].into_iter().collect();
             let error = Attribute::from_array(&data).unwrap_err();
             assert_eq!(error.message(), format!("Unknown attribute type: {}", kind.as_str()));
         }

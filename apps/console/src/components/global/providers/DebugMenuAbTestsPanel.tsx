@@ -6,6 +6,7 @@ import {
   getAbTestStatus,
   getAbTestVariant,
   getAssignedVariant,
+  readAbTestCookie,
   setAbTestOverride,
   useAbTestOverride,
   type AbTest,
@@ -66,8 +67,17 @@ function AbTestRow({ test }: { test: AbTest }) {
   const override = useAbTestOverride(test.id)
   const status = getAbTestStatus(test)
   const badge = STATUS_BADGES[status]
-  const assigned = accountId ? getAssignedVariant(test, accountId) : null
-  const current = getAbTestVariant(test, accountId, override)
+  // Visitor tests keep the guest's variant in a cookie, not in a hash.
+  const assigned =
+    test.unit === 'visitor'
+      ? readAbTestCookie(test, document.cookie)
+      : accountId
+        ? getAssignedVariant(test, accountId)
+        : null
+  const current =
+    test.unit === 'visitor'
+      ? (override ?? assigned ?? test.variants[0].id)
+      : getAbTestVariant(test, accountId, override)
   const currentVariant =
     test.variants.find((variant) => variant.id === current) ?? test.variants[0]
   const selectId = `ab-test-${test.id}`

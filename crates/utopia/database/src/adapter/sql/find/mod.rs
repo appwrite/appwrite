@@ -744,7 +744,10 @@ impl Sql {
     /// The rows of an emulated full outer join: its left and right halves,
     /// each filtered, projected and past the cursor, as one union, ordered
     /// and paged (`fullOuterJoinUnion()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn full_outer_join_union(
         &self,
         collection: &Collection,
@@ -930,7 +933,10 @@ impl Sql {
     /// names the dotted attributes of `queries` by their columns in place,
     /// as PHP changes the query objects themselves. `authorize` is the
     /// authorization status the read runs under.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn configure_find_builder(
         &self,
         builder: &mut SqlBuilder,
@@ -1166,7 +1172,10 @@ impl Sql {
     /// `applyFindFilters()`: the filters (dotted attributes named by their
     /// columns in `queries` itself), the adapter's filters, and the tenant
     /// and permission hooks of the main table and of every join.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn apply_find_filters(
         &self,
         builder: &mut SqlBuilder,

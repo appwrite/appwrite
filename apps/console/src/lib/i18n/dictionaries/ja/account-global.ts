@@ -326,6 +326,11 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'to:': 'が次を実行できます:',
   'Verification code': '確認コード',
   'Verification email has been sent': '確認メールを送信しました',
+  'Change email': 'メールアドレスを変更',
+  'Change your email': 'メールアドレスを変更',
+  'Enter the right address and your password. We will send a new verification link there.':
+    '正しいメールアドレスとパスワードを入力してください。そのアドレスに新しい確認リンクを送信します。',
+  'Wrong email?': 'メールアドレスが間違っていますか?',
   'Verify your email': 'メールアドレスを確認',
   'Verifying your email': 'メールアドレスを確認中',
   'Welcome back': 'おかえりなさい',
@@ -892,6 +897,8 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '確認リンクをメールアドレスに送信しました。リンクをクリックしてアカウントを確認し、コンソールにアクセスしてください。',
   'Your password has been successfully reset. You can now sign in with your new password.':
     'パスワードが正常にリセットされました。新しいパスワードでサインインできます。',
+  'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.':
+    'このアカウントは Appwrite Console を利用できません。アクセスがブロックまたは制限されています。アクセスを復旧するには、この Appwrite インスタンスの管理者にお問い合わせください。',
   'This account cannot use the Appwrite Console - access is blocked or restricted, which may include a Terms of Service violation. For questions about this restriction or to request a review of your account, contact support@appwrite.io.':
     'このアカウントは Appwrite Console を利用できません。利用規約違反などにより、アクセスがブロックまたは制限されている可能性があります。この制限についてのご質問や、アカウントの再審査をご希望の場合は、support@appwrite.io までお問い合わせください。',
   'Manage your organizations, projects, and all their resources on your behalf.':
@@ -1541,4 +1548,19 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '組織を確認できませんでした',
   'Your account can only be deleted once we know no paid organization is left without an owner.':
     'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
+  // Appwrite Beep header phone
+  'Get alerts on your phone': 'アラートをスマートフォンで受け取る',
+  'The free Appwrite Cloud app for iPhone, iPad and Android.':
+    'iPhone、iPad、Android 向けの無料の Appwrite Cloud アプリです。',
+  'A push when a monitor fires': 'モニターのアラート発生時にプッシュ通知',
+  'Usage and budget monitors, plus HTTP, DNS, TCP and SMTP checks. Acknowledge, snooze or mute right from the push.':
+    '使用量と予算のモニターに加え、HTTP、DNS、TCP、SMTP のチェックに対応。プッシュ通知から直接、確認済みにする、スヌーズ、ミュートができます。',
+  'Every project at a glance': 'すべてのプロジェクトをひと目で',
+  'Requests, bandwidth, storage, executions and compute over 24 hours, 7 or 30 days.':
+    'リクエスト、帯域幅、ストレージ、実行、コンピュートを 24 時間、7 日間、30 日間で確認できます。',
+  'Snooze during an incident': 'インシデント中はスヌーズ',
+  "Quiet an organization's pushes while you fix things, from a push or the app icon.":
+    '対応中は組織のプッシュ通知を止められます。プッシュ通知やアプリアイコンから操作できます。',
+  'Scan to install': 'スキャンしてインストール',
+  'Sign in with your Console account.': 'コンソールのアカウントでサインインします。',
 }

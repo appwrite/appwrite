@@ -53,11 +53,9 @@
 //! [`#[utopia_async::test]`](test) (`threads = N` for a multi-threaded
 //! one).
 //!
-//! PHP: ports `utopia-php/async`. PHP picks an adapter per facade at run
-//! time (Swoole, React, Amp, then Sync); Rust picks one engine for the build
-//! at compile time ([`Engine`]), which every facade and crate uses. The
-//! engine's own API is the one PHP code gets from Swoole and its coroutine
-//! hooks.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/async`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -79,6 +77,11 @@
 //! | `Swoole\Coroutine\Socket`, `Client`, `Server`, `System::getaddrinfo()` | [`net`] |
 //! | the coroutine hooks over files, streams and `proc_open()` | [`fs`], [`io`], [`process`] |
 //! | `Swoole\Process::signal()` | [`signal`] |
+//!
+//! PHP picks an adapter per facade at run time (Swoole, React, Amp, then
+//! Sync); Rust picks one engine for the build at compile time ([`Engine`]),
+//! which every facade and crate uses. The engine's own API is the one PHP
+//! code gets from Swoole and its coroutine hooks.
 
 #![warn(missing_docs)]
 

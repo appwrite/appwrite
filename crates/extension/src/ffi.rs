@@ -39,6 +39,8 @@ unsafe extern "C" {
     pub fn zend_lookup_class_ex(name: *mut zend_string, key: *mut zend_string, flags: u32) -> *mut zend_class_entry;
     pub fn zend_undefined_method(ce: *const zend_class_entry, method: *const zend_string);
     pub fn zend_type_to_string(type_: zend_type) -> *mut zend_string;
+    pub fn convert_to_object(value: *mut zval);
+    pub fn zend_iterator_dtor(iterator: *mut ext_php_rs::types::ZendIterator);
     pub fn object_init_ex(arg: *mut zval, ce: *mut zend_class_entry) -> i32;
 
     pub fn zend_parse_arg_bool_slow(arg: *const zval, dest: *mut bool, arg_num: u32) -> bool;
@@ -50,6 +52,7 @@ unsafe extern "C" {
     pub fn zend_argument_type_error(arg_num: u32, format: *const c_char, ...);
     pub fn zend_verify_scalar_type_hint(type_mask: u32, arg: *mut zval, strict: bool, is_internal_arg: bool) -> bool;
     pub fn zend_verify_return_error(function: *const zend_function, value: *const zval);
+    pub fn php_log_err_with_severity(log_message: *const c_char, syslog_type: c_int);
     pub fn zend_error(ty: i32, format: *const c_char, ...);
     pub fn zend_throw_exception_object(exception: *mut zval);
 

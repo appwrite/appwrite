@@ -13,12 +13,12 @@ pub mod token;
 pub mod update;
 
 use appwrite_core::database::documents::{Attributes, Session, User};
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::SessionModel;
 
 /// The sessions of the `targetUser` resource: the impersonated user's, else
 /// the caller's (none for a caller who is no user).
-pub(super) fn sessions(context: &Context) -> (&[Session], &str) {
+pub(super) fn sessions<'a>(context: &'a ActionContext<'_>) -> (&'a [Session], &'a str) {
     match context.roles_user() {
         Some(User { sessions, name, .. }) => (sessions, name.as_deref().unwrap_or("")),
         None => (&[], ""),
@@ -28,7 +28,7 @@ pub(super) fn sessions(context: &Context) -> (&[Session], &str) {
 /// A session as the account presents it. While impersonating, the request
 /// runs on the impersonator's session, so none of the target's is current.
 pub(super) fn model<'a>(
-    context: &'a Context,
+    context: &'a ActionContext<'_>,
     session: &'a Session,
     user_name: &'a str,
     country_name: &'a str,
@@ -37,10 +37,10 @@ pub(super) fn model<'a>(
         session,
         user_name,
         country_name,
-        current: context.session.as_ref().is_some_and(|current| current.id == session.id),
+        current: context.session_id() == Some(session.id.as_str()),
         secret: None,
         render: context.render(),
-        attributes: context.state.hooks.session_attributes(context),
+        attributes: context.session_attributes(),
     }
 }
 

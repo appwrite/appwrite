@@ -86,7 +86,7 @@ export function UserPicker({
         autoFocus
       />
       {debounced.length > 1 ? (
-        <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-border">
+        <div className="mt-2 max-h-56 overflow-y-auto overscroll-auto rounded-lg border border-border">
           {lookup.isPending ? (
             <p className="px-3 py-2.5 text-[13px] text-muted-foreground">
               Searching

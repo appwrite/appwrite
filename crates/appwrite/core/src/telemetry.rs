@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
+use utopia_cache::redis;
+use utopia_cache::redis::aio::ConnectionManager;
+use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
 use crate::database::documents::User;
@@ -25,6 +27,7 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     let instance = utopia_system::env("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
     match utopia_telemetry::OpenTelemetry::new(endpoint, &config.edition, &config.telemetry_service, &instance) {
         Ok(telemetry) => {
+            telemetry.install();
             tracing::info!(
                 endpoint,
                 namespace = config.edition,
@@ -40,6 +43,18 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     }
 }
 
+/// The operation whose timeout was returned to the list caller.
+#[derive(Clone, Copy)]
+pub enum ListTimeoutStage {
+    Parent,
+    Tenant,
+    Graph,
+    Cursor,
+    Page,
+    Count,
+    Refusal,
+}
+
 /// utopia-php/http's server instruments.
 #[derive(Clone)]
 pub struct HttpInstruments {
@@ -50,6 +65,34 @@ pub struct HttpInstruments {
     active_requests: UpDownCounter,
     request_body_size: Histogram,
     response_body_size: Histogram,
+    /// 401s by route and the kinds of credential the request carried ([`auth_scheme`]), so the
+    /// share a credential kind is refused can be compared with PHP's. Not in PHP.
+    unauthorized: Counter,
+    /// Where a write's time went ([`WritePart`]), by method and route. Not in PHP.
+    write_parts: Histogram,
+    pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
+}
+
+/// The error type an error response answered (`ErrorType::name`), left in the response's
+/// extensions for the metrics layer.
+#[derive(Clone, Copy)]
+pub struct ErrorKind(pub &'static str);
+
+/// The credential headers by kind, in the order and with the names PHP's shadow transport logs
+/// them (`Transport::CREDENTIALS`): the kinds name the header present, never its value.
+const CREDENTIALS: [(&str, &[&str]); 4] = [
+    ("key", &["x-appwrite-key"]),
+    ("jwt", &["x-appwrite-jwt"]),
+    ("session", &["x-appwrite-session", "cookie", "x-fallback-cookies"]),
+    ("bearer", &["authorization"]),
+];
+
+/// The kinds of credential a request carries, by header presence, joined with `+`
+/// (`bearer`, `key+session`, ...), or `none`. At most 15 values.
+pub fn auth_scheme(header: impl Fn(&str) -> bool) -> String {
+    let kinds: Vec<&str> =
+        CREDENTIALS.iter().filter(|(_, names)| names.iter().any(|name| header(name))).map(|(kind, _)| *kind).collect();
+    if kinds.is_empty() { "none".to_owned() } else { kinds.join("+") }
 }
 
 /// Left in the response's extensions by the lifecycle for the metrics layer.
@@ -98,11 +141,14 @@ pub struct Served<'a> {
     pub pool_wait: Duration,
     /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
     pub forwarded: Option<&'a str>,
+    /// The kinds of credential it carried ([`auth_scheme`]).
+    pub auth: &'a str,
 }
 
 impl HttpInstruments {
     pub fn new(telemetry: &dyn Telemetry) -> Self {
         Self {
+            list_timeouts: None,
             request_duration: telemetry.histogram(
                 "http.server.request.duration",
                 Some("s"),
@@ -113,7 +159,37 @@ impl HttpInstruments {
             active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
+            unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
+            write_parts: telemetry.histogram("http.server.write.part.duration", Some("s"), None, Some(&PART_BUCKETS)),
         }
+    }
+
+    pub fn list_timeouts_enabled(&self) -> bool {
+        self.list_timeouts.is_some()
+    }
+
+    pub(crate) fn list_timeout(&self, served: &Served<'_>, stage: Option<ListTimeoutStage>) {
+        let Some(counter) = &self.list_timeouts else { return };
+        if served.method != "GET"
+            || served.route != Some("/v1/databases/:databaseId/collections/:collectionId/documents")
+        {
+            return;
+        }
+        let source = if served.forwarded.is_some() {
+            "forwarded"
+        } else {
+            match stage {
+                Some(ListTimeoutStage::Parent) => "parent",
+                Some(ListTimeoutStage::Tenant) => "tenant",
+                Some(ListTimeoutStage::Graph) => "graph",
+                Some(ListTimeoutStage::Cursor) => "cursor",
+                Some(ListTimeoutStage::Page) => "page",
+                Some(ListTimeoutStage::Count) => "count",
+                Some(ListTimeoutStage::Refusal) => "refusal",
+                None => "unknown",
+            }
+        };
+        counter.add(1, &[("source", Value::from(source))]);
     }
 
     /// The request stays active until the guard drops, completed or cancelled.
@@ -133,7 +209,159 @@ impl HttpInstruments {
         self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
+        if served.status == 401 {
+            let mut attributes = vec![("http.request.method", Value::from(served.method))];
+            if let Some(route) = served.route {
+                attributes.push(("http.route", Value::from(route)));
+            }
+            attributes.push(("auth.scheme", Value::from(served.auth)));
+            self.unauthorized.add(1, &attributes);
+        }
     }
+
+    /// Records where a write's time went ([`write_parts`]): a `POST`, `PUT`, `PATCH` or
+    /// `DELETE` this process answered (not one PHP answered).
+    pub fn write_ended(&self, served: &Served<'_>, pools: &utopia_pools::Timings) {
+        if !matches!(served.method, "POST" | "PUT" | "PATCH" | "DELETE") || served.forwarded.is_some() {
+            return;
+        }
+        let Some(route) = served.route else { return };
+        for (part, took) in write_parts(served.duration, pools) {
+            let attributes = [
+                ("http.request.method", Value::from(served.method)),
+                ("http.route", Value::from(route)),
+                ("part", Value::from(part.name())),
+            ];
+            self.write_parts.record(took.as_secs_f64(), &attributes);
+        }
+    }
+}
+
+/// `http.server.write.part.duration`'s buckets: finer than [`DURATION_BUCKETS`] under 250 ms,
+/// where a write's parts fall.
+const PART_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5, 1.0];
+
+/// The console's pool: the platform's documents (projects, keys, platforms, ...).
+const CONSOLE_POOL: &str = "console";
+
+/// A part of a write's time ([`write_parts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WritePart {
+    /// Waiting for a connection, any pool.
+    PoolWait,
+    /// Holding a console connection: the platform's documents.
+    Console,
+    /// The project's database calls (`createDocuments`, `getSequences`, ...), each until it ends.
+    Queries,
+    /// `BEGIN` and `COMMIT`, which no call times.
+    Commit,
+    /// Holding a project database connection outside its calls and the commit: the work done
+    /// between statements of a transaction.
+    Held,
+    /// The rest: holding no connection.
+    Other,
+}
+
+impl WritePart {
+    pub fn name(self) -> &'static str {
+        match self {
+            WritePart::PoolWait => "pool_wait",
+            WritePart::Console => "console",
+            WritePart::Queries => "queries",
+            WritePart::Commit => "commit",
+            WritePart::Held => "held",
+            WritePart::Other => "other",
+        }
+    }
+}
+
+/// How long `commit_ms` on the slow line names: `BEGIN` and `COMMIT`.
+fn commit(pools: &utopia_pools::Timings) -> Duration {
+    pools
+        .phases()
+        .iter()
+        .filter(|p| matches!(p.phase(), utopia_database::phase::SQL_BEGIN | utopia_database::phase::SQL_COMMIT))
+        .map(|p| p.took())
+        .sum()
+}
+
+/// A request's `total` time in [`WritePart`]s. Connections held at once (a console read beside
+/// a project's) overlap, so the parts can add up to more than `total`; `other` is what no
+/// connection was held for.
+pub fn write_parts(total: Duration, pools: &utopia_pools::Timings) -> [(WritePart, Duration); 6] {
+    let (mut console, mut project, mut wait, mut covered) =
+        (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
+    for pool in pools.pools() {
+        wait += pool.wait();
+        // `held` counts the wait of the pops that took a connection only: a failed pop's wait
+        // is in `wait` alone.
+        covered += pool.held() + pool.failed_wait();
+        let held = pool.held().saturating_sub(pool.wait().saturating_sub(pool.failed_wait()));
+        if pool.name() == CONSOLE_POOL { console += held } else { project += held }
+    }
+    let queries: Duration = pools.calls().iter().filter(|c| c.pool() != CONSOLE_POOL).map(|c| c.took()).sum();
+    let commit = commit(pools);
+    let queries = queries.min(project);
+    let commit = commit.min(project - queries);
+    let held = project - queries - commit;
+    [
+        (WritePart::PoolWait, wait),
+        (WritePart::Console, console),
+        (WritePart::Queries, queries),
+        (WritePart::Commit, commit),
+        (WritePart::Held, held),
+        (WritePart::Other, total.saturating_sub(covered)),
+    ]
+}
+
+/// How many [`log_unauthorized`] lines a process writes a second at most: any client can send
+/// a credential header, so the lines are bounded; the counter still counts every 401.
+const UNAUTHORIZED_LOGS: u64 = 10;
+
+/// The second [`log_unauthorized`] last wrote in (high 44 bits, since [`EPOCH`]) and how many
+/// lines it wrote in it (low 20).
+static UNAUTHORIZED_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+/// Whether a line may be written in the second `now` (seconds since [`EPOCH`]): at most
+/// `most` a second.
+fn within_budget(logged: &std::sync::atomic::AtomicU64, now: u64, most: u64) -> bool {
+    use std::sync::atomic::Ordering;
+    let mut current = logged.load(Ordering::Relaxed);
+    loop {
+        let (second, count) = (current >> 20, current & 0xF_FFFF);
+        // A caller that read the clock before another wrote a later second counts against that
+        // second: the stored second never goes back.
+        let (second, next) = if now > second { (now, 1) } else { (second, count + 1) };
+        if next > most {
+            return false;
+        }
+        match logged.compare_exchange_weak(current, (second << 20) | next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+/// Logs a 401 answered to a request that carried a credential (a guest's are only counted),
+/// with the kinds it carried and the error type: never a credential's value. At most
+/// [`UNAUTHORIZED_LOGS`] a second.
+pub fn log_unauthorized(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+    if served.status != 401 || served.auth == "none" {
+        return;
+    }
+    if !within_budget(&UNAUTHORIZED_LOGGED, EPOCH.elapsed().as_secs(), UNAUTHORIZED_LOGS) {
+        return;
+    }
+    tracing::info!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        request_mode,
+        auth = served.auth,
+        error = error.map_or("", |e| e.0),
+        "unauthorized"
+    );
 }
 
 pub struct Active {
@@ -183,6 +411,7 @@ pub fn log_if_slow(
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
         other_ms = millis(other),
+        commit_ms = millis(commit(pools)),
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
@@ -464,6 +693,117 @@ impl Drop for RuntimeDelay {
     }
 }
 
+/// How often [`CacheConnections`] times the connections.
+const CACHE_PING_INTERVAL: Duration = Duration::from_secs(10);
+
+/// How long one `PING` of [`CacheConnections`], or opening its spare, is waited for.
+const CACHE_PING_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The most intervals the spare of [`CacheConnections`] is left alone after it failed.
+const CACHE_PING_REST: u32 = 32;
+
+/// `cache.connection.ping` buckets, in seconds: fine around a fast network's round trip.
+const CACHE_PING_BUCKETS: [f64; 12] =
+    [0.0001, 0.00025, 0.0005, 0.00075, 0.001, 0.0015, 0.002, 0.003, 0.005, 0.01, 0.05, 0.25];
+
+/// Times the cache's connection against a second one: every [`CACHE_PING_INTERVAL`] a `PING` goes
+/// out on both at once, as the `cache.connection.ping` histogram (seconds) by `connection`:
+/// `serving` (the one the cache's commands use, the first when there are several) or `spare`,
+/// which carries nothing else. Both slow is the process, its network or the server. `serving`
+/// alone slow is that connection, or the cache's own commands its `PING` waits behind. One that
+/// fails, or takes [`CACHE_PING_TIMEOUT`], counts in `cache.connection.ping.failures` instead.
+///
+/// Temporary: it goes once the process's number of cache connections is decided.
+///
+/// Nothing waits for it but its own task, which waits for each step a bounded time. Dropping it
+/// stops the measurement and closes the spare.
+pub struct CacheConnections {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl CacheConnections {
+    /// Starts timing `serving` against a connection of `client`'s, opened by the first
+    /// measurement. A spare that fails is tried again after twice as many intervals each time,
+    /// up to [`CACHE_PING_REST`]; `serving` is timed at every one.
+    pub fn start(telemetry: &dyn Telemetry, serving: ConnectionManager, client: redis::Client) -> Self {
+        Self::every(CACHE_PING_INTERVAL, telemetry, serving, client)
+    }
+
+    pub(crate) fn every(
+        interval: Duration,
+        telemetry: &dyn Telemetry,
+        serving: ConnectionManager,
+        client: redis::Client,
+    ) -> Self {
+        let pings = telemetry.histogram(
+            "cache.connection.ping",
+            Some("s"),
+            Some("How long a PING took on the cache's connection and on a spare one"),
+            Some(&CACHE_PING_BUCKETS),
+        );
+        let failures = telemetry.counter(
+            "cache.connection.ping.failures",
+            Some("{ping}"),
+            Some("PINGs that failed or timed out on the cache's connection and on a spare one"),
+        );
+        let task = utopia_async::spawn(async move {
+            let record = |connection: &'static str, took: Option<Duration>| match took {
+                Some(took) => pings.record(took.as_secs_f64(), &[("connection", connection.into())]),
+                None => failures.add(1, &[("connection", connection.into())]),
+            };
+            // Opened again after any failure: a `ConnectionManager` would keep a refused login.
+            let mut spare = None;
+            let (mut rest, mut resting) = (1, 0);
+            loop {
+                utopia_async::sleep(interval).await;
+                if resting > 0 {
+                    resting -= 1;
+                    record("serving", ping(&serving).await);
+                    continue;
+                }
+                // Connecting is not timed.
+                if spare.is_none() {
+                    let open = client.get_multiplexed_async_connection();
+                    spare = utopia_async::timeout(CACHE_PING_TIMEOUT, open).await.ok().and_then(Result::ok);
+                }
+                let (on_serving, on_spare) = futures_util::future::join(ping(&serving), async {
+                    match &spare {
+                        Some(spare) => ping(spare).await,
+                        None => None,
+                    }
+                })
+                .await;
+                record("serving", on_serving);
+                record("spare", on_spare);
+                if on_spare.is_some() {
+                    rest = 1;
+                } else {
+                    spare = None;
+                    resting = rest;
+                    rest = (rest * 2).min(CACHE_PING_REST);
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for CacheConnections {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// How long a `PING` took on `connection`; `None` when it failed or took [`CACHE_PING_TIMEOUT`].
+async fn ping(connection: &(impl redis::aio::ConnectionLike + Clone)) -> Option<Duration> {
+    let mut connection = connection.clone();
+    let start = Instant::now();
+    let ping = redis::cmd("PING");
+    let answer = ping.query_async::<redis::Value>(&mut connection);
+    utopia_async::timeout(CACHE_PING_TIMEOUT, answer).await.ok()?.ok()?;
+    Some(start.elapsed())
+}
+
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -508,7 +848,70 @@ mod tests {
             duration: Duration::from_millis(30),
             pool_wait: Duration::ZERO,
             forwarded: None,
+            auth: "none",
         }
+    }
+
+    #[test]
+    fn unauthorized_lines_are_bounded_a_second() {
+        let logged = std::sync::atomic::AtomicU64::new(0);
+        assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 10);
+        assert!(within_budget(&logged, 8, 10));
+        // A stale second counts against the current one and does not reset it.
+        assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 9);
+        assert!(!within_budget(&logged, 8, 10));
+    }
+
+    /// A pop that times out waits without holding a connection: its wait is `pool_wait`, and
+    /// not `other` as well.
+    #[utopia_async::test]
+    async fn a_failed_pop_s_wait_is_counted_once() {
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            "database_db_main",
+            1,
+            || async { Ok::<_, std::io::Error>(()) },
+            0.05,
+        )
+        .unwrap();
+        let taken = pool.pop().await.unwrap();
+        let timings = Arc::new(utopia_pools::Timings::default());
+        let started = Instant::now();
+        let refused = timings.clone().scope(async { pool.pop().await.is_err() }).await;
+        let total = started.elapsed();
+        drop(taken);
+        assert!(refused);
+        let parts: std::collections::HashMap<&str, Duration> =
+            write_parts(total, &timings).into_iter().map(|(part, took)| (part.name(), took)).collect();
+        assert!(parts["pool_wait"] >= Duration::from_millis(40), "{parts:?}");
+        assert!(parts["other"] < Duration::from_millis(10), "{parts:?}");
+        assert_eq!(parts["queries"] + parts["commit"] + parts["held"] + parts["console"], Duration::ZERO, "{parts:?}");
+    }
+
+    #[test]
+    fn credentials_are_named_by_the_headers_present_and_401s_counted_by_them() {
+        let present = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
+        assert_eq!(auth_scheme(present(&[])), "none");
+        assert_eq!(auth_scheme(present(&["authorization"])), "bearer");
+        assert_eq!(auth_scheme(present(&["cookie", "x-appwrite-key"])), "key+session");
+        assert_eq!(
+            auth_scheme(present(&["x-appwrite-jwt", "authorization", "x-fallback-cookies"])),
+            "jwt+session+bearer"
+        );
+
+        let telemetry = MemoryTelemetry::new();
+        let instruments = HttpInstruments::new(&telemetry);
+        instruments.ended(&served(Some("/v1/users")));
+        assert!(telemetry.points(Kind::Counter, "http.server.unauthorized").is_none_or(|p| p.is_empty()));
+        instruments.ended(&Served { status: 401, auth: "bearer", ..served(Some("/v1/users")) });
+        let points = telemetry.points(Kind::Counter, "http.server.unauthorized").unwrap();
+        let attributes: Vec<(String, String)> =
+            points[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
+        assert_eq!(
+            attributes.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["http.request.method", "http.route", "auth.scheme"]
+        );
+        assert!(attributes[2].1.contains("bearer"), "{attributes:?}");
     }
 
     #[test]

@@ -5,7 +5,6 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 use utopia_validators::object::Boolean;
 
-use appwrite_core::database::documents;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -42,25 +41,19 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let user = account::update(context, updates).await?;
 
     if mfa {
-        let mut factors = session.factors.clone();
+        let mut factors = Vec::new();
         let totp = user.authenticators.iter().find(|authenticator| authenticator.kind.as_deref() == Some(TOTP));
         if totp.is_some_and(|totp| totp.verified == Some(true)) {
-            factors.push(TOTP.to_owned());
+            factors.push(TOTP);
         }
         if set(&user.email) && user.email_verification == Some(true) {
-            factors.push("email".to_owned());
+            factors.push("email");
         }
         if set(&user.phone) && user.phone_verification == Some(true) {
-            factors.push("phone".to_owned());
-        }
-        let mut unique: Vec<String> = Vec::with_capacity(factors.len());
-        for factor in factors {
-            if !unique.contains(&factor) {
-                unique.push(factor);
-            }
+            factors.push("phone");
         }
         let mut updates = Document::default();
-        updates.put("factors", documents::strings(&unique));
+        updates.put("factors", session.with_factors(&factors));
         context.db()?.update_document("sessions", &session.id, updates).await?;
     }
 

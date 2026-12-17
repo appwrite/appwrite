@@ -16,6 +16,7 @@ use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 
 class Mock extends Adapter
 {
@@ -45,6 +46,20 @@ class Mock extends Adapter
      * Domains that have been transferred in this mock session
      */
     protected array $transferredDomains = [];
+
+    /**
+     * Pending contact verifications (for testing purposes)
+     *
+     * @var array<string, Verification>
+     */
+    protected array $unverifiedContacts = [];
+
+    /**
+     * WHOIS privacy of the domains it was changed for
+     *
+     * @var array<string, bool>
+     */
+    protected array $privacy = [];
 
     /**
      * Supported TLDs
@@ -219,6 +234,7 @@ class Mock extends Adapter
                 'ns1.example.com',
                 'ns2.example.com',
             ],
+            privacy: $this->privacy[$domain] ?? true,
         );
     }
 
@@ -309,8 +325,12 @@ class Mock extends Adapter
             throw new DomainsException("Domain {$domain} not found in mock registry", self::RESPONSE_CODE_NOT_FOUND);
         }
 
-        if ($details->autoRenew === null) {
-            throw new DomainsException('Details must include autoRenew', 400);
+        if ($details->autoRenew === null && $details->privacy === null) {
+            throw new DomainsException('Details must include autoRenew or privacy', 400);
+        }
+
+        if ($details->privacy !== null) {
+            $this->privacy[$domain] = $details->privacy;
         }
 
         return true;
@@ -358,6 +378,29 @@ class Mock extends Adapter
     {
         $this->purchasedDomains = [];
         $this->transferredDomains = [];
+        $this->unverifiedContacts = [];
+        $this->privacy = [];
+    }
+
+    /**
+     * Add a pending contact verification (for testing purposes)
+     */
+    public function addUnverifiedContact(Verification $verification): void
+    {
+        $this->unverifiedContacts[$verification->id] = $verification;
+    }
+
+    /**
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        return array_values($this->unverifiedContacts);
+    }
+
+    public function resendVerification(string $verificationId): bool
+    {
+        return isset($this->unverifiedContacts[$verificationId]);
     }
 
     /**

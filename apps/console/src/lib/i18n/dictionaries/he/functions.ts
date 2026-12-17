@@ -268,6 +268,8 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Failed to delete deployments': 'מחיקת הפריסות נכשלה',
   'Failed to delete execution': 'מחיקת ההרצה נכשלה',
   'Failed to delete executions': 'מחיקת ההרצות נכשלה',
+  'Failed to load execution': 'טעינת ההרצה נכשלה',
+  'Failed to load log': 'טעינת היומן נכשלה',
   'Failed to delete function': 'מחיקת הפונקציה נכשלה',
   'Failed to delete functions': 'מחיקת הפונקציות נכשלה',
   'Failed to disconnect repository': 'ניתוק ה-repo נכשל',

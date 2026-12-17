@@ -59,7 +59,9 @@
 //! echo $breaker->getState()->value, "\n"; // open
 //! ```
 //!
-//! PHP: ports `utopia-php/circuit-breaker`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/circuit-breaker`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -77,6 +79,7 @@
 //! | `slow` exceptions matched with `instanceof` | [`Options::slow`], matched with [`Failure::is_a`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod adapter;
 mod error;
@@ -311,7 +314,10 @@ impl Tally {
         self.previous_calls = 0;
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn set_window(
         &mut self,
         slot: i64,

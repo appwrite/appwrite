@@ -157,9 +157,6 @@ const STORAGE_FILES_STACKED_COL_STYLES: Record<
   $updatedAt: { width: '180px' },
 }
 
-const STORAGE_FILES_LIST_COLUMN_RESIZE_LAYOUT_KEY =
-  STORAGE_FILES_LIST_COLUMN_WIDTH_KEYS.join('\u0001')
-
 function dataTransferHasFileList(dataTransfer: DataTransfer | null): boolean {
   if (!dataTransfer?.types?.length) return false
   return Array.from(dataTransfer.types).includes('Files')
@@ -212,11 +209,11 @@ export function View() {
     location.pathname.replace(/\/$/, '') ===
       `/projects/${projectId}/storage/${bucketId}`
 
-  const defaultFilesSort = {
-    sortBy: FILES_DEFAULT_SORT_BY,
-    sortOrder: FILES_DEFAULT_SORT_ORDER as 'asc' | 'desc',
-  }
   const filesListParams = useMemo(() => {
+    const defaultFilesSort = {
+      sortBy: FILES_DEFAULT_SORT_BY,
+      sortOrder: FILES_DEFAULT_SORT_ORDER as 'asc' | 'desc',
+    }
     if (!isFilesIndex || typeof search !== 'object') return null
     const url = urlFromRouterLocation(location, window.location.origin)
     const parsed = parseSort(search.sort) ?? getSort(url) ?? defaultFilesSort
@@ -249,18 +246,7 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [
-    isFilesIndex,
-    search?.search,
-    search?.query,
-    search?.page,
-    search?.limit,
-    search?.sort,
-    location.pathname,
-    location.search,
-    projectId,
-    bucketId,
-  ])
+  }, [isFilesIndex, search, location])
 
   const urlPage = filesListParams?.page ?? 1
   const urlLimit = filesListParams?.limit ?? ROWS_DEFAULT_PAGE_SIZE
@@ -278,7 +264,7 @@ export function View() {
     if (typeof window === 'undefined') return undefined
     const file = searchParamsFromRouterLocation(location).get('file')
     return file?.trim() || undefined
-  }, [search?.file, location.search])
+  }, [search?.file, location])
 
   const wideEnoughForTablePreviewSplit = useMediaMinWidth(
     STORAGE_FILES_TABLE_PREVIEW_SPLIT_MIN_VIEWPORT_PX,
@@ -548,11 +534,10 @@ export function View() {
     displayedFilterQueryString,
   ])
 
-  const files = (
-    (displayedFilesData as { files?: Models.File[] } | undefined)?.files ??
-    (requestedFilesData as { files?: Models.File[] } | undefined)?.files ??
-    []
-  ) as Models.File[]
+  const files = useMemo(
+    () => displayedFilesData?.files ?? requestedFilesData?.files ?? [],
+    [displayedFilesData?.files, requestedFilesData?.files],
+  )
   const filesTotal =
     displayedFilesData?.total ?? requestedFilesData?.total ?? 0
   const showFilesLoading =
@@ -1342,9 +1327,7 @@ export function View() {
       scroll.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable layout key; widths/scroll/resize drive rail positions
   }, [
-    STORAGE_FILES_LIST_COLUMN_RESIZE_LAYOUT_KEY,
     splitFilesTable,
     fileListColumnWidths,
     files.length,
@@ -2064,10 +2047,7 @@ export function View() {
                                           return
                                         }
                                         stackedRowTouchActivateRef.current = true
-                                        handleFileRowClick(
-                                          file,
-                                          e as unknown as MouseEvent,
-                                        )
+                                        handleFileRowClick(file, e)
                                       }
                                     : undefined
                                 }

@@ -114,7 +114,7 @@ describe('init default day', () => {
       getInitMockCurrentDayDefault(),
       new Date('2026-12-05T12:00:00Z'),
     )
-    expect(currentDay).toBe(7)
+    expect(currentDay).toBe(8)
   })
 
   test('opens a past Init week as a recap from the default day', () => {

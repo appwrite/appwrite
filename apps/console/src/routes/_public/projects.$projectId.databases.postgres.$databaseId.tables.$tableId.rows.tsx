@@ -26,7 +26,8 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [{ title: pageTitle('PostgreSQL', 'Databases') }],
   }),
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return
 
     const { projectId, databaseId, tableId } = params

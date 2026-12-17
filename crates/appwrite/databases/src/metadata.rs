@@ -224,7 +224,7 @@ impl Metadata {
                 }
             };
             match related {
-                Value::Array(relations) => crate::each_mut(relations, &mut stamp),
+                Value::Array(relations) => relations.for_each_value_mut(&mut stamp),
                 relation => stamp(relation),
             }
         }

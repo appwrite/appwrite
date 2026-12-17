@@ -1,5 +1,6 @@
 'use client'
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -233,7 +234,7 @@ export function PremiumGeoDBCard({ projectId }: PremiumGeoDBCardProps) {
     ? formatCurrency(addonPrice.monthlyPrice, addonPrice.currency)
     : null
 
-  const confirmAddon = async (addonId: string) => {
+  const confirmAddon = useEventCallback(async (addonId: string) => {
     try {
       await sdk.forConsole.projects.confirmAddonPayment({
         projectId,
@@ -276,7 +277,7 @@ export function PremiumGeoDBCard({ projectId }: PremiumGeoDBCardProps) {
       }
       toast.error(getErrorMessage(error))
     }
-  }
+  })
 
   useEffect(() => {
     if (!features.billing || typeof window === 'undefined') return
@@ -317,8 +318,7 @@ export function PremiumGeoDBCard({ projectId }: PremiumGeoDBCardProps) {
         replace: true,
       })
     })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once for return URL
-  }, [features.billing, projectId])
+  }, [features.billing, projectId, confirmAddon, navigate, t])
 
   if (!features.billing) return null
 

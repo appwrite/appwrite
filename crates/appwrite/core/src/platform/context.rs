@@ -16,10 +16,10 @@ use super::hooks::resources::database_listeners::{self, Listened, UsageMetric};
 use super::hooks::resources::hostnames;
 use super::{Route, State};
 use crate::auth::{ApiKey, roles};
-use crate::database::Project;
 use crate::database::collections::Schema;
 use crate::database::documents::{Device, Session, User};
 use crate::database::list_cache::ListCache;
+use crate::database::{Databases, Project};
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -140,6 +140,8 @@ pub struct Context {
     /// The action answered and then failed (PHP sends a redirect, then
     /// throws): the error hook runs instead of the shutdown hooks.
     pub failed: bool,
+    /// Whether the action started something that cannot be undone ([`Context::commit`]).
+    committed: bool,
     /// The session store the request carries (`$store`): its key
     /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
@@ -209,6 +211,7 @@ impl Context {
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
+            committed: false,
             store: Store::default(),
             sent: None,
             resource_token: None,
@@ -238,6 +241,20 @@ impl Context {
         }
     }
 
+    /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
+    /// is an error. An action calls it just before work PHP would do a second time if it served the
+    /// request too, such as publishing a job that runs a function. The publish itself may fail
+    /// without saying whether the job was taken, so it counts as started.
+    pub fn commit(&mut self) {
+        self.committed = true;
+        self.response_headers.retain(|(name, _)| *name != crate::unported::HEADER);
+    }
+
+    /// Whether [`Context::commit`] was called.
+    pub(crate) fn committed(&self) -> bool {
+        self.committed
+    }
+
     /// The value a trusted proxy forwarded in `header` (`x-forwarded-host`,
     /// `x-forwarded-port`): its rightmost entry, or `None` when the request
     /// does not come from `_APP_TRUSTED_PROXIES` or the header is empty.
@@ -251,6 +268,7 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         // The console's database is the platform's, without listeners.
         if !self.project.is_console() && !self.project.id.is_empty() {
@@ -278,6 +296,7 @@ impl Context {
                 db
             }
         };
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         Ok(Some(db))
     }
@@ -304,7 +323,14 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.platform(self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
+    /// `dbForProject` sets it ([`Databases::scope`]).
+    pub(crate) fn scope(&self) -> String {
+        format!("api.{}.{}", self.request.method(), self.request.uri())
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).
@@ -386,7 +412,15 @@ impl Context {
         &self,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
-        let Some(value) = self.param("queries") else {
+        self.named_queries("queries", validator)
+    }
+
+    pub(super) fn named_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
+        let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
@@ -394,7 +428,7 @@ impl Context {
         }
         let value = utopia_database::Value::from_json(value);
         if !validator.is_valid(&value) {
-            return Err(Error::invalid_param("queries", &validator.description()));
+            return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
             return Ok(Vec::new());
@@ -561,10 +595,7 @@ impl Context {
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(
-            status,
-            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
-        )
+        Response::json_bytes(status, crate::response::encode(model).unwrap_or_else(|_| b"{}".to_vec()))
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {

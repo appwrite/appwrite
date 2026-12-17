@@ -58,25 +58,6 @@ export function coverLucideIconNodeToDataUri(
 
 const coverLucideIconNodeCache = new Map<string, CoverLucideIconNode>()
 
-export function getCachedCoverLucideIconNode(
-  iconName: string,
-): CoverLucideIconNode | null {
-  return coverLucideIconNodeCache.get(iconName) ?? null
-}
-
-export async function preloadCoverLucideIconNodes(
-  iconNames: Iterable<string>,
-): Promise<void> {
-  const pending = [...new Set(iconNames)]
-    .filter((name) => name && !coverLucideIconNodeCache.has(name))
-    .map(async (name) => {
-      const node = await loadCoverLucideIconNode(name)
-      if (node) coverLucideIconNodeCache.set(name, node)
-    })
-
-  await Promise.all(pending)
-}
-
 export async function loadCoverLucideIconNode(
   iconName: string,
 ): Promise<CoverLucideIconNode | null> {
@@ -90,14 +71,5 @@ export async function loadCoverLucideIconNode(
     return iconNode
   } catch {
     return null
-  }
-}
-
-export async function loadCoverLucideIconNames(): Promise<string[]> {
-  try {
-    const { getCoverLucideIconNames } = await import('./lucide-icon-nodes')
-    return await getCoverLucideIconNames()
-  } catch {
-    return []
   }
 }

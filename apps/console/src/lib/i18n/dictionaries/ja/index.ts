@@ -1,4 +1,5 @@
 import { jaDatabasesDictionary } from './databases'
+import { jaMongoDictionary } from './mongodb'
 import { jaSitesDictionary } from './sites'
 import { jaFunctionsDictionary } from './functions'
 import { jaAuthStorageDictionary } from './auth-storage'
@@ -38,6 +39,7 @@ export const jaDictionary: Record<string, string> = {
   ...jaFunctionsDictionary,
   ...jaSitesDictionary,
   ...jaDatabasesDictionary,
+  ...jaMongoDictionary,
   ...jaVideosDictionary,
   ...jaReviewsDictionary,
   ...jaOnboardingDictionary,

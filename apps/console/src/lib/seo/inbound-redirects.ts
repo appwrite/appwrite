@@ -627,7 +627,6 @@ const EXACT_REDIRECTS: Record<string, string> = {
   '/api/users/signup': '/sign-up',
   '/api/user': '/account',
   '/api/appwrite': '/docs',
-  '/api/generate': '/generator',
   '/i': '/',
   '/database/events/create': '/docs/apis/events',
   '/database/events/update': '/docs/apis/events',
