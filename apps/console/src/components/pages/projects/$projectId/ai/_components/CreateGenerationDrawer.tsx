@@ -16,10 +16,7 @@ import { formatParamError } from '@/lib/ai/param-validation'
 import type { AITextParamKey, AITextParamValue } from '@/lib/ai/text-params'
 import { splitModel } from '@/lib/ai/providers'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
-import {
-  aiKeys,
-  useAIModel,
-} from '@/lib/react-query/hooks'
+import { aiKeys, useAIModel } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { AdvancedParams } from './AdvancedParams'
 import {
