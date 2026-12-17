@@ -20,6 +20,7 @@ use Appwrite\Functions\Validator\Headers;
 use Appwrite\Geo\Geo;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
 use Appwrite\SDK\AuthType;
@@ -1127,16 +1128,6 @@ Http::init()
             $locale->setDefault($localeParam);
         }
 
-        $localHosts = ['localhost','localhost:'.$request->getPort()];
-
-        $migrationHost = System::getEnv('_APP_MIGRATION_HOST');
-        if (!empty($migrationHost)) {
-            // Treat the migration host like localhost because internal migration and
-            // CI traffic may use it before a public domain is configured.
-            $localHosts[] = $migrationHost;
-            $localHosts[] = $migrationHost.':'.$request->getPort();
-        }
-
         $warnings = [];
 
         /*
@@ -1202,15 +1193,14 @@ Http::init()
             $response->addHeader('X-Appwrite-Warning', implode(';', $warnings));
         }
 
-        if (System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled') { // Force HTTPS
-            if ($request->getProtocol() !== 'https' && !in_array(($swooleRequest->header['host'] ?? ''), $localHosts)) { // localhost allowed for proxy
-                if ($request->getMethod() !== Request::METHOD_GET) {
-                    throw new AppwriteException(AppwriteException::GENERAL_PROTOCOL_UNSUPPORTED, 'Method unsupported over HTTP. Please use HTTPS instead.');
-                }
-
-                $response->redirect('https://' . $request->getHostname() . $request->getURI());
-                return;
+        $https = Https::fromEnvironment($request->getPort());
+        if ($https->refuses($request->getProtocol(), $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL))) {
+            if ($request->getMethod() !== Request::METHOD_GET) {
+                throw new AppwriteException(AppwriteException::GENERAL_PROTOCOL_UNSUPPORTED, 'Method unsupported over HTTP. Please use HTTPS instead.');
             }
+
+            $response->redirect(Https::SCHEME . '://' . $request->getHostname() . $request->getURI());
+            return;
         }
     });
 
