@@ -1,6 +1,6 @@
 {
     "lib": "abuse",
-    "description": "Rate-limit verdicts, challenge identity, statuses and token values.",
+    "description": "Rate-limit verdicts, challenge identity, statuses, tokens and outcomes.",
     "complete": false,
     "php": {
         "src": [
@@ -47,6 +47,17 @@
         "proof.new": {
             "covers": [
                 "Utopia\\Abuse\\Challenge\\ProofOfWork\\Token::__construct"
+            ]
+        },
+        "outcome.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Result::__construct",
+                "Utopia\\Abuse\\Challenge\\Result::isValid"
+            ]
+        },
+        "proof.outcome": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\ProofOfWork\\Result::__construct"
             ]
         }
     }

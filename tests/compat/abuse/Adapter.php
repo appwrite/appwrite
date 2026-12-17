@@ -3,7 +3,9 @@
 namespace Tests\Compat\Abuse;
 
 use Utopia\Abuse\Challenge\Identity;
+use Utopia\Abuse\Challenge\ProofOfWork\Result as ProofResult;
 use Utopia\Abuse\Challenge\ProofOfWork\Token as ProofToken;
+use Utopia\Abuse\Challenge\Result as ChallengeResult;
 use Utopia\Abuse\Challenge\Status;
 use Utopia\Abuse\Challenge\Token;
 use Utopia\Abuse\Result;
@@ -13,6 +15,16 @@ final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
     public function operations(): array
     {
         return [
+            'outcome.new' => static function (array $args) {
+                $result = new ChallengeResult(Status::from($args['status']));
+
+                return [$result->status->value, $result->isValid()];
+            },
+            'proof.outcome' => static function (array $args) {
+                $result = new ProofResult(Status::from($args['status']), [], $args['difficulty'], $args['elapsedMs']);
+
+                return [$result->status->value, $result->isValid(), $result->difficulty, $result->elapsedMs];
+            },
             'status.lookup' => static fn (array $args) => Status::tryFrom($args['value'])?->value,
             'token.new' => static fn (array $args) => new Token(...$args)->value,
             'proof.new' => static function (array $args) {
@@ -30,6 +42,8 @@ final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
     public function benchmarks(): array
     {
         return [
+            'outcome' => ['Construct and check a challenge result', static fn () => static fn () => new ChallengeResult(Status::Valid)->isValid()],
+            'proofResult' => ['Construct and check a proof result', static fn () => static fn () => new ProofResult(Status::Replay, [], 8, 42)->isValid()],
             'status' => ['Look up a challenge status', static fn () => static fn () => Status::tryFrom('binding_mismatch')],
             'token' => ['Construct a challenge token', static fn () => static fn () => new Token('fixture')],
             'proof' => ['Construct a proof token', static fn () => static fn () => new ProofToken('fixture', 'sample', 9)],
