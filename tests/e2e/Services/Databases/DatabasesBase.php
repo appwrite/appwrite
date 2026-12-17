@@ -5111,25 +5111,26 @@ trait DatabasesBase
             $this->assertContains($created['headers']['status-code'], [202, 400], \json_encode($created['body']));
             $this->assertContains($deleted['headers']['status-code'], [204, 409], \json_encode($deleted['body']));
 
-            $this->assertEventually(function () use ($databaseId, $containerId, $headers, $created) {
+            $this->assertEventually(function () use ($databaseId, $containerId, $headers, $created, $deleted) {
                 $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
                 $this->assertNotContains('deleting', \array_column($container['body'][$this->getSchemaResource()], 'status'));
                 $columns = \array_column($container['body'][$this->getSchemaResource()], 'key');
 
                 $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'emailShop'), $headers);
-                if ($index['headers']['status-code'] !== 200) {
+
+                if ($created['headers']['status-code'] === 400) {
+                    $this->assertEquals(404, $index['headers']['status-code']);
                     return;
                 }
 
-                $this->assertNotEquals('processing', $index['body']['status']);
-
-                if ($created['headers']['status-code'] === 202) {
-                    $this->assertEquals('available', $index['body']['status'], \json_encode($index['body']));
+                // A unique index that loses a column is dropped, so only a delete that went ahead removes it.
+                if ($deleted['headers']['status-code'] === 204 && $index['headers']['status-code'] === 404) {
+                    return;
                 }
 
-                if ($index['body']['status'] === 'available') {
-                    $this->assertSame([], \array_values(\array_diff($index['body'][$this->getIndexAttributesParam()], $columns)));
-                }
+                $this->assertEquals(200, $index['headers']['status-code']);
+                $this->assertEquals('available', $index['body']['status'], \json_encode($index['body']));
+                $this->assertSame([], \array_values(\array_diff($index['body'][$this->getIndexAttributesParam()], $columns)));
             }, 60000, 500);
 
             $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
