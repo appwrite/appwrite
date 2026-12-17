@@ -64,6 +64,34 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// The request's scoped platform database. It stays read-only in shadow mode
+    /// and never uses the project database's dry-run overlay.
+    pub fn platform_db(&self) -> Result<Database> {
+        self.0.platform_db()
+    }
+
+    /// Mark the request immediately before its first side effect so PHP cannot
+    /// replay it, even if the operation later fails. See [`Context::commit`].
+    pub fn commit(&mut self) {
+        self.0.commit();
+    }
+
+    /// Check this and [`crate::shadow::dry_run`] before external delivery.
+    pub fn is_shadow(&self) -> bool {
+        self.0.state.is_shadow()
+    }
+
+    /// Borrow a typed value supplied by an edition's request hooks.
+    pub fn extension<T: Send + Sync + 'static>(&self) -> Option<&T> {
+        self.0.extensions.get::<T>()
+    }
+
+    /// Decline with a fixed reason. After commit this returns a server error
+    /// without a fallback header.
+    pub fn refuse(&mut self, reason: impl crate::unported::Reason) -> crate::Error {
+        crate::unported::refuse(self.0, reason)
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -132,6 +160,10 @@ impl<'a> ActionContext<'a> {
 
     pub fn render(&self) -> Render {
         self.0.render()
+    }
+
+    pub fn no_content(&self) -> super::Reply {
+        self.0.no_content()
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
