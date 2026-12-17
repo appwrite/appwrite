@@ -9,6 +9,10 @@ pub(super) enum Field {
     AutoTls,
     DisplayName,
     Email,
+    Fcm,
+    Sandbox,
+    Qos,
+    Expiry,
     Phone { allow_empty: bool },
     Port,
     NullablePort,
@@ -30,6 +34,16 @@ impl Parameter for Field {
             Self::DisplayName => json!({"validator": "Text", "max": 128, "min": 0, "default": "", "optional": true}),
             Self::Phone { allow_empty } => json!({
                 "validator": "Phone", "default": "", "optional": true, "allowEmpty": allow_empty,
+            }),
+            Self::Fcm => json!({"validator": "FCM", "default": null, "optional": true, "nullable": true}),
+            Self::Sandbox => json!({"validator": "Boolean", "default": false, "optional": true, "loose": false}),
+            Self::Qos => {
+                json!({"validator": "Range", "min": 0, "max": 1, "default": null, "optional": true, "nullable": true})
+            }
+            // APP_PUSH_LEDGER_RETENTION in app/init/constants.php.
+            Self::Expiry => json!({
+                "validator": "Range", "min": 0, "max": 60 * 60 * 24 * 7,
+                "default": null, "optional": true, "nullable": true,
             }),
             Self::Email => json!({"validator": "Email", "default": "", "optional": true}),
             Self::Port => {

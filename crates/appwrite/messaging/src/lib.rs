@@ -32,6 +32,7 @@ macro_rules! route {
         summary: $summary:literal,
         description: $description:literal,
         group: $group:literal,
+        $(content_type: $content_type:literal,)?
         params: $params:ident,
         responses: $responses:expr,
         $(sdk_current: $current:literal, sdk_aliases: $aliases:expr,)?
@@ -51,6 +52,7 @@ macro_rules! route {
             description: $description,
             group: $group,
             auth: &["Admin", "Key"],
+            $(content_type: $content_type,)?
             params: $params,
             responses: $responses,
             $(sdk_current: $current, sdk_aliases: $aliases,)?
@@ -130,13 +132,20 @@ mod tests {
             "updateVonageProvider",
             "createBirdSMSProvider",
             "updateBirdSMSProvider",
+            "createFcmProvider",
+            "updateFcmProvider",
+            "createApnsProvider",
+            "updateApnsProvider",
+            "createAppwriteProvider",
+            "updateAppwriteProvider",
+            "deleteProvider",
         ];
         assert_eq!(writes.len(), expected.len());
         for (route, name) in writes.into_iter().zip(expected) {
             assert_eq!(route.name(), name);
             let spec = route.spec().expect("provider SDK declaration");
             assert_eq!(spec["name"], name);
-            assert_eq!(spec["sdk"], name.replace("Smtp", "SMTP"));
+            assert_eq!(spec["sdk"], name.replace("Smtp", "SMTP").replace("Fcm", "FCM").replace("Apns", "APNS"));
         }
     }
 

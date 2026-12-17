@@ -1,5 +1,6 @@
 //! Provider reads and PHP-served write declarations.
 
+pub mod delete;
 mod fields;
 pub mod get;
 pub mod list;
@@ -53,6 +54,18 @@ pub mod twilio {
     pub mod update;
 }
 pub mod vonage {
+    pub mod create;
+    pub mod update;
+}
+pub mod apns {
+    pub mod create;
+    pub mod update;
+}
+pub mod appwrite {
+    pub mod create;
+    pub mod update;
+}
+pub mod fcm {
     pub mod create;
     pub mod update;
 }
