@@ -1,12 +1,12 @@
 pub mod argon2;
 pub mod bcrypt;
 pub mod create;
-mod creation;
 pub mod delete;
 pub mod email;
 pub mod get;
 pub mod identities;
 pub mod impersonator;
+mod inputs;
 pub mod jwts;
 pub mod labels;
 pub mod list;
@@ -33,12 +33,12 @@ use utopia_http::Response;
 
 use appwrite_core::Result;
 use appwrite_core::database::documents::User;
-use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::UserModel;
 
 use crate::base::{self, NewUser};
 
-pub(super) async fn respond(context: &mut Context, user: &User) -> Result<Response> {
+fn respond(context: &mut ActionContext<'_>, user: &User) -> Result<Response> {
     context.event_param("userId", user.id.clone());
     Ok(context.ok(&UserModel { user, render: context.render() }))
 }
