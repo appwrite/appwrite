@@ -1260,6 +1260,8 @@ final class SitesCustomServerTest extends Scope
         $granted = Config::getParam('computeScopes', [])['sites'] ?? [];
         $this->assertEquals($this->getProject()['$id'], $claims['projectId'] ?? null);
         $this->assertEquals(\array_values(\array_unique(\array_merge(['users.read'], $granted))), $claims['scopes'] ?? null);
+        $this->assertSame($siteId, $claims['siteId'] ?? null);
+        $this->assertArrayNotHasKey('functionId', $claims);
 
         // Runtime key (x-appwrite-key header) can call the API with granted scopes
         $domain = $this->getSiteDomain($siteId);
@@ -1273,7 +1275,7 @@ final class SitesCustomServerTest extends Scope
         $this->assertIsArray($body);
         $this->assertArrayHasKey('total', $body['users']);
         $this->assertArrayHasKey('users', $body['users']);
-        $this->assertEphemeralKey($body['apiKey'], ['users.read']);
+        $this->assertEphemeralKey($body['apiKey'], ['users.read'], $siteId);
 
         $site = $this->updateSite([
             '$id' => $siteId,
@@ -1330,7 +1332,7 @@ final class SitesCustomServerTest extends Scope
     /**
      * @param array<string> $scopes
      */
-    private function assertEphemeralKey(string $key, array $scopes): void
+    private function assertEphemeralKey(string $key, array $scopes, string $siteId): void
     {
         $prefix = API_KEY_EPHEMERAL . '_';
         $this->assertStringStartsWith($prefix, $key);
@@ -1345,6 +1347,8 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertEquals($this->getProject()['$id'], $payload['projectId']);
         $this->assertEquals(\array_values(\array_unique(\array_merge($scopes, $granted))), $payload['scopes']);
+        $this->assertSame($siteId, $payload['siteId'] ?? null);
+        $this->assertArrayNotHasKey('functionId', $payload);
     }
 
     public function testListSites(): void
