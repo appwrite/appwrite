@@ -71,7 +71,7 @@ fn register() -> ext_php_rs::error::Result<()> {
             }
             for method in &METHODS[1..] {
                 let info = engine::arg_info(class, method.name).expect("factory");
-                engine::set_class_type(&mut info[0], "self");
+                engine::set_class_type(&mut info[0], NAME);
             }
             CLASS.store(class, Ordering::Release);
         })

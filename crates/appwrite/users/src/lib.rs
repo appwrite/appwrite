@@ -42,7 +42,8 @@ macro_rules! route {
         $(event: $event:literal,)?
         $(audit: $audit:expr,)?
         $(dry_run: $dry_run:literal,)?
-        action: $action:path
+        $(serve: $serve:ident $(($handler:path))?)?
+        $(action: $action:path)?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -63,7 +64,8 @@ macro_rules! route {
                 responses: $responses,
                 $(sdk_aliases: $sdk_aliases,)?
             )?
-            action: $action,
+            $(serve: $serve $(($handler))?,)?
+            $(action: $action,)?
         }
     };
     (@event) => { None };

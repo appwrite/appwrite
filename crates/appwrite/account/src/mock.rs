@@ -18,7 +18,7 @@ pub struct Mock;
 
 const GROUPS: &[Group] = &[Group::Mock];
 
-const fn route(path: &'static str, name: &'static str, action: appwrite_core::platform::Action) -> Route {
+const fn route(path: &'static str, name: &'static str, action: appwrite_core::platform::Serve) -> Route {
     Route {
         method: utopia_http::Method::GET,
         path,

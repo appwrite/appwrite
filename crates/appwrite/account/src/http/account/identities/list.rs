@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Session", "JWT"],
     params: Params,
     responses: &[ok!("identityList")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/identities`.

@@ -1,5 +1,5 @@
+use appwrite_core::platform::Route;
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Php, Route};
 use appwrite_core::{ok, param, params};
 
 use crate::WRITE;
@@ -10,7 +10,7 @@ params! { spec Params {
     param!("name", Name, "New team name. Max length: 128 chars."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     PUT "/v1/teams/:teamId",
     name: "updateTeamName",
     sdk: "updateName",
@@ -21,5 +21,5 @@ pub const ROUTE: Route<Php> = route!(
     auth: &["Admin", "Session", "Key", "JWT"],
     params: Params,
     responses: &[ok!("team")],
-    action: php
+    serve: Php
 );

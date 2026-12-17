@@ -29,7 +29,7 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Session", "Key", "JWT"],
     params: Params,
     responses: &[ok!("teamList")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/teams`: the teams the caller may read.

@@ -26,7 +26,7 @@ pub const ROUTE: Route = route!(
     responses: &[ok!("mfaRecoveryCodes")],
     sdk_current: "getMFARecoveryCodes",
     sdk_aliases: &[("getMfaRecoveryCodes", "1.8.0")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/mfa/recovery-codes`: the caller's own. The route refuses

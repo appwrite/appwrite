@@ -32,7 +32,7 @@ macro_rules! route {
         group: $group:literal,
         params: $params:ident,
         responses: $responses:expr,
-        action: $action:path
+        serve: $serve:ident $(($handler:path))?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -48,7 +48,7 @@ macro_rules! route {
             auth: &["Admin", "Key"],
             params: $params,
             responses: $responses,
-            action: $action,
+            serve: $serve $(($handler))?,
         }
     };
 }
