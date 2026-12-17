@@ -58,11 +58,12 @@ We use cookieless usage analytics (Plausible) and, where you allow optional cook
 
 ## Advertising cookies
 
-Where you allow optional cookies, we load the OpenAI Ads pixel so we can measure advertising campaigns and conversions. It is loaded only after you accept optional cookies where consent is required.
+Where you allow optional cookies, we load the OpenAI Ads and X pixels so we can measure advertising campaigns and conversions. They are loaded only after you accept optional cookies where consent is required.
 
 | Cookie / technology | Source | Expiry (In days) | Purpose |
 | --- | --- | --- | --- |
 | OpenAI Ads pixel | OpenAI | Session | Advertising measurement and conversion tracking (optional; requires consent where the banner is shown) |
+| X pixel | X Corp. | Set by X, see [How cookies are used on X](https://help.x.com/en/rules-and-policies/x-cookies) | Advertising measurement and conversion tracking (optional; requires consent where the banner is shown) |
 
 We also store your cookie consent choice in your browser's local storage under the key `console.cookieConsent` when you interact with our cookie banner.
 

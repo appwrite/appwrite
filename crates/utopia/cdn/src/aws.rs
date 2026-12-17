@@ -2,7 +2,7 @@
 
 use hmac::{Hmac, Mac};
 use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
-use php_std::datetime::{DateTime, TzInfo};
+use php_std::datetime::gmdate;
 use sha2::{Digest, Sha256};
 use utopia_client::{Bytes, Request};
 
@@ -81,10 +81,11 @@ impl Signature {
         time: Option<i64>,
     ) -> Result<Request<Bytes>, Error> {
         let time = time.unwrap_or_else(php_std::datetime::time);
-        let at = DateTime::new(format!("@{time}").as_bytes(), None, &TzInfo::utc())
-            .map_err(|e| Error::Date { class: e.php_class(), message: e.message().into_owned() })?;
-        let amz_date = String::from_utf8_lossy(&at.format(b"Ymd\\THis\\Z")).into_owned();
-        let date = String::from_utf8_lossy(&at.format(b"Ymd")).into_owned();
+        // A Unix timestamp is already UTC. Format it once and reuse the date
+        // prefix for the signing key and credential scope.
+        let timestamp = gmdate(b"Ymd\\THis\\Z", time);
+        let amz_date = String::from_utf8_lossy(&timestamp);
+        let date = amz_date.split_once('T').expect("UTC format contains T").0;
 
         request.headers_mut().remove(AUTHORIZATION);
         let amz_date_val = HeaderValue::from_str(&amz_date)
@@ -98,26 +99,27 @@ impl Signature {
         }
 
         let headers = canonical_headers(&request);
-        let signed_headers = headers.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(";");
-        let payload: &[u8] = request.body().as_ref();
-        let canonical_request = [
-            request.method().as_str().to_ascii_uppercase(),
-            canonical_path(request.uri().path()),
-            canonical_query(request.uri().query().unwrap_or_default()),
-            headers.iter().map(|(name, value)| format!("{name}:{value}\n")).collect(),
-            signed_headers.clone(),
-            hex(&Sha256::digest(payload)),
-        ]
-        .join("\n");
+        let mut signed_headers = String::new();
+        let mut header_block = String::with_capacity(128);
+        for (name, value) in headers {
+            if !signed_headers.is_empty() {
+                signed_headers.push(';');
+            }
+            signed_headers.push_str(&name);
+            header_block.push_str(&name);
+            header_block.push(':');
+            header_block.push_str(&value);
+            header_block.push('\n');
+        }
+        let method = request.method().as_str().to_ascii_uppercase();
+        let path = canonical_path(request.uri().path());
+        let query = canonical_query(request.uri().query().unwrap_or_default());
+        let payload = hex(&Sha256::digest(request.body()));
+        let canonical = format!("{method}\n{path}\n{query}\n{header_block}\n{signed_headers}\n{payload}");
 
         let scope = format!("{date}/{region}/{service}/aws4_request");
-        let string_to_sign = [
-            Signature::ALGORITHM.to_owned(),
-            amz_date,
-            scope.clone(),
-            hex(&Sha256::digest(canonical_request.as_bytes())),
-        ]
-        .join("\n");
+        let hash = hex(&Sha256::digest(canonical.as_bytes()));
+        let string_to_sign = format!("{}\n{amz_date}\n{scope}\n{hash}", Self::ALGORITHM);
 
         let key = hmac(format!("AWS4{}", self.secret_access_key).as_bytes(), date.as_bytes());
         let key = hmac(&key, region.as_bytes());
@@ -136,10 +138,10 @@ impl Signature {
     }
 }
 
-fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
+fn hmac(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes keys of any length");
     mac.update(data);
-    mac.finalize().into_bytes().to_vec()
+    mac.finalize().into_bytes().into()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -184,6 +186,9 @@ fn canonical_headers(request: &Request<Bytes>) -> Vec<(String, String)> {
 /// space.
 fn collapse_spaces(value: &str) -> String {
     let trimmed = value.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B']);
+    if !trimmed.contains(['\t', '\n', '\r']) && !trimmed.contains("  ") {
+        return trimmed.to_owned();
+    }
     trimmed.replace(['\t', '\n', '\r'], " ").split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 

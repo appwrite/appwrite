@@ -7,8 +7,7 @@
  * Native dialogs cannot be styled or translated and block the page.
  *
  * The rules live in eslint.config.js so editors flag violations too. This
- * script runs only those rules, including in shared UI components excluded
- * from the wider ESLint baseline.
+ * script runs only those rules, including in shared UI components.
  *
  * Usage:
  *   bun run lint:native-dialogs

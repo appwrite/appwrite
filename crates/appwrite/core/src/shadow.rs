@@ -79,6 +79,7 @@
 //! ```json
 //! {
 //!   "state": {"<collection>": {"<id>": <the document as the adapter stores it> | null}},
+//!   "base64": {"<collection>": {"<id>": ["<the attributes of it that are base64 in state>"]}},
 //!   "ids": ["<the ids PHP's ID::unique() generated, in order>"],
 //!   "contentType": "<the content type of the write>",
 //!   "body": "<the body of the write, as text>"
@@ -86,7 +87,8 @@
 //! ```
 //!
 //! `state` holds the documents PHP's write changed as they were before it, `null` for those it
-//! created; the overlay reads them instead of the rows. `ids` (optional) are handed out by
+//! created; the overlay reads them instead of the rows. `base64` (optional) names the attributes
+//! whose bytes JSON cannot carry, as a geometry's. `ids` (optional) are handed out by
 //! `ID::unique()` first. `contentType` and `body` (both optional; `bodyBase64` for a body that
 //! is not text) are put back as the request's own before the route sees it, so a route's body
 //! never shares a namespace with the dry run's. A body under that content type that does not
@@ -122,6 +124,10 @@
 //! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
 //! * `shadow.reads.shed` {`method`: `find`, `count` or `sum`, `pool`}: the long reads shed
 //!   ([`lane`]);
+//! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
+//!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
+//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
+//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -196,10 +202,13 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`].
-    pub fn from_env() -> Option<Arc<Shadow>> {
-        (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
-            .then(|| Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)))))
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`]; an error when
+    /// it is enabled without a signing key.
+    pub fn from_env() -> Result<Option<Arc<Shadow>>, String> {
+        if utopia_system::env_or("_APP_RUST_SHADOW", "disabled") != "enabled" {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)?)))))
     }
 
     /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
@@ -311,6 +320,46 @@ impl Outcome {
     }
 }
 
+/// How a write ended: a dry run's (`shadow.dry_run.results`), from its answer before the effects
+/// envelope wraps it, or a live one's (`rust.writes.results`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteResult {
+    /// A 2xx or 3xx.
+    Success,
+    /// Refused as not ported ([`crate::unported::HEADER`]): live, the fallback has PHP serve it.
+    Refused,
+    /// A 409.
+    Conflict,
+    /// Any other 4xx.
+    Validation,
+    /// A 5xx.
+    Error,
+}
+
+impl WriteResult {
+    /// The class of an answer with `status`, refused as not ported when `unported`.
+    pub fn of(status: u16, unported: bool) -> Self {
+        match status {
+            _ if unported => WriteResult::Refused,
+            200..=399 => WriteResult::Success,
+            409 => WriteResult::Conflict,
+            400..=499 => WriteResult::Validation,
+            _ => WriteResult::Error,
+        }
+    }
+
+    /// The `result` attribute.
+    pub fn name(self) -> &'static str {
+        match self {
+            WriteResult::Success => "success",
+            WriteResult::Refused => "refused",
+            WriteResult::Conflict => "conflict",
+            WriteResult::Validation => "validation",
+            WriteResult::Error => "error",
+        }
+    }
+}
+
 /// Whether a shadow process serves `method`: `GET` and `HEAD` only.
 pub fn serves(method: &str) -> bool {
     method == "GET" || method == "HEAD"
@@ -391,14 +440,13 @@ pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
 const KEY_LABEL: &[u8] = b"rust-shadow";
 
 /// What [`key`] is derived from, read through `raw` (`env_raw`): the current signing key
-/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`) when one is configured, otherwise
-/// `_APP_OPENSSL_KEY_V1`. The key is never stored: senders derive it from the same variables.
-pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> String {
+/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`), an error when it is not set. The key is
+/// never stored: senders derive it from the same variables.
+pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
     let version = utopia_system::env_value(raw("_APP_SIGNING_KEY_CURRENT")).unwrap_or_else(|| "1".to_owned());
     raw(&format!("_APP_SIGNING_KEY_V{version}"))
         .filter(|signing| !signing.is_empty())
-        .or_else(|| raw("_APP_OPENSSL_KEY_V1"))
-        .unwrap_or_default()
+        .ok_or_else(|| format!("_APP_SIGNING_KEY_V{version} is not set. Set it to sign tokens."))
 }
 
 /// The key a dry run carries: the hex HMAC-SHA256 of `rust-shadow` under `secret`
@@ -531,6 +579,11 @@ impl DryRun {
             Some(serde_json::Value::Object(state)) => state,
             _ => return Err("The replay's state is not an object".to_owned()),
         };
+        let mut binary: HashMap<String, HashMap<String, Vec<String>>> = match wrapped.remove("base64") {
+            None | Some(serde_json::Value::Null) => HashMap::new(),
+            Some(named) => serde_json::from_value(named)
+                .map_err(|e| format!("The replay's base64 does not name attributes by document: {e}"))?,
+        };
         let buffer = Buffer::new();
         let mut started: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
         for (collection, documents) in &state {
@@ -541,7 +594,21 @@ impl DryRun {
                     serde_json::Value::Null => None,
                     serde_json::Value::Object(fields) if !fields.is_empty() => {
                         match utopia_database::Value::from_json(document) {
-                            utopia_database::Value::Array(attributes) => {
+                            utopia_database::Value::Array(mut attributes) => {
+                                let named = binary.get_mut(collection).and_then(|documents| documents.remove(id));
+                                for key in named.unwrap_or_default() {
+                                    let bytes = fields
+                                        .get(&key)
+                                        .and_then(serde_json::Value::as_str)
+                                        .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
+                                        .ok_or_else(|| {
+                                            format!("The replay's state: {collection}/{id} has an attribute that is not base64")
+                                        })?;
+                                    attributes.set(
+                                        utopia_database::value::ArrayKey::normalize(key.as_str().into()),
+                                        utopia_database::Value::Str(bytes.into()),
+                                    );
+                                }
                                 Some(Document::from_array_unchecked(attributes))
                             }
                             _ => return Err(format!("The replay's state: {collection}/{id} is not a document")),
@@ -555,6 +622,9 @@ impl DryRun {
                 buffer.seed(collection, id, document);
                 started.entry(collection.to_ascii_lowercase()).or_default().insert(id.to_ascii_lowercase());
             }
+        }
+        if binary.values().any(|documents| !documents.is_empty()) {
+            return Err("The replay's base64 names a document its state does not hold".to_owned());
         }
         let ids = match wrapped.remove("ids") {
             None | Some(serde_json::Value::Null) => Vec::new(),
@@ -638,7 +708,8 @@ impl DryRun {
     }
 
     /// What the request would have done: `database` (the document writes, in order, each
-    /// document as the adapter would store it), `cache` (the keys `purged` and `saved`, in
+    /// document as the adapter would store it; `base64`, when there are any, holds the path, a
+    /// list of keys, of each string in it that JSON cannot carry and is base64 there), `cache` (the keys `purged` and `saved`, in
     /// order, without the values), `queues` (the jobs), `pubsub` (the realtime and MQTT
     /// publishes) and `skipped`.
     pub fn effects(&self) -> serde_json::Value {
@@ -647,15 +718,21 @@ impl DryRun {
             .writes()
             .into_iter()
             .map(|write| {
+                let mut binary = Vec::new();
                 let document = write.document.map(|document| {
-                    utopia_database::value::to_plain(&utopia_database::Value::from(document)).to_json()
+                    let plain = utopia_database::value::to_plain(&utopia_database::Value::from(document));
+                    carried(&plain, &mut Vec::new(), &mut binary).to_json()
                 });
-                serde_json::json!({
+                let mut entry = serde_json::json!({
                     "op": write.op.as_str(),
                     "collection": write.collection,
                     "id": write.id,
                     "document": document,
-                })
+                });
+                if !binary.is_empty() {
+                    entry["base64"] = serde_json::Value::Array(binary);
+                }
+                entry
             })
             .collect();
         let pairs = |entries: &Mutex<Vec<(String, serde_json::Value)>>, name: &str, value: &str| {
@@ -668,6 +745,36 @@ impl DryRun {
             "pubsub": pairs(&self.published, "channel", "message"),
             "skipped": *locked(&self.skipped),
         })
+    }
+}
+
+/// `value` with each string that is not UTF-8 as its base64, whose path from `path` is added to
+/// `binary`.
+fn carried(value: &CacheValue, path: &mut Vec<serde_json::Value>, binary: &mut Vec<serde_json::Value>) -> CacheValue {
+    use base64::Engine;
+
+    let mut each = |items: &php_std::Array| {
+        items
+            .iter()
+            .map(|(key, item)| {
+                path.push(match key {
+                    php_std::types::KeyRef::Int(index) => index.into(),
+                    php_std::types::KeyRef::Str(name) => String::from_utf8_lossy(name).into(),
+                });
+                let item = carried(item, path, binary);
+                path.pop();
+                (key.to_owned(), item)
+            })
+            .collect()
+    };
+    match value {
+        CacheValue::Array(items) => CacheValue::Array(each(items)),
+        CacheValue::Object(fields) => CacheValue::Object(each(fields)),
+        CacheValue::Str(text) if text.as_str().is_none() => {
+            binary.push(serde_json::Value::Array(path.clone()));
+            CacheValue::from(base64::engine::general_purpose::STANDARD.encode(text.as_bytes()).as_str())
+        }
+        other => other.clone(),
     }
 }
 
@@ -1175,6 +1282,28 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dry_runs_answer_is_classed_by_its_status() {
+        use super::WriteResult::{Conflict, Error, Refused, Success, Validation};
+        let classed = [
+            (200, false),
+            (204, false),
+            (301, false),
+            (409, false),
+            (400, false),
+            (404, false),
+            (500, false),
+            (503, false),
+            (501, true),
+            (200, true),
+        ]
+        .map(|(status, unported)| super::WriteResult::of(status, unported));
+        assert_eq!(
+            classed,
+            [Success, Success, Success, Conflict, Validation, Validation, Error, Error, Refused, Refused]
+        );
+    }
+
     use super::*;
 
     /// A shadow pool's long reads hold half of it, one slot at least.
@@ -1235,29 +1364,24 @@ mod tests {
         assert!(!Shadow::new(key("")).admits(&request("")));
     }
 
-    /// The secret is the current signing key once one is configured, and `_APP_OPENSSL_KEY_V1`
-    /// until then, whatever `_APP_OPENSSL_KEY_CURRENT` is.
+    /// The secret is the current signing key; without one there is no secret, whatever
+    /// `_APP_OPENSSL_KEY_V<n>` holds.
     #[test]
-    fn the_secret_is_the_signing_key_once_configured() {
+    fn the_secret_is_the_signing_key() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
         };
-        let legacy = env(&[
-            ("_APP_OPENSSL_KEY_V1", "first"),
-            ("_APP_OPENSSL_KEY_V2", "second"),
-            ("_APP_OPENSSL_KEY_CURRENT", "2"),
-        ]);
-        assert_eq!(secret(&legacy), "first");
+        let missing = env(&[("_APP_OPENSSL_KEY_V1", "first")]);
+        assert_eq!(secret(&missing).unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
         let signing = env(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "signing-one")]);
-        assert_eq!(secret(&signing), "signing-one");
+        assert_eq!(secret(&signing).unwrap(), "signing-one");
         let rotated = env(&[
             ("_APP_OPENSSL_KEY_V1", "first"),
             ("_APP_SIGNING_KEY_V1", "signing-one"),
             ("_APP_SIGNING_KEY_V2", "signing-two"),
             ("_APP_SIGNING_KEY_CURRENT", "2"),
         ]);
-        assert_eq!(secret(&rotated), "signing-two");
-        assert_eq!(secret(&env(&[])), "");
+        assert_eq!(secret(&rotated).unwrap(), "signing-two");
     }
 
     use utopia_cache::{Cache, Memory};
@@ -1461,6 +1585,20 @@ mod tests {
         assert!(request.body().is_empty());
     }
 
+    /// Over the value itself, as a row stored through SQL keeps its lists as JSON text.
+    #[test]
+    fn a_string_json_cannot_carry_is_base64_at_its_path() {
+        let raw = || CacheValue::Str(b"x\xff".as_slice().into());
+        let list = CacheValue::Array([CacheValue::from("eP8="), raw()].into_iter().collect());
+        let map = CacheValue::Object([("a.b".into(), raw()), ("n".into(), CacheValue::from(1))].into_iter().collect());
+        let row = CacheValue::Array([("tags".into(), list), ("map".into(), map)].into_iter().collect());
+        let mut binary = Vec::new();
+
+        let document = carried(&row, &mut Vec::new(), &mut binary).to_json();
+        assert_eq!(document, serde_json::json!({"tags": ["eP8=", "eP8="], "map": {"a.b": "eP8=", "n": 1}}));
+        assert_eq!(binary, [serde_json::json!(["tags", 1]), serde_json::json!(["map", "a.b"])]);
+    }
+
     #[test]
     fn a_replay_that_does_not_parse_is_refused() {
         for bad in [
@@ -1471,6 +1609,14 @@ mod tests {
             serde_json::json!({ "state": { "users": { "u1": "Ada" } } }),
             serde_json::json!({ "state": { "users": { "u1": {} } } }),
             serde_json::json!({ "state": { "users": { "u1": { "$id": "u2" } } } }),
+            serde_json::json!({ "state": {}, "base64": [] }),
+            serde_json::json!({ "state": {}, "base64": { "users": { "u1": ["spot"] } } }),
+            serde_json::json!({ "state": { "users": { "u1": null } }, "base64": { "users": { "u1": ["spot"] } } }),
+            serde_json::json!({ "state": { "users": { "u1": { "$id": "u1" } } }, "base64": { "users": { "u1": ["spot"] } } }),
+            serde_json::json!({
+                "state": { "users": { "u1": { "$id": "u1", "spot": "not base64!" } } },
+                "base64": { "users": { "u1": ["spot"] } },
+            }),
             serde_json::json!({ "state": {}, "ids": {} }),
             serde_json::json!({ "state": {}, "contentType": 1 }),
             serde_json::json!({ "state": {}, "body": {} }),

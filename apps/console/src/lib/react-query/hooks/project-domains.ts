@@ -11,7 +11,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { Query } from '@appwrite.io/console'
+import { ProxyResourceType, Query, StatusCode } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { Dependencies } from './dependencies'
 import { DEFAULT_STALE_TIME, DOMAINS_DEFAULT_PAGE_SIZE } from './constants'
@@ -345,9 +345,6 @@ export function useUpdateDomainRule(
       const branch = behaviour === 'branch' ? params.branch : undefined
 
       if (behaviour === 'redirect') {
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]

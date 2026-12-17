@@ -4,8 +4,9 @@ import { CREDIT_STATUSES } from '@/lib/admin/labels'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import { CreditsTable } from '../_components/BillingTables'
 import { SectionPane } from '../_components/EntityShell'
-import { FilterSelect, IdFilter } from '../_components/Filters'
+import { FilterSelect } from '../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../_components/Pane'
+import { EntitySelector } from '../_components/Selectors'
 import { useAdminSearch } from '../_components/use-admin-search'
 
 /** Credits granted to every organization. */
@@ -24,10 +25,11 @@ export function View() {
       }
       toolbar={
         <PaneToolbar onReload={() => void refresh()} isReloading={fetching}>
-          <IdFilter
+          <EntitySelector
+            kind="organization"
+            variant="filter"
             value={search.organizationId}
-            onChange={(organizationId) => setSearch({ organizationId })}
-            placeholder="Organization ID"
+            onChange={(organization) => setSearch({ organizationId: organization?.id })}
           />
           <FilterSelect
             label="Status"

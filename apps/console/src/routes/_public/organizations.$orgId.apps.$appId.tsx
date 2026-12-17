@@ -15,13 +15,6 @@ export const Route = createFileRoute(
 )({
   // App Layout already provides ConsoleLayout; avoid a nested shell.
   notFoundComponent: NotFoundView,
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.app?.name ?? 'App', 'Apps'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return undefined
 
@@ -47,6 +40,13 @@ export const Route = createFileRoute(
 
     return { app }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.app?.name ?? 'App', 'Apps'),
+      },
+    ],
+  }),
   component: OrgAppLayoutRoute,
 })
 

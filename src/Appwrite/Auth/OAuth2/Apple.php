@@ -10,6 +10,10 @@ use Exception;
 
 class Apple extends OAuth2
 {
+    private const string CLIENT_SECRET_ALGORITHM = 'ES256';
+
+    private const int CLIENT_SECRET_DIGEST = OPENSSL_ALGO_SHA256;
+
     /**
      * @var array
      */
@@ -173,7 +177,7 @@ class Apple extends OAuth2
         $bundleID =  $this->appID; // Your Bundle ID
 
         $headers = [
-            'alg' => 'ES256',
+            'alg' => self::CLIENT_SECRET_ALGORITHM,
             'kid' => $keyID,
         ];
 
@@ -191,7 +195,7 @@ class Apple extends OAuth2
 
         $signature = '';
 
-        $success = \openssl_sign($payload, $signature, $pkey, OPENSSL_ALGO_SHA256);
+        $success = \openssl_sign($payload, $signature, $pkey, self::CLIENT_SECRET_DIGEST);
 
         if (!$success) {
             return '';

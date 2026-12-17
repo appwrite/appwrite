@@ -13,6 +13,7 @@ import { BudgetLimitProjectCurtain } from '@/components/global/layout/BudgetLimi
 import { PlanUsageLimitProjectCurtain } from '@/components/global/layout/PlanUsageLimitProjectCurtain'
 import { PausedProjectCurtain } from '@/components/global/layout/PausedProjectCurtain'
 import { ZeroExpiredCurtain } from '@/components/global/layout/ZeroExpiredCurtain'
+import { BillingAddressCurtain } from '@/components/global/layout/BillingAddressCurtain'
 import { hasActiveProjectBlock } from '@/lib/project-blocks'
 import { RealtimeProvider } from '@/components/global/providers/RealtimeProvider'
 import { BuildNotificationsProvider } from '@/components/global/providers/BuildNotificationsProvider'
@@ -756,6 +757,7 @@ function ProjectLayout() {
           onRestoreSuccess={() => setHidePausedCurtain(true)}
         />
       )}
+      <BillingAddressCurtain orgId={teamIdForBilling} />
       <SessionMigrationsProvider>
         <RealtimeProvider projectId={projectId}>
           {features.browserAlerts ? (

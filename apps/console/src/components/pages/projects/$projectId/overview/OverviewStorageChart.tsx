@@ -45,7 +45,10 @@ import {
   UsageChartYAxis,
 } from '@/components/global/shared/ChartXAxis'
 import { USAGE_CHART_RESPONSIVE_CONTAINER_PROPS } from '@/lib/usage/chart-layout'
-import { USAGE_CHART_FADE_IN_CLASS_NAME } from '@/lib/usage/usage-chart-loading'
+import {
+  USAGE_CHART_FADE_IN_CLASS_NAME,
+  usageChartRefreshingClassName,
+} from '@/lib/usage/usage-chart-loading'
 import type { DateRange } from 'react-day-picker'
 
 /** One stacked series per `resourceType` family of the unified storage gauge. */
@@ -90,6 +93,7 @@ type OverviewStorageChartProps = {
   chartInterval?: UsageChartInterval
   chartData?: OverviewStorageChartPoint[]
   isLoading?: boolean
+  isRefreshing?: boolean
   isError?: boolean
   onRetry?: () => void
   /** When set, error state shows Upgrade plan instead of retry. */
@@ -200,6 +204,7 @@ export const OverviewStorageChart = memo(function OverviewStorageChart({
   chartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   chartData = [],
   isLoading = false,
+  isRefreshing = false,
   isError = false,
   onRetry,
   upgradeOrgId,
@@ -281,8 +286,9 @@ export const OverviewStorageChart = memo(function OverviewStorageChart({
               overviewChartPanelChartAreaClass,
               'text-muted-foreground',
               showChartSkeleton && 'pointer-events-none',
+              usageChartRefreshingClassName(isRefreshing && !showChartSkeleton),
             )}
-            aria-busy={showChartSkeleton}
+            aria-busy={showChartSkeleton || isRefreshing || undefined}
             aria-label={showChartSkeleton ? t('Loading usage data') : undefined}
           >
             {showEmptyState ? (

@@ -22,6 +22,7 @@ import {
   Subject,
   toastActionError,
 } from './ActionDialog'
+import { EntitySelector } from '../_components/Selectors'
 import type { ActionTarget } from './BlockActions'
 
 type ActionProps = {
@@ -83,12 +84,12 @@ export function CreditAction({ search, target, onClose }: ActionProps) {
       {target.organizationId ? (
         <Subject label="Organization">{target.organizationId}</Subject>
       ) : (
-        <Field label="Organization ID" htmlFor="credit-team">
-          <Input
+        <Field label="Organization" htmlFor="credit-team">
+          <EntitySelector
             id="credit-team"
-            value={teamId}
-            onChange={(e) => setTeamId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
+            kind="organization"
+            value={teamId.trim() || undefined}
+            onChange={(entity) => setTeamId(entity?.id ?? '')}
           />
         </Field>
       )}

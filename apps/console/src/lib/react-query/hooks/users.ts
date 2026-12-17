@@ -12,8 +12,12 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { Query, ID } from '@appwrite.io/console'
-import type { User } from '@/lib/utils/mock-data'
+import {
+  Query,
+  ID,
+  AuthenticatorType,
+  type MessagingProviderType,
+} from '@appwrite.io/console'
 import { buildAttributePrefixSearchQueries } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
 import { DEFAULT_STALE_TIME, DEFAULT_PAGE_SIZE } from './constants'
@@ -365,31 +369,21 @@ export function useProjectUsers(
   const users = useMemo(() => {
     if (!usersData?.users) return []
 
-    return usersData.users.map((user: unknown) => {
+    return usersData.users.map((user) => {
       // Result of the last breached-password check; null when never checked.
-      const { passwordPwned } = user as { passwordPwned?: boolean | null }
+      const { passwordPwned } = user
       return {
         $id: user.$id,
         name: user.name || '',
         email: user.email || '',
         phone: user.phone || '',
-        avatar: user.avatar || undefined,
         emailVerification: !!user.emailVerification,
         phoneVerification: !!user.phoneVerification,
         status: user.status,
         createdAt: user.$createdAt || new Date().toISOString(),
-        mfaEnabled:
-          user.mfa === true ||
-          user.twoFactorAuthenticatorEnabled === true ||
-          false,
+        mfaEnabled: user.mfa,
         accessedAt: user.accessedAt || undefined,
-        passwordPwned:
-          typeof passwordPwned === 'boolean' ? passwordPwned : null,
-      } as User & {
-        phone?: string
-        mfaEnabled?: boolean
-        accessedAt?: string
-        passwordPwned?: boolean | null
+        passwordPwned: passwordPwned ?? null,
       }
     })
   }, [usersData])
@@ -474,7 +468,7 @@ export function useProjectTeams(
   const teams = useMemo(() => {
     if (!teamsData?.teams) return []
 
-    return teamsData.teams.map((team: unknown) => {
+    return teamsData.teams.map((team) => {
       // Get member counts from memberships if available
       // For now, use total as members count
       const members = team.total || 0
@@ -716,7 +710,7 @@ export async function fetchUserMFAFactors(projectId: string, userId: string) {
 
   return {
     totp: response.totp || false,
-    authenticators: response.authenticators || [],
+    authenticators: response.totp ? [{ type: AuthenticatorType.Totp }] : [],
   }
 }
 
@@ -912,7 +906,7 @@ export async function updateUserMFA(
 export async function deleteUserMFAAuthenticator(
   projectId: string,
   userId: string,
-  type: string,
+  type: AuthenticatorType,
 ) {
   if (!projectId || !userId) {
     throw new Error('Project ID and User ID are required')
@@ -961,7 +955,7 @@ export async function createUserTarget(
   userId: string,
   targetData: {
     targetId?: string
-    providerType: string
+    providerType: MessagingProviderType
     identifier: string
     providerId?: string
     name?: string
@@ -1444,7 +1438,7 @@ export function useDeleteUserMFAAuthenticator(
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (type: string) => {
+    mutationFn: (type: AuthenticatorType) => {
       if (!projectId || !userId) {
         throw new Error('Project ID and User ID are required')
       }
@@ -1528,7 +1522,7 @@ export function useCreateUserTarget(
   return useMutation({
     mutationFn: (targetData: {
       targetId?: string
-      providerType: string
+      providerType: MessagingProviderType
       identifier: string
       providerId?: string
       name?: string

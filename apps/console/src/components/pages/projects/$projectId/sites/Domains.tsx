@@ -120,7 +120,10 @@ export function View() {
     ),
   )
 
-  const rulesFromApi = domainsData?.rules || []
+  const rulesFromApi = useMemo(
+    () => domainsData?.rules ?? [],
+    [domainsData?.rules],
+  )
   const total = domainsData?.total || 0
 
   const lastRulesRef = useRef<typeof rulesFromApi>([])

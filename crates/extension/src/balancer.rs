@@ -1089,8 +1089,8 @@ extern "C" fn first_run(ex: &mut ExecuteData, retval: &mut Zval) {
         // `$options[array_key_first($options)]`: the first slot in use.
         let ht = table(options);
         // SAFETY: the used slots of a live table.
-        let first =
-            (0..unsafe { (*ht).nNumUsed } as usize).map(|i| element(ht, i)).find(|value| type_of(value) != IS_UNDEF);
+        let used = unsafe { (*ht).nNumUsed } as usize;
+        let first = (0..used).map(|i| element(ht, i)).find(|value| type_of(value) != IS_UNDEF);
         returns(FIRST, first, retval);
     });
 }
@@ -1429,6 +1429,7 @@ fn filter_with(frame: &mut ExecuteData, filter: &Zval, kept: &mut Kept) -> Optio
     let message = (!error.is_null()).then(|| {
         // SAFETY: the engine's NUL-terminated message, freed once read.
         let message = unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned();
+        // SAFETY: the engine allocated `error`; it is freed once, after the copy above.
         unsafe { ext_php_rs::alloc::efree(error.cast()) };
         message
     });
@@ -1476,6 +1477,7 @@ extern "C" fn balancer_get_filtered_options(ex: &mut ExecuteData, retval: &mut Z
         // Without filters no PHP code runs: `array_values($this->options)`.
         if let Some(filters) = engine::private_slot(this, &FILTERS)
             && type_of(filters) == IS_ARRAY
+            // SAFETY: `filters` is an array (checked above), so its table is live.
             && unsafe { (*table(filters)).nNumOfElements } == 0
             && let Some(options) = engine::private_slot(this, &OPTIONS)
             && type_of(options) == IS_ARRAY
@@ -1826,6 +1828,7 @@ extern "C" fn group_get_options(ex: &mut ExecuteData, retval: &mut Zval) {
                 let balancer = deref(balancer);
                 // SAFETY: the balancer, alive while the held array holds it, and its class.
                 let native = type_of(balancer) == IS_OBJECT && {
+                    // SAFETY: a live object (see above), whose class outlives it.
                     let ce = unsafe { &*(*balancer.value.obj).ce };
                     std::ptr::eq(ce, class(BALANCER)) || inherits(ce, "getoptions", &GET_OPTIONS)
                 };

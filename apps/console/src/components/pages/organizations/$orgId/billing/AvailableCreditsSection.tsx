@@ -92,7 +92,10 @@ export function AvailableCreditsSection({
     requestedCreditsData,
   ])
 
-  const credits = displayedCreditsData?.credits || []
+  const credits = useMemo(
+    () => displayedCreditsData?.credits ?? [],
+    [displayedCreditsData?.credits],
+  )
   const creditsTotal = displayedCreditsData?.total || 0
   const isPageTransitioning =
     requestedPage !== displayedPage && requestedCreditsFetching
