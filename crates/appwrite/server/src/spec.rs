@@ -64,10 +64,12 @@ fn every_users_action_is_exported() {
     let exported = routes();
     let users = exported["users"].as_array().expect("Users SDK declarations");
     let handlers = appwrite_users::Users.routes();
+    assert_eq!(handlers.len(), 47);
     assert_eq!(handlers.len(), users.len());
     for (handler, spec) in handlers.iter().zip(users) {
-        assert_eq!(spec["name"], handler.name);
-        assert_eq!(spec["method"], handler.method.as_str());
-        assert_eq!(spec["path"], handler.path);
+        let metadata = handler.runtime_metadata();
+        assert_eq!(spec["method"], metadata["method"]);
+        assert_eq!(spec["path"], metadata["path"]);
+        assert_eq!(spec, &handler.spec().expect("Users route must declare an SDK contract"));
     }
 }
