@@ -56,6 +56,8 @@ mod twilio;
 pub use twilio::{Twilio, TwilioConfig};
 mod telnyx;
 pub use telnyx::{Telnyx, TelnyxConfig};
+mod vonage;
+pub use vonage::{Vonage, VonageConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -139,6 +141,9 @@ impl Sender {
                 Ok(Self(Box::new(Twilio::new(TwilioConfig { account_sid, auth_token, from, service_sid })?)))
             }
             Provider::Telnyx { key, from } => Ok(Self(Box::new(Telnyx::new(TelnyxConfig { key, from })?))),
+            Provider::Vonage { key, secret, from } => {
+                Ok(Self(Box::new(Vonage::new(VonageConfig { key, secret, from })?)))
+            }
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -197,16 +202,6 @@ impl Vendor for Provider {
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Vonage { key, secret, from } => Ok(form(
-                client.post("https://rest.nexmo.com/sms/json"),
-                &[
-                    ("text", Some(text)),
-                    ("from", from.as_deref().or(fallback)),
-                    ("to", Some(first.trim_start_matches('+'))),
-                    ("api_key", Some(key)),
-                    ("api_secret", Some(secret)),
-                ],
-            )),
             Provider::TextMagic { username, key, from } => {
                 let numbers = to.iter().map(|n| n.trim_start_matches('+')).collect::<Vec<_>>().join(",");
                 Ok(form(
@@ -342,12 +337,7 @@ impl Vendor for Provider {
     }
     fn classify(&self, status: u16, body: &Value) -> Status {
         let ok = (200..300).contains(&status);
-        let vonage_status = || {
-            let code = &body["messages"][0]["status"];
-            code.as_i64().or_else(|| code.as_str()?.parse::<i64>().ok())
-        };
         let accepted = match self {
-            Provider::Vonage { .. } => vonage_status() == Some(0),
             Provider::Inforu { .. } => status == 200 && body["StatusId"] == 1,
             Provider::Fast2Sms { .. } => status == 200 && body["return"] == true,
             Provider::Telesign { .. } | Provider::Msg91 { .. } | Provider::Mock { .. } => status == 200,
@@ -360,14 +350,12 @@ impl Vendor for Provider {
             Provider::TextMagic { .. } => &body["message"],
             Provider::Fast2Sms { .. } if body["message"].is_null() => &body["status_code"],
             Provider::Fast2Sms { .. } => &body["message"],
-            Provider::Vonage { .. } => &body["messages"][0]["error-text"],
             Provider::Telesign { .. } => &body["errors"][0]["description"],
             Provider::Inforu { .. } => &body["StatusDescription"],
             Provider::Bird { .. } => &body["error"],
             _ => &Value::Null,
         };
         let rejected = match self {
-            Provider::Vonage { .. } => vonage_status().is_some_and(|s| s != 0),
             Provider::Inforu { .. } => body["StatusId"].as_i64().is_some_and(|s| s != 1),
             Provider::Fast2Sms { .. } => body["return"] == false,
             _ => false,
@@ -405,7 +393,6 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Vonage { .. } => "Vonage",
             Provider::TextMagic { .. } => "Textmagic",
             Provider::Telesign { .. } => "Telesign",
             Provider::Inforu { .. } => "Inforu",
@@ -418,7 +405,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Vonage { .. } => 1,
             Provider::TextMagic { .. } => 1000,
             Provider::Telesign { .. } => 1000,
             Provider::Inforu { .. } => 100,
