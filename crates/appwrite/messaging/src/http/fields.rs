@@ -1,9 +1,14 @@
-//! PHP validates provider writes. These fields describe its SDK validators.
+//! PHP validates Messaging writes. These fields describe its SDK validators.
 use appwrite_core::platform::params::Parameter;
 use serde_json::{Value, json};
 
 pub(super) enum Field {
-    ProviderId,
+    ProjectCustomId,
+    SubscriptionRoles,
+    NullableRoles,
+    NullableName,
+    Description,
+    NullableDescription,
     Domain,
     NullableBool,
     AutoTls,
@@ -23,7 +28,22 @@ pub(super) enum Field {
 impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
-            Self::ProviderId => json!({"validator": "CustomId", "default": "", "injections": ["dbForProject"]}),
+            Self::ProjectCustomId => json!({"validator": "CustomId", "default": "", "injections": ["dbForProject"]}),
+            Self::SubscriptionRoles | Self::NullableRoles => {
+                let nullable = matches!(self, Self::NullableRoles);
+                json!({
+                    "validator": "SubscriptionRoles", "max": appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE,
+                    "default": if nullable { Value::Null } else { json!(["users"]) },
+                    "optional": true, "nullable": nullable,
+                })
+            }
+            Self::NullableName => {
+                json!({"validator": "Text", "max": 128, "default": null, "optional": true, "nullable": true})
+            }
+            Self::Description => json!({"validator": "Text", "max": 1024, "min": 0, "default": "", "optional": true}),
+            Self::NullableDescription => {
+                json!({"validator": "Text", "max": 1024, "min": 0, "default": null, "optional": true, "nullable": true})
+            }
             Self::Domain => {
                 json!({"validator": "Text", "max": 0, "default": "", "optional": true, "example": "example.com"})
             }

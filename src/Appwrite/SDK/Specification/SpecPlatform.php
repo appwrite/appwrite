@@ -33,6 +33,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
@@ -173,6 +174,7 @@ final class SpecPlatform extends Appwrite
                 'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
                 'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
+                'SubscriptionRoles' => new Roles($param['max']),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Redirect' => static fn ($redirectValidator) => $redirectValidator,
                 'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),

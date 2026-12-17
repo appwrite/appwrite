@@ -1,5 +1,6 @@
 //! HTTP actions, one file per route (`Modules/Messaging/Http`).
 
+mod fields;
 pub mod messages;
 pub mod providers;
 pub mod topics;
@@ -44,11 +45,16 @@ pub const ROUTES: &[Route] = &[
     providers::get::ROUTE,
     providers::delete::ROUTE,
     // Topics
+    topics::create::ROUTE,
     topics::list::ROUTE,
     topics::get::ROUTE,
+    topics::update::ROUTE,
+    topics::delete::ROUTE,
     // Subscribers
+    topics::subscribers::create::ROUTE,
     topics::subscribers::list::ROUTE,
     topics::subscribers::get::ROUTE,
+    topics::subscribers::delete::ROUTE,
     // Messages
     messages::list::ROUTE,
     messages::targets::list::ROUTE,

@@ -16,6 +16,8 @@ pub struct Messaging;
 const GROUPS: &[Group] = &[Group::Api, Group::Messaging];
 const PROVIDERS_WRITE: &[&str] = &["providers.write"];
 const PROVIDERS_READ: &[&str] = &["providers.read"];
+const TOPICS_WRITE: &[&str] = &["topics.write"];
+const SUBSCRIBERS_WRITE: &[&str] = &["subscribers.write"];
 const TOPICS_READ: &[&str] = &["topics.read"];
 const SUBSCRIBERS_READ: &[&str] = &["subscribers.read"];
 const MESSAGES_READ: &[&str] = &["messages.read"];
@@ -32,6 +34,7 @@ macro_rules! route {
         summary: $summary:literal,
         description: $description:literal,
         group: $group:literal,
+        $(auth: $auth:expr,)?
         $(content_type: $content_type:literal,)?
         params: $params:ident,
         responses: $responses:expr,
@@ -51,7 +54,7 @@ macro_rules! route {
             summary: $summary,
             description: $description,
             group: $group,
-            auth: &["Admin", "Key"],
+            auth: route!(@auth $($auth)?),
             $(content_type: $content_type,)?
             params: $params,
             responses: $responses,
@@ -59,6 +62,8 @@ macro_rules! route {
             serve: $serve $(($handler))?,
         }
     };
+    (@auth) => { &["Admin", "Key"] };
+    (@auth $auth:expr) => { $auth };
 }
 
 mod http;
@@ -102,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_writes_are_documented_in_service_order_and_stay_on_php() {
+    fn writes_are_documented_in_service_order_and_stay_on_php() {
         let routes = Messaging.routes();
         let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
         let expected = [
@@ -139,17 +144,22 @@ mod tests {
             "createAppwriteProvider",
             "updateAppwriteProvider",
             "deleteProvider",
+            "createTopic",
+            "updateTopic",
+            "deleteTopic",
+            "createSubscriber",
+            "deleteSubscriber",
         ];
         assert_eq!(writes.len(), expected.len());
         for (route, name) in writes.into_iter().zip(expected) {
             assert_eq!(route.name(), name);
-            let spec = route.spec().expect("provider SDK declaration");
+            let spec = route.spec().expect("Messaging SDK declaration");
             assert_eq!(spec["name"], name);
             assert_eq!(spec["sdk"], name.replace("Smtp", "SMTP").replace("Fcm", "FCM").replace("Apns", "APNS"));
         }
     }
 
-    /// Provider declarations stay on PHP. Only reads are served by Rust.
+    /// Write declarations stay on PHP. Only reads are served by Rust.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Messaging.routes() {
@@ -158,7 +168,13 @@ mod tests {
             if route.is_rust() {
                 assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
             } else {
-                assert_eq!(route.scopes(), PROVIDERS_WRITE);
+                let scope = match route.labels().resource_type {
+                    Some("providers") => PROVIDERS_WRITE,
+                    Some("topics") => TOPICS_WRITE,
+                    Some("subscribers") => SUBSCRIBERS_WRITE,
+                    _ => panic!("missing write resource for {}", route.name()),
+                };
+                assert_eq!(route.scopes(), scope);
                 assert!(route.event().is_some() && route.audit().is_some());
             }
             assert!(route.aliases().is_empty() && route.labels().usage_resource.is_empty(), "{}", route.path());
