@@ -459,6 +459,7 @@ final class ReadsRustCustomServerTest extends Scope
 
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
                 $this->assertTransactionBypassesListCache($headers, $path, $resource, $id);
+                $this->assertQueryLengthBoundary($headers, $path, $resource);
                 foreach ([[], ['transactionId' => $id]] as $transaction) {
                     $params = $transaction + ['queries' => [Query::equal('position', [1])->toString()], 'total' => false];
                     foreach ([Client::METHOD_GET => $path, Client::METHOD_POST => "$path/query"] as $method => $url) {
@@ -475,6 +476,34 @@ final class ReadsRustCustomServerTest extends Scope
         } finally {
             $finish = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $headers, ['rollback' => true]);
             $this->assertSame(200, $finish['headers']['status-code']);
+        }
+    }
+
+    private function assertQueryLengthBoundary(array $headers, string $path, string $resource): void
+    {
+        // Padding inside the JSON object changes its length without changing the query.
+        $limit = Query::limit(1)->toString();
+        $boundary = \substr_replace($limit, \str_repeat(' ', 4096 - \strlen($limit)), 1, 0);
+        $long = \substr_replace($boundary, ' ', 1, 0);
+        $this->assertSame(4096, \strlen($boundary));
+        $this->assertSame(4097, \strlen($long));
+
+        $expected = null;
+        foreach ([$this->php, $this->rust] as $client) {
+            $direct = $client === $this->rust ? $headers + ['x-appwrite-fallback' => '1'] : $headers;
+            $allowed = $client->call(Client::METHOD_GET, $path, $direct, ['queries' => [$boundary]], followRedirects: false);
+            $this->assertSame(200, $allowed['headers']['status-code']);
+            $this->assertSame(['stored'], \array_column($allowed['body'][$resource], '$id'));
+            $expected ??= $allowed['body'];
+            $this->assertEquals($expected, $allowed['body']);
+
+            $params = ['queries' => [$long]];
+            $rejected = $client->call(Client::METHOD_GET, $path, $direct, $params, followRedirects: false);
+            $this->assertSame(400, $rejected['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $rejected['body']['type']);
+            $posted = $client->call(Client::METHOD_POST, "$path/query", $direct, $params, followRedirects: false);
+            $this->assertSame(200, $posted['headers']['status-code']);
+            $this->assertEquals($expected, $posted['body']);
         }
     }
 
