@@ -63,7 +63,8 @@ fn register() -> ext_php_rs::error::Result<()> {
         status = status.case(item);
     }
     status
-        .registration(|_, tables| {
+        .registration(|class, tables| {
+            class.ce_flags |= ClassFlags::Final.bits();
             Box::leak(tables);
         })
         .register()?;
