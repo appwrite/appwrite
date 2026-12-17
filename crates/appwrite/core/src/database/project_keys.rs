@@ -40,7 +40,7 @@ const ENV_WRAPPER: &str = "env";
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
 /// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
-/// `database`: the plain text of a value encrypted with the project key it names. Fails when the
+/// `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the value carries other fields, the key is another project's,
 /// its row is missing or does not unwrap, or the value was encrypted for another project,
 /// collection or attribute.
@@ -49,7 +49,7 @@ pub async fn decrypt(
     database: &Database,
     document: &Document,
     attribute: &str,
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     let platform = PLATFORM
         .read()
         .unwrap_or_else(|e| e.into_inner())
