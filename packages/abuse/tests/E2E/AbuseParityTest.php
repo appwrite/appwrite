@@ -14,7 +14,9 @@ use ReflectionClass;
 use TypeError;
 use Utopia\Abuse\Adapter\SlidingWindow;
 use Utopia\Abuse\Challenge\Identity;
+use Utopia\Abuse\Challenge\ProofOfWork\Result as ProofResult;
 use Utopia\Abuse\Challenge\ProofOfWork\Token as ProofToken;
+use Utopia\Abuse\Challenge\Result as ChallengeResult;
 use Utopia\Abuse\Challenge\Status;
 use Utopia\Abuse\Challenge\Token;
 use Utopia\Abuse\Result;
@@ -31,6 +33,8 @@ final class AbuseParityTest extends TestCase
         Status::class => 'abuse-challenge-types',
         Token::class => 'abuse-challenge-types',
         ProofToken::class => 'abuse-challenge-types',
+        ChallengeResult::class => 'abuse-challenge-types',
+        ProofResult::class => 'abuse-challenge-types',
     ];
 
     private static string|false $original;
@@ -91,9 +95,25 @@ final class AbuseParityTest extends TestCase
         foreach (Status::cases() as $case) {
             self::assertSame($case, Status::from($case->value));
             self::assertSame($case, Status::tryFrom($case->value));
+            $result = new ChallengeResult($case);
+            self::assertSame($case === Status::Valid, $result->isValid());
+            $results[] = serialize($result);
+            $results[] = serialize(new ProofResult($case));
             $results[] = serialize([$case->name, $case->value, $case]);
         }
         $results[] = serialize(Status::tryFrom('unknown'));
+
+        $error = new InvalidArgumentException('synthetic');
+        $claims = ['nested' => [0, false, "a\0b"], 7 => null];
+        $failed = new ProofResult(Status::Unavailable, error: $error);
+        self::assertSame($error, $failed->error);
+        self::assertFalse($failed->isValid());
+        $results[] = serialize([$failed->claims, $failed->difficulty, $failed->elapsedMs]);
+        $passed = new ProofResult(Status::Valid, $claims, elapsedMs: 42, difficulty: 8);
+        $claims['nested'][0] = 5;
+        self::assertTrue($passed->isValid());
+        $results[] = serialize(clone $passed);
+        $results[] = serialize(get_object_vars($passed));
 
         $base = new Token(value: "a\0b");
         $subclass = new readonly class ($base->value) extends Token {
@@ -105,11 +125,14 @@ final class AbuseParityTest extends TestCase
             $results[] = serialize(clone $token);
             $results[] = serialize(get_object_vars($token));
         }
-        foreach ([Token::class, ProofToken::class] as $class) {
+        foreach ([Token::class, ProofToken::class, ChallengeResult::class, ProofResult::class] as $class) {
             $reflection = new ReflectionClass($class);
             self::assertTrue($reflection->isReadOnly());
             foreach ($reflection->getMethod('__construct')->getParameters() as $param) {
-                $results[] = serialize([$param->getName(), $param->isPromoted()]);
+                $results[] = serialize([
+                    $param->getName(), $param->isPromoted(), (string) $param->getType(),
+                    $param->isDefaultValueAvailable(), $param->isDefaultValueAvailable() ? $param->getDefaultValue() : null,
+                ]);
             }
             foreach ($reflection->getProperties() as $property) {
                 self::assertTrue($property->isPromoted());

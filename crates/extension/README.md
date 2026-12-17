@@ -69,7 +69,7 @@ utopia.libraries = "validators,dsn,domains"
 
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
-| `abuse-challenge-types` | `Utopia\Abuse\Challenge\Status`, `Token` and `ProofOfWork\Token` (switchable) |
+| `abuse-challenge-types` | `Utopia\Abuse\Challenge\Status`, `Token`, `Result`, `ProofOfWork\Token` and `ProofOfWork\Result` (switchable) |
 | `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
 | `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth`        | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*`                                       |

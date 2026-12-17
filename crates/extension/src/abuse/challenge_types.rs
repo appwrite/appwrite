@@ -1,4 +1,5 @@
 //! Challenge values only. PHP owns subclass dispatch and the original binary strings.
+mod results;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ext_php_rs::builders::EnumBuilder;
@@ -85,7 +86,8 @@ fn register() -> ext_php_rs::error::Result<()> {
             engine::declare_public_readonly(class, &DIFFICULTY, PropertyType::Mask(MAY_BE_LONG));
             CHILD.store(class, Ordering::Release);
         })
-        .register()
+        .register()?;
+    results::register()
 }
 
 fn token(ex: &mut ExecuteData, _: &mut Zval) {
