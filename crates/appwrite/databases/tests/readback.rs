@@ -206,6 +206,16 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             let db = &seeded.db;
             let table = format!("{}_{vaults}", db.namespace());
             let sql = db.adapter().raw_query().unwrap();
+            for (id, number, verdict) in
+                [("exact", 42, Verdict::Match), ("rounded", 9_007_199_254_740_993, Verdict::Mismatch)]
+            {
+                let numbers = utopia_database::value::list([Value::Int(number), Value::Float(0.5)]);
+                let item = support::document(id, &[], &[("ratio", Value::Int(number)), ("weights", numbers)]);
+                let mut collect = |_: (Document, Option<Document>)| Ok(());
+                let (result, snapshot) = capture(db.create_documents(&vaults, vec![item], 1, Some(&mut collect))).await;
+                result.unwrap();
+                assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+            }
             // The integer response must agree exactly with the writer. Rounding
             // an integer to a double or accepting a nearby fraction would hide loss.
             for (input, stored) in [(42_i64, "42.000000000001"), (9_007_199_254_740_993, "9007199254740992")] {
