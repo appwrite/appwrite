@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
+use Appwrite\Platform\Modules\Users\Http\Users;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
 use Appwrite\SDK\Specification\SpecPlatform;
@@ -68,6 +69,25 @@ final class SpecParityTest extends TestCase
             \array_keys((new TeamsService())->getActions()),
             \array_column($routes['teams'], 'name'),
         );
+    }
+
+    #[RunInSeparateProcess]
+    public function testUsersProfileWritesComeFromRust(): void
+    {
+        $routes = $this->routes();
+        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
+        $names = \array_column($routes['users'], 'name');
+        foreach ([
+            'updateUserName' => Users\Name\Update::class,
+            'updateUserLabels' => Users\Labels\Update::class,
+            'updateUserPrefs' => Users\Prefs\Update::class,
+            'updateUserImpersonator' => Users\Impersonator\Update::class,
+            'updateUserEmailVerification' => Users\Verification\Update::class,
+            'updateUserPhoneVerification' => Users\Verification\Phone\Update::class,
+        ] as $name => $class) {
+            $this->assertContains($name, $names);
+            $this->assertFalse(\class_exists($class, false), $class);
+        }
     }
 
     public static function invalidTeamsRoutes(): \Generator

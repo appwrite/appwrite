@@ -1,43 +1,50 @@
 //! `PATCH /v1/users/:userId/prefs`: `Modules/Users/Http/Users/Prefs/Update.php`.
 
-use serde_json::{Map, Value};
-use utopia_database::Document;
+use serde_json::Value;
+use utopia_database::Value as DbValue;
 use utopia_http::Response;
-use utopia_validators::object::Assoc;
 
-use appwrite_core::Result;
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::validators::uid;
+use appwrite_core::platform::params::{Assoc, Uid};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::response::{PreferencesModel, UserModel};
+use appwrite_core::{Result, ok, params};
 
 use crate::WRITE;
-use crate::base;
+use crate::http::users::update_attribute;
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    prefs: param!("prefs", Assoc, "Prefs key-value JSON object."),
+} }
 
 pub const ROUTE: Route = route!(
     PATCH "/v1/users/:userId/prefs",
     name: "updateUserPrefs",
     sdk: "updatePrefs",
     scopes: WRITE,
+    summary: "Update user preferences",
+    description: "Update the user preferences by its unique ID. The object you pass is stored as is, and replaces any previous value. The maximum allowed prefs size is 64kB and throws error if exceeded.",
+    group: "users",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("preferences")],
     event: "users.[userId].update.prefs",
     dry_run: true,
     action: action
 );
 
 /// `PATCH /v1/users/:userId/prefs`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let prefs = context.required("prefs", &Assoc::default())?;
-    let user = base::user_for_change(context, &user_id, &[]).await?;
-    let mut updates = Document::default();
-    // The request model's value: the `json` filter encodes it as PHP does.
-    let stored = if prefs.as_object().is_some_and(Map::is_empty) { Value::Array(Vec::new()) } else { prefs.clone() };
-    updates.put("prefs", utopia_database::Value::from_json(&stored));
-    let updated = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
-    context.event_param("userId", updated.id.clone());
-    let payload = base::user_payload(context, &updated);
-    context.events.payload = Some(payload);
-    let body = match prefs {
-        Value::Object(m) if !m.is_empty() => Value::Object(m),
-        _ => Value::Object(Map::new()),
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    // PHP stores an empty object as an empty array, but returns an object.
+    let stored = match &params.prefs {
+        Value::Object(fields) if fields.is_empty() => DbValue::from_json(&Value::Array(Vec::new())),
+        prefs => DbValue::from_json(prefs),
+    };
+    let user = update_attribute(context, &params.user_id, "prefs", stored).await?;
+    context.event_payload(&UserModel { user: &user, render: context.render() });
+    let body = match &params.prefs {
+        Value::Object(fields) => PreferencesModel::Object(fields),
+        _ => PreferencesModel::Empty {},
     };
     Ok(context.ok(&body))
 }

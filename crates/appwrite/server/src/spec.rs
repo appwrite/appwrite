@@ -16,14 +16,15 @@ pub(crate) fn routes() -> Value {
             .iter()
             // OAuth GETs start or complete sign-in and still use PHP documentation.
             .filter(|route| {
-                route.method.as_str() == "GET"
-                    && !matches!(
-                        (module.name(), route.name),
-                        (
-                            "account",
-                            "createOAuth2Session" | "getOAuth2Callback" | "getOAuth2Redirect" | "createOAuth2Token"
+                route.labels.contract.is_some()
+                    || route.method.as_str() == "GET"
+                        && !matches!(
+                            (module.name(), route.name),
+                            (
+                                "account",
+                                "createOAuth2Session" | "getOAuth2Callback" | "getOAuth2Redirect" | "createOAuth2Token"
+                            )
                         )
-                    )
             })
             .map(|route| route.spec().unwrap_or_else(|| panic!("missing SDK declarations for {}", route.name)))
             .chain(

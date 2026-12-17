@@ -162,6 +162,14 @@ impl<'a> ActionContext<'a> {
         self.0.render()
     }
 
+    pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
+        self.0.event_param(key, value);
+    }
+
+    pub fn event_payload<T: Serialize>(&mut self, payload: &T) {
+        self.0.event_payload(payload);
+    }
+
     pub fn no_content(&self) -> super::Reply {
         self.0.no_content()
     }
@@ -233,6 +241,46 @@ impl Input for RequiredText {
 impl Parameter for RequiredText {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "Text", "max": self.0})
+    }
+}
+
+/// A required field that accepts an empty string to clear a value.
+pub struct ClearableText(pub usize);
+impl Input for ClearableText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &utopia_validators::object::Text::with_min(self.0, 0))
+    }
+}
+impl Parameter for ClearableText {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0, "min": 0})
+    }
+}
+
+pub struct RequiredBool(pub utopia_validators::object::Boolean);
+impl Input for RequiredBool {
+    type Output = bool;
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        Ok(php_std::value::truthy(&context.required(name, &self.0)?))
+    }
+}
+impl Parameter for RequiredBool {
+    fn metadata(&self) -> Value {
+        json!({"default": false, "validator": "Boolean", "loose": self.0.loose})
+    }
+}
+
+pub struct Assoc;
+impl Input for Assoc {
+    type Output = Value;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        context.required(name, &utopia_validators::object::Assoc::default())
+    }
+}
+impl Parameter for Assoc {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Assoc"})
     }
 }
 
