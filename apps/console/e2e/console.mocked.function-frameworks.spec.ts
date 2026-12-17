@@ -164,6 +164,8 @@ async function mockAppwriteApi(
     frameworks?: unknown[]
     func?: Record<string, unknown>
     detectedFramework?: string
+    /** Holds the framework list until this resolves. */
+    frameworksReady?: Promise<void>
   } = {},
 ) {
   const frameworks = options.frameworks ?? [EXPRESS]
@@ -194,6 +196,7 @@ async function mockAppwriteApi(
 
     if (apiPath === '/functions/frameworks') {
       calls.lists.push(request)
+      await options.frameworksReady
       return json(200, { total: frameworks.length, frameworks })
     }
     if (apiPath === '/functions/runtimes')
@@ -548,6 +551,34 @@ test.describe('function framework picker (mocked API)', () => {
       detectedFramework: 'nestjs',
     })
     await openRepositoryCreate(page)
+
+    await expect(frameworkSelect(page)).toHaveText('NestJS', {
+      timeout: 30_000,
+    })
+    await page.getByRole('button', { name: 'Build', exact: true }).click()
+    await expect(page.locator('#entrypoint')).toHaveValue(NESTJS.entrypoint)
+    await expect(page.locator('#commands')).toHaveValue(NESTJS.installCommand)
+  })
+
+  test('picks the detected framework once the list loads after detection', async ({
+    page,
+  }) => {
+    let releaseFrameworks = () => {}
+    const frameworksReady = new Promise<void>((resolve) => {
+      releaseFrameworks = resolve
+    })
+    await mockAppwriteApi(page, {
+      frameworks: [EXPRESS, NESTJS],
+      detectedFramework: 'nestjs',
+      frameworksReady,
+    })
+    const detection = page.waitForResponse((response) =>
+      response.url().includes('/detections'),
+    )
+    await openRepositoryCreate(page)
+    await detection
+
+    releaseFrameworks()
 
     await expect(frameworkSelect(page)).toHaveText('NestJS', {
       timeout: 30_000,
