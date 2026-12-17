@@ -64,6 +64,8 @@ mod telesign;
 pub use telesign::{Telesign, TelesignConfig};
 mod inforu;
 pub use inforu::{Inforu, InforuConfig};
+mod fast2sms;
+pub use fast2sms::{Fast2Sms, Fast2SmsConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -159,6 +161,7 @@ impl Sender {
             Provider::Inforu { sender_id, token } => {
                 Ok(Self(Box::new(Inforu::new(InforuConfig { sender_id, token })?)))
             }
+            Provider::Fast2Sms { key, dlt } => Ok(Self(Box::new(Fast2Sms::new(Fast2SmsConfig { key, dlt })?))),
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -217,25 +220,6 @@ impl Vendor for Provider {
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Fast2Sms { key, dlt } => {
-                let numbers = to
-                    .iter()
-                    .map(|n| {
-                        let digits: String = n.chars().filter(char::is_ascii_digit).collect();
-                        digits.chars().skip(calling_code(n).map_or(0, str::len)).collect::<String>()
-                    })
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let body = if let Some(dlt) = dlt {
-                    json!({"numbers":numbers,"flash":0,"route":"dlt","sender_id":dlt.sender_id,"message":dlt.message_id,"variables_values":text})
-                } else {
-                    json!({"numbers":numbers,"flash":0,"route":"q","message":text})
-                };
-                api::json(
-                    client.post("https://www.fast2sms.com/dev/bulkV2").header("authorization", key.as_str()),
-                    &body,
-                )
-            }
             Provider::Msg91 { sender_id, auth_key, template_id } => {
                 #[derive(Serialize)]
                 struct Recipient<'a> {
@@ -314,18 +298,6 @@ impl Vendor for Provider {
     }
     fn classify(&self, status: u16, body: &Value) -> Status {
         match self {
-            Provider::Fast2Sms { .. } => {
-                let ok = (200..300).contains(&status);
-                if status == 200 && body["return"] == true {
-                    return Status::Success;
-                }
-                if ok && !(body["return"] == false) {
-                    return Status::Unconfirmed("Unknown error");
-                }
-                let reason = "Unknown error";
-                let detail = if body["message"].is_null() { &body["status_code"] } else { &body["message"] };
-                Status::Failure(Failure::rejected(reason, &detail.to_string()))
-            }
             Provider::Msg91 { .. } => {
                 let ok = (200..300).contains(&status);
                 if status == 200 {
@@ -378,7 +350,6 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Fast2Sms { .. } => "Fast2SMS",
             Provider::Msg91 { .. } => "Msg91",
             Provider::Bird { .. } => "Bird",
             Provider::Mock { .. } => "Mock",
@@ -387,7 +358,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Fast2Sms { .. } => 1000,
             Provider::Msg91 { .. } => 100,
             Provider::Bird { .. } => 100,
             Provider::Mock { .. } => 1000,
