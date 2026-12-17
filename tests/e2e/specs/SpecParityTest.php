@@ -23,6 +23,7 @@ use Utopia\Http\Http;
 use Utopia\Http\Router;
 use Utopia\Platform\Service;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 
 final class SpecParityTest extends TestCase
 {
@@ -99,10 +100,14 @@ final class SpecParityTest extends TestCase
             ];
             if ($api === 'TablesDB') {
                 $contracts['Tables\\Delete'] = 'deleteTable';
+                $contracts['Tables\\Update'] = 'updateTable';
+                $contracts['Tables\\Create'] = 'createTable';
                 $contracts['Tables\\Indexes\\Create'] = 'createColumnIndex';
                 $contracts['Tables\\Indexes\\Delete'] = 'deleteColumnIndex';
             } else {
                 $contracts['Collections\\Delete'] = "delete{$database}Collection";
+                $contracts['Collections\\Update'] = "update{$database}Collection";
+                $contracts['Collections\\Create'] = "create{$database}Collection";
                 $contracts['Collections\\Indexes\\Create'] = "create{$database}Index";
                 $contracts['Collections\\Indexes\\Delete'] = "delete{$database}Index";
             }
@@ -205,8 +210,13 @@ final class SpecParityTest extends TestCase
                         $this->assertFalse($validator->isValid(['invalid']), $name);
                     }
                 }
+                $actual = $route->getParams()[$key]['validator'] ?? null;
+                if ($expected instanceof Nullable) {
+                    $this->assertInstanceOf(Nullable::class, $actual, "$name.$key");
+                    $expected = $expected->getValidator();
+                    $actual = $actual->getValidator();
+                }
                 if ($expected instanceof Permissions) {
-                    $actual = $route->getParams()[$key]['validator'];
                     $this->assertInstanceOf(Permissions::class, $actual);
                     foreach (['create', 'read', 'update', 'delete', 'write'] as $permission) {
                         $value = [$permission . '("any")'];
@@ -220,7 +230,6 @@ final class SpecParityTest extends TestCase
                 if (!$expected instanceof Boolean) {
                     continue;
                 }
-                $actual = $route->getParams()[$key]['validator'];
                 $this->assertInstanceOf(Boolean::class, $actual);
                 foreach ([true, false, 'true', 'false', 0, 1] as $value) {
                     $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");

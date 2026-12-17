@@ -164,7 +164,35 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if sdk == "createDocument" {
+                if matches!(sdk, "createCollection" | "createTable") {
+                    let params = spec["params"].as_array().unwrap();
+                    assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                    assert_eq!(params[1]["validator"], "CustomId", "{at}");
+                    assert_eq!(params[1]["injections"][0], "dbForProject", "{at}");
+                    if action.namespace == "vectorsDB" {
+                        assert_eq!(params[3]["name"], "dimension", "{at}");
+                        assert_eq!(params[3]["optional"], false, "{at}");
+                    } else {
+                        for param in &params[6..8] {
+                            assert_eq!(param["validator"], "JSONObject", "{at}");
+                            assert_eq!(param["arrayMax"], 100, "{at}");
+                        }
+                    }
+                } else if matches!(sdk, "updateCollection" | "updateTable") {
+                    let project = matches!(action.namespace, "databases" | "tablesDB");
+                    let params = spec["params"].as_array().unwrap();
+                    let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
+                    assert_eq!(field("name")["optional"], project, "{at}");
+                    assert_eq!(field("permissions")["nullable"], project, "{at}");
+                    let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
+                    assert_eq!(security["loose"], true, "{at}");
+                    assert_eq!(field("enabled")["loose"], false, "{at}");
+                    if action.namespace == "vectorsDB" {
+                        assert_eq!(field("dimension")["max"], 16000, "{at}");
+                    } else {
+                        assert_eq!(field("purge")["default"], false, "{at}");
+                    }
+                } else if sdk == "createDocument" {
                     let methods = spec["sdkMethods"].as_array().unwrap();
                     assert_eq!(methods.len(), 2, "{at}");
                     assert_eq!(methods[0]["sdk"], "createDocument", "{at}");

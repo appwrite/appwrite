@@ -3,6 +3,7 @@
 use appwrite_core::platform::params::Parameter;
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use serde_json::{Value, json};
+use utopia_database::PermissionType;
 use utopia_query::schema::IndexType;
 
 pub(super) fn transaction_examples() -> Value {
@@ -41,6 +42,10 @@ pub(super) enum Field {
     UpdateName { optional: bool },
     Enabled,
     UpdateEnabled,
+    UpdateSecurity,
+    CollectionPermissions { nullable: bool },
+    Dimension { optional: bool },
+    SchemaDefinitions,
     Description,
     UpdateDescription,
 }
@@ -128,6 +133,22 @@ impl Parameter for Field {
             Self::ProjectCustomId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::UpdateName { optional } => json!({"validator":"Text","max":128,"default":null,"optional":optional}),
             Self::Enabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),
+            Self::UpdateSecurity => {
+                json!({"validator":"Boolean","default":null,"optional":true,"nullable":true,"loose":true})
+            }
+            Self::CollectionPermissions { nullable } => json!({
+                "validator": "Permissions", "max": LIMIT_ARRAY_PARAMS_SIZE,
+                // PHP also accepts the aggregate write permission on collections and tables.
+                "allowed": PermissionType::ALL.into_iter().chain([PermissionType::Write]).map(PermissionType::as_str).collect::<Vec<_>>(),
+                "default": null, "optional": true, "nullable": nullable,
+            }),
+            Self::SchemaDefinitions => json!({
+                "validator": "JSONObject", "arrayMax": LIMIT_ARRAY_PARAMS_SIZE, "default": [], "optional": true,
+            }),
+            Self::Dimension { optional } => json!({
+                "validator": "Range", "min": 1, "max": utopia_database::database::MAX_VECTOR_DIMENSIONS,
+                "default": null, "optional": optional, "example": "4",
+            }),
             Self::UpdateEnabled => {
                 json!({"validator":"Boolean","default":null,"optional":true,"nullable":true,"loose":false})
             }

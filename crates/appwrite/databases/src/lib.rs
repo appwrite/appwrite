@@ -637,6 +637,44 @@ mod tests {
                 "vectorsDB",
                 "createDocument",
             ),
+            (
+                "PUT",
+                "/v1/databases/:databaseId/collections/:collectionId",
+                "updateCollection",
+                "databases",
+                "updateCollection",
+            ),
+            ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId", "updateTable", "tablesDB", "updateTable"),
+            (
+                "PUT",
+                "/v1/documentsdb/:databaseId/collections/:collectionId",
+                "updateDocumentsDBCollection",
+                "documentsDB",
+                "updateCollection",
+            ),
+            (
+                "PUT",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId",
+                "updateVectorsDBCollection",
+                "vectorsDB",
+                "updateCollection",
+            ),
+            ("POST", "/v1/databases/:databaseId/collections", "createCollection", "databases", "createCollection"),
+            ("POST", "/v1/tablesdb/:databaseId/tables", "createTable", "tablesDB", "createTable"),
+            (
+                "POST",
+                "/v1/documentsdb/:databaseId/collections",
+                "createDocumentsDBCollection",
+                "documentsDB",
+                "createCollection",
+            ),
+            (
+                "POST",
+                "/v1/vectorsdb/:databaseId/collections",
+                "createVectorsDBCollection",
+                "vectorsDB",
+                "createCollection",
+            ),
         ];
         assert_eq!(routes, expected);
     }
