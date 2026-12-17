@@ -273,7 +273,7 @@ impl Filter for Encrypt {
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
             return super::project_keys::decrypt(fields, database, document, attribute, collection)
                 .await
-                .map(|plain| Value::from(plain.as_str()))
+                .map(|plain| Value::Str(plain.into()))
                 .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
         }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.

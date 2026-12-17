@@ -166,7 +166,7 @@ async fn databases(fixture: &Json) -> Databases {
         database.create_collection(definition.unwrap()).await.unwrap();
     }
 
-    let mut attributes: Vec<Attribute> = ["projectInternalId", "wrappedKey", "wrapper", "wrapperVersion"]
+    let mut attributes: Vec<Attribute> = ["projectInternalId", "wrappedKey", "wrapper", "wrapperVersion", "algorithm"]
         .into_iter()
         .map(|key| Attribute::string(key, 1024))
         .collect();
@@ -176,24 +176,60 @@ async fn databases(fixture: &Json) -> Databases {
     platform.create_collection(definition.unwrap()).await.unwrap();
     let rows = fixture["projectKeys"].as_array().unwrap();
     for row in rows {
-        store_key(&platform, &format!("{}-{}", text(row, "projectInternalId"), row["version"]), row).await;
+        store_key(&platform, &format!("{}-{}", text(row, "projectInternalId"), row["version"]), row, ALGORITHM).await;
     }
     // Version 1's wrapped key stored as version 3: it was wrapped for version 1.
     let first = rows.iter().find(|row| row["projectInternalId"] == "42" && row["version"] == 1).unwrap();
-    store_key(&platform, "42-3", first).await;
+    store_key(&platform, "42-3", first, ALGORITHM).await;
+    // A row for an algorithm this server does not have.
+    store_key(&platform, "42-4", first, "aes-128-gcm").await;
 
     Databases { platform, projects }
 }
 
-/// Stores the fixture's key `row` as the `projectKeys` row `id`.
-async fn store_key(platform: &Database, id: &str, row: &Json) {
+/// `Project\Keys::ALGORITHM`, which `Keys::create()` writes on every row.
+const ALGORITHM: &str = "aes-256-gcm";
+
+/// Stores the fixture's key `row` as the `projectKeys` row `id`, for `algorithm`.
+async fn store_key(platform: &Database, id: &str, row: &Json, algorithm: &str) {
     let mut document = Document::default();
     document.put("$id", Value::from(id));
     document.put("version", Value::Int(row["version"].as_i64().unwrap()));
     for key in ["projectInternalId", "wrappedKey", "wrapper", "wrapperVersion"] {
         document.put(key, Value::from(text(row, key).as_str()));
     }
+    document.put("algorithm", Value::from(algorithm));
     platform.authorization().skip(platform.create_document("projectKeys", document)).await.unwrap();
+}
+
+/// `Project\Cipher::encrypt()` of `plain` with version 1 of the key of `case`'s project, in
+/// `case`'s collection and attribute: the stored value.
+fn seal(fixture: &Json, case: &Json, plain: &[u8]) -> String {
+    use aes_gcm::aead::{AeadInPlace, KeyInit};
+    use base64::Engine;
+    let (project, collection, attribute) =
+        (text(case, "projectInternalId"), text(case, "collection"), text(case, "attribute"));
+    let row = fixture["projectKeys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| text(row, "projectInternalId") == project && row["version"] == 1)
+        .unwrap();
+    let key = hex::decode(text(row, "key")).unwrap();
+    let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
+    let mut data = plain.to_vec();
+    let iv = [9u8; 12];
+    let tag = aes_gcm::Aes256Gcm::new_from_slice(&key)
+        .unwrap()
+        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), aad.as_bytes(), &mut data)
+        .unwrap();
+    serde_json::json!({
+        "data": base64::engine::general_purpose::STANDARD.encode(&data),
+        "iv": hex::encode(iv),
+        "tag": hex::encode(tag),
+        "key": format!("{project}:1"),
+    })
+    .to_string()
 }
 
 #[utopia_async::test]
@@ -243,6 +279,24 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let read = databases.store_and_read_case(&vectors[0], "copied", &copied).await;
     let reason = "Wrapped key does not open with master key version 3.";
     assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
+
+    // A key row for another algorithm is refused, as `Keys::get()` refuses it.
+    let foreign = text(&vectors[0], "value").replace("\"42:1\"", "\"42:4\"");
+    let read = databases.store_and_read_case(&vectors[0], "foreign", &foreign).await;
+    let reason = "Project key 42-4 is for aes-128-gcm, which this server does not support.";
+    assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
+
+    // Plain text that is not UTF-8 reads byte for byte, and base64 without its padding is read
+    // as `openssl_decrypt()` reads it.
+    // 16 bytes, so their base64 ends in `==`.
+    let plain = b"\xff\xfe\x00\xc3\x28 not utf-8!";
+    let value = seal(&fixture, &vectors[0], plain);
+    let unpadded = value.replacen("==\"", "\"", 1);
+    assert_ne!(unpadded, value);
+    for (id, value) in [("bytes", &value), ("unpadded", &unpadded)] {
+        let read = databases.store_and_read_case(&vectors[0], id, value).await;
+        assert_eq!(read, Ok(Value::Str(plain.to_vec().into())), "{id}");
+    }
 
     // Projects whose tables are shared are told apart by the handle's tenant.
     let vector = &vectors[0];

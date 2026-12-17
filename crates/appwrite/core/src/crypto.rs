@@ -91,14 +91,14 @@ pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<
 }
 
 /// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)`: the value encrypted
-/// with a project `key`, `data` being the base64 ciphertext, authenticated with `aad`.
-/// `None` when it does not open.
-pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16], aad: &[u8]) -> Option<String> {
-    let mut buffer = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).ok()?;
+/// with a project `key`, `data` being the base64 ciphertext ([`decode`]d as PHP reads it),
+/// authenticated with `aad`: the exact bytes, which need not be UTF-8. `None` when it does not open.
+pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16], aad: &[u8]) -> Option<Vec<u8>> {
+    let mut buffer = decode(data.as_bytes())?;
     Aes256Gcm::new(key.into())
         .decrypt_in_place_detached(Nonce::from_slice(iv), aad, &mut buffer, Tag::from_slice(tag))
         .ok()?;
-    String::from_utf8(buffer).ok()
+    Some(buffer)
 }
 
 /// `openssl_encrypt($plain, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)` with a random IV:
@@ -325,6 +325,30 @@ mod tests {
         assert!(rotated.contains("\"version\":\"2\""));
         let keys = |v: &str| (v == "2").then(|| "next-key".to_owned());
         assert_eq!(decrypt(&rotated, keys).as_deref(), Some(&b"hello"[..]));
+    }
+
+    #[test]
+    fn round_trips_bytes_that_are_not_utf8() {
+        let plain = b"\xff\xfe\x00 not utf-8 \xc3\x28";
+        let stored = encrypt("your-secret-key", "1", plain);
+        assert_eq!(decrypt(&stored, |_| Some("your-secret-key".to_owned())).as_deref(), Some(&plain[..]));
+    }
+
+    #[test]
+    fn opens_project_key_values_byte_exact_and_lenient_base64() {
+        let key = [7u8; 32];
+        let (iv, aad, plain) = ([1u8; 12], b"appwrite/1|42|users|secret", b"\xff\x00\xc3\x28");
+        let mut sealed = plain.to_vec();
+        let tag =
+            Aes256Gcm::new(&key.into()).encrypt_in_place_detached(Nonce::from_slice(&iv), aad, &mut sealed).unwrap();
+        let tag: [u8; 16] = tag.into();
+        let data = base64::engine::general_purpose::STANDARD.encode(&sealed);
+        assert_eq!(open_with_project_key(&key, &data, &iv, &tag, aad).as_deref(), Some(&plain[..]));
+        // `openssl_decrypt()` under options `0` reads base64 without its padding.
+        let unpadded = data.trim_end_matches('=');
+        assert_ne!(unpadded, data);
+        assert_eq!(open_with_project_key(&key, unpadded, &iv, &tag, aad).as_deref(), Some(&plain[..]));
+        assert!(open_with_project_key(&key, &data, &iv, &tag, b"appwrite/1|42|users|other").is_none());
     }
 
     #[test]

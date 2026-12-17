@@ -38,6 +38,9 @@ const CONSOLE: &str = "console";
 /// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
 
+/// `Project\Keys::ALGORITHM`: the only algorithm a key row may be for.
+const ALGORITHM: &str = "aes-256-gcm";
+
 /// `Project\Cipher::FIELDS`: the only fields a value naming a project key carries. A `key`
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
@@ -57,6 +60,7 @@ struct Row {
     wrapped_key: String,
     wrapper: String,
     wrapper_version: String,
+    algorithm: String,
 }
 
 /// How long a project's current key version is kept: after a rotation elsewhere, this process
@@ -249,7 +253,7 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
 }
 
 /// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
-/// `database`: the plain text of a value encrypted with the project key it names. Fails when the
+/// `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the value carries other fields, the key is another project's,
 /// its row is missing or does not unwrap, or the value was encrypted for another project,
 /// collection or attribute.
@@ -259,7 +263,7 @@ pub async fn decrypt(
     document: &Document,
     attribute: &str,
     collection: &str,
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     let platform = PLATFORM
         .read()
         .unwrap_or_else(|e| e.into_inner())
@@ -341,6 +345,7 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
                 wrapped_key: text("wrappedKey"),
                 wrapper: text("wrapper"),
                 wrapper_version: text("wrapperVersion"),
+                algorithm: text("algorithm"),
             };
             let mut rows = ROWS.lock().unwrap_or_else(|e| e.into_inner());
             if rows.len() >= CACHE_LIMIT {
@@ -352,6 +357,9 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     };
     if row.wrapper != ENV_WRAPPER {
         return Err(format!("Project key {id} is wrapped by {}, not {ENV_WRAPPER}.", row.wrapper));
+    }
+    if row.algorithm != ALGORITHM {
+        return Err(format!("Project key {id} is for {}, which this server does not support.", row.algorithm));
     }
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&row.wrapped_key, &row.wrapper_version, &context)?;
