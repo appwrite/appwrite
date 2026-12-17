@@ -27,6 +27,7 @@ import {
   useProjectDomain,
   useVerifyDomain,
   useDeleteDomain,
+  useDeleteOrganizationDomain,
 } from '@/lib/react-query/hooks'
 import {
   DomainPlanLimitNotice,
@@ -60,6 +61,7 @@ export function AddDomainWizard() {
   const createMutation = useCreateFunctionDomainRule(projectId)
   const verifyMutation = useVerifyDomain(projectId, project?.region)
   const deleteMutation = useDeleteDomain(projectId, project?.region)
+  const deleteApexMutation = useDeleteOrganizationDomain(project?.teamId)
 
   const [domain, setDomain] = useState('')
   const { blocked: apexPlanBlocked, limit: domainsLimit } = useNewApexPlanLimit(
@@ -80,6 +82,8 @@ export function AddDomainWizard() {
   const [submitError, setSubmitError] = useState('')
   const domainError = domainFieldError(domain, domainTouched, t) || submitError
   const [rule, setRule] = useState<Models.ProxyRule | null>(null)
+  // The organization apex this wizard registered, removed again on Change
+  const [apexDomainId, setApexDomainId] = useState<string | null>(null)
   // A verify, failed or not, saves the checked records on the stored rule.
   const { rule: liveRule } = useProjectDomain(
     projectId,
@@ -96,7 +100,8 @@ export function AddDomainWizard() {
     registering ||
     createMutation.isPending ||
     verifyMutation.isPending ||
-    deleteMutation.isPending
+    deleteMutation.isPending ||
+    deleteApexMutation.isPending
 
   const hasRepo = !!(func?.installationId && func?.providerRepositoryId)
 
@@ -163,9 +168,11 @@ export function AddDomainWizard() {
 
     setRegistering(true)
     try {
-      await ensureApexDomainInOrganization(project?.teamId ?? '', d, {
-        region: project?.region,
-      })
+      setApexDomainId(
+        await ensureApexDomainInOrganization(project?.teamId ?? '', d, {
+          region: project?.region,
+        }),
+      )
     } catch (err: unknown) {
       const e = err as { type?: string }
       if (e?.type !== 'domain_already_exists') {
@@ -234,6 +241,10 @@ export function AddDomainWizard() {
     try {
       await deleteMutation.mutateAsync(rule.$id)
       setRule(null)
+      if (apexDomainId) {
+        await deleteApexMutation.mutateAsync(apexDomainId)
+        setApexDomainId(null)
+      }
     } catch {
       toast.error(t('Failed to remove domain'))
     }
