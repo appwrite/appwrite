@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Utopia\Abuse\Tests\E2E;
 
 use DivisionByZeroError;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -12,21 +13,26 @@ use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use TypeError;
 use Utopia\Abuse\Adapter\SlidingWindow;
+use Utopia\Abuse\Challenge\Identity;
 use Utopia\Abuse\Result;
 use Utopia\Abuse\Tests\TimeLimit\Memory;
 use Utopia\Abuse\Tests\TimeLimit\Store;
 use Utopia\Abuse\Tests\TokenBucket\Fixed;
+use ValueError;
 
-final class ResultTest extends TestCase
+final class AbuseParityTest extends TestCase
 {
     private static string|false $original;
 
     public static function setUpBeforeClass(): void
     {
         self::$original = getenv('_APP_EXTENSION_LIBRARIES');
-        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'abuse-result']);
+        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'abuse-result', 'abuse-identity']);
         if (!new ReflectionClass(Result::class)->isInternal()) {
             $libraries[] = 'abuse-result';
+        }
+        if (!new ReflectionClass(Identity::class)->isInternal()) {
+            $libraries[] = 'abuse-identity';
         }
         self::assertTrue(putenv('_APP_EXTENSION_LIBRARIES=' . implode(',', $libraries)));
     }
@@ -36,20 +42,60 @@ final class ResultTest extends TestCase
         putenv(self::$original === false ? '_APP_EXTENSION_LIBRARIES' : '_APP_EXTENSION_LIBRARIES=' . self::$original);
     }
 
-    /** @return array{bool, list<string>} */
+    /** @return array{bool, bool, list<string>, list<string>} */
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testIsolatedResults(): array
     {
-        return [new ReflectionClass(Result::class)->isInternal(), self::results()];
+        return [new ReflectionClass(Result::class)->isInternal(), new ReflectionClass(Identity::class)->isInternal(), self::results(), self::identities()];
     }
 
-    /** @param array{bool, list<string>} $other */
+    /** @param array{bool, bool, list<string>, list<string>} $other */
     #[Depends('testIsolatedResults')]
     public function testPhpAndExtensionAgree(array $other): void
     {
         self::assertNotSame($other[0], new ReflectionClass(Result::class)->isInternal());
-        self::assertSame($other[1], self::results());
+        self::assertNotSame($other[1], new ReflectionClass(Identity::class)->isInternal());
+        self::assertSame($other[2], self::results());
+        self::assertSame($other[3], self::identities());
+    }
+
+    /** @return list<string> */
+    private static function identities(): array
+    {
+        $class = new ReflectionClass(Identity::class);
+        self::assertTrue($class->isFinal());
+        self::assertTrue($class->isReadOnly());
+        foreach ($class->getProperties() as $property) {
+            self::assertTrue($property->isPromoted());
+            self::assertTrue($property->isPrivate());
+            self::assertTrue($property->isReadOnly());
+        }
+
+        $results = [];
+        foreach ([new Identity(), new Identity(ipv6Bits: 36), new Identity(20, 128), new Identity(0, 0)] as $identity) {
+            $results[] = serialize($identity);
+            foreach ([' 203.0.113.45 ', '2001:db8:abcd::1', '::ffff:192.0.2.1', '::1.2.3.4', '', "bad\xff"] as $ip) {
+                $results[] = $identity->ipPrefix($ip);
+            }
+            $results[] = $identity->userAgentHash("agent\x00\xff");
+            try {
+                $prefix = $identity->ipPrefix("a\0b");
+                self::fail('Expected ValueError for an embedded zero, got ' . bin2hex($prefix));
+            } catch (ValueError $error) {
+                $results[] = $error->getMessage();
+            }
+        }
+        foreach ([[-1, 48], [24, 129]] as [$v4, $v6]) {
+            try {
+                new Identity($v4, $v6);
+                self::fail('Invalid prefix lengths must throw');
+            } catch (InvalidArgumentException $error) {
+                $results[] = $error->getMessage();
+            }
+        }
+
+        return $results;
     }
 
     /** @return list<string> */

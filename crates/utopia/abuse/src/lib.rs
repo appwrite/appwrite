@@ -64,6 +64,11 @@
 #[cfg(feature = "service")]
 pub mod challenge;
 mod error;
+#[cfg(feature = "identity")]
+#[path = "challenge/identity.rs"]
+mod identity;
+#[cfg(feature = "identity")]
+pub use identity::Identity;
 mod key;
 #[cfg(feature = "recaptcha")]
 pub mod recaptcha;

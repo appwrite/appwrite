@@ -69,6 +69,7 @@ utopia.libraries = "validators,dsn,domains"
 
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
+| `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
 | `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth`        | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*`                                       |
 | `balancer`    | `Utopia\Balancer\*`                                                              |
@@ -126,6 +127,7 @@ CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, s
 `_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the optional types described below.
 The optional switch `abuse-result` registers `Utopia\Abuse\Result`.
 Fixed and sliding windows pass their counts to it and token buckets pass their available balance.
+The independent `abuse-identity` switch registers `Utopia\Abuse\Challenge\Identity` for IP prefixes and User-Agent hashes.
 PHP retains the clocks, keys and storage adapters.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
@@ -159,7 +161,7 @@ from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with t
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
 before enabling the library.
-For `abuse-result`, `packages/abuse/tests/E2E/ResultTest.php` compares the two selections in PHPUnit.
+For `abuse-result` and `abuse-identity`, `packages/abuse/tests/E2E/AbuseParityTest.php` compares the two selections in PHPUnit.
 The full abuse suite also needs MySQL, Redis, a Redis cluster and a disposable Appwrite project.
 Older switchable libraries use `tests/<name>.php` alongside their package tests.
 

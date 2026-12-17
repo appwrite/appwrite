@@ -13,6 +13,7 @@ use crate::classes::leaf::{self, Method};
 use crate::libraries::Library;
 use crate::panic::guarded;
 
+pub mod identity;
 pub const LIBRARY: Library = Library { name: "abuse-result", switchable: true, startup: register, ..Library::NONE };
 const NAME: &str = "Utopia\\Abuse\\Result";
 static CLASS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
