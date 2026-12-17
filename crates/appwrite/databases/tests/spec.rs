@@ -191,7 +191,32 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if let Some((validator, example)) = match sdk {
+                if matches!(
+                    sdk,
+                    "createEnumAttribute" | "updateEnumAttribute" | "createEnumColumn" | "updateEnumColumn"
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let elements = &spec["params"][3];
+                    assert_eq!(elements["name"], "elements", "{at}");
+                    assert_eq!(
+                        elements["default"],
+                        if create { serde_json::json!([]) } else { serde_json::Value::Null },
+                        "{at}"
+                    );
+                    assert_eq!(elements["max"], 255, "{at}");
+                    assert_eq!(elements["arrayMax"], 100, "{at}");
+                    let default = &spec["params"][5];
+                    assert_eq!(default["example"], "active", "{at}");
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], create, "{at}");
+                } else if let Some((validator, example)) = match sdk {
+                    "createDatetimeAttribute"
+                    | "updateDatetimeAttribute"
+                    | "createDatetimeColumn"
+                    | "updateDatetimeColumn" => {
+                        assert_eq!(spec["params"][4]["injections"][0], "dbForProject", "{at}");
+                        Some(("ProjectDatetime", "2020-10-15T06:38:00.000+00:00"))
+                    }
                     "createEmailAttribute" | "updateEmailAttribute" | "createEmailColumn" | "updateEmailColumn" => {
                         Some(("Email", "email@example.com"))
                     }

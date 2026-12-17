@@ -802,6 +802,62 @@ mod tests {
                 "tablesDB",
                 "updateUrlColumn",
             ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/datetime",
+                "createDatetimeAttribute",
+                "databases",
+                "createDatetimeAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/datetime/:key",
+                "updateDatetimeAttribute",
+                "databases",
+                "updateDatetimeAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/enum",
+                "createEnumAttribute",
+                "databases",
+                "createEnumAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/enum/:key",
+                "updateEnumAttribute",
+                "databases",
+                "updateEnumAttribute",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/datetime",
+                "createDatetimeColumn",
+                "tablesDB",
+                "createDatetimeColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/datetime/:key",
+                "updateDatetimeColumn",
+                "tablesDB",
+                "updateDatetimeColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/enum",
+                "createEnumColumn",
+                "tablesDB",
+                "createEnumColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/enum/:key",
+                "updateEnumColumn",
+                "tablesDB",
+                "updateEnumColumn",
+            ),
         ];
         assert_eq!(routes, expected);
     }

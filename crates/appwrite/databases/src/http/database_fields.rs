@@ -47,6 +47,9 @@ pub(super) enum Field {
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    DatetimeDefault { optional: bool },
+    EnumElements { create: bool },
+    EnumDefault { optional: bool },
     FormattedDefault { format: Format, optional: bool },
     ProjectCustomId,
     UpdateName { optional: bool },
@@ -147,6 +150,17 @@ impl Parameter for Field {
                 };
                 json!({"validator": validator, "default": null, "optional": optional, "nullable": true, "example": example})
             }
+            Self::DatetimeDefault { optional } => json!({
+                "validator": "ProjectDatetime", "default": null, "optional": optional, "nullable": true,
+                "injections": ["dbForProject"], "example": "2020-10-15T06:38:00.000+00:00",
+            }),
+            Self::EnumElements { create } => json!({
+                "validator": "Text", "max": utopia_database::database::LENGTH_KEY, "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+                "default": if *create { json!([]) } else { Value::Null }, "example": r#"["active","inactive"]"#,
+            }),
+            Self::EnumDefault { optional } => json!({
+                "validator": "Text", "max": 0, "default": null, "optional": optional, "nullable": true, "example": "active",
+            }),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
             Self::BooleanDefault { optional } => json!({
                 "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,

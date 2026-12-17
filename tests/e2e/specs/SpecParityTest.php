@@ -15,9 +15,13 @@ use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Utopia\Cache\Adapter\None;
+use Utopia\Cache\Cache;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Database\Adapter\MySQL;
+use Utopia\Database\Database;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Http\Http;
 use Utopia\Http\Router;
@@ -101,7 +105,7 @@ final class SpecParityTest extends TestCase
             if ($api === 'Databases' || $api === 'TablesDB') {
                 $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
                 $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
-                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url'] as $class => $type) {
+                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url', 'Datetime' => 'Datetime', 'Enum' => 'Enum'] as $class => $type) {
                     $contracts["$folder\\$class\\Create"] = "create$type$suffix";
                     $contracts["$folder\\$class\\Update"] = "update$type$suffix";
                 }
@@ -247,6 +251,16 @@ final class SpecParityTest extends TestCase
                     }
                 }
                 $actual = $route->getParams()[$key]['validator'] ?? null;
+                if ($key === 'default' && \in_array($name, ['createDatetimeAttribute', 'updateDatetimeAttribute', 'createDatetimeColumn', 'updateDatetimeColumn'], true)) {
+                    // Resolve the same adapter limits that the specs task injects at render time.
+                    $db = new Database(new MySQL(new \stdClass()), new Cache(new None()));
+                    $this->assertIsCallable($actual);
+                    $expected = $expected($db);
+                    $actual = $actual($db);
+                    foreach ([null, '0999-12-31T23:59:59Z', '2020-10-15T06:38:00.000+00:00', 'invalid'] as $value) {
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                    }
+                }
                 if ($expected instanceof Nullable) {
                     $this->assertInstanceOf(Nullable::class, $actual, "$name.$key");
                     // A nullable default can still be mandatory when updating an attribute or column.

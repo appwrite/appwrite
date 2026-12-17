@@ -1,6 +1,8 @@
 pub mod boolean;
+pub mod datetime;
 pub mod delete;
 pub mod email;
+pub mod r#enum;
 pub mod get;
 pub mod ip;
 pub mod list;

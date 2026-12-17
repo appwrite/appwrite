@@ -151,4 +151,12 @@ pub const ROUTES: &[Route] = &[
     tablesdb::tables::columns::email::update::ROUTE,
     tablesdb::tables::columns::ip::update::ROUTE,
     tablesdb::tables::columns::url::update::ROUTE,
+    databases::collections::attributes::datetime::create::ROUTE,
+    databases::collections::attributes::datetime::update::ROUTE,
+    databases::collections::attributes::r#enum::create::ROUTE,
+    databases::collections::attributes::r#enum::update::ROUTE,
+    tablesdb::tables::columns::datetime::create::ROUTE,
+    tablesdb::tables::columns::datetime::update::ROUTE,
+    tablesdb::tables::columns::r#enum::create::ROUTE,
+    tablesdb::tables::columns::r#enum::update::ROUTE,
 ];

@@ -40,6 +40,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Transactions;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Database;
 use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
@@ -184,6 +185,10 @@ final class SpecPlatform extends Appwrite
                 'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
                 'CompoundUID' => new CompoundUID(),
                 'FutureDatetime' => new Datetime(requireDateInFuture: true),
+                'ProjectDatetime' => static function (Database $dbForProject): Datetime {
+                    $limits = $dbForProject->getAdapter()->limits();
+                    return new Datetime($limits->minDateTime, $limits->maxDateTime);
+                },
                 'Integer' => new Integer(),
                 'IP' => new IP(),
                 'URL' => new URL(),
@@ -225,7 +230,9 @@ final class SpecPlatform extends Appwrite
                 $validator = new ArrayList($validator, $param['arrayMax']);
             }
             if ($param['nullable'] ?? false) {
-                $validator = new Nullable($validator);
+                $validator = $validator instanceof \Closure
+                    ? static fn (...$resources) => new Nullable($validator(...$resources))
+                    : new Nullable($validator);
             }
             $route->param(
                 $param['name'],
