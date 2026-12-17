@@ -17,7 +17,7 @@ use std::ffi::CStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ext_php_rs::builders::{ClassBuilder, FunctionBuilder};
-use ext_php_rs::ffi::{compiler_globals, zend_do_implement_interface, zend_hash_str_find_ptr_lc};
+use ext_php_rs::ffi::zend_do_implement_interface;
 use ext_php_rs::flags::{ClassFlags, MethodFlags};
 use ext_php_rs::types::ZendStr;
 use ext_php_rs::zend::ClassEntry;
@@ -432,15 +432,6 @@ fn typed(class: &ClassEntry) {
     }
 }
 
-/// The interface `name`, if [`register`] registered it. Nothing can be looked up by autoloading yet.
-fn registered(name: &str) -> Option<&'static ClassEntry> {
-    // SAFETY: the class table holds the classes registered so far, for as long as the process runs.
-    unsafe {
-        let found = zend_hash_str_find_ptr_lc(compiler_globals.class_table, name.as_ptr().cast(), name.len());
-        found.cast::<ClassEntry>().as_ref()
-    }
-}
-
 /// See the module's documentation.
 unsafe extern "C" fn finish() -> i32 {
     let previous = PREVIOUS.load(Ordering::Acquire);
@@ -460,7 +451,7 @@ unsafe extern "C" fn finish() -> i32 {
         (dialect.prepare)();
     }
     for (name, dialects, _) in FEATURES {
-        let Some(interface) = registered(name) else { continue };
+        let Some(interface) = engine::registered(name) else { continue };
         fluent(interface, &native[dialects.trailing_zeros() as usize]);
         typed(interface);
         for (bit, dialect) in DIALECTS.iter().enumerate() {

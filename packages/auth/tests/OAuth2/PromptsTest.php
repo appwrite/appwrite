@@ -10,8 +10,14 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use Utopia\Auth\Enums\AuthorizationDetail;
+use Utopia\Auth\Enums\Claim;
+use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
+use Utopia\Auth\OAuth2\InvalidRequestUriException;
+use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\Prompts;
 
 final class PromptsTest extends TestCase
@@ -57,8 +63,33 @@ final class PromptsTest extends TestCase
     private function snapshot(): array
     {
         $native = new ReflectionClass(Prompts::class)->isInternal();
-        self::assertSame($native, new ReflectionClass(Prompt::class)->isInternal());
         $results = [];
+        foreach ([AuthorizationDetail::class, Claim::class, Header::class, Prompt::class] as $enum) {
+            self::assertSame($native, new ReflectionClass($enum)->isInternal(), $enum);
+            foreach ($enum::cases() as $case) {
+                self::assertSame($case, $enum::from($case->value));
+                $results[$enum][] = [$case->name, $case->value, serialize($case)];
+            }
+
+            self::assertNull($enum::tryFrom('unknown'));
+        }
+
+        foreach ([InvalidClientMetadataException::class, InvalidPromptException::class, InvalidRequestUriException::class, InvalidResourceException::class] as $class) {
+            $reflection = new ReflectionClass($class);
+            self::assertSame($native, $reflection->isInternal(), $class);
+            $previous = new \RuntimeException('previous');
+            $error = new $class('invalid value', 12, $previous);
+            self::assertSame($previous, $error->getPrevious());
+            $constant = $reflection->getReflectionConstant('ERROR_CODE');
+            $results[$class] = [
+                get_parent_class($error),
+                $error->getMessage(),
+                $error->getCode(),
+                $constant === false ? null : $constant->getValue(),
+                $constant === false ? null : (string) $constant->getType(),
+            ];
+        }
+
         foreach (['', 'login consent select_account consent', 'none', 'login unknown', 'none consent'] as $input) {
             try {
                 $prompts = Prompts::fromString($input);

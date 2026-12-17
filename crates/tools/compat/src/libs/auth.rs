@@ -1,20 +1,41 @@
-//! OpenID Connect prompt helpers, paired with tests/compat/auth/Adapter.php.
+//! Auth enums and OpenID Connect prompt helpers, paired with tests/compat/auth/Adapter.php.
 
 use std::hint::black_box;
 
 use serde_json::{Value, json};
-use utopia_auth::oauth2::{Prompt, Prompts};
+use utopia_auth::Error;
+use utopia_auth::jwt::{Claim, Header};
+use utopia_auth::oauth2::{AuthorizationDetail, Prompt, Prompts};
 
 use crate::{
     adapter::{Fault, OpResult, Outcome},
     bench::Bench,
 };
 
-pub const OPS: &[&str] = &["prompts.contains", "prompts.parse", "prompt.try_from"];
+pub const OPS: &[&str] = &["enums.values", "oauth2.errors", "prompts.contains", "prompts.parse", "prompt.try_from"];
 
-pub const BENCHES: &[(&str, &str)] = &[("prompts.parse", "Parse and serialize a repeated OIDC prompt list")];
+pub const BENCHES: &[(&str, &str)] = &[
+    ("enums.lookup", "Look up a claim, a header and an authorization detail"),
+    ("prompts.parse", "Parse and serialize a repeated OIDC prompt list"),
+];
 
 pub fn call(op: &str, args: &Value) -> OpResult {
+    if op == "enums.values" {
+        return Ok(Outcome::ok(json!({
+            "AuthorizationDetail": AuthorizationDetail::ALL.map(AuthorizationDetail::as_str),
+            "Claim": Claim::ALL.map(Claim::as_str),
+            "Header": Header::ALL.map(Header::as_str),
+        })));
+    }
+    if op == "oauth2.errors" {
+        let errors = [
+            Error::InvalidClientMetadata(String::new()),
+            Error::InvalidPrompt(Vec::new()),
+            Error::InvalidRequestUri(String::new()),
+            Error::InvalidResource(String::new()),
+        ];
+        return Ok(Outcome::ok(json!(errors.map(|error| (error.php_class(), error.oauth2_code())))));
+    }
     let prompt =
         args.get("prompt").and_then(Value::as_str).ok_or_else(|| Fault::new("auth: prompt must be a string"))?;
     match op {
@@ -49,6 +70,19 @@ pub fn call(op: &str, args: &Value) -> OpResult {
 
 pub fn bench(name: &str) -> Result<Bench, Fault> {
     match name {
+        "enums.lookup" => {
+            let lookup = || {
+                (
+                    Claim::from_name(black_box("client_id")),
+                    Header::from_name(black_box("kid")),
+                    AuthorizationDetail::from_name(black_box("actions")),
+                )
+            };
+            assert_eq!(lookup(), (Some(Claim::ClientId), Some(Header::KeyId), Some(AuthorizationDetail::Actions)));
+            Ok(Bench::sync(move || {
+                black_box(lookup());
+            }))
+        }
         "prompts.parse" => {
             let input = "login consent select_account consent";
             let parsed = Prompts::from_string(input.as_bytes()).expect("valid prompt fixture");

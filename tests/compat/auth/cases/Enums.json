@@ -1,0 +1,39 @@
+{
+  "cases": [
+    {
+      "name": "Auth enum values in declaration order",
+      "op": "enums.values",
+      "args": {},
+      "expect": {
+        "AuthorizationDetail": [
+          "type",
+          "locations",
+          "actions",
+          "datatypes",
+          "identifier",
+          "privileges"
+        ],
+        "Claim": [
+          "iss",
+          "sub",
+          "aud",
+          "exp",
+          "nbf",
+          "iat",
+          "jti",
+          "client_id",
+          "auth_time",
+          "scope",
+          "nonce",
+          "at_hash",
+          "c_hash"
+        ],
+        "Header": [
+          "typ",
+          "alg",
+          "kid"
+        ]
+      }
+    }
+  ]
+}

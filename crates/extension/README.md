@@ -73,7 +73,7 @@ utopia.libraries = "validators,dsn,domains"
 | `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
 | `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth-hashes` | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*` (stable)                            |
-| `auth`        | `Utopia\Auth\Enums\Prompt`, `Utopia\Auth\OAuth2\Prompts` (switchable)         |
+| `auth`        | `Utopia\Auth\Enums\*`, `Utopia\Auth\OAuth2\Prompts` (switchable)              |
 | `balancer`    | `Utopia\Balancer\*`                                                              |
 | `compression` | `Utopia\Compression\*`                                                           |
 | `database`    | `Utopia\Database\Id`, `Role`, `Permission`, `DateTime`                           |
@@ -1307,7 +1307,7 @@ give the same bytes, but php-std's blowfish is 18% slower than PHP's.
 Once the extension had served them in every Cloud region (appwrite-labs/cloud#7503), the PHP
 classes (`src/Hash.php` and `src/Hashes/*`) were removed from `packages/auth`, which now requires
 `ext-utopia` like `packages/image` and keeps their signatures in `stubs/Hash.php`; 0.12.x on
-Packagist is the last release with the hashes in PHP. The OIDC `Prompt` enum and `OAuth2\Prompts`
+Packagist is the last release with the hashes in PHP. The four Auth enums and `OAuth2\Prompts`
 parser are also available behind the opt-in `auth` library; remaining proofs, tokens, issuers,
 verifiers, OAuth2 helpers and passkeys stay PHP. `Proofs\Password` takes the native `Hash`, which
 is why the base is native too, and PHP subclasses (the package's tests, any app's) extend it and the

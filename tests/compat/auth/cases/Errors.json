@@ -1,0 +1,18 @@
+{
+  "source": [
+    "packages/auth/tests/OAuth2/PromptsTest.php"
+  ],
+  "cases": [
+    {
+      "name": "OAuth2 exception classes and error codes",
+      "op": "oauth2.errors",
+      "args": {},
+      "expect": [
+        ["Utopia\\Auth\\OAuth2\\InvalidClientMetadataException", null],
+        ["Utopia\\Auth\\OAuth2\\InvalidPromptException", "invalid_request"],
+        ["Utopia\\Auth\\OAuth2\\InvalidRequestUriException", "invalid_request"],
+        ["Utopia\\Auth\\OAuth2\\InvalidResourceException", "invalid_target"]
+      ]
+    }
+  ]
+}
