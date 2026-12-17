@@ -9,41 +9,62 @@ use serde_json::Value as Json;
 use utopia_http::Response;
 use utopia_validators::object::Text;
 
-use appwrite_core::Result;
-use appwrite_core::platform::ActionContext;
-use appwrite_core::platform::{Context, Group};
+use appwrite_core::platform::params::{Input, Parameter, RequiredText};
+use appwrite_core::platform::{ActionContext, Context, Group};
+use appwrite_core::{Result, params};
 
-use super::{host_base, no_cache, provider_param, redirect};
+use super::{ProviderName, host_base, no_cache, redirect};
 
 /// `['account']`: no `api` hook runs, so no project, user or abuse check either.
 pub(crate) const GROUPS: &[Group] = &[Group::Account];
 
-/// The params the callback and the redirect take after `provider`, validated in their order.
-pub(crate) fn params(context: &Context) -> Result<[String; 5]> {
-    let code = context.optional_str("code", "", &Text::with_min(2048, 0))?.unwrap_or_default();
-    // 512 more for the app's state: 256 printable ASCII chars, at most doubled by JSON escaping.
-    let state = context.optional_str("state", "", &Text::new(2048 + 512))?.unwrap_or_default();
-    let error = context.optional_str("error", "", &Text::with_min(2048, 0))?.unwrap_or_default();
-    let description = context.optional_str("error_description", "", &Text::with_min(2048, 0))?.unwrap_or_default();
-    let device_id = context.optional_str("device_id", "", &Text::with_min(256, 0))?.unwrap_or_default();
-    Ok([code, state, error, description, device_id])
+pub(crate) struct CallbackText(pub usize, pub usize);
+
+impl Input for CallbackText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &Text::with_min(self.0, self.1))?.unwrap_or_default())
+    }
 }
 
-/// The callback: every param the request carries, with `projectId` as `project`, on to
-/// `/v1/account/sessions/oauth2/{provider}/redirect`.
-pub(crate) async fn forward(context: &mut Context) -> Result<Response> {
-    let project_id = context.required_str("projectId", &Text::new(1024))?;
-    let provider = provider_param(context)?;
-    params(context)?;
+impl Parameter for CallbackText {
+    fn metadata(&self) -> Json {
+        serde_json::json!({"validator":"Text","max":self.0,"min":self.1,"default":"","optional":true})
+    }
+}
 
-    let mut params = context.request.params().clone();
-    params.insert("project".to_owned(), Json::String(project_id));
-    params.remove("projectId");
-    let query = crate::url::unparse_query(&params);
-    let mut response = redirect(&format!(
-        "{}/v1/account/sessions/oauth2/{provider}/redirect?{query}",
-        host_base(&ActionContext::new(context))
-    ));
+// Both callbacks validate in PHP order. Preserve the original provider fields, including
+// extensions and omitted defaults, when forwarding a form post as a GET.
+params! { Fields {
+    project_id: param!("projectId", RequiredText(1024), "Project ID."),
+    provider: param!("provider", ProviderName, "OAuth2 provider"),
+    code: param!("code", CallbackText(2048, 0), "Authorization code."),
+    state: param!("state", CallbackText(2560, 1), "Provider and application state."),
+    error: param!("error", CallbackText(2048, 0), "Provider error."),
+    description: param!("error_description", CallbackText(2048, 0), "Provider error description."),
+    device_id: param!("device_id", CallbackText(256, 0), "Device ID."),
+} }
+
+pub struct Params {
+    provider: String,
+    query: String,
+}
+
+impl Params {
+    pub const FIELDS: &'static [appwrite_core::platform::params::Field] = Fields::FIELDS;
+
+    pub fn read(context: &mut Context) -> Result<Self> {
+        let Fields { project_id, provider, .. } = Fields::read(context)?;
+        let mut fields = context.request.params().clone();
+        fields.insert("project".to_owned(), Json::String(project_id));
+        fields.remove("projectId");
+        Ok(Self { provider, query: crate::url::unparse_query(&fields) })
+    }
+}
+
+fn forward(context: &ActionContext<'_>, Params { provider, query }: Params) -> Response {
+    let mut response =
+        redirect(&format!("{}/v1/account/sessions/oauth2/{provider}/redirect?{query}", host_base(context)));
     no_cache(&mut response);
-    Ok(response)
+    response
 }
