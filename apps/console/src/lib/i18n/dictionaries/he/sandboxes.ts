@@ -61,10 +61,13 @@ export const heSandboxesDictionary: Record<string, string> = {
 
   // Ports
   Ports: 'פורטים',
-  'Servers you start in the sandbox show up here with a public preview URL.':
-    'שרתים שתפעילו ב-Sandbox יופיעו כאן עם כתובת תצוגה מקדימה ציבורית.',
-  'Previews are not available in this region.':
-    'תצוגות מקדימות אינן זמינות באזור הזה.',
+  'Servers you start in the sandbox show up here. Ports are private until you make them public, which gives them a URL anyone can open.':
+    'שרתים שתפעילו ב-Sandbox יופיעו כאן. פורטים פרטיים עד שתהפכו אותם לציבוריים, ואז הם מקבלים כתובת שכל אחד יכול לפתוח.',
+  'Make public': 'הפיכה לציבורי',
+  'Make private': 'הפיכה לפרטי',
+  'Port is public': 'הפורט ציבורי',
+  'Port is private': 'הפורט פרטי',
+  'Nothing listens on this port right now.': 'כרגע שום דבר לא מאזין לפורט הזה.',
   'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
     'עדיין שום דבר לא מאזין לפורט. הפעילו שרת בטרמינל, למשל npm run dev, והוא יופיע כאן.',
 

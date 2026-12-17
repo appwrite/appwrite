@@ -197,6 +197,12 @@ export const ANALYTICS_ACTIONS = {
   'billing-upgrade': 'Billing Upgrade Clicked',
   'billing-resource-upgrade': 'Billing Resource Upgrade Clicked',
   'baa-upgrade': 'BAA Upgrade Clicked',
+  'compliance-upgrade': 'Compliance Upgrade Clicked',
+  'compliance-enable-baa': 'Compliance Enable BAA Clicked',
+  'compliance-manage-baa': 'Compliance Manage BAA Clicked',
+  'compliance-enable-sso': 'Compliance Enable SSO Clicked',
+  'compliance-manage-sso': 'Compliance Manage SSO Clicked',
+  'compliance-download-dpa': 'Compliance Download DPA Clicked',
   'member-limit-upgrade': 'Member Limit Upgrade Clicked',
   'member-limit-reached-link-upgrade': 'Member Limit Reached Link Upgrade Clicked',
   'member-limit-approaching-link-upgrade':

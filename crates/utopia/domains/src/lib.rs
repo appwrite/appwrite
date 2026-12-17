@@ -26,10 +26,10 @@
 //! | `get()`, `getApex()`, `getTLD()`, `getSuffix()`, `getRule()` | [`Domain::get`], [`Domain::apex`], [`Domain::tld`], [`Domain::suffix`], [`Domain::rule`] |
 //! | `getRegisterable()`, `getName()`, `getSub()` | [`Domain::registerable`], [`Domain::name`], [`Domain::sub`] |
 //! | `isKnown()`, `isICANN()`, `isPrivate()`, `isTest()` | [`Domain::is_known`], [`Domain::is_icann`], [`Domain::is_private`], [`Domain::is_test`] |
-//! | `data/data.php` (the list `Domain` includes) | [`PublicSuffixList`] ([`PublicSuffixList::EMBEDDED`]) |
+//! | Public Suffix List dataset | [`PublicSuffixList`] ([`PublicSuffixList::EMBEDDED`]) |
 //!
-//! The embedded list, `data/public-suffix-list.txt`, is exported from the PHP
-//! package's `data/data.php` by `data/export.php`.
+//! The embedded list, `data/public-suffix-list.txt`, is refreshed by
+//! `packages/domains/data/import.php`.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

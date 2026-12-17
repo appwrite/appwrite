@@ -112,3 +112,21 @@ fn transient_errors_are_classified_without_retaining_provider_text() {
         assert!(!format!("{failure:?}").contains("private"));
     }
 }
+
+#[tokio::test]
+async fn plain_chat_preserves_the_discord_request() {
+    use utopia_messaging::{Chat, Webhook, chat::DiscordMessage};
+    let mock = MockClient::new(vec![MockClient::json(204, ""), MockClient::json(204, "")]);
+    let hook = Discord::new("https://discord.com/api/webhooks/42/test")
+        .unwrap()
+        .with_client(Client::with_adapter(mock.clone()));
+    let chat = Chat { content: "hello/é".into() };
+    let webhook: &dyn Webhook = &hook;
+    webhook.post(&chat).await.unwrap();
+    let message: Message = DiscordMessage { content: chat.content, ..Default::default() };
+    hook.send(&message).await.unwrap();
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 2);
+    let (a, b) = (&requests[0], &requests[1]);
+    assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+}

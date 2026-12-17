@@ -479,6 +479,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Email is required': 'אימייל הוא שדה חובה',
   'Enable auto renewal': 'הפעלת חידוש אוטומטי',
   'Enable budget cap': 'הפעלת תקרת תקציב',
+  'Enable WHOIS privacy': 'הפעלת פרטיות WHOIS',
   'Enable budget cap to configure billing alerts.':
     'הפעילו תקרת תקציב כדי להגדיר התראות חיוב.',
   'Enable budget cap to prevent unexpected charges from additional usage beyond your plan limits.':
@@ -577,6 +578,14 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to start transfer out': 'התחלת ההעברה החוצה נכשלה',
   'Failed to transfer domain': 'העברת הדומיין נכשלה',
   'Failed to update auto renewal': 'עדכון החידוש האוטומטי נכשל',
+  'Failed to update WHOIS privacy': 'עדכון פרטיות WHOIS נכשל',
+  'Could not load this setting. Try again later.':
+    'לא ניתן לטעון את ההגדרה. נסו שוב מאוחר יותר.',
+  'WHOIS privacy': 'פרטיות WHOIS',
+  'WHOIS privacy has been disabled': 'פרטיות WHOIS הושבתה',
+  'WHOIS privacy has been enabled': 'פרטיות WHOIS הופעלה',
+  "Hide the registrant's contact details from public WHOIS lookups. Free, for domain extensions that support it.":
+    'הסתרת פרטי הקשר של בעל הדומיין מחיפושי WHOIS ציבוריים. ללא תשלום, בסיומות דומיין שתומכות בכך.',
   'Failed to update backup payment method': 'עדכון אמצעי התשלום לגיבוי נכשל',
   'Failed to update billing address': 'עדכון כתובת החיוב נכשל',
   'Failed to update budget cap': 'עדכון תקרת התקציב נכשל',
@@ -1983,4 +1992,64 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
   'Now included': 'כלול בתוכנית',
   'Go to organization': 'מעבר לארגון',
+
+  // Compliance page (/compliance)
+  'You aren\'t a member of any organization yet.':
+    'עדיין אינכם חברים באף ארגון.',
+  'Agreements and guides':
+    'הסכמים ומדריכים',
+  'Everything your legal and security teams usually ask for.':
+    'כל מה שצוותי המשפט והאבטחה שלכם מבקשים בדרך כלל.',
+  'Sign it and send a copy to':
+    'חתמו עליו ושלחו עותק אל',
+  'Need more for your security review?':
+    'צריכים עוד לסקירת האבטחה?',
+  'Explore Enterprise':
+    'הכירו את Enterprise',
+  'HIPAA on Appwrite':
+    'HIPAA ב-Appwrite',
+  'Shared responsibilities and how to set up projects that store PHI.':
+    'אחריות משותפת ואיך להגדיר פרויקטים שמאחסנים PHI.',
+  'Read the guide':
+    'לקריאת המדריך',
+  'How Appwrite processes personal data of EU residents on your behalf.':
+    'איך Appwrite מעבדת בשמכם מידע אישי של תושבי האיחוד האירופי.',
+  'How data is encrypted in transit and at rest.':
+    'איך הנתונים מוצפנים בהעברה ובאחסון.',
+  'Only organization owners can manage compliance.':
+    'רק בעלי הארגון יכולים לנהל תאימות.',
+  'Ends with this billing cycle':
+    'מסתיים בסוף מחזור החיוב הנוכחי',
+  'Waiting for payment confirmation':
+    'ממתין לאישור התשלום',
+  'Review payment':
+    'בדיקת התשלום',
+  'Not on this plan':
+    'לא כלול בתוכנית',
+  'Requires a plan upgrade':
+    'נדרש שדרוג תוכנית',
+  'Contact sales to add a BAA':
+    'פנו למכירות כדי להוסיף BAA',
+  'What the audit covers and how to add the report to an organization.':
+    'מה הביקורת כוללת ואיך להוסיף את הדוח לארגון.',
+  'Paid add-on':
+    'תוסף בתשלום',
+  'Priced and enabled by sales':
+    'התמחור וההפעלה דרך צוות המכירות',
+  'Request add-on':
+    'בקשת התוסף',
+  'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
+    'הוסיפו הסכם שותף עסקי, התחברות יחידה (SSO) או את דוח SOC 2 לכל אחד מהארגונים שלכם, וקבלו את המסמכים שסקירת האבטחה שלכם דורשת.',
+  'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
+    'הוסיפו את ה-BAA לכל ארגון שמאחסן, מעבד או מעביר מידע רפואי מוגן (PHI), התחברות יחידה כדי שהצוות שלכם יתחבר דרך ספק הזהויות שלכם, ואת דוח SOC 2 כשהלקוחות או המבקרים שלכם מבקשים אותו.',
+  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+    'כל תוסף מחויב במינוי של הארגון שלו. המחיר יוצג לפני האישור. רק בעלי הארגון יכולים להפעיל תוספים.',
+  'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
+    'הסכמים מותאמים, עזרה בשאלוני אבטחה ו-SLA, כולל SOC 2, BAA ו-SSO. הצוות שלנו ילווה אתכם בתוכנית Enterprise.',
+  'Ready when your next billing cycle starts':
+    'זמין עם תחילת מחזור החיוב הבא',
+  'Contact sales to add single sign-on':
+    'פנו למכירות כדי להוסיף התחברות יחידה',
+  'Enable SSO':
+    'הפעלת SSO',
 }
