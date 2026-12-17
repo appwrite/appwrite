@@ -294,3 +294,30 @@ async fn typed_twilio_and_sender_share_php_request_bytes() {
     let (a, b) = (&requests[0], &requests[1]);
     assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
 }
+
+#[tokio::test]
+async fn typed_telnyx_and_sender_share_php_request_bytes() {
+    use utopia_messaging::sms::{Telnyx, TelnyxConfig};
+
+    for (from, expected) in [(None, "Test"), (Some("Configured".to_owned()), "Configured")] {
+        let mock = MockClient::new(vec![MockClient::json(202, "{}"), MockClient::json(202, "{}")]);
+        let typed = Telnyx::new(TelnyxConfig { key: "test".into(), from: from.clone() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+        let legacy = sender(Provider::Telnyx { key: "test".into(), from }, &mock);
+        let adapters: [&dyn Adapter<Sms>; 2] = [&typed, &legacy];
+        for adapter in adapters {
+            assert_eq!(adapter.max_messages_per_request(), 1);
+            assert_eq!(send(adapter, &sms(), &["+91000".into()]).await.unwrap().delivered_to(), 1);
+        }
+        let requests = mock.requests();
+        assert_eq!(requests.len(), 2);
+        let (a, b) = (&requests[0], &requests[1]);
+        assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+        assert!(a.method == "POST" && a.uri == "https://api.telnyx.com/v2/messages");
+        assert!(a.headers["authorization"] == "Bearer test");
+        assert!(a.headers["user-agent"] == "Appwrite Telnyx Message Sender");
+        assert!(a.headers["content-type"] == "application/json" && a.headers["accept"] == "application/json");
+        assert!(a.body == format!(r#"{{"text":"a + b","from":"{expected}","to":"+91000"}}"#));
+    }
+}

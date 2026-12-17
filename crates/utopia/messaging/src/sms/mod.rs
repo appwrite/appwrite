@@ -54,6 +54,8 @@ pub struct Dlt {
 
 mod twilio;
 pub use twilio::{Twilio, TwilioConfig};
+mod telnyx;
+pub use telnyx::{Telnyx, TelnyxConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -136,6 +138,7 @@ impl Sender {
             Provider::Twilio { account_sid, auth_token, from, service_sid } => {
                 Ok(Self(Box::new(Twilio::new(TwilioConfig { account_sid, auth_token, from, service_sid })?)))
             }
+            Provider::Telnyx { key, from } => Ok(Self(Box::new(Telnyx::new(TelnyxConfig { key, from })?))),
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -194,10 +197,6 @@ impl Vendor for Provider {
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Telnyx { key, from } => api::json(
-                client.post("https://api.telnyx.com/v2/messages").header("authorization", format!("Bearer {key}")),
-                &json!({"text":text,"from":from.as_deref().or(fallback),"to":first}),
-            ),
             Provider::Vonage { key, secret, from } => Ok(form(
                 client.post("https://rest.nexmo.com/sms/json"),
                 &[
@@ -378,7 +377,7 @@ impl Vendor for Provider {
         }
         // Never retain an arbitrary response, including structured error details.
         let reason = match self {
-            Provider::Telnyx { .. } | Provider::Bird { .. } => "Unknown error.",
+            Provider::Bird { .. } => "Unknown error.",
             Provider::Mock { .. } => "Unknown Error.",
             _ => "Unknown error",
         };
@@ -406,7 +405,6 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Telnyx { .. } => "Telnyx",
             Provider::Vonage { .. } => "Vonage",
             Provider::TextMagic { .. } => "Textmagic",
             Provider::Telesign { .. } => "Telesign",
@@ -420,7 +418,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Telnyx { .. } => 1,
             Provider::Vonage { .. } => 1,
             Provider::TextMagic { .. } => 1000,
             Provider::Telesign { .. } => 1000,
