@@ -141,9 +141,11 @@ impl Config {
     }
 
     /// Platform console DB DSN (`_APP_CONNECTIONS_DB_CONSOLE`, falling back to `_APP_DB_*`).
+    ///
+    /// Matches Appwrite's `multiple: false` pool registration: the last non-empty entry wins.
     pub fn console_db_dsn(&self) -> String {
         if let Some(raw) = self.database.console.as_ref().map(|v| v.expose().trim()).filter(|v| !v.is_empty())
-            && let Some(dsn) = extract_named_or_first_dsn(raw, "console")
+            && let Some(dsn) = extract_last_dsn(raw)
         {
             return dsn;
         }
@@ -153,13 +155,15 @@ impl Config {
     }
 
     /// Resolves the Redis claim-store settings from `_APP_CONNECTIONS_LOCKS` (falling back to `_APP_REDIS_*`).
+    ///
+    /// Matches Appwrite's `multiple: false` lock pool registration: the last non-empty entry wins.
     pub fn lock_redis(&self) -> Result<LockRedisConfig, String> {
         let raw = self
             .locks
             .as_ref()
             .map(|value| value.expose().trim())
             .filter(|value| !value.is_empty())
-            .and_then(|value| extract_named_or_first_dsn(value, "lock"))
+            .and_then(extract_last_dsn)
             .unwrap_or_else(|| self.fallback_redis_dsn());
 
         parse_lock_redis_dsn(&raw)
@@ -297,6 +301,22 @@ fn parse_named_dsns(raw: &str) -> HashMap<String, String> {
     out
 }
 
+/// Extracts the last non-empty DSN from a comma-separated `[name=]dsn` list, matching
+/// Appwrite's `multiple: false` pool registration (`Entry::Last`).
+fn extract_last_dsn(raw: &str) -> Option<String> {
+    raw.split(',').rev().find_map(|entry| {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let dsn = match split_label(trimmed) {
+            Some((_, dsn)) => dsn,
+            None => trimmed,
+        };
+        if dsn.is_empty() { None } else { Some(dsn.to_owned()) }
+    })
+}
+
 /// Extracts `preferred_name`'s DSN from a `name=dsn[,name=dsn]` list, falling back to the first
 /// entry (with any leading `name=` label stripped).
 fn extract_named_or_first_dsn(raw: &str, preferred_name: &str) -> Option<String> {
@@ -382,6 +402,10 @@ mod tests {
         assert_eq!(lock.url, "redis://:p%40ss@redis-ce:6380");
         assert_eq!(lock.connect_timeout, None);
         assert_eq!(lock.response_timeout, None);
+
+        // Multi-entry lists pick the last non-empty entry, matching PHP's single-slot lock pool.
+        let multi = from_env(&[("_APP_CONNECTIONS_LOCKS", "lock=redis://one:6379,backup=redis://two:6380, ")]);
+        assert_eq!(multi.lock_redis().unwrap().url, "redis://two:6380");
     }
 
     #[test]
@@ -389,7 +413,7 @@ mod tests {
         let cfg = from_env(&[
             ("_APP_CONNECTIONS_QUEUE_ALERTS", "queue-alt"),
             ("_APP_CONNECTIONS_QUEUE", "queue=redis://q:6379,queue-alt=nats://nats:4222?replicas=3"),
-            ("_APP_CONNECTIONS_DB_CONSOLE", "console=mysql://u:p@db:3306/appwrite"),
+            ("_APP_CONNECTIONS_DB_CONSOLE", "console=mysql://u:p@old:3306/appwrite,other=mysql://u:p@db:3306/appwrite"),
             ("_APP_DATABASE_PLATFORM_NAMESPACE", "custom_ns"),
         ]);
         assert_eq!(cfg.queue_dsn().unwrap(), "nats://nats:4222?replicas=3");
