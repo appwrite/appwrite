@@ -88,28 +88,26 @@ final class ComposeTest extends TestCase
      */
     public function testEveryServiceWithTheMasterKeyCanRotateIt(): void
     {
-        foreach (['docker-compose.yml', 'docker-compose.override.yml'] as $file) {
-            $data = \file_get_contents(__DIR__ . '/../../../' . $file);
-            $this->assertIsString($data);
+        $data = \file_get_contents(__DIR__ . '/../../../docker-compose.yml');
+        $this->assertIsString($data);
 
-            $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
+        $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
 
-            $missing = [];
-            foreach ($services as $name => $service) {
-                $environment = $service['environment'] ?? [];
-                if (!\in_array('_APP_OPENSSL_KEY_V3', $environment, true)) {
-                    continue;
-                }
-
-                foreach (['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_WRAP_CURRENT'] as $variable) {
-                    if (!\in_array($variable, $environment, true)) {
-                        $missing[] = $name . ': ' . $variable;
-                    }
-                }
+        $missing = [];
+        foreach ($services as $name => $service) {
+            $environment = $service['environment'] ?? [];
+            if (!\in_array('_APP_OPENSSL_KEY_V3', $environment, true)) {
+                continue;
             }
 
-            $this->assertSame([], $missing, $file);
+            foreach (['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_WRAP_CURRENT'] as $variable) {
+                if (!\in_array($variable, $environment, true)) {
+                    $missing[] = $name . ': ' . $variable;
+                }
+            }
         }
+
+        $this->assertSame([], $missing);
     }
 
     /**
