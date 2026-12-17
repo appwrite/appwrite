@@ -1,5 +1,5 @@
+import type { Models } from '@appwrite.io/console'
 import { Fragment, type ReactNode } from 'react'
-import type { ProxyRuleRecordRegion } from '@/lib/appwrite/proxy-rules'
 import { getLaggingRegions } from '@/lib/utils/status-badge'
 import { getMisplacedName } from '@/lib/utils/proxy-domains'
 import { Check, Clock, Info, X } from 'lucide-react'
@@ -33,7 +33,7 @@ const TABLE_HEAD =
  * amber, not red: it only needs time. Red is for a lookup that failed.
  */
 const REGION_STATUS: Record<
-  ProxyRuleRecordRegion['status'],
+  string,
   { Icon: typeof Check; className: string; label: string }
 > = {
   verified: {
@@ -59,7 +59,7 @@ const REGION_STATUS: Record<
 }
 
 /** Each region and what it sees, for a record that is still propagating. */
-function RegionList({ regions }: { regions: ProxyRuleRecordRegion[] }) {
+function RegionList({ regions }: { regions: Models.ProxyRuleRecordRegion[] }) {
   const t = useT()
   const muted = 'text-muted-foreground'
   const values = 'font-mono break-all text-foreground'
