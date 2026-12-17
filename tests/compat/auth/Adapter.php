@@ -8,18 +8,25 @@ use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\ClientIdentifierUrl;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
 use Utopia\Auth\OAuth2\InvalidRequestUriException;
 use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
+use Utopia\Auth\OAuth2\RedirectUris;
 
 final class Adapter implements Base, Benchmarks
 {
     public function operations(): array
     {
         return [
+            'client.candidate' => static fn (array $args) => ClientIdentifierUrl::isCandidate($args['value']),
+            'client.parse' => static function (array $args) {
+                $id = ClientIdentifierUrl::fromString($args['value'], $args['allowHttp'] ?? false);
+                return [$id->toString(), $id->host()];
+            },
             'enums.values' => static fn (array $args) => [
                 'AuthorizationDetail' => array_column(AuthorizationDetail::cases(), 'value'),
                 'Claim' => array_column(Claim::cases(), 'value'),
@@ -37,6 +44,10 @@ final class Adapter implements Base, Benchmarks
                 $par = PAR::fromRequestUri($args['prefix'], $args['requestUri']);
                 return [$par->id(), $par->requestUri()];
             },
+            'redirect.match' => static function (array $args) {
+                $uris = RedirectUris::from($args['registered']);
+                return [$uris->toArray(), $uris->matches($args['presented'], $args['allowLoopback'] ?? false)];
+            },
             'prompt.try_from' => static fn (array $args) => Prompt::tryFrom($args['prompt'])?->value,
             'prompts.parse' => static function (array $args) {
                 $prompts = Prompts::fromString($args['prompt']);
@@ -52,6 +63,17 @@ final class Adapter implements Base, Benchmarks
     public function benchmarks(): array
     {
         return [
+            'client.parse' => ['Parse a client identifier URL and read its value and host', static function () {
+                $input = 'https://client.example:8443/metadata?version=1';
+                $id = ClientIdentifierUrl::fromString($input);
+                if ($id->host() !== 'client.example' || $id->toString() !== $input) {
+                    throw new \LogicException('Unexpected client identifier URL');
+                }
+                return static function () use ($input) {
+                    $id = ClientIdentifierUrl::fromString($input);
+                    return [$id->toString(), $id->host()];
+                };
+            }],
             'enums.lookup' => [
                 'Look up a claim, a header and an authorization detail',
                 static fn () => static fn () => [Claim::tryFrom('client_id'), Header::tryFrom('kid'), AuthorizationDetail::tryFrom('actions')],
@@ -67,6 +89,14 @@ final class Adapter implements Base, Benchmarks
                     $parsed = PAR::fromRequestUri($prefix, $uri);
                     return [$parsed->id(), $parsed->requestUri()];
                 };
+            }],
+            'redirect.match' => ['Match a registered loopback URI with an ephemeral port', static function () {
+                $uris = RedirectUris::from(['https://client.example/cb', 'http://localhost:3118/callback']);
+                $presented = 'http://localhost:54155/callback';
+                if (!$uris->matches($presented, true) || $uris->matches($presented)) {
+                    throw new \LogicException('Unexpected redirect match');
+                }
+                return static fn () => $uris->matches($presented, true);
             }],
             'prompts.parse' => ['Parse and serialize a repeated OIDC prompt list', static function () {
                 $input = 'login consent select_account consent';

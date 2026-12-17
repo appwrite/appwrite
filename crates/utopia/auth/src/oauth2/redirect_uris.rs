@@ -89,10 +89,20 @@ impl RedirectUris {
     ///
     /// PHP: `matches($presented, $allowLoopback)`.
     pub fn matches(&self, presented: &[u8], allow_loopback: bool) -> bool {
+        Self::matches_strings(|| self.0.iter().map(Vec::as_slice), presented, allow_loopback)
+    }
+
+    /// Check borrowed URIs without copying the list. Only a loopback comparison
+    /// after an exact miss needs a second pass.
+    pub fn matches_strings<'a, I: Iterator<Item = &'a [u8]>>(
+        registered: impl Fn() -> I,
+        presented: &[u8],
+        allow_loopback: bool,
+    ) -> bool {
         if presented.is_empty() {
             return false;
         }
-        if self.0.iter().any(|u| u == presented) {
+        if registered().any(|u| u == presented) {
             return true;
         }
         if !allow_loopback {
@@ -101,7 +111,13 @@ impl RedirectUris {
         let Some(parts) = loopback(presented) else {
             return false;
         };
-        self.0.iter().any(|registered| loopback(registered).as_ref() == Some(&parts))
+        registered().any(|registered| loopback(registered).as_ref() == Some(&parts))
+    }
+
+    /// Return the normalized host, path and query for PHP's loopbackParts method.
+    pub fn loopback_parts(uri: &[u8]) -> Option<[Vec<u8>; 3]> {
+        let parts = loopback(uri)?;
+        Some([parts.host, parts.path, parts.query])
     }
 
     /// The registered URIs, in order.

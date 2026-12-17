@@ -60,18 +60,6 @@ pub(super) fn register() -> ext_php_rs::error::Result<()> {
         .register()
 }
 
-fn arguments(ex: &mut ExecuteData, function: &str) -> Option<(Zval, Zval)> {
-    let count = engine::args_count(ex);
-    if count < 2 {
-        engine::too_few(ex, function, count, 2, 2);
-        return None;
-    }
-    let first = engine::arg(ex, 0)?;
-    let prefix = engine::str_zval_arg(ex, 1, first)?;
-    let second = engine::arg(ex, 1)?;
-    Some((prefix, engine::str_zval_arg(ex, 2, second)?))
-}
-
 fn initialize(object: &mut ZendObject, prefix: Zval, id: Zval) {
     let class = leaf::stored(&CLASS);
     engine::initialize(class, object, &PREFIX, prefix);
@@ -81,14 +69,14 @@ fn initialize(object: &mut ZendObject, prefix: Zval, id: Zval) {
 }
 
 fn construct(ex: &mut ExecuteData, _: &mut Zval) {
-    let Some((prefix, id)) = arguments(ex, "Utopia\\Auth\\OAuth2\\PAR::__construct") else { return };
+    let Some((prefix, id)) = super::string_pair(ex, "Utopia\\Auth\\OAuth2\\PAR::__construct") else { return };
     if let Some(this) = leaf::this(ex) {
         initialize(this, prefix, id);
     }
 }
 
 fn from_id(ex: &mut ExecuteData, retval: &mut Zval) {
-    let Some((prefix, id)) = arguments(ex, "Utopia\\Auth\\OAuth2\\PAR::fromId") else { return };
+    let Some((prefix, id)) = super::string_pair(ex, "Utopia\\Auth\\OAuth2\\PAR::fromId") else { return };
     let (Some(p), Some(i)) = (prefix.zend_str(), id.zend_str()) else { return };
     if let Err(error) = Par::validate_parts(p.as_bytes(), i.as_bytes()) {
         return super::exception(error).throw();
@@ -97,7 +85,7 @@ fn from_id(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 fn from_request_uri(ex: &mut ExecuteData, retval: &mut Zval) {
-    let Some((prefix, uri)) = arguments(ex, "Utopia\\Auth\\OAuth2\\PAR::fromRequestUri") else { return };
+    let Some((prefix, uri)) = super::string_pair(ex, "Utopia\\Auth\\OAuth2\\PAR::fromRequestUri") else { return };
     let (Some(p), Some(u)) = (prefix.zend_str(), uri.zend_str()) else { return };
     let id = match Par::parse_id(p.as_bytes(), u.as_bytes()) {
         Ok(value) => value,

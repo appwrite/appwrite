@@ -5,7 +5,7 @@ use std::hint::black_box;
 use serde_json::{Value, json};
 use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
-use utopia_auth::oauth2::{AuthorizationDetail, Par, Prompt, Prompts};
+use utopia_auth::oauth2::{AuthorizationDetail, ClientIdentifierUrl, Par, Prompt, Prompts, RedirectUris};
 
 use crate::{
     adapter::{Fault, OpResult, Outcome, bytes, bytes_value},
@@ -13,6 +13,8 @@ use crate::{
 };
 
 pub const OPS: &[&str] = &[
+    "client.candidate",
+    "client.parse",
     "enums.values",
     "oauth2.errors",
     "par.from_id",
@@ -20,15 +22,29 @@ pub const OPS: &[&str] = &[
     "prompts.contains",
     "prompts.parse",
     "prompt.try_from",
+    "redirect.match",
 ];
 
 pub const BENCHES: &[(&str, &str)] = &[
+    ("client.parse", "Parse a client identifier URL and read its value and host"),
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
     ("par.parse", "Parse and serialize a pushed authorization request URI"),
+    ("redirect.match", "Match a registered loopback URI with an ephemeral port"),
     ("prompts.parse", "Parse and serialize a repeated OIDC prompt list"),
 ];
 
 pub fn call(op: &str, args: &Value) -> OpResult {
+    if matches!(op, "client.candidate" | "client.parse") {
+        let value = args.get("value").and_then(bytes).ok_or_else(|| Fault::new("auth: expected client identifier"))?;
+        if op == "client.candidate" {
+            return Ok(Outcome::ok(ClientIdentifierUrl::is_candidate(&value)));
+        }
+        let allow_http = args.get("allowHttp").and_then(Value::as_bool).unwrap_or(false);
+        return Ok(match ClientIdentifierUrl::from_string(&value, allow_http) {
+            Ok(id) => Outcome::ok(json!([bytes_value(id.as_bytes()), bytes_value(id.host())])),
+            Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
+        });
+    }
     if op == "enums.values" {
         return Ok(Outcome::ok(json!({
             "AuthorizationDetail": AuthorizationDetail::ALL.map(AuthorizationDetail::as_str),
@@ -59,6 +75,19 @@ pub fn call(op: &str, args: &Value) -> OpResult {
             Ok(par) => Outcome::ok(json!([bytes_value(par.id()), bytes_value(&par.request_uri())])),
             Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
         });
+    }
+    if op == "redirect.match" {
+        let registered = args
+            .get("registered")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Fault::new("auth: expected registered URIs"))?;
+        let presented =
+            args.get("presented").and_then(bytes).ok_or_else(|| Fault::new("auth: expected presented URI"))?;
+        let allow = args.get("allowLoopback").and_then(Value::as_bool).unwrap_or(false);
+        let strings = registered.iter().filter_map(bytes).collect::<Vec<_>>();
+        let redirects = RedirectUris::from_strings(strings.iter().map(Vec::as_slice));
+        let stored = redirects.to_vec().iter().map(|uri| bytes_value(uri)).collect::<Vec<_>>();
+        return Ok(Outcome::ok(json!([stored, redirects.matches(&presented, allow)])));
     }
     let prompt =
         args.get("prompt").and_then(Value::as_str).ok_or_else(|| Fault::new("auth: prompt must be a string"))?;
@@ -94,6 +123,16 @@ pub fn call(op: &str, args: &Value) -> OpResult {
 
 pub fn bench(name: &str) -> Result<Bench, Fault> {
     match name {
+        "client.parse" => {
+            let input = b"https://client.example:8443/metadata?version=1";
+            let id = ClientIdentifierUrl::from_string(input, false).expect("valid client URL");
+            assert_eq!(id.host(), b"client.example");
+            assert_eq!(id.as_bytes(), input);
+            Ok(Bench::sync(move || {
+                let id = ClientIdentifierUrl::from_string(black_box(input), false).expect("valid client URL");
+                black_box((id.as_bytes(), id.host()));
+            }))
+        }
         "enums.lookup" => {
             let lookup = || {
                 (
@@ -116,6 +155,16 @@ pub fn bench(name: &str) -> Result<Bench, Fault> {
             Ok(Bench::sync(move || {
                 let parsed = Par::from_request_uri(black_box(prefix), black_box(uri)).expect("valid PAR fixture");
                 black_box((parsed.id(), parsed.request_uri()));
+            }))
+        }
+        "redirect.match" => {
+            let uris =
+                RedirectUris::from_strings([&b"https://client.example/cb"[..], b"http://localhost:3118/callback"]);
+            let presented = b"http://localhost:54155/callback";
+            assert!(uris.matches(presented, true));
+            assert!(!uris.matches(presented, false));
+            Ok(Bench::sync(move || {
+                black_box(uris.matches(black_box(presented), true));
             }))
         }
         "prompts.parse" => {

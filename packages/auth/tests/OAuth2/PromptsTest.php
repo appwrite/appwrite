@@ -15,12 +15,14 @@ use Utopia\Auth\Enums\AuthorizationDetail;
 use Utopia\Auth\Enums\Claim;
 use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
+use Utopia\Auth\OAuth2\ClientIdentifierUrl;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
 use Utopia\Auth\OAuth2\InvalidRequestUriException;
 use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
+use Utopia\Auth\OAuth2\RedirectUris;
 
 final class PromptsTest extends TestCase
 {
@@ -92,6 +94,22 @@ final class PromptsTest extends TestCase
             ];
         }
 
+        self::assertSame($native, new ReflectionClass(ClientIdentifierUrl::class)->isInternal(), ClientIdentifierUrl::class);
+        foreach (['HTTPS://Client.example:8443/metadata?version=1', 'http://localhost/metadata', 'opaque-client-id'] as $value) {
+            $results[] = ClientIdentifierUrl::isCandidate($value);
+            foreach ([false, true] as $allowHttp) {
+                try {
+                    $identifier = ClientIdentifierUrl::fromString(value: $value, allowHttp: $allowHttp);
+                    $serialized = serialize($identifier);
+                    $restored = unserialize($serialized, ['allowed_classes' => [ClientIdentifierUrl::class]]);
+                    self::assertInstanceOf(ClientIdentifierUrl::class, $restored);
+                    $results[] = [$serialized, $restored->toString(), $restored->host()];
+                } catch (InvalidClientMetadataException $error) {
+                    $results[] = [$error::class, $error->getMessage()];
+                }
+            }
+        }
+
         self::assertSame($native, new ReflectionClass(PAR::class)->isInternal(), PAR::class);
         foreach ([[Prompts::class, 'fromString'], [PAR::class, 'fromId'], [PAR::class, 'fromRequestUri']] as [$class, $method]) {
             $results[] = (string) new ReflectionMethod($class, $method)->getReturnType();
@@ -106,6 +124,25 @@ final class PromptsTest extends TestCase
             self::assertSame($id, $restored->id());
             $results[] = [$serialized, (clone $restored)->requestUri()];
         }
+
+        self::assertSame($native, new ReflectionClass(RedirectUris::class)->isInternal(), RedirectUris::class);
+        $callback = 'https://client.example/cb';
+        $registered = RedirectUris::from([3 => $callback, '', 42, null, ['nested'], $callback, 'http://localhost:3118/callback']);
+        $copy = $registered->toArray();
+        array_pop($copy);
+        $serialized = serialize($registered);
+        $restored = unserialize($serialized, ['allowed_classes' => [RedirectUris::class]]);
+        self::assertInstanceOf(RedirectUris::class, $restored);
+        $results[] = [
+            $serialized,
+            $copy,
+            $restored->toArray(),
+            $restored->matches($callback),
+            $restored->matches('http://localhost:54155/callback'),
+            $restored->matches('http://localhost:54155/callback', allowLoopback: true),
+            $restored->matches('http://localhost:54155/other', allowLoopback: true),
+            RedirectUris::from([])->toArray(),
+        ];
 
         foreach (['', 'login consent select_account consent', 'none', 'login unknown', 'none consent'] as $input) {
             try {

@@ -203,8 +203,18 @@ if (class_exists(\Utopia\Auth\OAuth2\InvalidResourceException::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\ClientIdentifierUrl::class)) {
+    class ExtendsUtopiaAuthOAuth2ClientIdentifierUrl extends \Utopia\Auth\OAuth2\ClientIdentifierUrl
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\OAuth2\PAR::class)) {
     class ExtendsUtopiaAuthOAuth2PAR extends \Utopia\Auth\OAuth2\PAR
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\OAuth2\RedirectUris::class)) {
+    class ExtendsUtopiaAuthOAuth2RedirectUris extends \Utopia\Auth\OAuth2\RedirectUris
     {
     }
 }

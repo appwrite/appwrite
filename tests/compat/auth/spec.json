@@ -10,6 +10,14 @@
     "crate": "crates/utopia/auth"
   },
   "ops": {
+    "client.candidate": {
+      "doc": "Recognize a client identifier URL before validation.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::isCandidate"]
+    },
+    "client.parse": {
+      "doc": "Validate the client identifier URL and retain the original value and host.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::fromString", "Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::toString", "Utopia\\Auth\\OAuth2\\ClientIdentifierUrl::host"]
+    },
     "enums.values": {
       "doc": "Backed values in declaration order for authorization detail fields, JWT claims and headers."
     },
@@ -23,6 +31,10 @@
     "par.from_request_uri": {
       "doc": "Parse a pushed authorization request URI with the configured prefix.",
       "covers": ["Utopia\\Auth\\OAuth2\\PAR::fromRequestUri"]
+    },
+    "redirect.match": {
+      "doc": "Filter stored redirect URIs and compare the presented value with optional loopback port matching.",
+      "covers": ["Utopia\\Auth\\OAuth2\\RedirectUris::from", "Utopia\\Auth\\OAuth2\\RedirectUris::matches", "Utopia\\Auth\\OAuth2\\RedirectUris::toArray"]
     },
     "prompt.try_from": {
       "doc": "The OIDC prompt enum's backed-value lookup."

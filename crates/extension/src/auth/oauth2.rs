@@ -1,6 +1,8 @@
 //! Switchable Auth enums and OAuth2 values.
 
+mod client_identifier_url;
 mod par;
+mod redirect_uris;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -166,6 +168,18 @@ const METHODS: &[Method] = &[
     Method { name: "toString", handler: guarded!(to_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
+fn string_pair(ex: &mut ExecuteData, function: &str) -> Option<(Zval, Zval)> {
+    let count = engine::args_count(ex);
+    if count < 2 {
+        engine::too_few(ex, function, count, 2, 2);
+        return None;
+    }
+    let first = engine::arg(ex, 0)?;
+    let prefix = engine::str_zval_arg(ex, 1, first)?;
+    let second = engine::arg(ex, 1)?;
+    Some((prefix, engine::str_zval_arg(ex, 2, second)?))
+}
+
 fn invalid_argument() -> &'static ClassEntry {
     engine::registered("InvalidArgumentException").expect("SPL registers InvalidArgumentException before utopia")
 }
@@ -182,7 +196,9 @@ fn register() -> ext_php_rs::error::Result<()> {
     })?;
     leaf::build("Utopia\\Auth\\OAuth2\\InvalidClientMetadataException", parent, &[], |_, _| {})?;
 
+    client_identifier_url::register()?;
     par::register()?;
+    redirect_uris::register()?;
 
     // An ordinary PHP object preserves the package's private readonly array across clones and serialization.
     leaf::class(CLASS_NAME, METHODS)
