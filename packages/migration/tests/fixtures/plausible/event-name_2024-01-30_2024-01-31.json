@@ -3,6 +3,28 @@
     {
       "dimensions": [
         "2024-01-30",
+        "pageview"
+      ],
+      "metrics": [
+        12,
+        30,
+        30
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "engagement"
+      ],
+      "metrics": [
+        10,
+        0,
+        25
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
         "Signup"
       ],
       "metrics": [

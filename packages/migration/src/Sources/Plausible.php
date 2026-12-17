@@ -91,6 +91,11 @@ class Plausible extends Source
     private const EVENT_METRICS = ['visitors', 'pageviews', 'events'];
 
     /**
+     * Not custom events: pageviews are their own type and engagement is internal.
+     */
+    private const VIEW_EVENTS = ['pageview', 'engagement'];
+
+    /**
      * Plausible refuses event metrics with entry and exit pages.
      */
     private const PAGE_SESSION_METRICS = ['visitors', 'visits', 'bounce_rate', 'visit_duration'];
@@ -243,8 +248,7 @@ class Plausible extends Source
                     'metrics' => $metrics,
                     'date_range' => [$from->format('Y-m-d'), $to->format('Y-m-d')],
                     'dimensions' => $dimension === '' ? ['time:day'] : ['time:day', $dimension],
-                    // Custom events only: pageviews are their own type and engagement is internal
-                    'filters' => $dimension === 'event:name' ? [['is_not', 'event:name', ['pageview', 'engagement']]] : [],
+                    'filters' => [],
                     'order_by' => [['time:day', 'asc'], ['visitors', 'desc']],
                     'pagination' => ['limit' => self::PAGE_SIZE, 'offset' => $offset],
                 ]);
@@ -252,6 +256,11 @@ class Plausible extends Source
                 $results = $response['results'] ?? [];
 
                 foreach ($results as $result) {
+                    // Filtered here, as an is_not filter on event:name empties the whole breakdown
+                    if ($dimension === 'event:name' && \in_array($result['dimensions'][1] ?? null, self::VIEW_EVENTS, true)) {
+                        continue;
+                    }
+
                     $date = (string) $result['dimensions'][0];
                     $values = \array_combine($metrics, $result['metrics']);
                     $value = $dimension === '' ? '' : $this->mapping->map($type, (string) ($result['dimensions'][1] ?? ''));

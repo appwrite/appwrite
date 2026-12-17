@@ -119,7 +119,7 @@ final class PlausibleTest extends TestCase
 
         $query = $this->query($this->server->getRequests()[0]);
         $this->assertSame(['visitors', 'pageviews', 'events'], $query['metrics']);
-        $this->assertSame([['is_not', 'event:name', ['pageview', 'engagement']]], $query['filters']);
+        $this->assertSame([], $query['filters']);
         $this->assertSame([[
             'value' => 'Signup',
             'visitors' => 2,
