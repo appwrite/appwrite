@@ -685,9 +685,9 @@ fn tls_connector() -> TlsConnector {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         Arc::new(
-            rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
                 .with_safe_default_protocol_versions()
-                .expect("ring supports TLS 1.2 and 1.3")
+                .expect("aws-lc-rs supports TLS 1.2 and 1.3")
                 .with_root_certificates(roots)
                 .with_no_client_auth(),
         )

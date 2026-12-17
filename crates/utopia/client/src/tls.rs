@@ -48,10 +48,10 @@ impl Default for TlsSettings {
 }
 
 impl TlsSettings {
-    /// Builds a `rustls::ClientConfig` with an explicit `ring` provider so
+    /// Builds a `rustls::ClientConfig` with an explicit `aws-lc-rs` provider so
     /// nothing relies on process-wide default provider installation.
     pub(crate) fn build(&self) -> Result<ClientConfig, Error> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let versions: &[&rustls::SupportedProtocolVersion] = match self.min_version {
             Tls::V1_2 => &[&rustls::version::TLS13, &rustls::version::TLS12],
             Tls::V1_3 => &[&rustls::version::TLS13],
