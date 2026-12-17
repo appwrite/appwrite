@@ -28,7 +28,7 @@ pub(crate) struct ProviderName;
 impl Input for ProviderName {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        read_provider(context, name)
+        context.required_str(name, &WhiteList::strict(&config::keys()))
     }
 }
 
@@ -126,15 +126,6 @@ pub(crate) fn host_base(context: &ActionContext<'_>) -> String {
 
 fn default_port(protocol: &str) -> &'static str {
     if protocol == "https" { "443" } else { "80" }
-}
-
-/// The `provider` param: `WhiteList(array_keys(oAuthProviders), true)`.
-pub(crate) fn provider_param(context: &Context) -> Result<String> {
-    read_provider(context, "provider")
-}
-
-fn read_provider(context: &Context, name: &str) -> Result<String> {
-    context.required_str(name, &WhiteList::strict(&config::keys()))
 }
 
 /// `$project->getAttribute('oAuthProviders', [])[$key] ?? $default`.

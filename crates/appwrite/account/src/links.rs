@@ -22,12 +22,11 @@ pub(crate) struct Redirect {
 
 impl Redirect {
     pub(crate) fn of(context: &Context) -> Self {
-        Self {
-            hosts: context.allowed_hostnames(),
-            schemes: context.allowed_schemes(),
-            force_https: context.state.config.force_https,
-            error: Mutex::new("Invalid URI.".to_owned()),
-        }
+        Self::new(context.allowed_hostnames(), context.allowed_schemes(), context.state.config.force_https)
+    }
+
+    pub(crate) fn new(hosts: Vec<String>, schemes: Vec<String>, force_https: bool) -> Self {
+        Self { hosts, schemes, force_https, error: Mutex::new("Invalid URI.".to_owned()) }
     }
 
     /// `setAllowedHostnames([...getAllowedHostnames(), $host])`.

@@ -14,6 +14,30 @@ impl ActionContext<'_> {
         &self.0.state.config
     }
 
+    pub fn callback_scheme(&self) -> String {
+        self.0.state.hooks.project_names(&self.0.project).callback_scheme
+    }
+
+    pub fn allowed_hostnames(&self) -> Vec<String> {
+        self.0.allowed_hostnames()
+    }
+
+    pub fn allowed_schemes(&self) -> Vec<String> {
+        self.0.allowed_schemes()
+    }
+
+    pub fn plan_allows(&self, flag: &str) -> bool {
+        self.0.plan_allows(flag)
+    }
+
+    pub fn cookie_domain(&self) -> Option<String> {
+        self.0.cookie_domain()
+    }
+
+    pub fn send(&mut self, response: Response) {
+        self.0.send(response);
+    }
+
     /// Admin sessions belong to the console even when managing another project.
     pub fn sessions_project(&self) -> std::sync::Arc<crate::database::Project> {
         if self.0.mode == Mode::Admin { self.0.state.projects.console() } else { self.0.project.clone() }

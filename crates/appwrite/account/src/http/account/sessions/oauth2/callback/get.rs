@@ -4,8 +4,9 @@
 use utopia_http::Response;
 
 use appwrite_core::Result;
-use appwrite_core::platform::{Context, Labels, Route};
+use appwrite_core::platform::{ActionContext, Labels, Route};
 
+use super::Params;
 use crate::PUBLIC;
 
 /// No SDK method, so no namespace.
@@ -16,10 +17,17 @@ pub const ROUTE: Route = route!(
     scopes: PUBLIC,
     groups: super::GROUPS,
     labels: Labels { error_page: true, ..Labels::NONE },
+    summary: "Forward OAuth2 callback",
+    description: "",
+    group: "sessions",
+    auth: &[],
+    content_type: "text/html",
+    params: Params,
+    responses: &[(301, "none")],
     serve: Rust(action)
 );
 
 /// `GET /v1/account/sessions/oauth2/callback/:provider/:projectId`: on to the redirect.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    super::forward(context).await
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    Ok(super::forward(context, params))
 }

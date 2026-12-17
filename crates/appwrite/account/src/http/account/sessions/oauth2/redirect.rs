@@ -7,14 +7,14 @@ use utopia_database::{Document, Kind, PermissionType, Query, Value};
 use utopia_http::{Cookie, Response};
 use utopia_validators::object::Validator;
 
-use appwrite_core::auth::{self, device, jwt, proofs};
+use appwrite_core::auth::{self, jwt, proofs};
 use appwrite_core::database::documents::{self, Attributes, Session, User};
-use appwrite_core::platform::ActionContext;
-use appwrite_core::platform::{Context, Labels, Route};
+use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::{ActionContext, Context, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{Error, ErrorType, Result, params};
 
-use super::{DEFAULT_FAILURE, DEFAULT_SUCCESS, callback, no_cache, protocol, provider_param, redirect};
+use super::{DEFAULT_FAILURE, DEFAULT_SUCCESS, ProviderName, callback::CallbackText, no_cache, protocol, redirect};
 use crate::base::{self, new_user, owner_permissions, store_user, user_role};
 use crate::http::account::sessions::oauth2::get::LIMITS;
 use crate::identities::{self, ParsedEmail, php_empty};
@@ -23,6 +23,30 @@ use crate::oauth2::{self, Failure, config};
 use crate::unported::Unported;
 use crate::url::{Parts, parse_query, unparse_query};
 use crate::{GROUPS_SESSION, PUBLIC, audit};
+
+// Only decode Apple's one-time profile when the provider did not return a name.
+pub(crate) struct ProviderUser;
+impl Input for ProviderUser {
+    type Output = Option<Json>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(context.request.param(name).cloned())
+    }
+}
+impl Parameter for ProviderUser {
+    fn metadata(&self) -> Json {
+        serde_json::json!({"validator":"Text","optional":true,"default":null})
+    }
+}
+
+params! { Params {
+    provider: param!("provider", ProviderName, "OAuth2 provider"),
+    code: param!("code", CallbackText(2048, 0), "Authorization code."),
+    state_param: param!("state", CallbackText(2560, 1), "Provider and application state."),
+    provider_error: param!("error", CallbackText(2048, 0), "Provider error."),
+    error_description: param!("error_description", CallbackText(2048, 0), "Provider error description."),
+    device_id: param!("device_id", CallbackText(256, 0), "Device ID."),
+    profile: param!("user", ProviderUser, "Provider profile."),
+} }
 
 /// No SDK method, so no namespace.
 pub const ROUTE: Route = route!(
@@ -34,6 +58,13 @@ pub const ROUTE: Route = route!(
     audit: audit("session.create", "user/{user.$id}"),
     groups: GROUPS_SESSION,
     labels: Labels { abuse: LIMITS, session_allow_active: true, error_page: true, ..Labels::NONE },
+    summary: "Complete OAuth2 sign-in",
+    description: "",
+    group: "sessions",
+    auth: &[],
+    content_type: "text/html",
+    params: Params,
+    responses: &[(301, "none")],
     serve: Rust(action)
 );
 
@@ -53,7 +84,7 @@ struct Failing {
 }
 
 impl Failing {
-    fn fail(&self, context: &mut Context, error: Error) -> Error {
+    fn fail(&self, context: &mut ActionContext<'_>, error: Error) -> Error {
         if let Some(failure) = &self.url {
             let mut failure = failure.clone();
             let mut query = parse_query(failure.query.as_deref().unwrap_or(""));
@@ -80,7 +111,7 @@ impl Failing {
         error
     }
 
-    fn with(&self, context: &mut Context, kind: ErrorType) -> Error {
+    fn with(&self, context: &mut ActionContext<'_>, kind: ErrorType) -> Error {
         self.fail(context, Error::new(kind))
     }
 }
@@ -142,30 +173,28 @@ enum Stored {
 /// signed in (linking the identity), the one the identity or a session of it belongs to, the
 /// one with the address the provider verified, else a new one. The sign-in ends with a session
 /// cookie, or a token in the success URL to trade for one.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let provider = provider_param(context)?;
-    let [code, state_param, provider_error, error_description, device_id] = callback::params(context)?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { provider, code, state_param, provider_error, error_description, device_id, profile } = params;
 
-    let request = ActionContext::new(context);
-    let protocol = protocol(&request);
-    let callback = super::callback_url(&request, &provider);
+    let protocol = protocol(context);
+    let callback = super::callback_url(context, &provider);
     let mut default_state = Map::new();
-    default_state.insert("success".into(), Json::String(request.project().url.clone()));
+    default_state.insert("success".into(), Json::String(context.project().url.clone()));
     default_state.insert("failure".into(), Json::String(String::new()));
-    let app_id = super::app_id(request.project(), &provider);
-    let app_secret = super::app_secret(request.project(), &provider);
-    let provider_enabled = super::enabled(&request, &provider);
+    let app_id = super::app_id(context.project(), &provider);
+    let app_secret = super::app_secret(context.project(), &provider);
+    let provider_enabled = super::enabled(context, &provider);
 
     let Some(definition) = config::definition(&provider) else {
         return Err(Error::new(ErrorType::ProjectProviderUnsupported));
     };
     if !oauth2::PORTED.contains(&provider.as_str()) {
-        return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
+        return Err(context.refuse(Unported::OAuth2Provider));
     }
     let provider_name = definition.name;
     let secret = super::secret_text(&super::decrypt_secret(&app_secret))?;
     let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, Map::new(), &[]) else {
-        return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
+        return Err(context.refuse(Unported::OAuth2Provider));
     };
 
     let state = if !php_empty(&state_param) {
@@ -185,7 +214,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let failure_url = state_text(&state, "failure")?;
 
     // A redirect may go to a custom domain of the project.
-    let mut validator = Redirect::of(context);
+    let mut validator =
+        Redirect::new(context.allowed_hostnames(), context.allowed_schemes(), context.config().force_https);
     let mut domains: Vec<String> = Vec::new();
     for url in [&success_url, &failure_url] {
         if let Some(host) = host_of(url).filter(|host| !host.is_empty())
@@ -198,7 +228,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         let platform = context.platform_db()?;
         let queries = vec![
             Query::equal("domain", domains.iter().map(String::as_str).collect::<Vec<_>>()),
-            Query::equal("projectInternalId", [context.project.sequence.as_str()]),
+            Query::equal("projectInternalId", [context.project().sequence.as_str()]),
             Query::limit(2),
         ];
         let rules = platform.authorization().skip(platform.find("rules", queries, PermissionType::Read)).await?;
@@ -214,8 +244,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     // The default relays live on the console host; the same path on any other allowed host is a
     // customer page. Native apps skip the relay.
-    let console_host = context.state.config.platform.get("consoleUrl").and_then(|url| host_of(&oauth2::text(url)));
-    let native = Parts::scheme(&context.state.hooks.project_names(&context.project).callback_scheme);
+    let console_host = context.config().platform.get("consoleUrl").and_then(|url| host_of(&oauth2::text(url)));
+    let native = Parts::scheme(&context.callback_scheme());
     let failing = Failing {
         url: if php_empty(&failure_url) {
             None
@@ -225,7 +255,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         console_host: console_host.clone(),
         native: native.clone(),
         state: Some(state_string(&state, "state")).filter(|state| !state.is_empty()),
-        project: context.project.id.clone(),
+        project: context.project().id.clone(),
     };
 
     if !provider_enabled {
@@ -241,16 +271,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     // The state comes back through the provider unchanged; the nonce cookie set alongside it
     // says which browser started the flow, and the binding which user. A token flow started by
     // the app's server goes on unbound, as a guest.
-    let mut user: Option<User> = context.user.clone();
-    let nonce_cookie = super::nonce_cookie(&ActionContext::new(context));
-    let held = context.request.cookie(&nonce_cookie).unwrap_or("").to_owned();
+    let mut user: Option<User> = context.user().cloned();
+    let nonce_cookie = super::nonce_cookie(context);
+    let held = context.cookie(&nonce_cookie).unwrap_or("").to_owned();
     let nonces: Vec<&str> = held.split(',').filter(|held| !php_empty(held)).collect();
     let state_nonce = state_string(&state, "nonce");
     let state_binding = state_string(&state, "binding");
     let user_id = user.as_ref().map(|user| user.id.clone()).unwrap_or_default();
     let bound = context
-        .state
-        .config
+        .config()
         .signing_keys
         .iter()
         .any(|key| hash_equals(&super::binding(&state_nonce, &user_id, key), &state_binding))
@@ -310,7 +339,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let name_oauth = adapter.user_name(&access_token).await.map_err(Error::from)?;
     if !php_empty(&name_oauth) {
         name = name_oauth;
-    } else if let Some(user_param) = context.request.param("user").cloned() {
+    } else if let Some(user_param) = profile {
         // Apple sends the name once, in the form it posts.
         let decoded = match &user_param {
             Json::String(text) => serde_json::from_str::<Json>(text).ok(),
@@ -366,9 +395,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         session_upgrade = true;
     }
 
-    let invalidated_at = context.project.auth("sessionsInvalidatedAt").and_then(Json::as_str).map(str::to_owned);
+    let invalidated_at = context.project().auth("sessionsInvalidatedAt").and_then(Json::as_str).map(str::to_owned);
     let current = user.as_ref().and_then(|user| {
-        auth::session_verify(&user.sessions, &context.store.secret, invalidated_at.as_deref()).map(|s| s.id)
+        auth::session_verify(&user.sessions, &context.store().secret, invalidated_at.as_deref()).map(|s| s.id)
     });
     // What the request got into the account through, which must still exist when the sign-in
     // is stored.
@@ -473,7 +502,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
         // Else a new account.
         if user.is_none() {
-            let limit = context.project.auth_int("limit", 0);
+            let limit = context.project().auth_int("limit", 0);
             if limit != 0 && db.count("users", Vec::new(), Some(LIMIT_USERS)).await? >= limit {
                 return Err(failing.with(context, ErrorType::UserCountExceeded));
             }
@@ -505,7 +534,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             document.put("search", Value::from([user_id.as_str(), email.as_str(), name.as_str()].join(" ").as_str()));
             document.put("accessedAt", now);
             parsed.apply(&mut document);
-            let created = match store_user(&mut ActionContext::new(context), document).await {
+            let created = match store_user(context, document).await {
                 Ok(created) => created,
                 Err(error) if error.kind == ErrorType::UserAlreadyExists => {
                     return Err(failing.fail(context, error));
@@ -531,8 +560,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::internal("The OAuth2 sign-in found no account."));
     };
 
-    context.authorization.add_role(&user_role(&user.id));
-    context.authorization.add_role("users");
+    context.authorization().add_role(&user_role(&user.id));
+    context.authorization().add_role("users");
     if user.status == Some(false) {
         return Err(failing.with(context, ErrorType::UserBlocked));
     }
@@ -589,23 +618,22 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         changes.put("emailIsFree", flag(user.email_is_free));
     }
     user.status = Some(true);
-    context.authorization.add_role(&user_role(&user.id));
+    context.authorization().add_role(&user_role(&user.id));
 
     let mut success =
         Parts::parse(&success_url).ok_or_else(|| Error::internal(format!("Invalid URL: {success_url}")))?;
     let mut query = parse_query(success.query.as_deref().unwrap_or(""));
 
-    let duration = base::max_duration(&ActionContext::new(context));
+    let duration = base::max_duration(context);
     let expire = Timestamp::now().add_seconds(duration);
     let token_flow = state.get("token").is_some_and(php_std::value::truthy);
     let device = context.auth_device().await?;
-    let request = ActionContext::new(context);
     let secret;
     let record = if token_flow {
         secret = proofs::token(TOKEN_LENGTH)?;
         let hash = proofs::token_hash(&secret)?;
         base::token_document(
-            &request,
+            context,
             &user.id,
             documents::internal_id(user.sequence),
             proofs::TOKEN_TYPE_OAUTH2,
@@ -615,7 +643,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     } else {
         secret = proofs::session_secret();
         let mut session =
-            base::new_session(&request, &user, device.as_ref(), &provider, &["email", "oauth2"], &secret, expire)
+            base::new_session(context, &user, device.as_ref(), &provider, &["email", "oauth2"], &secret, expire)
                 .await?;
         session.put("$permissions", owner_permissions(&user.id));
         session.put("providerUid", Value::from(oauth2_id.as_str()));
@@ -754,7 +782,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let mut response;
     let mut session_created: Option<Document> = None;
     if token_flow {
-        context.events.event = Some("users.[userId].tokens.[tokenId].create".to_owned());
+        context.events().event = Some("users.[userId].tokens.[tokenId].create".to_owned());
         context.event_param("userId", user.id.clone());
         context.event_param("tokenId", created.id().to_owned());
         // The account can hold several identities with this provider: the token names the one
@@ -773,10 +801,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         claims.insert("secret".into(), Json::String(secret.clone()));
         claims.insert("provider".into(), Json::String(provider.clone()));
         claims.insert("identity".into(), Json::String(identity.id().to_owned()));
-        query.insert(
-            "secret".into(),
-            Json::String(jwt::encode(super::current_key(&ActionContext::new(context)), claims, 60)),
-        );
+        query.insert("secret".into(), Json::String(jwt::encode(super::current_key(context), claims, 60)));
         query.insert("userId".into(), Json::String(user.id.clone()));
         query.insert("tokenId".into(), Json::String(created.id().to_owned()));
         response = redirect("");
@@ -793,7 +818,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             current: false,
             secret: None,
             render: context.render(),
-            attributes: context.state.hooks.session_attributes(context),
+            attributes: context.session_attributes(),
         };
         context.event_param("userId", user.id.clone());
         context.event_param("sessionId", typed.id.clone());
@@ -803,14 +828,14 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         context.fallback_session(&mut response, &encoded);
         // A deprecated workaround: the console's default success page gets the session itself.
         if success.host.is_some() && success.host == console_host && success.path.as_deref() == Some(DEFAULT_SUCCESS) {
-            query.insert("project".into(), Json::String(context.project.id.clone()));
+            query.insert("project".into(), Json::String(context.project().id.clone()));
             query.insert("domain".into(), context.cookie_domain().map(Json::String).unwrap_or(Json::Null));
-            query.insert("key".into(), Json::String(context.store.key.clone()));
+            query.insert("key".into(), Json::String(context.store().key.clone()));
             query.insert("secret".into(), Json::String(encoded.clone()));
             success = native.clone();
         }
         let domain = context.cookie_domain();
-        let key = context.store.key.clone();
+        let key = context.store().key.clone();
         for (name, same_site) in [(format!("{key}_legacy"), None), (key.clone(), Some(utopia_http::same_site::NONE))] {
             response.add_cookie(Cookie {
                 name,
@@ -825,8 +850,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         }
         // The session joins the account switching device and becomes its active one.
         if let Some(device) = &device {
-            let attached = device::attach(context, device, &created).await?;
-            device::refresh_cookie(context, &mut response, &attached);
+            let attached = context.attach_device(device, &created).await?;
+            context.refresh_device_cookie(&mut response, &attached);
         }
         session_created = Some(created.clone());
     }
@@ -851,8 +876,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     response.add("location", &success.unparse());
     no_cache(&mut response);
 
-    context.events.actor = Some(user.message_payload());
-    context.user = Some(user);
+    context.events().actor = Some(user.message_payload());
+    context.set_user(user);
     Ok(response)
 }
 
