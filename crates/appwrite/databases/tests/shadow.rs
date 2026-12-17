@@ -14,7 +14,9 @@ use support::{
 };
 use utopia_database::Value;
 
-const READS: [&str; 9] = [
+const READS: [&str; 11] = [
+    "/v1/databases/transactions",
+    "/v1/tablesdb/transactions?total=false",
     "/v1/databases/legacy/collections/books/documents",
     // A cached list: a shadow reads the list cache and never fills it.
     "/v1/databases/legacy/collections/books/documents?ttl=60",
@@ -36,6 +38,9 @@ fn reaches(headers: &[(&str, &str)], target: &str) -> bool {
 async fn shadow_database_reads_write_nothing() {
     let pools = pools("shadow").await;
     let seeded = seed(&pools).await;
+    transaction_collections(&seeded.db).await;
+    let pending = [("status", Value::from("pending")), ("type", Value::from("legacy"))];
+    seeded.db.create_document("transactions", document("t1", &[], &pending)).await.unwrap();
     let before = rows(&seeded).await;
     let key = key(&["documents.read"]);
     let callers: [&[(&str, &str)]; 2] = [&[ADA], &[("x-appwrite-key", &key)]];

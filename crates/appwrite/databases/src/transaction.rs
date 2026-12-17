@@ -21,9 +21,9 @@ use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
-/// `isTransactionTypeMismatch()` of either document API: legacy and TablesDB, a missing type
-/// being legacy.
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+use crate::api::ALLOWED_TYPES;
+
+pub(crate) mod model;
 
 /// The state the staged operations leave one document in (`replay()`, one entry of its state).
 #[derive(Debug, Clone)]
