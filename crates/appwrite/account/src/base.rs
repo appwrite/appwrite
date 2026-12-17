@@ -12,7 +12,7 @@ use utopia_http::Response;
 use appwrite_core::auth::{self, jwt, proofs};
 use appwrite_core::database::documents::{self, Attributes, Device, Session, Target, User, text};
 use appwrite_core::mail::{self, Mail};
-use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -574,7 +574,7 @@ pub(crate) async fn store_target(
 /// throwaway account is stored and deleted, so the answer looks and costs the same, and nothing
 /// may be sent. Returns the token as stored, and whether it may be delivered.
 pub(crate) async fn store_email_token(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     recipient: &str,
     email: &str,
     token: Document,
@@ -611,7 +611,13 @@ pub(crate) async fn store_email_token(
 }
 
 /// A token document of `kind` for the account `recipient`, its secret's hash `hash`.
-pub(crate) fn new_token(context: &Context, recipient: &Document, kind: i64, hash: &str, expire: Value) -> Document {
+pub(crate) fn new_token(
+    context: &ActionContext<'_>,
+    recipient: &Document,
+    kind: i64,
+    hash: &str,
+    expire: Value,
+) -> Document {
     let internal = documents::internal_id(recipient.sequence_i64());
     token_document(context, recipient.id(), internal, kind, hash, expire)
 }
@@ -619,7 +625,7 @@ pub(crate) fn new_token(context: &Context, recipient: &Document, kind: i64, hash
 /// A token of `kind` for the account `user_id` (internal ID `internal`), its secret's `hash`
 /// stored, owned by the account.
 pub(crate) fn token_document(
-    context: &Context,
+    context: &ActionContext<'_>,
     user_id: &str,
     internal: Value,
     kind: i64,
@@ -641,8 +647,8 @@ pub(crate) fn token_document(
 
 /// Whether the request's API key, if any, lacks `users.write`: the token's secret proves
 /// control of the inbox or phone, so only keys that can already mint tokens read it back.
-pub(crate) fn hides_token_secret(context: &Context) -> bool {
-    context.key.as_ref().is_some_and(|key| !key.scopes.iter().any(|s| s == "users.write"))
+pub(crate) fn hides_token_secret(context: &ActionContext<'_>) -> bool {
+    context.has_api_key() && !context.key_has_scope("users.write")
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use crate::Result;
 use crate::database::documents::{Device, User};
 use crate::platform::{Mode, Store};
 use crate::template::Template;
-
+use serde::Serialize;
 use serde_json::{Map, Value};
 use utopia_database::{Authorization, Document};
 use utopia_http::Response;
@@ -40,6 +40,21 @@ impl ActionContext<'_> {
     }
 
     // Request metadata only. Parameters stay private to the input readers.
+    pub fn origin(&self, default: &str) -> String {
+        self.0.request.origin(default)
+    }
+
+    pub fn port(&self) -> String {
+        self.0.request.port()
+    }
+
+    pub fn hostname(&self) -> String {
+        self.0.request.hostname()
+    }
+
+    pub fn cookie(&self, name: &str) -> Option<&str> {
+        self.0.request.cookie(name)
+    }
 
     pub fn has_jwt_header(&self) -> bool {
         !self.0.request.header_or_empty("x-appwrite-jwt").is_empty()
@@ -53,8 +68,20 @@ impl ActionContext<'_> {
         self.0.geo()
     }
 
+    pub fn metric(&mut self, key: &str, value: i64) {
+        self.0.metric(key, value);
+    }
+
     pub fn text(&self, key: &str, default: Option<&str>) -> String {
         self.0.text(key, default)
+    }
+
+    pub fn has_api_key(&self) -> bool {
+        self.0.key.is_some()
+    }
+
+    pub fn key_has_scope(&self, scope: &str) -> bool {
+        self.0.key.as_ref().is_some_and(|key| key.scopes.iter().any(|s| s == scope))
     }
 
     pub async fn check_user_limit(&mut self, console_error: bool) -> Result<()> {
@@ -85,12 +112,20 @@ impl ActionContext<'_> {
         crate::auth::device::refresh_cookie(self.0, response, device);
     }
 
+    pub async fn enqueue<T: Serialize>(&self, queue: &str, message: &T) {
+        self.0.enqueue(queue, message).await;
+    }
+
     pub async fn enqueue_mail(&self, mail: &crate::mail::Mail) {
         mail.enqueue(self.0).await;
     }
 
     pub fn template_file(&self, name: &str) -> Result<Template> {
         crate::mail::template_file(self.0, name)
+    }
+
+    pub fn config_template_path(&self, name: &str) -> String {
+        crate::mail::config_template_path(self.0, name)
     }
 
     pub fn custom_template(&self, kind: &str) -> Map<String, Value> {
@@ -103,5 +138,13 @@ impl ActionContext<'_> {
 
     pub fn alert_smtp(&self, custom: &Map<String, Value>) -> Map<String, Value> {
         crate::mail::alert_smtp(self.0, custom)
+    }
+
+    pub fn token_smtp(
+        &self,
+        custom: &Map<String, Value>,
+        subject: &str,
+    ) -> (Map<String, Value>, Option<(String, String)>) {
+        crate::mail::token_smtp(self.0, custom, subject)
     }
 }

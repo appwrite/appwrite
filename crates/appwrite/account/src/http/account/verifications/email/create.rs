@@ -6,6 +6,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::template::with_query;
 use appwrite_core::{Error, ErrorType, Result};
@@ -51,7 +52,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let secret = proofs::token(256)?;
     let expire = Timestamp::now().add_seconds(proofs::TOKEN_EXPIRATION_CONFIRM).format_tz();
     let token = crate::base::token_document(
-        context,
+        &ActionContext::new(context),
         &user.id,
         documents::internal_id(user.sequence),
         proofs::TOKEN_TYPE_VERIFICATION,
@@ -61,9 +62,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let token = issue(context, &user, &email, token).await?;
 
     let link = with_query(&url, &[("userId", &user.id), ("secret", &secret), ("expire", &expire)]);
-    let base = base_template(context)?;
+    let base = base_template(&ActionContext::new(context))?;
     let mail = link_mail(
-        context,
+        &ActionContext::new(context),
         LinkMail {
             kind: "verification",
             template: "verification",

@@ -66,6 +66,9 @@ macro_rules! route {
             description: $description:literal,
             group: $group:literal,
             auth: $auth:expr,
+            $(preview_only_platforms: $preview_only_platforms:expr,)?
+            $(method_type: $method_type:expr,)?
+            $(content_type: $content_type:expr,)?
             params: $params:ident,
             responses: $responses:expr,
             $(sdk_options: $options:expr,)?
@@ -91,6 +94,9 @@ macro_rules! route {
                 description: $description,
                 group: $group,
                 auth: $auth,
+                $(preview_only_platforms: $preview_only_platforms,)?
+                $(method_type: $method_type,)?
+                $(content_type: $content_type,)?
                 params: $params,
                 responses: $responses,
                 $(sdk_options: $options,)?
