@@ -44,6 +44,48 @@ final class ReadsRustCustomServerTest extends Scope
         ];
     }
 
+    public function testCreateTransactionsAcrossBothApis(): void
+    {
+        $project = $this->getProject()['$id'];
+        $owner = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $other = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
+        $denied = $this->headers + ['x-appwrite-key' => $this->getNewKey(['databases.read'])];
+
+        foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
+            foreach ([
+                [$owner, [], 201, 300],
+                [$owner, ['ttl' => 60], 201, 60],
+                [$owner, ['ttl' => 3600], 201, 3600],
+                [$owner, ['ttl' => 59], 400, null],
+                [$owner, ['ttl' => 3601], 400, null],
+                [$denied, [], 401, null],
+            ] as [$headers, $params, $status, $ttl]) {
+                $reference = $this->php->call(Client::METHOD_POST, $path, $headers, $params, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_POST, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                $this->assertSame($status, $reference['headers']['status-code']);
+                $this->assertSame($status, $actual['headers']['status-code']);
+                if ($status !== 201) {
+                    $this->assertSame($reference['body']['type'], $actual['body']['type']);
+                    continue;
+                }
+
+                // IDs and timestamps vary per creation. Check each full response against the persisted transaction.
+                foreach ([$reference['body'], $actual['body']] as $transaction) {
+                    $this->assertSame('pending', $transaction['status']);
+                    $this->assertSame(0, $transaction['operations']);
+                    $this->assertEqualsWithDelta($ttl, strtotime($transaction['expiresAt']) - strtotime($transaction['$createdAt']), 1);
+                    $url = $path . '/' . $transaction['$id'];
+                    $read = $this->php->call(Client::METHOD_GET, $url, $owner);
+                    $this->assertSame(200, $read['headers']['status-code']);
+                    $this->assertSame($transaction, $read['body']);
+                    $hidden = $this->php->call(Client::METHOD_GET, $url, $other);
+                    $this->assertSame(404, $hidden['headers']['status-code']);
+                    $this->assertSame('transaction_not_found', $hidden['body']['type']);
+                }
+            }
+        }
+    }
+
     public function testTransactionListsAcrossBothApis(): void
     {
         $project = $this->getProject()['$id'];
