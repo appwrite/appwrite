@@ -631,6 +631,16 @@ export const jaAIDictionary: Record<string, string> = {
   'Open guardrail': 'ガードレールを開く',
   'Open provider settings': 'プロバイダーの設定を開く',
   'Open data policy': 'データポリシーを開く',
+  'Used by': '使用先',
+  'No API key, function or site uses this guardrail.':
+    'このガードレールを使用している API キー、関数、サイトはありません。',
+  'It is used by {list}.': '現在の使用先: {list}。',
+  '1 API key': 'API キー 1 件',
+  '{count} API keys': 'API キー {count} 件',
+  '1 function': '関数 1 件',
+  '{count} functions': '関数 {count} 件',
+  '1 site': 'サイト 1 件',
+  '{count} sites': 'サイト {count} 件',
 
   // AI: coming soon (router)
   'One model name that picks the real model for each request, by price, latency or your own order, and falls back to the next one when a provider fails.':

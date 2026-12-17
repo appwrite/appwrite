@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import {
   AIGuardrailAction,
@@ -15,7 +16,11 @@ import { Button } from '@/components/ui/button'
 import { AI_MAX_GUARDRAILS } from '@/lib/ai/guardrails'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
-import { useAIGuardrails, useDeleteAIGuardrail } from '@/lib/react-query/hooks'
+import {
+  getLoadedAIGuardrailUsage,
+  useAIGuardrails,
+  useDeleteAIGuardrail,
+} from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { closeDialogBeforeOverlayUnmount } from '@/lib/utils/overlay-lock'
 import { AIPlanGate, useProjectSupportsAI } from '../../shared/AIPlanGate'
@@ -25,6 +30,7 @@ import { LoadErrorCard } from '../_components/LoadErrorCard'
 import { useAIAccess } from '../_components/use-ai-access'
 import { GuardrailDrawer } from './_components/GuardrailDrawer'
 import { GuardrailRowActions } from './_components/GuardrailRowActions'
+import { GuardrailUsedBySummary } from './_components/GuardrailUsedBy'
 import { GuardrailsTable } from './_components/GuardrailsTable'
 
 const preview = (
@@ -66,6 +72,7 @@ export function View() {
   const { projectId } = useParams({ strict: false }) as { projectId: string }
   const search = useSearch({ strict: false }) as { guardrailId?: string }
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const {
     supportsAI,
     isLoading: planLoading,
@@ -235,6 +242,15 @@ export function View() {
             {deleteBefore}
             <strong>{guardrailToDelete?.name}</strong>
             {deleteAfter}
+            {guardrailToDelete ? (
+              <GuardrailUsedBySummary
+                usage={getLoadedAIGuardrailUsage(
+                  queryClient,
+                  projectId,
+                  guardrailToDelete.$id,
+                )}
+              />
+            ) : null}
           </>
         }
         confirmLabel={t('Delete')}

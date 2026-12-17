@@ -618,6 +618,16 @@ export const heAIDictionary: Record<string, string> = {
   'Open guardrail': 'פתיחת ה-Guardrail',
   'Open provider settings': 'פתיחת הגדרות הספק',
   'Open data policy': 'פתיחת מדיניות הנתונים',
+  'Used by': 'בשימוש אצל',
+  'No API key, function or site uses this guardrail.':
+    'אף מפתח API, פונקציה או אתר לא משתמשים ב-Guardrail הזה.',
+  'It is used by {list}.': 'משתמשים בו: {list}.',
+  '1 API key': 'מפתח API אחד',
+  '{count} API keys': '{count} מפתחות API',
+  '1 function': 'פונקציה אחת',
+  '{count} functions': '{count} פונקציות',
+  '1 site': 'אתר אחד',
+  '{count} sites': '{count} אתרים',
 
   // AI: coming soon (router)
   'One model name that picks the real model for each request, by price, latency or your own order, and falls back to the next one when a provider fails.':

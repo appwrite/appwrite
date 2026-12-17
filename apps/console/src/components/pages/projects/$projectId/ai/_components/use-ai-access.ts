@@ -23,9 +23,11 @@ import { useOrganizationScopes, useProject } from '@/lib/react-query/hooks'
 export function useAIAccess(projectId: string | null | undefined) {
   const { project } = useProject(projectId ?? undefined)
   const { features } = useConsoleProfile()
-  const { access } = useOrganizationScopes(project?.teamId)
+  const { access, isLoading } = useOrganizationScopes(project?.teamId)
 
   return {
+    /** Until the scopes are known, everything below is allowed. */
+    isLoading: !project || isLoading,
     /** List providers and their models. */
     canSeeProviders: canSeeAIProviders(access, features),
     /** Create, update and delete providers. */
@@ -36,6 +38,10 @@ export function useAIAccess(projectId: string | null | undefined) {
     canWriteGuardrails: canWriteAIGuardrails(access, features),
     /** Open the project's API keys page. */
     canSeeApiKeys: canSeeProjectNavItem(access, features, 'api-keys'),
+    /** Open the project's functions. */
+    canSeeFunctions: canSeeProjectNavItem(access, features, 'functions'),
+    /** Open the project's sites. */
+    canSeeSites: canSeeProjectNavItem(access, features, 'sites'),
     /** List generations. */
     canSeeGenerations: canSeeAIGenerations(access, features),
     /** Create and delete generations. */

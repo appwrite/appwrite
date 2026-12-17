@@ -46,6 +46,7 @@ import {
   GenerationNote,
 } from '../../_components/GenerationNotices'
 import { GuardrailType } from '../../_components/GuardrailCells'
+import { GuardrailUsedBy } from './GuardrailUsedBy'
 
 const MAX_NAME_LENGTH = 128
 
@@ -333,6 +334,13 @@ function GuardrailForm({
               ))}
             </div>
           </FormField>
+
+          {guardrail ? (
+            <GuardrailUsedBy
+              projectId={projectId}
+              guardrailId={guardrail.$id}
+            />
+          ) : null}
         </div>
       </div>
 

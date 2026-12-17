@@ -9,8 +9,10 @@ import {
   keepPreviousData,
   queryOptions,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query'
 import {
   AIGuardrailType,
@@ -22,6 +24,12 @@ import {
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { AIGeneration, AIMethodParams } from '@/lib/ai/generations'
+import {
+  GUARDRAIL_USER_KINDS,
+  type GuardrailUsage,
+  type GuardrailUserKind,
+  type GuardrailUsers,
+} from '@/lib/ai/guardrail-usage'
 import { AI_MAX_GUARDRAILS } from '@/lib/ai/guardrails'
 import type { AIProviderCreateType } from '@/lib/ai/providers'
 import {
@@ -35,6 +43,9 @@ const GENERATION_POLL_INTERVAL = 3 * 1000
 
 /** A project has few providers: one page holds them all. */
 const PROVIDERS_LIMIT = 100
+
+/** How many API keys, functions or sites are named where a guardrail is used. */
+const GUARDRAIL_USERS_LIMIT = 5
 
 export const AI_GENERATIONS_DEFAULT_SORT_BY = '$createdAt'
 export const AI_GENERATIONS_DEFAULT_SORT_ORDER: 'asc' | 'desc' = 'desc'
@@ -156,6 +167,43 @@ export async function fetchAIGuardrail(
   guardrailId: string,
 ): Promise<Models.AiGuardrail> {
   return await sdk.forProject(projectId).ai.getGuardrail({ guardrailId })
+}
+
+/** Query function to fetch the first API keys, functions or sites that have the guardrail. */
+export async function fetchAIGuardrailUsers(
+  projectId: string,
+  guardrailId: string,
+  kind: GuardrailUserKind,
+): Promise<GuardrailUsers> {
+  const { project, functions, sites } = sdk.forProject(projectId)
+  const params = {
+    queries: [
+      Query.contains('guardrailIds', [guardrailId]),
+      Query.limit(GUARDRAIL_USERS_LIMIT),
+    ],
+    total: true,
+  }
+  const users = (
+    total: number,
+    rows: GuardrailUsers['items'],
+  ): GuardrailUsers => ({
+    total,
+    items: rows.map(({ $id, name }) => ({ $id, name })),
+  })
+  switch (kind) {
+    case 'apiKeys': {
+      const { total, keys } = await project.listKeys(params)
+      return users(total, keys)
+    }
+    case 'functions': {
+      const response = await functions.list(params)
+      return users(response.total, response.functions)
+    }
+    case 'sites': {
+      const response = await sites.list(params)
+      return users(response.total, response.sites)
+    }
+  }
 }
 
 /**
@@ -310,6 +358,29 @@ export function aiGuardrailsQueryOptions(projectId: string | null | undefined) {
   })
 }
 
+/**
+ * Under the key of the kind's own lists, so what refreshes those, such as
+ * saving a function, refreshes this too.
+ */
+export function aiGuardrailUsersQueryOptions(
+  projectId: string,
+  guardrailId: string,
+  kind: GuardrailUserKind,
+) {
+  const listKey =
+    kind === 'apiKeys' ? ['apiKeys', projectId] : [kind, 'project', projectId]
+  return queryOptions({
+    queryKey: [...listKey, 'guardrail', guardrailId],
+    queryFn: () => fetchAIGuardrailUsers(projectId, guardrailId, kind),
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: 5 * 60 * 1000,
+  })
+}
+
 export function aiModelsQueryOptions(
   projectId: string | null | undefined,
   providerId: string | null | undefined,
@@ -419,6 +490,48 @@ export function useAIGuardrails(projectId: string | null | undefined) {
     error: query.error,
     refetch: query.refetch,
   }
+}
+
+/**
+ * What has the guardrail, of the kinds the member can read. Undefined until
+ * every request has ended; a kind whose request failed is left out.
+ */
+export function useAIGuardrailUsage(
+  projectId: string,
+  guardrailId: string,
+  kinds: GuardrailUserKind[],
+): GuardrailUsage | undefined {
+  return useQueries({
+    queries: kinds.map((kind) =>
+      aiGuardrailUsersQueryOptions(projectId, guardrailId, kind),
+    ),
+    combine: (results) =>
+      results.some((result) => result.isPending)
+        ? undefined
+        : Object.fromEntries(
+            results.flatMap((result, index) =>
+              result.isSuccess ? [[kinds[index], result.data]] : [],
+            ),
+          ),
+  })
+}
+
+/** What has the guardrail, as far as it was loaded before and hasn't changed since. */
+export function getLoadedAIGuardrailUsage(
+  queryClient: QueryClient,
+  projectId: string,
+  guardrailId: string,
+): GuardrailUsage {
+  return Object.fromEntries(
+    GUARDRAIL_USER_KINDS.flatMap((kind) => {
+      const state = queryClient.getQueryState(
+        aiGuardrailUsersQueryOptions(projectId, guardrailId, kind).queryKey,
+      )
+      return state?.status === 'success' && !state.isInvalidated
+        ? [[kind, state.data]]
+        : []
+    }),
+  )
 }
 
 /** `enabled: false` skips the request, e.g. while a provider is disabled. */
