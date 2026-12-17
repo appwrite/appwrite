@@ -220,12 +220,22 @@ class Create extends Action
                 Query::limit(\count($attributes)),
             ]));
 
+            $statuses = [];
             foreach ($columns as $column) {
-                if ($column->getAttribute('status') !== 'available') {
+                $statuses[$column->getAttribute('key')] = $column->getAttribute('status');
+            }
+
+            foreach ($attributes as $attribute) {
+                if (\in_array($attribute, ['$id', '$createdAt', '$updatedAt'], true)) {
+                    continue;
+                }
+
+                // A column missing here was deleted after the check above.
+                if (($statuses[$attribute] ?? null) !== 'available') {
                     $dbForProject->deleteDocument('indexes', $index->getId());
                     $dbForProject->purgeCachedDocument('database_' . $db->getSequence(), $collectionId);
 
-                    throw new Exception($this->getParentNotAvailableException(), params: [$column->getAttribute('key')]);
+                    throw new Exception($this->getParentNotAvailableException(), params: [$attribute]);
                 }
             }
         }
