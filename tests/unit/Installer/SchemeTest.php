@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Installer;
+
+use Appwrite\Installer\Scheme;
+use Appwrite\Network\Https;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class SchemeTest extends TestCase
+{
+    #[DataProvider('hostnames')]
+    public function testDefaultFor(string $hostname, bool $expected): void
+    {
+        $this->assertSame($expected, Scheme::defaultFor($hostname));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: string, 1: bool}>
+     */
+    public static function hostnames(): \Iterator
+    {
+        yield 'public domain' => ['appwrite.example.com', true];
+        yield 'public domain with port' => ['cloud.example.co.uk:8443', true];
+        yield 'mixed case public domain' => ['Appwrite.Example.COM', true];
+        yield 'localhost' => ['localhost', false];
+        yield 'localhost subdomain' => ['app.localhost', false];
+        yield 'test domain' => ['appwrite.test', false];
+        yield 'loopback ipv4' => ['127.0.0.1', false];
+        yield 'public ipv4' => ['203.0.113.5', false];
+        yield 'loopback ipv6' => ['::1', false];
+        yield 'bracketed ipv6 with port' => ['[::1]:80', false];
+        yield 'single label' => ['appwrite', false];
+        yield 'lan domain' => ['nas.lan', false];
+        yield 'local domain' => ['box.local', false];
+        yield 'internal domain' => ['api.internal', false];
+        yield 'empty' => ['', false];
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    #[DataProvider('existingVariables')]
+    public function testFromExisting(array $variables, bool $expected): void
+    {
+        $this->assertSame($expected, Scheme::fromExisting($variables));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: array<string, string>, 1: bool}>
+     */
+    public static function existingVariables(): \Iterator
+    {
+        yield 'missing' => [[], false];
+        yield 'empty' => [[Scheme::VARIABLE => ''], false];
+        yield 'disabled' => [[Scheme::VARIABLE => Scheme::DISABLED], false];
+        yield 'enabled' => [[Scheme::VARIABLE => Scheme::ENABLED], true];
+    }
+
+    public function testValue(): void
+    {
+        $this->assertSame('enabled', Scheme::value(true));
+        $this->assertSame('disabled', Scheme::value(false));
+    }
+
+    public function testConstantsMatchTheRuntime(): void
+    {
+        $this->assertSame('_APP_OPTIONS_FORCE_HTTPS', Scheme::VARIABLE);
+        $this->assertSame(Https::VARIABLE_FORCE, Scheme::VARIABLE);
+        $this->assertSame(Https::ENABLED, Scheme::ENABLED);
+        $this->assertSame(Https::DISABLED, Scheme::DISABLED);
+    }
+
+    #[DataProvider('redirections')]
+    public function testRedirects(bool $enabled, ?bool $previous, bool $previouslyRedirected, bool $explicit, bool $expected): void
+    {
+        $this->assertSame($expected, Scheme::redirects($enabled, $previous, $previouslyRedirected, $explicit));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: bool, 1: ?bool, 2: bool, 3: bool, 4: bool}>
+     */
+    public static function redirections(): \Iterator
+    {
+        yield 'fresh install enabled' => [true, null, false, false, true];
+        yield 'fresh install disabled' => [false, null, false, false, false];
+        yield 'fresh install disabled explicitly' => [false, null, false, true, false];
+        yield 'upgrade enabled without router stays off' => [true, true, false, false, false];
+        yield 'upgrade enabled with router stays on' => [true, true, true, false, true];
+        yield 'upgrade turned on' => [true, false, false, false, true];
+        yield 'upgrade enabled explicitly' => [true, true, false, true, true];
+        yield 'upgrade disabled with router' => [false, true, true, false, false];
+        yield 'upgrade disabled explicitly' => [false, true, true, true, false];
+        yield 'upgrade stays disabled' => [false, false, false, false, false];
+    }
+
+    public function testHeadersWhenEnabled(): void
+    {
+        $this->assertSame([Https::HEADER_FORWARDED_PROTOCOL => 'https'], Scheme::headers(true));
+        $this->assertSame('x-forwarded-proto', \array_key_first(Scheme::headers(true)));
+    }
+
+    public function testHeadersWhenDisabled(): void
+    {
+        $this->assertSame([], Scheme::headers(false));
+    }
+
+    #[DataProvider('ports')]
+    public function testPort(string $httpsPort, string $expected): void
+    {
+        $this->assertSame($expected, Scheme::port($httpsPort));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: string, 1: string}>
+     */
+    public static function ports(): \Iterator
+    {
+        yield 'default port' => ['443', ''];
+        yield 'default port bound to an interface' => ['127.0.0.1:443', ''];
+        yield 'custom port' => ['8443', '8443'];
+        yield 'custom port bound to an interface' => ['127.0.0.1:8443', '8443'];
+        yield 'empty' => ['', ''];
+    }
+}
