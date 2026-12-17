@@ -85,8 +85,14 @@ const SCOPES = [
   'buckets.write',
   'files.read',
   'files.write',
+  'functions.read',
+  'functions.write',
+  'sites.read',
+  'sites.write',
   'ai.generations.read',
   'ai.generations.write',
+  'ai.guardrails.read',
+  'ai.guardrails.write',
   'ai.providers.read',
   'ai.providers.write',
   'project.policies.read',
@@ -114,6 +120,11 @@ export type MockProvider = Json & {
 }
 
 export type MockModel = Json & { $id: string }
+
+export type MockGuardrail = Json & { $id: string; type: string }
+
+/** An API key, a function or a site: what can have guardrails. */
+export type MockResource = Json & { $id: string; guardrailIds: string[] }
 
 const minutesAgo = (minutes: number) =>
   new Date(Date.parse(NOW) - minutes * 60_000).toISOString()
@@ -170,6 +181,26 @@ export const provider = (
   training: true,
   region: null,
   hint: '',
+  ...extra,
+})
+
+export const guardrail = (
+  $id: string,
+  name: string,
+  type: string,
+  action: string,
+  extra: Json = {},
+): MockGuardrail => ({
+  $id,
+  $createdAt: minutesAgo(60 * 24 * 2),
+  $updatedAt: minutesAgo(60 * 24),
+  name,
+  type,
+  action,
+  targets: ['input'],
+  personalDataTypes: [],
+  regexPatterns: [],
+  wordsList: [],
   ...extra,
 })
 
@@ -254,6 +285,8 @@ export function sampleGenerations(): MockGeneration[] {
       ],
       reasoningTokens: 96,
       cacheReadTokens: 744,
+      // One of them was deleted since.
+      guardrailIds: ['customer-data', 'old-words'],
     }),
     base('gen-image', 25, 'image', 'appwrite/gpt-image-2', {
       duration: 9.6,
@@ -337,6 +370,104 @@ export function sampleProviders(): MockProvider[] {
   ]
 }
 
+/** One guardrail of each type. */
+export function sampleGuardrails(): MockGuardrail[] {
+  return [
+    guardrail('no-secrets', 'No secrets', 'secrets', 'block'),
+    guardrail('customer-data', 'Customer data', 'personalData', 'redact', {
+      personalDataTypes: ['email', 'phone', 'creditCard'],
+    }),
+    guardrail('order-numbers', 'Order numbers', 'regex', 'redact', {
+      targets: ['input', 'output'],
+      regexPatterns: ['ORD-[0-9]{8}'],
+    }),
+    guardrail('competitors', 'Competitor names', 'words', 'flag', {
+      targets: ['output'],
+      wordsList: ['Globex', 'Initech', 'Umbrella Cloud'],
+    }),
+  ]
+}
+
+export function sampleKeys(): MockResource[] {
+  return [
+    {
+      $id: 'key-backend',
+      $createdAt: minutesAgo(60 * 24 * 5),
+      $updatedAt: minutesAgo(60 * 24 * 5),
+      name: 'Backend',
+      expire: '',
+      scopes: ['ai.generations.write'],
+      secret: 'standard_2f9c1b7d40e84c1c9a5b',
+      accessedAt: '',
+      sdks: [],
+      guardrailIds: ['no-secrets', 'customer-data'],
+    },
+  ]
+}
+
+/** What a function and a site share. */
+const deployable = ($id: string, name: string, extra: Json): MockResource => ({
+  $id,
+  $createdAt: minutesAgo(60 * 24 * 5),
+  $updatedAt: minutesAgo(60 * 24 * 5),
+  name,
+  description: '',
+  enabled: true,
+  live: true,
+  logging: true,
+  deploymentRetention: 0,
+  deploymentId: '',
+  deploymentCreatedAt: '',
+  latestDeploymentId: '',
+  latestDeploymentCreatedAt: '',
+  latestDeploymentStatus: '',
+  scopes: ['ai.generations.write'],
+  vars: [],
+  timeout: 15,
+  installationId: '',
+  providerRepositoryId: '',
+  providerBranch: '',
+  providerRootDirectory: '',
+  providerSilentMode: false,
+  providerBranches: [],
+  providerPaths: [],
+  buildSpecification: 's-1vcpu-512mb',
+  runtimeSpecification: 's-1vcpu-512mb',
+  guardrailIds: [],
+  ...extra,
+})
+
+export const sampleFunctions = (): MockResource[] => [
+  deployable('support-bot', 'Support bot', {
+    execute: ['any'],
+    runtime: 'node-22',
+    events: [],
+    schedule: '',
+    interval: 0,
+    entrypoint: 'src/main.js',
+    commands: 'npm install',
+    framework: '',
+    version: 'v5',
+    emailEnabled: false,
+    guardrailIds: ['no-secrets'],
+  }),
+]
+
+export const sampleSites = (): MockResource[] => [
+  deployable('help-center', 'Help center', {
+    framework: 'nextjs',
+    installCommand: 'npm install',
+    buildCommand: 'npm run build',
+    startCommand: '',
+    outputDirectory: './.next',
+    buildRuntime: 'node-22',
+    adapter: 'ssr',
+    fallbackFile: '',
+    analyticsEnabled: false,
+    analyticsPropertyId: '',
+  }),
+]
+
 /** What each provider lists. A new provider gets `MODELS.default`. */
 export function sampleModels(): Record<string, MockModel[]> {
   return {
@@ -397,6 +528,10 @@ export type AIState = {
   /** Total `listModels` reports for a provider, when it differs from its list (5000 = more than the server counts). */
   modelTotals: Record<string, number>
   policy: { retention: boolean; regions: string[]; training: boolean }
+  guardrails: MockGuardrail[]
+  keys: MockResource[]
+  functions: MockResource[]
+  sites: MockResource[]
   buckets: Json[]
   /** A provider API key containing this text is refused on create and update. */
   invalidKey: string
@@ -442,6 +577,10 @@ export function createAIState(overrides: Partial<AIState> = {}): AIState {
     models: sampleModels(),
     modelTotals: {},
     policy: { retention: true, regions: [], training: true },
+    guardrails: sampleGuardrails(),
+    keys: sampleKeys(),
+    functions: sampleFunctions(),
+    sites: sampleSites(),
     buckets: [
       {
         $id: 'generated',
@@ -628,10 +767,19 @@ export async function mockAIApi(
     if (apiPath === '/locale/codes')
       return json(200, { total: 0, localeCodes: [] })
     if (apiPath === '/console/variables') return json(200, {})
-    if (
-      apiPath === '/console/scopes/project' ||
-      apiPath === `/organizations/${ORGANIZATION.$id}/roles`
-    )
+    if (apiPath === '/console/scopes/project')
+      return json(200, {
+        total: 1,
+        scopes: [
+          {
+            $id: 'ai.generations.write',
+            description: 'Access to create and delete AI generations',
+            category: 'AI',
+            deprecated: false,
+          },
+        ],
+      })
+    if (apiPath === `/organizations/${ORGANIZATION.$id}/roles`)
       return json(200, { roles: ['owner'], scopes: state.scopes })
     if (apiPath === '/organizations' || apiPath === '/teams')
       return json(200, { total: 1, teams: [ORGANIZATION] })
@@ -710,6 +858,96 @@ export async function mockAIApi(
     if (apiPath === '/project/policies/ai-data') {
       if (method === 'PATCH') Object.assign(state.policy, body ?? {})
       return json(200, { $id: 'ai-data', ...state.policy })
+    }
+
+    // ---- API keys, functions and sites ----
+    // What the settings of a function and a site read besides it: nothing of it is set up.
+    const emptyList = apiPath.match(
+      /^\/(?:project|functions|sites|vcs|proxy)(?:\/[^/]+)?\/(variables|runtimes|frameworks|specifications|installations|deployments|rules)$/,
+    )?.[1]
+    if (emptyList && method === 'GET')
+      return json(200, { total: 0, [emptyList]: [] })
+    if (apiPath === '/project/keys' && method === 'GET')
+      return json(200, { total: state.keys.length, keys: state.keys })
+    if (apiPath === '/project/keys' && method === 'POST') {
+      const key = {
+        ...sampleKeys()[0],
+        guardrailIds: [],
+        ...body,
+        $id: 'key-new',
+      } as MockResource
+      state.keys.push(key)
+      return json(201, key)
+    }
+    const resource = apiPath.match(
+      /^\/(project\/keys|functions|sites)\/([^/]+)$/,
+    )
+    if (resource) {
+      const found = (
+        resource[1] === 'project/keys'
+          ? state.keys
+          : resource[1] === 'functions'
+            ? state.functions
+            : state.sites
+      ).find((item) => item.$id === decodeURIComponent(resource[2]))
+      if (found) {
+        // What isn't sent is left as it is.
+        if (method === 'PUT') Object.assign(found, body, { $updatedAt: NOW })
+        return json(200, found)
+      }
+    }
+
+    // ---- AI guardrails ----
+    if (apiPath === '/ai/guardrails' && method === 'GET') {
+      const { rows, total } = applyQueries(state.guardrails, url)
+      return json(200, { total, guardrails: rows })
+    }
+    const guardrailWrite = apiPath.match(
+      /^\/ai\/guardrails\/(secrets|personal-data|regex|words)(?:\/([^/]+))?$/,
+    )
+    if (guardrailWrite && (method === 'POST' || method === 'PATCH')) {
+      const type =
+        guardrailWrite[1] === 'personal-data'
+          ? 'personalData'
+          : guardrailWrite[1]
+      if ((body?.regexPatterns as string[] | undefined)?.includes('(')) {
+        return json(
+          400,
+          error(
+            400,
+            'general_argument_invalid',
+            'regexPatterns 0: pattern is not a valid regular expression: missing closing parenthesis at offset 1.',
+          ),
+        )
+      }
+      if (method === 'POST') {
+        const { guardrailId, name, action, ...extra } = body ?? {}
+        const next = guardrail(
+          String(guardrailId),
+          String(name),
+          type,
+          String(action),
+          extra,
+        )
+        state.guardrails.push(next)
+        return json(201, next)
+      }
+      const current = state.guardrails.find(
+        (item) => item.$id === guardrailWrite[2],
+      )
+      if (current) {
+        Object.assign(current, body, { $updatedAt: NOW })
+        return json(200, current)
+      }
+    }
+    const guardrailId = apiPath.match(/^\/ai\/guardrails\/([^/]+)$/)?.[1]
+    if (guardrailId && method === 'DELETE') {
+      const others = (item: string) => item !== guardrailId
+      state.guardrails = state.guardrails.filter((item) => others(item.$id))
+      for (const item of [...state.keys, ...state.functions, ...state.sites]) {
+        item.guardrailIds = item.guardrailIds.filter(others)
+      }
+      return noContent()
     }
 
     // ---- AI generations ----

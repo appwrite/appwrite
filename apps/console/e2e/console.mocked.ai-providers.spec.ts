@@ -14,7 +14,7 @@ import {
 /**
  * The AI product's other tabs: the providers list, the wizard that adds a
  * provider with your own key, a provider's models and settings, the AI data
- * policy, the tabs that are not built yet and the plan gate.
+ * policy, the router tab that is not built yet and the plan gate.
  *
  * The API is mocked at the network layer (`helpers/ai-api.ts`). Every
  * test seeds its own state and reads back what the Console sent.
@@ -651,8 +651,8 @@ test.describe('ai data policy', () => {
 })
 
 test.describe('ai coming soon', () => {
-  test('guardrails and the router only collect interest', async ({ page }) => {
-    const state = await open(page, `${AI}/guardrails`)
+  test('the router only collects interest', async ({ page }) => {
+    const state = await open(page, `${AI}/router`)
     /** The `featureNotifications` pref the Console sent last. */
     const interest = () =>
       sent(state, 'PATCH', '/account/prefs')
@@ -668,11 +668,10 @@ test.describe('ai coming soon', () => {
     const notify = main.getByRole('button', { name: 'Notify me' })
     const notified = main.getByRole('button', { name: 'You will be notified' })
 
-    // Guardrails
     await expect(
-      main.getByRole('heading', { name: /^Guardrails/, level: 3 }),
+      main.getByRole('heading', { name: /^Router/, level: 3 }),
     ).toContainText('Coming soon', { timeout: 30_000 })
-    await expect(main.getByText('Guardrails are coming soon')).toBeVisible()
+    await expect(main.getByText('The router is coming soon')).toBeVisible()
     await expect(main.getByRole('table')).toHaveCount(0)
     await expect(main.getByRole('textbox')).toHaveCount(0)
     expect(interest()).toBeUndefined()
@@ -680,25 +679,12 @@ test.describe('ai coming soon', () => {
     await notify.click()
     await expect(notified).toBeVisible()
     await expect(notified).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(interest).toBe('ai-guardrails')
+    await expect.poll(interest).toBe('ai-router')
 
     // A second press takes the interest back.
     await notified.click()
     await expect(notify).toBeVisible()
     await expect.poll(interest).toBe('')
-
-    // Router
-    await main.getByRole('tab', { name: 'Router' }).click()
-    await expect(
-      main.getByRole('heading', { name: /^Router/, level: 3 }),
-    ).toContainText('Coming soon')
-    await expect(main.getByText('The router is coming soon')).toBeVisible()
-    await expect(main.getByRole('table')).toHaveCount(0)
-    await expect(main.getByRole('textbox')).toHaveCount(0)
-
-    await notify.click()
-    await expect(notified).toBeVisible()
-    await expect.poll(interest).toBe('ai-router')
     expect(
       state.requests.filter((request) => request.path.startsWith('/ai/')),
     ).toEqual([])
