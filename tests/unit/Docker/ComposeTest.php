@@ -83,6 +83,36 @@ final class ComposeTest extends TestCase
     }
 
     /**
+     * Compose forwards only listed variables, so a service holding the master key also needs the
+     * next version and the setting that picks one, or a master key rotation cannot re-wrap.
+     */
+    public function testEveryServiceWithTheMasterKeyCanRotateIt(): void
+    {
+        foreach (['docker-compose.yml', 'docker-compose.override.yml'] as $file) {
+            $data = \file_get_contents(__DIR__ . '/../../../' . $file);
+            $this->assertIsString($data);
+
+            $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
+
+            $missing = [];
+            foreach ($services as $name => $service) {
+                $environment = $service['environment'] ?? [];
+                if (!\in_array('_APP_OPENSSL_KEY_V3', $environment, true)) {
+                    continue;
+                }
+
+                foreach (['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_WRAP_CURRENT'] as $variable) {
+                    if (!\in_array($variable, $environment, true)) {
+                        $missing[] = $name . ': ' . $variable;
+                    }
+                }
+            }
+
+            $this->assertSame([], $missing, $file);
+        }
+    }
+
+    /**
      * Standalone Rust workers ship in their own tagged images instead of the root PHP image, so
      * their Compose services must reference the suffixed tag without overriding the entrypoint.
      */
