@@ -3,6 +3,21 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-videos-vs-vimeo",
+    "href": "/blog/post/appwrite-videos-vs-vimeo",
+    "title": "Appwrite Videos vs Vimeo for app developers",
+    "description": "Appwrite Videos vs Vimeo: compare adaptive streaming, custom players, per-user access, API limits, and pricing for video in web and mobile apps.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "cover": "/images/blog/appwrite-videos-vs-vimeo/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",

@@ -1,0 +1,210 @@
+---
+layout: post
+title: "Appwrite Videos vs Vimeo for app developers"
+description: "Appwrite Videos vs Vimeo: compare adaptive streaming, custom players, per-user access, API limits, and pricing for video in web and mobile apps."
+date: 2026-12-17
+cover: /images/blog/appwrite-videos-vs-vimeo/cover.avif
+timeToRead: 9
+author: aishwari
+category: comparisons
+featured: false
+unlisted: false
+faqs:
+  - question: "Is Appwrite Videos a good alternative to Vimeo?"
+    answer: "Yes, especially for developers building apps. Appwrite Videos turns files in Appwrite Storage into adaptive HLS, DASH, and CMAF streams, works with any player on every plan, and controls playback with per-video permissions tied to your app's users. It runs in the same project as your auth, databases, storage, and functions, so video is part of your backend instead of a separate service."
+  - question: "Can I use my own video player with Appwrite Videos?"
+    answer: "Yes. Every video has a master manifest URL that works with hls.js, Shaka Player, Video.js, AVPlayer, ExoPlayer, Flutter's video_player, and react-native-video, on every plan. Vimeo offers HLS and DASH links for third-party players only on its Professional, Studio, and Enterprise plans."
+  - question: "Can I restrict videos to signed-in users or paying customers?"
+    answer: "Yes. Each Appwrite video has its own read permissions, so you can grant playback to any visitor, all signed-in users, one user, a team, or a team role. Every manifest, segment, and caption request checks those permissions. The hosted player plays private videos when your app passes it a JWT for the signed-in user."
+  - question: "Which streaming formats does Appwrite Videos support?"
+    answer: "HLS, DASH, and CMAF. CMAF is the default: it encodes fMP4 segments once and serves both an HLS and a DASH master manifest from them, so one encode plays in Safari, iOS, Android, smart TVs, and every modern browser."
+  - question: "How is Appwrite Videos priced?"
+    answer: "Appwrite Videos is included in every Appwrite plan. Encoding counts toward your compute GB-hours, source files and renditions count toward storage, and streaming counts toward bandwidth. The Pro plan starts at $25 a month and includes 150 GB of storage, 2 TB of bandwidth, and 1,000 GB-hours, along with the rest of your backend."
+  - question: "Can I embed Appwrite Videos on a website without writing player code?"
+    answer: "Yes. Every video comes with a hosted player that you embed with one iframe. It includes adaptive streaming, captions, playback speed, picture in picture, keyboard shortcuts, and options for start time, autoplay, looping, controls, and accent color."
+---
+
+**Vimeo** is one of the best-known ways to host and share video, and for marketing teams that publish to a Vimeo page it works well. But developers who put video inside their own apps hit its limits quickly. Using your own player requires a higher-tier plan, access control is built around passwords and domains rather than your app's users, and the API is rate limited per minute on every plan.
+
+**Appwrite Videos** is built for that developer workflow. It turns files in Appwrite Storage into adaptive streams, plays in any HLS or DASH player, checks per-video permissions on every request, and lives in the same project as your auth, databases, and functions.
+
+If you're building a course platform, a SaaS product, a community app, or anything where video belongs to your users and your data, Appwrite Videos is the better fit. This guide compares Appwrite Videos vs Vimeo on streaming, players, access control, developer experience, and pricing, with sources for every claim.
+
+# Appwrite Videos vs Vimeo at a glance
+
+| Feature | Appwrite Videos | Vimeo |
+| --- | --- | --- |
+| Built for | Video inside your own web and mobile apps | Hosting and sharing video on Vimeo and embeds |
+| Streaming formats | HLS, DASH, and CMAF | HLS, DASH, and progressive MP4 |
+| Your own player | Every plan | Professional, Studio, and Enterprise only |
+| Hosted embed player | Every video, with one iframe | Every plan |
+| Access control | Per-video permissions for users, teams, and roles in your app | Password, unlisted links, domain-level embeds, and team members |
+| Privacy on direct stream links | Every request checks the video's permissions | Privacy settings don't apply to third-party player links |
+| Encoding ladder | Your own profiles, from 360p to 2160p | Managed by Vimeo |
+| API | Full REST API and server SDKs in every major language | REST API, from 25 requests a minute on Free |
+| Automation | Functions turn every upload into a stream | Through the API |
+| Backend in the same project | Auth, Databases, Storage, Functions, and Sites | Not included |
+| Business use | Every plan, from Free | Business accounts move to the Studio plan |
+| Self-hosting | Open source, self-hostable | Not available |
+
+# How Appwrite Videos works
+
+[Appwrite Videos](/products/videos) turns video and audio files in [Storage](/docs/products/storage) into adaptive streams. You create a video from a file that's already in a bucket, encode it into a ladder of renditions, and hand the master manifest URL to any player.
+
+A typical integration takes four steps:
+
+1. **Upload the source** with `storage.createFile()`. The file can stay private.
+2. **Create the video** with `videos.create()`, and set who can watch with permissions.
+3. **Encode** with `videos.createRendition()`, once per encoding profile.
+4. **Play** the master manifest URL in any HLS or DASH player, or embed the hosted player.
+
+Appwrite Videos includes:
+
+- **Adaptive streaming** in HLS, DASH, and CMAF ([outputs](/docs/products/videos/outputs))
+- **Encoding profiles** with presets from 360p to 2160p ([profiles](/docs/products/videos/profiles))
+- **Captions** in WebVTT or SubRip, with a caption editor in the Console ([captions](/docs/products/videos/captions))
+- **Scrubbing thumbnails** generated for every video ([timeline](/docs/products/videos/timeline))
+- **A hosted player** you embed with one iframe ([player](/docs/products/videos/player))
+- **Per-video permissions** separate from the source file ([permissions](/docs/products/videos/permissions))
+- **An inspector** that scores every playback session ([inspector](/docs/products/videos/inspector))
+
+# How Vimeo works
+
+[Vimeo](https://vimeo.com) is a video hosting platform for creators and businesses. You upload videos to your Vimeo account, share them on Vimeo or embed Vimeo's player on your site, and manage privacy and branding from your plan settings. In 2026, Vimeo [moved to new plans](https://help.vimeo.com/hc/en-us/articles/52596250640785-About-changes-to-Vimeo-plans-in-2026): Free, Creator, Core, Professional, Studio, and Enterprise.
+
+# Adaptive streaming with HLS, DASH, and CMAF
+
+Both platforms stream adaptively, so the player picks a quality the viewer's connection can sustain. The difference is control.
+
+With Appwrite, you decide the ladder. **Encoding profiles** set the resolution, video bitrate, and audio bitrate of each rendition, and the Console marks profiles larger than the source as **Upscale**, so you don't waste storage on detail that isn't there.
+
+| Output | Plays on |
+| --- | --- |
+| **HLS** | Safari, iOS, and tvOS natively, and hls.js everywhere else |
+| **DASH** | dash.js, Shaka Player, ExoPlayer, and most smart TVs |
+| **CMAF** (default) | Everything HLS and DASH play on, from one encode |
+
+**CMAF** encodes fMP4 segments once and serves both an HLS and a DASH manifest, so you get both formats for the encoding time and storage of one. Segments are up to 4 seconds long, and renditions encode independently, so a video can start streaming as soon as its first rendition is ready. Appwrite Videos is designed for a first frame in under 100 ms.
+
+# Use any player, or embed one in a line
+
+This is where developers feel the biggest difference.
+
+**On Vimeo**, HLS and DASH links for your own player are [available only on Professional, Studio, and Enterprise plans](https://help.vimeo.com/hc/en-us/articles/12426150952593-How-to-access-my-video-s-direct-links). If you downgrade, links you've shared or embedded stop working.
+
+**On Appwrite**, every video has a stable master manifest URL on every plan, and it works with standard players:
+
+| Platform | Player |
+| --- | --- |
+| Web | hls.js, Shaka Player, or Video.js |
+| iOS, iPadOS, tvOS, macOS | AVPlayer |
+| Android | Media3 ExoPlayer |
+| Flutter | video_player |
+| React Native | react-native-video |
+
+There's no Appwrite SDK to add for playback. Each video's **Install** page gives you setup code with your stream URL filled in, and **Copy prompt** hands the same setup to an AI coding agent. See [play a video in your app](/docs/products/videos/play).
+
+If you'd rather not build a player, every video also comes with a [hosted player](/docs/products/videos/player). Embed it with one `<iframe>`, and viewers get adaptive streaming, captions and audio tracks, playback speed from 0.5× to 2×, picture in picture, keyboard shortcuts, and double tap to seek on phones.
+
+# Private videos for your app's users
+
+Most apps need more than "public" or "password protected." A paid course should play for customers who bought it. A team workspace should play for that team. User uploads should play for the person who uploaded them.
+
+**Vimeo** protects videos with [passwords, unlisted links, embed-only settings, and domain-level privacy](https://help.vimeo.com/hc/en-us/articles/12426199699985-About-video-privacy-settings). These control where a video can play, not which of your users can watch it. Vimeo also notes that its privacy settings don't apply to third-party player links.
+
+**Appwrite Videos** gives each video its own permissions, using the same roles as the rest of your Appwrite project:
+
+| Goal | Grant read on the video to |
+| --- | --- |
+| Public video on a website or in an app | `Role.any()` |
+| Members-only video | `Role.users()`, or one user with `Role.user('<USER_ID>')` |
+| Video for one team or role | `Role.team('<TEAM_ID>')`, or a team role such as `editor` |
+
+Every manifest, segment, caption, and thumbnail request checks the video's read permission, so a copied stream link doesn't get around it. The source file in Storage can stay private while its stream is public. To play a private video in the hosted player, your app passes a [JWT](/docs/products/auth/jwt) for the signed-in user, and the player streams as that user.
+
+# Captions, thumbnails, and playback insights
+
+Appwrite Videos covers the details that make a video library feel finished:
+
+- **Captions** in WebVTT or SubRip, uploaded from Storage or written in the Console's caption editor, which flags cues that overlap or read too fast. Text tracks embedded in the source are extracted automatically.
+- **Languages** side by side, with one default caption that players turn on by themselves.
+- **Scrubbing thumbnails** as sprite sheets with a WebVTT index, generated when you create the video.
+- **The inspector**, which shows time to first frame, rebuffering, average bitrate, quality switches, and dropped frames for every session, and rolls them into one **experience score**.
+
+The inspector also works in the embedded player on your own site, so you can throttle your network and see exactly how a stream behaves for viewers on slow connections.
+
+# A video API inside your backend
+
+Vimeo is a separate service that your app calls. Its API allows [from 25 requests a minute on Free](https://developer.vimeo.com/guidelines/rate-limiting), and uploading through the API on Free requires an [approved developer application](https://developer.vimeo.com/api/upload/videos).
+
+Appwrite Videos is part of your backend:
+
+- **Server SDKs** in every major language, with the same API keys and scopes as the rest of Appwrite
+- **Automation** with [Functions](/docs/products/functions): run a function on each upload to create the video and its renditions
+- **Your data next to your video**: keep titles, owners, and visibility in [Databases](/docs/products/databases) beside the video ID
+- **Auth that already knows your users**, so permissions work without a separate access layer
+- **Organization roles** that decide who can manage videos and encoding profiles
+
+For a course platform, that means one project holds your students, their purchases, the lessons, and the streams, and a single permission update unlocks a video the moment someone buys it.
+
+# Video hosting and streaming pricing
+
+**Vimeo** sells plans per account, from [About Vimeo plans](https://help.vimeo.com/hc/en-us/articles/52596250640785-About-changes-to-Vimeo-plans-in-2026):
+
+| Vimeo plan | Price, billed annually | Your own player (HLS and DASH links) |
+| --- | --- | --- |
+| Free | $0 | No |
+| Creator | $9 per month | No |
+| Core | $24.50 per month | No |
+| Professional | $71 per month | Yes |
+| Studio | $400 per month | Yes |
+| Enterprise | Custom | Yes |
+
+Vimeo also states that accounts identified for business use move to the Studio plan, and that accounts which repeatedly exceed their [bandwidth limits](https://help.vimeo.com/hc/en-us/articles/12426275404305-Bandwidth-on-Vimeo) may be suspended.
+
+**Appwrite Videos** is included in every Appwrite plan and uses your plan's resources:
+
+| Usage | What counts | Pro plan includes |
+| --- | --- | --- |
+| Encoding | Compute GB-hours | 1,000 GB-hours, then $0.06 per GB-hour |
+| Storage | Source files, renditions, and captions | 150 GB, then $2.80 per 100 GB |
+| Streaming | Bandwidth through the Appwrite CDN | 2 TB, then $15 per 100 GB |
+
+The Pro plan starts at $25 a month and covers your whole backend, including auth, databases, functions, and hosting, with your own player on every plan. See [Appwrite pricing](/pricing).
+
+# When to choose Appwrite Videos
+
+Choose Appwrite Videos when:
+
+- Video lives **inside your own app**, not on a video platform
+- You want to **use your own player** without upgrading to a higher tier
+- Access depends on **your users, teams, or purchases**
+- You want to **control the encoding ladder** and debug playback with real metrics
+- You already use **Appwrite Auth, Databases, or Storage**, or want one backend for everything
+- You want an **open-source platform** you can also self-host
+
+Vimeo remains a fit for creators and marketing teams who want a public Vimeo presence and a ready-made video community.
+
+# Moving your videos from Vimeo to Appwrite
+
+1. **Download your source files** from Vimeo, at the highest quality you have.
+2. **Create encoding profiles** in your Appwrite project. The 360p, 720p, and 1080p presets cover most viewers ([quick start](/docs/products/videos/quick-start)).
+3. **Upload the files to Storage** and create a video from each one, or let a Function do it on every upload.
+4. **Set permissions** for each video, from public playback to members only.
+5. **Add your captions** as WebVTT or SubRip files.
+6. **Swap the Vimeo embed** for the Appwrite hosted player or your own player.
+
+# Start streaming with Appwrite Videos
+
+Vimeo is built to host and share videos. Appwrite Videos is built for developers who ship video as part of their product: adaptive streams in any player, permissions that follow your users, and a backend that already holds the rest of your app. Upload one file, encode a ladder, and see your first stream play in minutes.
+
+[Create a free Appwrite account](https://cloud.appwrite.io/console/register) and stream your first video today.
+
+# Resources
+
+- [Appwrite Videos docs](/docs/products/videos)
+- [Appwrite Videos quick start](/docs/products/videos/quick-start)
+- [Play a video in your app](/docs/products/videos/play)
+- [Embed the video player](/docs/products/videos/player)
+- [Introducing Appwrite Videos](/blog/post/introducing-appwrite-videos)
+- [Join the Appwrite Discord](https://appwrite.io/discord)
