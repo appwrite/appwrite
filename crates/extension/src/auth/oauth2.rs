@@ -9,10 +9,12 @@ mod resource_indicators;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+use ext_php_rs::builders::EnumBuilder;
 use ext_php_rs::class::RegisteredClass;
 use ext_php_rs::convert::{FromZval, IntoZval};
+use ext_php_rs::enum_::RegisteredEnum;
 use ext_php_rs::exception::PhpException;
-use ext_php_rs::flags::MethodFlags;
+use ext_php_rs::flags::{ClassFlags, MethodFlags};
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ZendObject, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
@@ -24,20 +26,8 @@ use crate::libraries::Library;
 use crate::panic::guarded;
 
 /// `auth`: opt-in classes from `packages/auth`; hashes remain in stable `auth-hashes`.
-pub const LIBRARY: Library = Library {
-    name: "auth",
-    switchable: true,
-    needs: &["auth-hashes"],
-    classes: |module| {
-        module
-            .enumeration::<AuthorizationDetail>()
-            .enumeration::<Claim>()
-            .enumeration::<Header>()
-            .enumeration::<Prompt>()
-    },
-    startup: register,
-    ..Library::NONE
-};
+pub const LIBRARY: Library =
+    Library { name: "auth", switchable: true, needs: &["auth-hashes"], startup: register, ..Library::NONE };
 
 /// `Utopia\Auth\Enums\AuthorizationDetail`.
 #[php_enum]
@@ -176,7 +166,32 @@ fn invalid_argument() -> &'static ClassEntry {
     engine::registered("InvalidArgumentException").expect("SPL registers InvalidArgumentException before utopia")
 }
 
+// Zend omits the final flag for internal enums. Set it before publishing the
+// class entry so reflection matches the package's PHP enums.
+fn register_enum<T: RegisteredClass + RegisteredEnum>() -> ext_php_rs::error::Result<()> {
+    let mut builder = EnumBuilder::new(T::CLASS_NAME);
+    for case in T::CASES {
+        builder = builder.case(case);
+    }
+    for (method, flags) in T::method_builders() {
+        builder = builder.method(method, flags);
+    }
+    builder
+        .registration(|class, args| {
+            class.ce_flags |= ClassFlags::Final.bits();
+            T::get_metadata().set_ce(class);
+            T::get_metadata().set_arg_info(args);
+        })
+        .docs(T::DOC_COMMENTS)
+        .register()
+}
+
 fn register() -> ext_php_rs::error::Result<()> {
+    register_enum::<AuthorizationDetail>()?;
+    register_enum::<Claim>()?;
+    register_enum::<Header>()?;
+    register_enum::<Prompt>()?;
+
     let parent = (invalid_argument as fn() -> &'static ClassEntry, "InvalidArgumentException");
     for name in ["Utopia\\Auth\\OAuth2\\InvalidPromptException", "Utopia\\Auth\\OAuth2\\InvalidRequestUriException"] {
         leaf::build(name, parent, &[], |class, _| {

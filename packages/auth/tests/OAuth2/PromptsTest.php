@@ -106,7 +106,9 @@ final class PromptsTest extends TestCase
         ];
 
         foreach ([AuthorizationDetail::class, Claim::class, Header::class, Prompt::class] as $enum) {
-            self::assertSame($native, new ReflectionClass($enum)->isInternal(), $enum);
+            $reflection = new ReflectionClass($enum);
+            self::assertSame($native, $reflection->isInternal(), $enum);
+            self::assertTrue($reflection->isFinal(), $enum);
             foreach ($enum::cases() as $case) {
                 self::assertSame($case, $enum::from($case->value));
                 $results[$enum][] = [$case->name, $case->value, serialize($case)];
