@@ -39,8 +39,6 @@ unsafe extern "C" {
     pub fn zend_lookup_class_ex(name: *mut zend_string, key: *mut zend_string, flags: u32) -> *mut zend_class_entry;
     pub fn zend_undefined_method(ce: *const zend_class_entry, method: *const zend_string);
     pub fn zend_type_to_string(type_: zend_type) -> *mut zend_string;
-    pub fn convert_to_object(value: *mut zval);
-    pub fn zend_iterator_dtor(iterator: *mut ext_php_rs::types::ZendIterator);
     pub fn object_init_ex(arg: *mut zval, ce: *mut zend_class_entry) -> i32;
 
     pub fn zend_parse_arg_bool_slow(arg: *const zval, dest: *mut bool, arg_num: u32) -> bool;
