@@ -81,24 +81,11 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException("Missing Rust $module declarations");
             }
 
-            // Users still has PHP declarations until its last write group lands.
-            if ($module !== 'users') {
-                $service = new class () extends Service {
-                };
-                $service->setType(Service::TYPE_HTTP);
-            }
-
-            $registered = [];
+            $service = new class () extends Service {
+            };
+            $service->setType(Service::TYPE_HTTP);
             foreach ($this->routes[$module] as $definition) {
-                // Replacing an entry keeps its position and avoids resolving its PHP class.
-                $registered[$definition['name']] = $this->declaration($definition);
-                $service->addAction($definition['name'], $registered[$definition['name']]);
-            }
-            // A missing declaration must never compare PHP to itself.
-            foreach ($service->getActions() as $name => $action) {
-                if (!isset($registered[$name]) && \in_array('GET', $action->getHttpMethods(), true)) {
-                    throw new \LogicException("Missing Rust $module declaration for $name");
-                }
+                $service->addAction($definition['name'], $this->declaration($definition));
             }
             parent::initHttp([$service]);
         }
