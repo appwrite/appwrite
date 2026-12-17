@@ -4167,7 +4167,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -8695,7 +8696,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
