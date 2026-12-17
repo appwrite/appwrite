@@ -29,6 +29,10 @@
     "enums.values": {
       "doc": "Backed values in declaration order for authorization detail fields, JWT claims and headers."
     },
+    "metadata.parse": {
+      "doc": "Validate a client metadata document and read defaults and extension properties.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::fromJson", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::fromArray", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::clientId", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::tokenEndpointAuthMethod", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::grantTypes", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::responseTypes", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::redirectUris", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::get", "Utopia\\Auth\\OAuth2\\ClientIdMetadataDocument::toArray"]
+    },
     "oauth2.errors": {
       "doc": "OAuth2 exception class names and optional ERROR_CODE constants."
     },

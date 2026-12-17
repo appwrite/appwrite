@@ -17,6 +17,7 @@ use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
 use Utopia\Auth\OAuth2\AuthorizationDetails;
 use Utopia\Auth\OAuth2\ClientIdentifierUrl;
+use Utopia\Auth\OAuth2\ClientIdMetadataDocument;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
 use Utopia\Auth\OAuth2\InvalidRequestUriException;
@@ -70,6 +71,32 @@ final class PromptsTest extends TestCase
     {
         $native = new ReflectionClass(Prompts::class)->isInternal();
         $results = [];
+        self::assertSame($native, new ReflectionClass(ClientIdMetadataDocument::class)->isInternal(), ClientIdMetadataDocument::class);
+        $client = ClientIdentifierUrl::fromString('https://client.example/metadata');
+        $extension = new \stdClass();
+        $metadata = [
+            'client_id' => $client->toString(),
+            'token_endpoint_auth_method' => 'none',
+            'redirect_uris' => ['https://client.example/cb', 'myapp:/callback'],
+            'extension' => $extension,
+            'nullable' => null,
+        ];
+        $document = ClientIdMetadataDocument::fromArray(clientId: $client, metadata: $metadata);
+        self::assertSame($client, $document->clientId());
+        self::assertSame($document->redirectUris(), $document->redirectUris());
+        self::assertSame($extension, $document->get('extension'));
+        self::assertSame($extension, $document->get('missing', $extension));
+        self::assertNull($document->get('nullable', $extension));
+        $decoded = ClientIdMetadataDocument::fromJson(clientId: $client, json: json_encode($metadata, JSON_THROW_ON_ERROR));
+        $results[] = [
+            serialize($document),
+            $decoded->toArray(),
+            $decoded->tokenEndpointAuthMethod(),
+            $decoded->grantTypes(),
+            $decoded->responseTypes(),
+            $decoded->redirectUris()->toArray(),
+        ];
+
         foreach ([AuthorizationDetail::class, Claim::class, Header::class, Prompt::class] as $enum) {
             self::assertSame($native, new ReflectionClass($enum)->isInternal(), $enum);
             foreach ($enum::cases() as $case) {

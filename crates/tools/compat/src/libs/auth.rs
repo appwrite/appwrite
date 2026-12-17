@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
 use utopia_auth::oauth2::{
-    AuthorizationDetail, AuthorizationDetails, ClientIdentifierUrl, Par, Prompt, Prompts, RedirectUris,
-    ResourceIndicators, Resources,
+    AuthorizationDetail, AuthorizationDetails, ClientIdMetadataDocument, ClientIdentifierUrl, Par, Prompt, Prompts,
+    RedirectUris, ResourceIndicators, Resources,
 };
 
 use crate::{
@@ -21,6 +21,7 @@ pub const OPS: &[&str] = &[
     "details.grants",
     "details.restrict",
     "enums.values",
+    "metadata.parse",
     "oauth2.errors",
     "par.from_id",
     "par.from_request_uri",
@@ -35,6 +36,7 @@ pub const BENCHES: &[(&str, &str)] = &[
     ("client.parse", "Parse a client identifier URL and read its value and host"),
     ("details.grants", "Check an action on a typed authorization entry"),
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
+    ("metadata.parse", "Parse a client metadata document with two redirect URIs"),
     ("par.parse", "Parse and serialize a pushed authorization request URI"),
     ("resources.parse", "Normalize three resources with one duplicate and a matching audience"),
     ("redirect.match", "Match a registered loopback URI with an ephemeral port"),
@@ -52,6 +54,45 @@ pub fn call(op: &str, args: &Value) -> OpResult {
             Ok(id) => Outcome::ok(json!([bytes_value(id.as_bytes()), bytes_value(id.host())])),
             Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
         });
+    }
+    if op == "metadata.parse" {
+        use php_std::json::{Flags, decode, encode};
+        let raw_id =
+            args.get("clientId").and_then(bytes).ok_or_else(|| Fault::new("auth: expected client identifier"))?;
+        let id = match ClientIdentifierUrl::from_string(&raw_id, false) {
+            Ok(id) => id,
+            Err(error) => return Ok(Outcome::err_bytes(error.php_class(), error.message_bytes())),
+        };
+        let result = if let Some(raw) = args.get("json").and_then(bytes) {
+            ClientIdMetadataDocument::from_json(id, &raw)
+        } else {
+            let Ok(php_std::Value::Array(metadata)) =
+                decode(args["metadata"].to_string().as_bytes(), Some(true), 512, Flags::NONE)
+            else {
+                return Err(Fault::new("auth: expected metadata array"));
+            };
+            ClientIdMetadataDocument::from_array(id, metadata)
+        };
+        let doc = match result {
+            Ok(doc) => doc,
+            Err(error) => return Ok(Outcome::err_bytes(error.php_class(), error.message_bytes())),
+        };
+        let strings = |values: &[Vec<u8>]| values.iter().map(|s| bytes_value(s)).collect::<Vec<_>>();
+        let output = |v: &php_std::Value| {
+            let json = encode(v, Flags::NONE, 512).map_err(|_| Fault::new("auth: cannot encode metadata"))?;
+            serde_json::from_str::<Value>(&json).map_err(|_| Fault::new("auth: invalid metadata"))
+        };
+        let extension = doc.get(b"extension").map(output).transpose()?.unwrap_or_else(|| json!("fallback"));
+        let metadata = output(&php_std::Value::Array(doc.to_array().clone()))?;
+        return Ok(Outcome::ok(json!([
+            bytes_value(doc.client_id().as_bytes()),
+            bytes_value(doc.token_endpoint_auth_method()),
+            strings(doc.grant_types()),
+            strings(doc.response_types()),
+            strings(doc.redirect_uris().to_vec()),
+            extension,
+            metadata
+        ])));
     }
     if matches!(op, "details.grants" | "details.restrict") {
         use php_std::json::{Flags, decode, encode};
@@ -233,6 +274,20 @@ pub fn bench(name: &str) -> Result<Bench, Fault> {
             assert_eq!(lookup(), (Some(Claim::ClientId), Some(Header::KeyId), Some(AuthorizationDetail::Actions)));
             Ok(Bench::sync(move || {
                 black_box(lookup());
+            }))
+        }
+        "metadata.parse" => {
+            let id =
+                ClientIdentifierUrl::from_string(b"https://client.example/metadata", false).expect("valid client URL");
+            let input = br#"{"client_id":"https://client.example/metadata","token_endpoint_auth_method":"none","redirect_uris":["https://client.example/cb","myapp:/callback"]}"#;
+            let doc = ClientIdMetadataDocument::from_json(id.clone(), input).expect("valid metadata");
+            assert_eq!(
+                doc.redirect_uris().to_vec(),
+                &[b"https://client.example/cb".to_vec(), b"myapp:/callback".to_vec()]
+            );
+            Ok(Bench::sync(move || {
+                let doc = ClientIdMetadataDocument::from_json(id.clone(), black_box(input)).expect("valid metadata");
+                black_box(doc.redirect_uris().to_vec());
             }))
         }
         "par.parse" => {

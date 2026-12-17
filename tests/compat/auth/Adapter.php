@@ -10,6 +10,7 @@ use Utopia\Auth\Enums\Header;
 use Utopia\Auth\Enums\Prompt;
 use Utopia\Auth\OAuth2\AuthorizationDetails;
 use Utopia\Auth\OAuth2\ClientIdentifierUrl;
+use Utopia\Auth\OAuth2\ClientIdMetadataDocument;
 use Utopia\Auth\OAuth2\InvalidClientMetadataException;
 use Utopia\Auth\OAuth2\InvalidPromptException;
 use Utopia\Auth\OAuth2\InvalidRequestUriException;
@@ -29,6 +30,21 @@ final class Adapter implements Base, Benchmarks
             'details.restrict' => static fn (array $args) => new AuthorizationDetails($args['raw'])
                 ->restrict('identifiers', static fn (string $type, array $values): ?array => $args['allowed'][$type] ?? null, $args['wildcard'] ?? null)
                 ->toArray(),
+            'metadata.parse' => static function (array $args) {
+                $id = ClientIdentifierUrl::fromString($args['clientId']);
+                $doc = isset($args['json'])
+                    ? ClientIdMetadataDocument::fromJson($id, $args['json'])
+                    : ClientIdMetadataDocument::fromArray($id, $args['metadata']);
+                return [
+                    $doc->clientId()->toString(),
+                    $doc->tokenEndpointAuthMethod(),
+                    $doc->grantTypes(),
+                    $doc->responseTypes(),
+                    $doc->redirectUris()->toArray(),
+                    $doc->get('extension', 'fallback'),
+                    $doc->toArray(),
+                ];
+            },
             'client.candidate' => static fn (array $args) => ClientIdentifierUrl::isCandidate($args['value']),
             'client.parse' => static function (array $args) {
                 $id = ClientIdentifierUrl::fromString($args['value'], $args['allowHttp'] ?? false);
@@ -102,6 +118,15 @@ final class Adapter implements Base, Benchmarks
                 'Look up a claim, a header and an authorization detail',
                 static fn () => static fn () => [Claim::tryFrom('client_id'), Header::tryFrom('kid'), AuthorizationDetail::tryFrom('actions')],
             ],
+            'metadata.parse' => ['Parse a client metadata document with two redirect URIs', static function () {
+                $id = ClientIdentifierUrl::fromString('https://client.example/metadata');
+                $json = '{"client_id":"https://client.example/metadata","token_endpoint_auth_method":"none","redirect_uris":["https://client.example/cb","myapp:/callback"]}';
+                $doc = ClientIdMetadataDocument::fromJson($id, $json);
+                if ($doc->redirectUris()->toArray() !== ['https://client.example/cb', 'myapp:/callback']) {
+                    throw new \LogicException('Unexpected client redirect URIs');
+                }
+                return static fn () => ClientIdMetadataDocument::fromJson($id, $json)->redirectUris()->toArray();
+            }],
             'par.parse' => ['Parse and serialize a pushed authorization request URI', static function () {
                 $prefix = 'urn:appwrite:oauth2:request:';
                 $uri = 'urn:appwrite:oauth2:request:grant123';
