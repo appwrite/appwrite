@@ -1,0 +1,28 @@
+{
+    "lib": "abuse",
+    "description": "Fixed and sliding window and token bucket verdicts.",
+    "complete": false,
+    "php": {
+        "src": [
+            "packages/abuse/src"
+        ],
+        "tests": [
+            "packages/abuse/tests"
+        ]
+    },
+    "rust": {
+        "crate": "crates/utopia/abuse"
+    },
+    "ops": {
+        "result.window": {
+            "covers": [
+                "Utopia\\Abuse\\Result::window"
+            ]
+        },
+        "result.bucket": {
+            "covers": [
+                "Utopia\\Abuse\\Result::bucket"
+            ]
+        }
+    }
+}

@@ -40,6 +40,11 @@ php -d opcache.enable_cli=1 "$tests/geo.php" > /dev/null
 for library in $libraries; do
     echo "== $library" >&2
     case $library in
+        abuse-result)
+            _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
+                --fail-on-skipped --fail-on-empty-test-suite --exclude-filter '\\E2E\\(?!ResultTest)' packages/abuse/tests
+            continue
+            ;;
         # The query types test runs both backends in PHPUnit. Other E2E tests need the database stack.
         query-types)
             _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
@@ -57,7 +62,7 @@ done
 
 [ -z "$libraries" ] || echo "== $all" >&2
 for library in $libraries; do
-    [ "$library" != query-types ] || continue
+    case $library in abuse-result|query-types) continue ;; esac
     _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
 done
