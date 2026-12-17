@@ -3,10 +3,10 @@ use appwrite_core::platform::params::{RequiredText, Text};
 use appwrite_core::{param, params};
 
 use crate::PROVIDERS_WRITE;
-use crate::http::providers::fields::Field;
+use crate::http::fields::Field;
 
 params! { spec Params {
-    param!("providerId", Field::ProviderId, "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    param!("providerId", Field::ProjectCustomId, "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
     param!("name", RequiredText(128), "Provider name."),
     param!("host", RequiredText(0), "SMTP hosts. Either a single hostname or multiple semicolon-delimited hostnames. You can also specify a different port for each host such as `smtp1.example.com:25;smtp2.example.com`. You can also specify encryption type, for example: `tls://smtp1.example.com:587;ssl://smtp2.example.com:465\"`. Hosts will be tried in order."),
     param!("port", Field::Port, "The default SMTP server port."),
