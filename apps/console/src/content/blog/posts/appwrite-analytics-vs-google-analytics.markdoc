@@ -133,7 +133,7 @@ Appwrite gives you one set of SDKs across every platform you ship. An **Agent** 
 
 Google Analytics sits outside your stack. Appwrite Analytics lives in the same project as the rest of your app, which removes setup and connects your traffic data to real users:
 
-- **No script on Appwrite Sites.** Turn on **Web analytics** in your site's settings, and Appwrite adds the tracker to every production page, served from your own domain so ad blockers are less likely to block it.
+- **No code on Appwrite Sites.** Turn on **Web analytics** in your site's settings, and Appwrite adds the tracker to every production page. Its events go through your site's own domain instead of an Appwrite domain, so ad blockers are less likely to block them.
 - **Signed-in users by name.** Turn on **Identify signed-in users**, and events from Appwrite Auth sessions carry the user's ID. The Console shows those users by name, and each user in Auth gets an **Analytics** tab.
 - **Firewall from the dashboard.** For sites on Appwrite Sites, block a country, path, or bot that causes trouble without leaving the report.
 - **Data in your region.** Your analytics live in your project's region, such as Frankfurt for European data residency, next to your databases and functions.
