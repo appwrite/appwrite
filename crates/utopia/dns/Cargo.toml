@@ -24,7 +24,7 @@ utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
-rcgen = { version = "0.13.2", default-features = false, features = ["aws_lc_rs", "pem"] }
+rcgen.workspace = true
 
 [package.metadata.utopia]
 category = "servers"
