@@ -513,6 +513,7 @@ macro_rules! route {
           params: $params:ident,
           responses: $responses:expr,
           $(sdk_options: $options:expr,)?
+          $(public: $public:literal,)?
           $(sdk_current: $sdk_current:expr,)?
           $(sdk_aliases: $sdk_aliases:expr,)?)?
         $(serve: $serve:ident $(($handler:path))? $(,)?)?
@@ -538,6 +539,7 @@ macro_rules! route {
                     content_type: $crate::route!(@or [None] $(Some($content_type))?),
                     params: $params::FIELDS, responses: $responses,
                     options: $crate::route!(@or [$crate::platform::params::SdkOptions::Default] $($options)?),
+                    public: $crate::route!(@or [true] $($public)?),
                     sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),
                     sdk_aliases: $crate::route!(@or [None] $(Some($sdk_aliases))?),
                 }),)?

@@ -21,6 +21,7 @@ use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
@@ -160,6 +161,7 @@ final class SpecPlatform extends Appwrite
                 'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
                 'Range' => new Range($param['min'], $param['max']),
                 'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
+                'KeywordId' => new KeywordId($param['keyword']),
                 'UID' => new UID(),
                 'CustomId' => new CustomId(),
                 'Assoc' => new Assoc(),

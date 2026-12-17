@@ -25,6 +25,7 @@ pub const ROUTE: Route = route!(
     description: "Delete all user's sessions by using the user's unique ID.",
     group: "sessions",
     auth: &["Admin", "Key"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     event: "users.[userId].sessions.delete",

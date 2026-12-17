@@ -673,6 +673,8 @@ async fn a_key_creates_reads_and_deletes_a_transaction() {
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     for (path, kind) in TRANSACTIONS.into_iter().zip(["legacy", "tablesdb"]) {
+        let invalid = stack.get(&format!("{path}/_invalid"), &keyed).await;
+        assert_eq!((invalid.status, invalid.kind()), (400, "general_argument_invalid"));
         for (body, ttl) in [(json!({}), 300), (json!({"ttl": 900}), 900), (json!({"ttl": "60"}), 60)] {
             let created = send_json(&stack.platform, "POST", path, &keyed, Some(&body)).await;
             assert_eq!(created.status, 201, "{path} {body}: {}", created.raw);
