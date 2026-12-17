@@ -210,6 +210,26 @@ class Create extends Action
             throw new Exception($this->getDuplicateException(), params: [$key]);
         }
 
+        if ($this->supportsDefinedAttributes($dbForDatabases->getAdapter())) {
+            // Deleting a column marks it before looking for indexes being built, so reading the columns
+            // after storing the index means one of two concurrent requests always sees the other.
+            $columns = $authorization->skip(fn () => $dbForProject->find('attributes', [
+                Query::equal('collectionInternalId', [$collection->getSequence()]),
+                Query::equal('databaseInternalId', [$db->getSequence()]),
+                Query::equal('key', $attributes),
+                Query::limit(\count($attributes)),
+            ]));
+
+            foreach ($columns as $column) {
+                if ($column->getAttribute('status') !== 'available') {
+                    $dbForProject->deleteDocument('indexes', $index->getId());
+                    $dbForProject->purgeCachedDocument('database_' . $db->getSequence(), $collectionId);
+
+                    throw new Exception($this->getParentNotAvailableException(), params: [$column->getAttribute('key')]);
+                }
+            }
+        }
+
         $dbForProject->purgeCachedDocument('database_' . $db->getSequence(), $collectionId);
 
         $queueForEvents
