@@ -21,6 +21,8 @@ final class MappingTest extends TestCase
         yield 'known source' => [Resource::TYPE_ANALYTICS_SOURCES, 'Google', 'google.com'];
         yield 'twitter source' => [Resource::TYPE_ANALYTICS_SOURCES, 'Twitter', 't.co'];
         yield 'x source' => [Resource::TYPE_ANALYTICS_SOURCES, 'X', 't.co'];
+        yield 'x (twitter) source' => [Resource::TYPE_ANALYTICS_SOURCES, 'X (Twitter)', 't.co'];
+        yield 'hacker news source' => [Resource::TYPE_ANALYTICS_SOURCES, 'Hacker News', 'news.ycombinator.com'];
         yield 'unknown source' => [Resource::TYPE_ANALYTICS_SOURCES, 'News.YCombinator.com', 'news.ycombinator.com'];
         yield 'country' => [Resource::TYPE_ANALYTICS_COUNTRIES, 'EE', 'EE'];
         yield 'page' => [Resource::TYPE_ANALYTICS_PAGES, '/Blog', '/Blog'];

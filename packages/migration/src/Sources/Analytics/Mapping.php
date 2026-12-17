@@ -30,9 +30,11 @@ class Mapping
         'bing' => 'bing.com',
         'duckduckgo' => 'duckduckgo.com',
         'facebook' => 'facebook.com',
+        'hacker news' => 'news.ycombinator.com',
         // Twitter and X links refer through their shortener
         'twitter' => 't.co',
         'x' => 't.co',
+        'x (twitter)' => 't.co',
         'linkedin' => 'linkedin.com',
         'reddit' => 'reddit.com',
         'github' => 'github.com',
