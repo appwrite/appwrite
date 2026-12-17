@@ -93,6 +93,38 @@ async fn provider_specific_success_and_formatting() {
 }
 
 #[tokio::test]
+async fn typed_mock_counts_only_confirmed_recipients() {
+    use utopia_messaging::sms::{Mock, MockConfig};
+
+    for code in [200, 202, 400] {
+        let client = MockClient::new(vec![MockClient::json(code, "{}")]);
+        let adapter = Mock::new(MockConfig {
+            endpoint: "http://localhost/test".into(),
+            user: "fake".into(),
+            secret: "test".into(),
+        })
+        .unwrap()
+        .with_client(Client::with_adapter(client.clone()));
+        let result = deliver(&adapter, &sms(), &["+91000".into(), "+91001".into()]).await.unwrap();
+        assert_eq!(result.delivered_to(), if code == 200 { 2 } else { 0 });
+        assert_eq!(result.results.len(), 2);
+        for entry in result.results {
+            assert!(matches!(
+                (code, entry.status),
+                (200, Status::Success) | (202, Status::Unconfirmed(_)) | (400, Status::Failure(_))
+            ));
+        }
+        let requests = client.requests();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert!(request.method == "POST" && request.uri == "http://localhost/test");
+        assert!(request.headers["x-username"] == "fake" && request.headers["x-key"] == "test");
+        assert!(request.headers["user-agent"] == "Appwrite Mock Message Sender");
+        assert!(request.body == r#"{"message":"a + b","from":"Test","to":"+91000,+91001"}"#);
+    }
+}
+
+#[tokio::test]
 async fn no_echo_or_replay_on_transport_loss() {
     let mock = MockClient::new(vec![MockClient::json(400, r#"{"message":"private +91000 a + b"}"#)]);
     let result = deliver(&sender(twilio(), &mock), &sms(), &["+91000".into(), "+92000".into()]).await.unwrap();
