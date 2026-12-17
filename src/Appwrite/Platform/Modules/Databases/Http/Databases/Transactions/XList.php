@@ -14,6 +14,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Query\Cursor;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
 use Utopia\Validator\Boolean;
 
@@ -64,6 +65,23 @@ class XList extends Action
             $queries = Query::parseQueries($queries);
         } catch (QueryException $e) {
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
+        }
+
+        $cursors = Query::getCursorQueries($queries, false);
+        $cursor = \reset($cursors);
+        if ($cursor !== false) {
+            $validator = new Cursor();
+            if (!$validator->isValid($cursor)) {
+                throw new Exception(Exception::GENERAL_QUERY_INVALID, $validator->getDescription());
+            }
+
+            $id = $cursor->getValue();
+            $transaction = $dbForProject->getDocument('transactions', $id);
+            if ($transaction->isEmpty() || $this->isTransactionTypeMismatch($transaction)) {
+                throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Transaction '{$id}' for the 'cursor' value not found.");
+            }
+
+            $cursor->setValue($transaction);
         }
 
         $queries = \array_merge($queries, $this->getTransactionTypeQueryFilters());

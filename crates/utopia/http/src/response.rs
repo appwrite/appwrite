@@ -912,6 +912,9 @@ impl Response {
     pub fn into_http(mut self) -> http::Response<Body> {
         self.flush();
         let streamed = self.staged_body.take();
+        if streamed.is_some() {
+            self.extensions.remove::<crate::server::after_send::AfterSend>();
+        }
         let wire = self.wire;
         let body = match streamed {
             Some((body, _)) => body,

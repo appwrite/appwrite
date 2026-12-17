@@ -45,6 +45,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     claims.insert("projectId".into(), Value::String(context.project.id.clone()));
     claims.insert("userId".into(), Value::String(user.id.clone()));
     claims.insert("sessionId".into(), Value::String(session.map(|s| s.id.clone()).unwrap_or_default()));
-    let token = jwt::encode(&context.state.config.openssl_key, claims, duration);
+    let token = jwt::encode(&context.state.config.signing_key, claims, duration);
     Ok(context.created(&JwtModel { jwt: &token }))
 }

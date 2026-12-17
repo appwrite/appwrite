@@ -33,7 +33,8 @@ export interface LibrarySummary {
   status: Status
   /** The PHP package: `dir` is null once the whole package is removed, `version` set for one Composer installs. */
   php: { package: string; dir: string | null; version: string | null } | null
-  rust: { name: string; crate: string; dir: string; version: string; docs: string } | null
+  /** The crate on crates.io and docs.rs, and its mirror repository on GitHub with that repository's stars (null when GitHub did not answer the build). */
+  rust: { name: string; crate: string; dir: string; version: string; docs: string; repository: string; stars: number | null } | null
   /** PHP classes the extension serves from Rust, and classes of the package still written in PHP (null when its source is not in this repository). */
   classes: { rust: number; php: number | null }
   counts: {
@@ -295,9 +296,9 @@ export async function loadLibrary(slug: string): Promise<Library | null> {
 
 export const STATUS: Record<Status, { label: string; note: string }> = {
   rust: { label: 'Rust', note: 'Appwrite runs the Rust crate: the PHP extension serves the library and none of its PHP is left.' },
-  partial: { label: 'Partly Rust', note: 'Appwrite runs some of its classes from the Rust crate; the rest are still PHP.' },
+  partial: { label: 'Partly Rust', note: 'The Rust crate is published and runs in Appwrite alongside the remaining PHP classes.' },
   switchable: { label: 'Rust, switchable', note: 'The Rust crate serves the PHP classes when switched on; the PHP source is still there to fall back to.' },
-  planned: { label: 'PHP', note: 'Written in PHP; no Rust crate yet.' },
+  planned: { label: 'PHP', note: 'Appwrite runs the PHP package.' },
 }
 
 /** Furthest along first. */

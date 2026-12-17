@@ -4,6 +4,7 @@
 pub mod create;
 pub mod delete;
 pub mod get;
+pub mod list;
 pub mod operations;
 
 use appwrite_core::platform::{Context, Group};
@@ -29,7 +30,7 @@ async fn find(context: &Context, db: &Database) -> Result<Document> {
 
 /// The `transaction` response model (`Response\Model\Transaction`): its attributes in the order of
 /// its rules, each its default when unset.
-fn render(transaction: &Document) -> Result<Response> {
+fn content(transaction: &Document) -> php_std::Array {
     let rules = [
         ("$id", Value::from("")),
         ("$createdAt", Value::from("")),
@@ -38,7 +39,7 @@ fn render(transaction: &Document) -> Result<Response> {
         ("operations", Value::Int(0)),
         ("expiresAt", Value::from("")),
     ];
-    let content: php_std::Array = rules
+    rules
         .into_iter()
         .map(|(key, default)| {
             let value = match transaction.get(key) {
@@ -47,6 +48,9 @@ fn render(transaction: &Document) -> Result<Response> {
             };
             (php_std::types::ArrayKey::normalize(php_std::Str::from(key)), value)
         })
-        .collect();
-    model::json(&content)
+        .collect()
+}
+
+fn render(transaction: &Document) -> Result<Response> {
+    model::json(&content(transaction))
 }
