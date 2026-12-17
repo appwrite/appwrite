@@ -1229,7 +1229,7 @@ jobs:
         timeout-minutes: 10
         run: |
           docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
-          tests/compat/database/services.sh up
+          tests/compat/database/services.sh up-replay
 
       - name: Compare PHP and Rust
         env:
