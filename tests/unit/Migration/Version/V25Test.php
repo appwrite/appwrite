@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Migration\Version;
 
+use Appwrite\Alert\Escalations;
 use Appwrite\Migration\Version\V25;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
@@ -403,6 +404,52 @@ final class V25Test extends TestCase
         $this->assertContains('size', $attributes);
     }
 
+    public function testAddsReviewPerformanceIndexesToExistingCollections(): void
+    {
+        $missing = [
+            'reviews' => '_key_status_createdAt',
+            'reviewFindings' => '_key_reviewInternalId_status',
+        ];
+
+        $authorization = new Authorization();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+
+        // A project already on 2.7 has the review collections without the performance indexes.
+        $collections = Config::getParam('collections', [])['projects'];
+        foreach ($collections as $id => $collection) {
+            if (($collection['$collection'] ?? null) !== Database::METADATA) {
+                continue;
+            }
+            $indexes = isset($missing[$id])
+                ? \array_filter($collection['indexes'], static fn (Index $index): bool => $index->key !== $missing[$id])
+                : $collection['indexes'];
+            $database->createCollection(Collection::create(
+                id: $id,
+                attributes: \array_values($collection['attributes']),
+                indexes: \array_values($indexes),
+            ));
+        }
+        $database->createCollection(Collection::create(id: 'audit'));
+
+        $migration = new V25();
+        $migration->setProject(new Document(['$id' => 'project', '$sequence' => '1']), $database, $database, $authorization);
+        $migration->execute();
+        $migration->execute();
+
+        foreach ($missing as $collection => $key) {
+            $indexes = \array_map(
+                fn (Document $index) => $index->getId(),
+                $database->getCollection($collection)->getAttribute('indexes', [])
+            );
+            $this->assertContains($key, $indexes, $collection);
+        }
+    }
+
     public function testAddsConnectionsToExistingPresenceLogs(): void
     {
         $authorization = new Authorization();
@@ -682,5 +729,233 @@ final class V25Test extends TestCase
         $this->assertNotEmpty($expiry);
         $this->assertEqualsWithDelta(\time() + 20 * 24 * 60 * 60, \strtotime($expiry), 120);
         $this->assertEmpty($database->getDocument('certificates', \md5($gone))->getAttribute('expireDate'));
+    }
+
+    public function testMovesMonitorsToProjectScopedIds(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+        $database->setValidation(false);
+
+        $collections = Config::getParam('collections', [])['console'];
+        foreach (['monitors', 'schedules'] as $id) {
+            $database->createCollection(Collection::create(
+                id: $id,
+                attributes: \array_values($collections[$id]['attributes']),
+                indexes: \array_values($collections[$id]['indexes']),
+            ));
+        }
+        // Only the opt-outs: the other user attributes read collections this test has no use for.
+        $database->createCollection(Collection::create(
+            id: 'users',
+            attributes: \array_values(\array_filter(
+                $collections['users']['attributes'],
+                static fn (Attribute $attribute): bool => $attribute->key === 'alertsUnsubscribed'
+            )),
+        ));
+
+        // A monitor from the previous release, under its global ID, and the schedule the worker stopped
+        // while it could not find the monitor.
+        $database->createDocument('monitors', new Document([
+            '$id' => 'egress',
+            'name' => 'Egress',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+            'projectId' => 'project',
+            'projectInternalId' => '7',
+            'region' => 'default',
+            'enabled' => true,
+        ]));
+        $database->createDocument('schedules', new Document([
+            '$id' => 'schedule',
+            'region' => 'default',
+            'resourceType' => SCHEDULE_RESOURCE_TYPE_MONITOR,
+            'resourceId' => 'egress',
+            'projectId' => 'project',
+            'active' => false,
+        ]));
+        $database->createDocument('users', new Document([
+            '$id' => 'user',
+            'alertsUnsubscribed' => ['egress', 'type:usage'],
+        ]));
+
+        $migration = new class ($database) extends V25 {
+            public function __construct(Database $database)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => []];
+            }
+        };
+
+        // A second run finds every step done and changes nothing.
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $stored = \md5('7:egress');
+        $this->assertTrue($database->getDocument('monitors', 'egress')->isEmpty());
+        $monitor = $database->getDocument('monitors', $stored);
+        $this->assertSame('egress', $monitor->getAttribute('monitorId'));
+        $this->assertSame('Egress', $monitor->getAttribute('name'));
+
+        $schedule = $database->getDocument('schedules', 'schedule');
+        $this->assertSame($stored, $schedule->getAttribute('resourceId'));
+        $this->assertTrue($schedule->getAttribute('active'));
+
+        $this->assertSame([$stored, 'type:usage'], $database->getDocument('users', 'user')->getAttribute('alertsUnsubscribed'));
+    }
+
+    public function testMovesEscalationsToOrganizationScopedIds(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+        $database->setValidation(false);
+
+        $collections = Config::getParam('collections', [])['console'];
+        $database->createCollection(Collection::create(
+            id: 'escalations',
+            attributes: \array_values($collections['escalations']['attributes']),
+            indexes: \array_values($collections['escalations']['indexes']),
+        ));
+
+        // An escalation from before IDs were scoped, under its global ID, and one created since.
+        $database->createDocument('escalations', new Document([
+            '$id' => 'on-call',
+            'name' => 'On-call',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+        ]));
+        $database->createDocument('escalations', new Document([
+            '$id' => Escalations::id('4', 'on-call'),
+            'escalationId' => 'on-call',
+            'name' => 'Other on-call',
+            'teamId' => 'other',
+            'teamInternalId' => '4',
+        ]));
+
+        // An escalation from before, whose ID its organization took again once IDs were scoped.
+        $paged = $database->createDocument('escalations', new Document([
+            '$id' => 'paged',
+            'name' => 'Paged',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+            'search' => 'paged Paged',
+        ]));
+        $database->createDocument('escalations', new Document([
+            '$id' => Escalations::id('3', 'paged'),
+            'escalationId' => 'paged',
+            'name' => 'Paged again',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+        ]));
+
+        $migration = new class ($database) extends V25 {
+            public function __construct(Database $database)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => []];
+            }
+        };
+
+        // A second run finds every escalation moved and changes nothing.
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $this->assertTrue($database->getDocument('escalations', 'on-call')->isEmpty());
+        $moved = $database->getDocument('escalations', \md5('3:on-call'));
+        $this->assertSame('on-call', $moved->getAttribute('escalationId'));
+        $this->assertSame('On-call', $moved->getAttribute('name'));
+        $this->assertSame('Other on-call', $database->getDocument('escalations', \md5('4:on-call'))->getAttribute('name'));
+
+        // Each organization reaches its own escalation by the chosen ID, and only its own.
+        $escalations = new Escalations($database);
+        $this->assertSame('On-call', $escalations->escalation('on-call', '3')->getAttribute('name'));
+        $this->assertSame('Other on-call', $escalations->escalation('on-call', '4')->getAttribute('name'));
+        $this->assertTrue($escalations->escalation('on-call', '5')->isEmpty());
+
+        // The colliding one is not hidden: it moves to an ID of its own, and the ID it had stays with the newer one.
+        $renamed = 'legacy-' . $paged->getSequence();
+        $this->assertTrue($database->getDocument('escalations', 'paged')->isEmpty());
+        $this->assertSame('Paged again', $escalations->escalation('paged', '3')->getAttribute('name'));
+        $legacy = $escalations->escalation($renamed, '3');
+        $this->assertSame('Paged', $legacy->getAttribute('name'));
+        $this->assertSame($renamed, $legacy->getAttribute('escalationId'));
+        $this->assertSame($paged->getSequence(), $legacy->getSequence());
+        $this->assertSame($renamed . ' Paged', $legacy->getAttribute('search'));
+    }
+
+    public function testAddsTokensExpireIndex(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+
+        $database = (new Database(new Memory(), new Cache(new NoCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_project')
+            ->setAuthorization($authorization);
+        $database->create();
+
+        $collections = Config::getParam('collections', []);
+        $tokens = $collections['projects']['tokens'];
+        $legacyIndexes = \array_values(\array_filter(
+            $tokens['indexes'],
+            static fn (Index $index): bool => $index->key !== '_key_expire',
+        ));
+
+        $database->createCollection(Collection::create(
+            id: 'tokens',
+            attributes: $tokens['attributes'],
+            indexes: $legacyIndexes,
+        ));
+
+        $migration = new class ($database, $tokens) extends V25 {
+            /**
+             * @param array<string, mixed> $tokens
+             */
+            public function __construct(Database $database, array $tokens)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'project', '$sequence' => '1']);
+                $this->collections = ['projects' => ['tokens' => $tokens]];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $indexKeys = \array_map(
+            static fn (Index $index): string => $index->key,
+            $database->getCollection('tokens')->indexes(),
+        );
+
+        $this->assertContains('_key_expire', $indexKeys);
     }
 }

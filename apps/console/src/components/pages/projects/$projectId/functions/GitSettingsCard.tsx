@@ -29,6 +29,7 @@ import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
 import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnect'
 import { useT } from '@/lib/i18n/translate'
 import {
+  getRepositoryUrl,
   getVcsProvider,
   buildVcsAuthUrl,
   type VcsProviderId,
@@ -77,10 +78,13 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
   // drops the repository row and the card reads as "nothing connected".
   const repositoryErrorKind = getVcsInstallationErrorKind(repositoryError)
   const {
+    installation,
     provider: installationProvider,
     organization: installationOrganization,
     reconnectUrl,
+    accessUrl,
   } = useVcsInstallationReconnect(projectId, func.installationId)
+  const repositoryUrl = getRepositoryUrl(repository, installation)
 
   // Fetch installations for connect modal
   const { data: installationsData, isLoading: installationsLoading } =
@@ -166,7 +170,7 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
         })
       }
     },
-    onError: (error: unknown) => {
+    onError: (error) => {
       toast.error(error.message || t('Failed to update function'))
     },
   })
@@ -207,7 +211,7 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
         updated,
       )
     },
-    onError: (error: unknown) => {
+    onError: (error) => {
       toast.error(error.message || t('Failed to connect repository'))
     },
   })
@@ -237,7 +241,7 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
         updated,
       )
     },
-    onError: (error: unknown) => {
+    onError: (error) => {
       toast.error(error.message || t('Failed to disconnect repository'))
     },
   })
@@ -314,12 +318,13 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
                 provider={installationProvider}
                 organization={installationOrganization}
                 reconnectUrl={reconnectUrl}
+                accessUrl={accessUrl}
                 onRetry={() => refetchRepository()}
                 isRetrying={repositoryFetching}
               >
                 {repositoryErrorKind === 'missing'
                   ? t(
-                      "This function's Git installation can no longer reach its repository, so pushes can't deploy. Disconnect the repository, then connect it again through the installation that has it now.",
+                      "This function's Git installation can no longer reach its repository, so pushes can't deploy. If the repository was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved to another installation, disconnect it and connect it again.",
                     )
                   : t(
                       'This function is still connected to its repository, but the repository details could not be loaded.',
@@ -362,7 +367,7 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {repository?.url && (
+                  {repositoryUrl && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -370,7 +375,7 @@ export function GitSettingsCard({ func }: GitSettingsCardProps) {
                       asChild
                       aria-label={t('Open repository in new tab')}
                     >
-                      <a href={repository.url} target="_blank" rel="noreferrer">
+                      <a href={repositoryUrl} target="_blank" rel="noreferrer">
                         <ExternalLink className="h-4 w-4" />
                       </a>
                     </Button>

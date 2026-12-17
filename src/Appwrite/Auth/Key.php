@@ -222,7 +222,7 @@ class Key
             case API_KEY_EPHEMERAL:
             case 'dynamic':
                 try {
-                    $payload = EncryptionKey::decode($secret, maxAge: 86400);
+                    $payload = SigningKey::decode($secret, maxAge: 86400);
                 } catch (JWTException) {
                     throw new Exception(Exception::USER_UNAUTHORIZED);
                 }
@@ -252,6 +252,14 @@ class Key
                 // Keys issued before the sequence claim carry none; they expire within a day.
                 $projectSequence = $payload['projectSequence'] ?? null;
                 if (!$projectCheckDisabled && $projectSequence !== null && (string) $projectSequence !== (string) $project->getSequence()) {
+                    throw new Exception(Exception::USER_UNAUTHORIZED);
+                }
+
+                // Keys handed out by the ephemeral key routes name the organization that owned the
+                // project then. Claiming a transfer moves the project to another one, which revokes
+                // them, as it deletes the project's stored keys. Internal keys carry no such claim.
+                $teamInternalId = $payload['teamInternalId'] ?? null;
+                if (!$projectCheckDisabled && $teamInternalId !== null && (string) $teamInternalId !== (string) $project->getAttribute('teamInternalId', '')) {
                     throw new Exception(Exception::USER_UNAUTHORIZED);
                 }
 

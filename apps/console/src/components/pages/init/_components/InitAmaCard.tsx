@@ -1,4 +1,7 @@
-import type { LaunchEvent, LaunchEventScheduleItem } from '@/lib/init/types'
+import type {
+  InitDisplayEvent,
+  LaunchEventScheduleItem,
+} from '@/lib/init/types'
 import { useT } from '@/lib/i18n/translate'
 import { InitScheduleRow, INIT_SCHEDULE_PLATFORM_META } from './InitScheduleRow'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
@@ -25,7 +28,7 @@ export function InitAmaCard({
   items,
   isRecapMode = false,
 }: {
-  event: LaunchEvent
+  event: InitDisplayEvent
   items: LaunchEventScheduleItem[]
   isRecapMode?: boolean
 }) {
@@ -58,7 +61,7 @@ export function InitAmaCard({
         <div className="min-w-0">
           <h3 className="font-aeonik-pro text-[clamp(28px,4vw,36px)] font-normal leading-none tracking-tight text-foreground">
             {t('Ask us anything')}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </h3>
           <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
             {isRecapMode

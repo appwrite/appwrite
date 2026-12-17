@@ -16,6 +16,8 @@ class Client
         protected bool $useTcp = false,
         /** @var \Socket|null */
         protected ?\Socket $socket = null,
+        // Times a UDP query is sent before it fails, each waiting `timeout` for the answer
+        protected int $attempts = 1,
     ) {
         $validator = new IP(IP::ALL); // IPv4 + IPv6
         if (!$validator->isValid($server)) {
@@ -50,20 +52,25 @@ class Client
         }
 
         $packet = $message->encode();
-        if (socket_sendto($this->socket, $packet, \strlen($packet), 0, $this->server, $this->port) === false) {
-            throw new Exception('Failed to send data: ' . socket_strerror(socket_last_error($this->socket)));
-        }
-
         $data = '';
         $from = '';
         $port = 0;
 
-        $result = socket_recvfrom($this->socket, $data, 512, 0, $from, $port);
+        // UDP drops packets, so an unanswered query is sent again, as resolvers do
+        for ($attempt = 1; ; $attempt++) {
+            if (socket_sendto($this->socket, $packet, \strlen($packet), 0, $this->server, $this->port) === false) {
+                throw new Exception('Failed to send data: ' . socket_strerror(socket_last_error($this->socket)));
+            }
 
-        if ($result === false) {
-            $error = socket_last_error($this->socket);
-            $errorMessage = socket_strerror($error);
-            throw new Exception("Failed to receive data from $this->server: $errorMessage (Error code: $error)");
+            if (socket_recvfrom($this->socket, $data, 512, 0, $from, $port) !== false) {
+                break;
+            }
+
+            if ($attempt >= $this->attempts) {
+                $error = socket_last_error($this->socket);
+                $errorMessage = socket_strerror($error);
+                throw new Exception("Failed to receive data from $this->server: $errorMessage (Error code: $error)");
+            }
         }
 
         if (empty($data) || !\is_string($data)) {

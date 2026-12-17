@@ -14,12 +14,17 @@ use Utopia\Http\Adapter\FPM\Server;
 use Utopia\Http\Exception;
 use Utopia\Http\Http;
 use Utopia\Http\Route;
+use Utopia\Telemetry\Adapter\None as NoTelemetry;
+use Utopia\Telemetry\Histogram;
+use Utopia\Telemetry\UpDownCounter;
 use Utopia\Validator\AnyOf;
 use Utopia\Validator\ArrayList;
+use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Integer;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
+use Utopia\Validator\Validator;
 use Utopia\Validator\WhiteList;
 
 final class HttpTest extends TestCase
@@ -762,6 +767,78 @@ final class HttpTest extends TestCase
         $this->assertStringNotContainsString('HELLO', $result);
     }
 
+    /**
+     * A sub-request built from a clone shares the server request behind it, so
+     * it rewrites the method and URI the outer request reads too.
+     */
+    public function testTelemetryNamesTheOuterRequestAfterASubrequest(): void
+    {
+        $telemetry = new class () extends NoTelemetry {
+            /**
+             * @var array<string, list<array{float|int, array<mixed>}>>
+             */
+            public array $recorded = [];
+
+            public function createHistogram(string $name, ?string $unit = null, ?string $description = null, array $advisory = []): Histogram
+            {
+                return new class (fn (float|int $amount, array $attributes) => $this->recorded[$name][] = [$amount, $attributes]) extends Histogram {
+                    public function __construct(private readonly \Closure $recorder)
+                    {
+                    }
+
+                    public function record(float|int $amount, iterable $attributes = []): void
+                    {
+                        ($this->recorder)($amount, iterator_to_array($attributes));
+                    }
+                };
+            }
+
+            public function createUpDownCounter(string $name, ?string $unit = null, ?string $description = null, array $advisory = []): UpDownCounter
+            {
+                return new class (fn (float|int $amount, array $attributes) => $this->recorded[$name][] = [$amount, $attributes]) extends UpDownCounter {
+                    public function __construct(private readonly \Closure $recorder)
+                    {
+                    }
+
+                    public function add(float|int $amount, iterable $attributes = []): void
+                    {
+                        ($this->recorder)($amount, iterator_to_array($attributes));
+                    }
+                };
+            }
+        };
+        $http = $this->http;
+        $this->assertInstanceOf(Http::class, $http);
+        $http->setTelemetry($telemetry);
+
+        $handled = false;
+        Http::get('/users')->action(function () use (&$handled): void {
+            $handled = true;
+        });
+        Http::post('/graphql')
+            ->inject('request')
+            ->action(function (Request $request) use ($http): void {
+                $field = clone $request;
+                $field->setMethod('GET');
+                $field->setURI('/users');
+                $http->execute($field, new Response());
+            });
+
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['REQUEST_URI'] = '/graphql';
+        $http->run(new Request(), new Response());
+
+        $this->assertTrue($handled);
+        foreach (['http.server.request.duration', 'http.server.request.body.size', 'http.server.response.body.size'] as $name) {
+            $this->assertCount(1, $telemetry->recorded[$name]);
+            $this->assertSame('POST', $telemetry->recorded[$name][0][1]['http.request.method']);
+            $this->assertSame('/graphql', $telemetry->recorded[$name][0][1]['http.route']);
+        }
+        [$started, $ended] = $telemetry->recorded['http.server.active_requests'];
+        $this->assertSame([1, -1], [$started[0], $ended[0]]);
+        $this->assertSame($started[1], $ended[1]);
+    }
+
     public function testSubrequestRestoresOuterRoute(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'GET';
@@ -1128,6 +1205,44 @@ final class HttpTest extends TestCase
             });
 
         $this->assertSame(\var_export('false', true), $this->dispatch(['total' => 'false']));
+    }
+
+    public function testEmptyObjectReachesAnAssocParamAsAnArray(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PATCH';
+        $_SERVER['REQUEST_URI'] = '/items';
+
+        Http::patch('/items')
+            ->param('prefs', [], new Assoc(), 'prefs param', true)
+            ->param('headers', null, new Nullable(new Assoc()), 'headers param', true)
+            ->param('data', null, new class () extends Validator {
+                public function getDescription(): string
+                {
+                    return 'Value must be an object';
+                }
+
+                public function isArray(): bool
+                {
+                    return false;
+                }
+
+                public function getType(): string
+                {
+                    return self::TYPE_OBJECT;
+                }
+
+                public function isValid(mixed $value): bool
+                {
+                    return $value instanceof \stdClass;
+                }
+            }, 'data param', true)
+            ->action(function (array $prefs, ?array $headers, mixed $data) {
+                echo \var_export([$prefs, $headers, $data instanceof \stdClass], true);
+            });
+
+        $result = $this->dispatch(['prefs' => new \stdClass(), 'headers' => new \stdClass(), 'data' => new \stdClass()]);
+
+        $this->assertSame(\var_export([[], [], true], true), $result);
     }
 
     public function testOmittedBooleanParamKeepsItsDefault(): void

@@ -78,6 +78,8 @@ type DomainFormatError =
   | { code: 'wildcard' }
   | { code: 'trailing-dot' }
   | { code: 'spaces' }
+  | { code: 'email'; suggestion: string | null }
+  | { code: 'too-long' }
   | { code: 'invalid' }
 
 function looksLikeUrl(value: string): boolean {
@@ -116,7 +118,18 @@ function hasWhitespace(value: string): boolean {
  */
 function getDomainFormatError(value: string): DomainFormatError | null {
   const trimmed = value.trim()
-  if (!trimmed || isValidDomain(trimmed)) return null
+  if (!trimmed) return null
+  // DNS limits the pattern below does not check: 63 characters per label,
+  // 253 for the whole name. A pasted URL or email is reported as that instead.
+  if (
+    !looksLikeUrl(trimmed) &&
+    !trimmed.includes('@') &&
+    (trimmed.length > 253 ||
+      trimmed.split('.').some((label) => label.length > 63))
+  ) {
+    return { code: 'too-long' }
+  }
+  if (isValidDomain(trimmed)) return null
 
   if (looksLikeUrl(trimmed)) {
     const host = bareHost(trimmed)
@@ -129,6 +142,10 @@ function getDomainFormatError(value: string): DomainFormatError | null {
 
   if (trimmed.includes('*')) return { code: 'wildcard' }
   if (hasWhitespace(trimmed)) return { code: 'spaces' }
+  if (trimmed.includes('@')) {
+    const host = trimmed.slice(trimmed.lastIndexOf('@') + 1)
+    return { code: 'email', suggestion: isValidDomain(host) ? host : null }
+  }
   if (trimmed.endsWith('.')) return { code: 'trailing-dot' }
   return { code: 'invalid' }
 }
@@ -148,6 +165,14 @@ function domainFormatErrorMessage(
       return t('Remove the trailing dot.')
     case 'spaces':
       return t('Remove the spaces.')
+    case 'email':
+      return error.suggestion
+        ? `${t('Enter only the part after @:')} ${error.suggestion}`
+        : t('Enter only the domain, the part after @.')
+    case 'too-long':
+      return t(
+        'A domain can be at most 253 characters, and each part between dots at most 63.',
+      )
     case 'invalid':
       return t('Please enter a valid domain')
   }
@@ -228,6 +253,10 @@ export function getVerificationMethods(input: {
   return methods
 }
 
+export const OWNERSHIP_RECORD_TYPE = 'TXT' as const
+
+export const OWNERSHIP_RECORD_PREFIX = '_appwrite'
+
 /**
  * TXT record that proves a project owns a domain: the project ID at
  * `_appwrite.<domain>`, named relative to the registrable domain.
@@ -235,11 +264,44 @@ export function getVerificationMethods(input: {
 export function getClaimRecord(domain: string, projectId: string) {
   const name = getRecordName(domain)
   return {
-    type: 'TXT' as const,
-    name: name === '@' ? '_appwrite' : `_appwrite.${name}`,
+    type: OWNERSHIP_RECORD_TYPE,
+    name:
+      name === '@'
+        ? OWNERSHIP_RECORD_PREFIX
+        : `${OWNERSHIP_RECORD_PREFIX}.${name}`,
     value: projectId,
     ttl: 3600,
   }
+}
+
+/** The full hostname of a domain's ownership TXT record. */
+export function getOwnershipHostname(domain: string): string {
+  return `${OWNERSHIP_RECORD_PREFIX}.${domain}`
+}
+
+/**
+ * The stored ownership check of a rule another project tried to add while it
+ * was not verified yet. Its `name` is the bare domain and its `expected` the
+ * holder's project ID. Undefined for an uncontested rule.
+ */
+export function getOwnershipCheck<
+  Check extends Pick<Models.ProxyRuleRecord, 'type'>,
+>(rule: { records?: Check[] | null }): Check | undefined {
+  return rule.records?.find((check) => check.type === OWNERSHIP_RECORD_TYPE)
+}
+
+/**
+ * Whether a contested rule still waits on its ownership TXT record. Until it
+ * is found, the pointing records alone no longer verify the domain.
+ */
+export function isOwnershipPending(rule: {
+  records?:
+    | (Pick<Models.ProxyRuleRecord, 'type' | 'status'> &
+        Partial<Pick<Models.ProxyRuleRecord, 'required'>>)[]
+    | null
+}): boolean {
+  const check = getOwnershipCheck(rule)
+  return !!check?.required && check.status !== 'verified'
 }
 
 export type DomainClaimReason = 'pointed' | 'held' | 'organization'
@@ -248,8 +310,8 @@ export type DomainClaimReason = 'pointed' | 'held' | 'organization'
  * Why a rule create was refused until the project proves it owns the domain
  * with the claim record, or null when it was refused for another reason.
  * Cloud answers 400 `rule_verification_failed` for a domain that already
- * points to Appwrite (self-hosted never does on a create), 409
- * `rule_claim_required` for one another project holds, and 403
+ * points to Appwrite (self-hosted never does on a create), both answer 409
+ * `rule_claim_required` for one another project holds, and Cloud answers 403
  * `domain_owned_by_different_organization` for one in a zone another
  * organization manages.
  */
@@ -269,6 +331,30 @@ export function getDomainClaimReason(error: unknown): DomainClaimReason | null {
 /** Whether a rule create was refused until the claim record is added. */
 export function isDomainClaimError(error: unknown): boolean {
   return getDomainClaimReason(error) !== null
+}
+
+/**
+ * Type of Cloud's answer to an organization domain create for a domain another
+ * organization holds. The same create moves the domain once the claim record
+ * is in place.
+ */
+export const ORGANIZATION_DOMAIN_CLAIM_REQUIRED = 'domain_claim_required'
+
+/**
+ * The TXT record that lets an organization claim a domain another organization
+ * holds. Its value is its own, not the `team:<id>` a single sign-on domain keeps
+ * published, so consenting to another organization's sign-on never hands it the zone.
+ */
+export function getOrganizationDomainClaimRecord(
+  domain: string,
+  organizationId: string,
+) {
+  return getClaimRecord(domain, `domain:${organizationId}`)
+}
+
+/** Whether an organization domain create waits for the claim record. */
+export function isOrganizationDomainClaimError(error: unknown): boolean {
+  return getAppwriteErrorInfo(error).type === ORGANIZATION_DOMAIN_CLAIM_REQUIRED
 }
 
 /**

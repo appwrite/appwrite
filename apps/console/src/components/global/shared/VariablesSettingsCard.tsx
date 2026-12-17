@@ -280,11 +280,11 @@ function CopyableText({
   const displayValue = hideValue && !showValue ? '•'.repeat(20) : value
 
   return (
-    <div className="flex items-center gap-2 group cursor-pointer">
+    <div className="flex min-w-0 max-w-full items-center gap-2 group cursor-pointer">
       <span
         className={cn(
-          'text-[13px] font-mono text-foreground truncate',
-          hideValue && 'w-[200px]',
+          'min-w-0 text-[13px] font-mono text-foreground truncate',
+          hideValue && 'w-[200px] max-w-full',
         )}
         title={value}
       >
@@ -375,6 +375,13 @@ export type VariablesSettingsCardSettingsProps = VariablesCardSharedProps & {
   variant?: 'settings'
   description: string
   variables: VariableRecord[]
+  /**
+   * Every variable, including ones outside the current page. The bulk editor
+   * shows the non-secret entries from this list. A save only creates, updates,
+   * or deletes variables that were loaded here, so one that never arrived
+   * cannot be removed. Defaults to `variables`.
+   */
+  allVariables?: VariableRecord[]
   total: number
   isLoading: boolean
   createMutation: {
@@ -445,6 +452,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const wizardDisabled = isWizard ? (props.disabled ?? false) : false
 
   const variables = isWizard ? [] : props.variables
+  const allVariables = isWizard ? undefined : props.allVariables
+  // The table is one page. The editor has to see the whole loaded set, and a
+  // save may only touch that set. A variable that was not loaded stays put.
+  const loadedVariables = allVariables ?? variables
   const total = isWizard ? wizardVariables.length : props.total
   const isLoading = isWizard ? false : props.isLoading
   const createMutation = isWizard ? undefined : props.createMutation
@@ -493,6 +504,9 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const [editorContent, setEditorContent] = useState('')
   const [editorFormat, setEditorFormat] = useState<'env' | 'json'>('env')
   const [editorError, setEditorError] = useState('')
+  // Records copied into the editor. Saves diff against this, not a later fetch,
+  // so a variable that was not in the dialog cannot be deleted.
+  const editorRecordsRef = useRef<VariableRecord[]>([])
   const [deleteError, setDeleteError] = useState('')
   const [showSecrets, setShowSecrets] = useState<Set<string>>(new Set())
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -525,20 +539,6 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       throw new Error(t('Invalid JSON format'))
     }
   }
-
-  useEffect(() => {
-    if (!showEditorModal || isWizard) return
-    if (variables.length > 0) {
-      const editableVars = variables.filter((v) => !v.secret)
-      setEditorContent(
-        editorFormat === 'env'
-          ? variablesToEnv(editableVars)
-          : variablesToJson(editableVars),
-      )
-    } else {
-      setEditorContent(editorFormat === 'env' ? '' : '{}')
-    }
-  }, [showEditorModal, editorFormat, variables, isWizard])
 
   const handleWizardCreate = () => {
     if (!onWizardChange) return
@@ -665,7 +665,8 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   }
 
   const handleOpenEditor = () => {
-    const list = isWizard ? wizardVariables : variables
+    const list = isWizard ? wizardVariables : loadedVariables
+    if (!isWizard) editorRecordsRef.current = loadedVariables
     const nonSecret = list.filter((v) => !v.secret)
     setEditorContent(
       editorFormat === 'env'
@@ -865,9 +866,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
           ? envToObject(editorContent)
           : jsonToObject(editorContent)
 
-      const editableVars = variables.filter((v) => !v.secret)
+      const records = editorRecordsRef.current
+      const editableVars = records.filter((v) => !v.secret)
       const secretKeys = new Set(
-        variables.filter((v) => v.secret).map((v) => v.key),
+        records.filter((v) => v.secret).map((v) => v.key),
       )
 
       // Only the keys being created are format-checked. An existing key is
@@ -943,7 +945,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   }
 
   const handleDownload = () => {
-    const editableVars = (isWizard ? wizardVariables : variables).filter(
+    const editableVars = (isWizard ? wizardVariables : loadedVariables).filter(
       (v) => !v.secret,
     )
     const content =
@@ -991,9 +993,9 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
         setEditorError(duplicate)
         return
       }
-      const editableVars = (isWizard ? wizardVariables : variables).filter(
-        (v) => !v.secret,
-      )
+      const editableVars = (
+        isWizard ? wizardVariables : editorRecordsRef.current
+      ).filter((v) => !v.secret)
       setEditorContent(
         format === 'env'
           ? variablesToEnv(editableVars)
@@ -1046,6 +1048,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       setEditorContent('')
       setEditorError('')
       setEditorFormat('env')
+      editorRecordsRef.current = []
     }
   }, [showEditorModal])
 
@@ -1092,8 +1095,8 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
               </div>
             ) : null}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2">
                   {isWizard ? (
                     <input
                       ref={fileInputRef}
@@ -1154,16 +1157,18 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                 />
               ) : (
                 <>
-                  <Table>
+                  {/* Fixed columns: a max-length key truncates instead of
+                      stretching the row and pushing Value off screen. */}
+                  <Table className="table-fixed">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent border-b border-border">
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider min-w-[200px] max-w-[400px]">
+                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                           {t('Key')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider min-w-[200px] max-w-[400px]">
+                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                           {t('Value')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider w-[50px]" />
+                        <TableHead className="w-[4.5rem] px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider" />
                       </TableRow>
                     </TableHeader>
                       <TableBody>
@@ -1181,17 +1186,23 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                               <TableRow
                                 className="border-b border-border/50"
                               >
-                                <TableCell className="px-4 py-3">
-                                  <code className="text-[12px] font-mono">
+                                <TableCell className="max-w-0 overflow-hidden px-4 py-3">
+                                  <code
+                                    className="block truncate text-[12px] font-mono"
+                                    title={w.key}
+                                  >
                                     {w.key}
                                   </code>
                                 </TableCell>
-                                <TableCell className="px-4 py-3">
+                                <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                   {w.secret ? (
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex min-w-0 items-center gap-2">
                                       {showSecrets.has(w.key) ? (
                                         <>
-                                          <code className="text-[12px] font-mono text-muted-foreground">
+                                          <code
+                                            className="min-w-0 truncate text-[12px] font-mono text-muted-foreground"
+                                            title={w.value || undefined}
+                                          >
                                             {w.value || t('(empty)')}
                                           </code>
                                           <Button
@@ -1233,7 +1244,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                       )}
                                     </div>
                                   ) : (
-                                    <code className="text-[12px] font-mono text-muted-foreground">
+                                    <code
+                                      className="block truncate text-[12px] font-mono text-muted-foreground"
+                                      title={w.value || undefined}
+                                    >
                                       {w.value || t('(empty)')}
                                     </code>
                                   )}
@@ -1317,7 +1331,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                               }}
                             >
                             <TableRow>
-                              <TableCell className="px-4 py-3">
+                              <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <CopyableText value={record.key} />
                                   {showProjectKeyWarning && (
@@ -1347,14 +1361,14 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                   {badge && (
                                     <Badge
                                       variant="secondary"
-                                      className="text-[11px]"
+                                      className="shrink-0 text-[11px]"
                                     >
                                       {t(badge)}
                                     </Badge>
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell className="px-4 py-3">
+                              <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                 {record.secret ? (
                                   <Badge
                                     variant="secondary"

@@ -25,11 +25,11 @@ class TimeTravel extends Action
         $this
             ->desc('Create a time-travel to change document dates and video seed fields (development only)')
             ->param('projectId', '', new UID(), 'Project ID.')
-            ->param('resourceType', '', new WhiteList(['deployment', 'video', 'videos_rendition', 'videos_caption']), 'Type of resource.')
+            ->param('resourceType', '', new WhiteList(['deployment', 'video', 'videos_rendition', 'videos_caption', 'review']), 'Type of resource.')
             ->param('resourceId', '', new UID(), 'ID of resource.')
             ->param('createdAt', '', new Nullable(new DatetimeValidator()), 'New value for $createdAt.', true)
             ->param('updatedAt', '', new Nullable(new DatetimeValidator()), 'New value for $updatedAt.', true)
-            ->param('status', '', new Nullable(new Text(64)), 'Optional status override (renditions, captions; timelineStatus for a video).', true)
+            ->param('status', '', new Nullable(new Text(64)), 'Optional status override (renditions, captions, reviews; timelineStatus for a video).', true)
             ->param('progress', '', new Nullable(new Text(8)), 'Optional progress (renditions).', true)
             ->inject('getProjectDB')
             ->inject('dbForPlatform')
@@ -66,6 +66,7 @@ class TimeTravel extends Action
             'video' => 'videos',
             'videos_rendition' => 'videosRenditions',
             'videos_caption' => 'videosCaptions',
+            'review' => 'reviews',
             default => throw new \Exception('Resource type not implemented')
         };
 
@@ -100,6 +101,11 @@ class TimeTravel extends Action
 
         $update = new Document($data);
         $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $resourceId, $update));
+
+        // A rendition or caption sits in its video's cached lists.
+        if ($resourceType === 'videos_rendition' || $resourceType === 'videos_caption') {
+            $dbForProject->purgeCachedDocument('videos', (string) $resource->getAttribute('videoId', ''));
+        }
 
         Console::success(
             'Time-travel successful. Updated ' . $resourceType . ' ' . $resourceId

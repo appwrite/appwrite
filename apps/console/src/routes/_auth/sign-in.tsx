@@ -271,7 +271,7 @@ function SignInPage() {
       // A passkey session already satisfies MFA, so finishSignIn's account
       // refresh is the only account.get needed.
       await sdk.forConsole.account.createSession({
-        userId: token.userId,
+        tokenId: token.$id,
         secret: token.secret,
       })
     },
@@ -373,6 +373,8 @@ function SignInPage() {
             ? handlePasskeySignIn
             : undefined
         }
+        // Everyone on Cloud can sign in with SSO; `/sso` is gated the same way.
+        showSSO={features.sso}
         isLoading={signInMutation.isPending || passkeyBusy || isOpeningMfa}
         oauthLoading={oauthLoading}
         redirect={search.redirect}

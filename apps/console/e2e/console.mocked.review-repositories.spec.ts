@@ -8,7 +8,7 @@ import { expect, test } from './fixtures'
  * It used to load the first 100 reviewed repositories with no paging or
  * search, and adding one went through a dialog that closed after every pick.
  * Now "Reviewed" pages through what the project reviews, and "All
- * repositories" pages and searches through the GitHub installation, with a
+ * repositories" pages and searches through a GitHub installation, with a
  * switch on every row that turns review on or off in place.
  *
  * The API is mocked at the network layer, with more repositories than fit on
@@ -134,7 +134,7 @@ async function mockAppwriteApi(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { reviews: true } }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 
@@ -166,7 +166,10 @@ async function mockAppwriteApi(page: Page) {
     if (apiPath === '/account/sessions')
       return json(200, { total: 0, sessions: [] })
     if (apiPath === '/console/variables')
-      return json(200, { _APP_REVIEWS_ENABLED: true })
+      return json(200, {
+        _APP_REVIEWS_ENABLED: true,
+        _APP_VCS_PROVIDERS: ['github'],
+      })
     if (apiPath === '/health/version') return json(200, { version: '2.0.0' })
     if (
       apiPath === '/console/scopes/project' ||
@@ -299,7 +302,7 @@ test.describe('review repositories', () => {
     await expect(toggle('service-011')).toBeChecked()
     await expect(toggle('service-012')).not.toBeChecked()
 
-    await page.getByPlaceholder('Search GitHub repositories...').fill('130')
+    await page.getByPlaceholder('Search repositories...').fill('130')
     await expect(row('service-130')).toBeVisible()
     await expect(row('service-000')).toHaveCount(0)
 
@@ -313,5 +316,33 @@ test.describe('review repositories', () => {
     // And off again.
     await toggle('service-130').click()
     await expect(toggle('service-130')).not.toBeChecked()
+
+    // A row's right-click menu matches its ⋯ menu.
+    await row('service-130').click({ button: 'right' })
+    await expect(
+      page.getByRole('menuitem', { name: 'Open on GitHub' }),
+    ).toBeVisible()
+    await page.getByRole('menuitem', { name: 'Copy' }).hover()
+    await expect(
+      page.getByRole('menuitem', { name: 'Copy name' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+
+    // Add repository connects a Git provider installation, from either list.
+    await page.getByPlaceholder('Search repositories...').fill('')
+    await page.getByRole('radio', { name: /Reviewed/ }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add installation' }),
+    ).toHaveCount(0)
+    await page.getByRole('button', { name: 'Add repository' }).click()
+    await expect(
+      page.getByRole('menuitem', { name: 'GitHub' }),
+    ).toHaveAttribute('href', /\/vcs\/github\/authorize\?/)
+    if (process.env.REVIEWS_SCREENSHOTS) {
+      await page.screenshot({
+        path: `${process.env.REVIEWS_SCREENSHOTS}/repositories-toolbar.png`,
+      })
+    }
   })
 })

@@ -266,6 +266,37 @@ final class ClickHouseTest extends TestCase
         $this->store(new CapturingClient())->histogram('project', [], 0);
     }
 
+    public function testCountsLinesPerProjectResourceDeploymentAndInterval(): void
+    {
+        $client = new CapturingClient([
+            $this->jsonResponse([
+                ['projectId' => 'a', 'resourceType' => 'functions', 'resourceId' => 'fn', 'resourceInternalId' => '7', 'deploymentId' => 'dep', 'region' => 'fra', 'bucket' => '2026-08-25 10:00:00', 'total' => '12', 'stderr' => '3'],
+                ['projectId' => 'b', 'resourceType' => 'databases', 'resourceId' => 'db', 'resourceInternalId' => '', 'deploymentId' => '', 'region' => 'fra', 'bucket' => '2026-08-25 10:01:00', 'total' => '4', 'stderr' => '0'],
+            ]),
+        ]);
+
+        $rows = $this->store($client)->volume('2026-08-25T10:00:00.000+00:00', '2026-08-25T10:02:00.000+00:00', 60);
+
+        $this->assertSame([
+            ['projectId' => 'a', 'resourceType' => 'functions', 'resourceId' => 'fn', 'resourceInternalId' => '7', 'deploymentId' => 'dep', 'region' => 'fra', 'time' => '2026-08-25T10:00:00.000+00:00', 'total' => 12, 'stderr' => 3],
+            ['projectId' => 'b', 'resourceType' => 'databases', 'resourceId' => 'db', 'resourceInternalId' => '', 'deploymentId' => '', 'region' => 'fra', 'time' => '2026-08-25T10:01:00.000+00:00', 'total' => 4, 'stderr' => 0],
+        ], $rows);
+
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('timestamp >= {from:String} AND timestamp < {to:String}', $body);
+        $this->assertStringContainsString('GROUP BY projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, bucket', $body);
+        $this->assertStringContainsString("countIf(stream = 'stderr')", $body);
+        // Every project: no tenant filter
+        $this->assertStringNotContainsString('projectId = {projectId:String}', $body);
+    }
+
+    public function testRejectsEmptyVolumeInterval(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->store(new CapturingClient())->volume('2026-08-25T10:00:00.000+00:00', '2026-08-25T10:01:00.000+00:00', 0);
+    }
+
     public function testCompilesContainsFilters(): void
     {
         $client = new CapturingClient([$this->jsonResponse([])]);

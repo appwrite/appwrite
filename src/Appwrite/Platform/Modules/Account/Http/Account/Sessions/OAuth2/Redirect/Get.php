@@ -5,10 +5,10 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2\Redirec
 use Ahc\Jwt\JWT;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Event;
@@ -57,6 +57,17 @@ class Get extends Base
     public static function getName(): string
     {
         return 'getOAuth2Redirect';
+    }
+
+    /**
+     * Runs once the sign-in is stored, before anything is sent to the browser. $user is the account that signed
+     * in, whether the flow ends with a session or with a token to trade for one. Nothing happens here: a flow that
+     * lands on a route of its own overrides this to act on who signed in, as it overrides getOAuth2CallbackPath()
+     * and getOAuth2Provider(). An exception stops the flow where it is: the person is not sent on, and what the
+     * sign-in stored stays.
+     */
+    protected function afterSignIn(Document $user): void
+    {
     }
 
     public function __construct()
@@ -145,6 +156,19 @@ class Get extends Base
         $appId = $project->getAttribute('oAuthProviders', [])[$provider . 'Appid'] ?? '';
         $appSecret = $project->getAttribute('oAuthProviders', [])[$provider . 'Secret'] ?? '{}';
         $providerEnabled = $project->getAttribute('oAuthProviders', [])[$provider . 'Enabled'] ?? false;
+
+        // Secrets stored before 1.9 are encrypted on their own; a failure to decrypt is reported once the failure redirect is available
+        $legacySecretFailed = false;
+        if (\is_array($appSecret) && isset($appSecret['version'])) {
+            $key = System::getEnv('_APP_OPENSSL_KEY_V' . $appSecret['version']);
+            $iv = \hex2bin($appSecret['iv']);
+            $tag = \hex2bin($appSecret['tag']);
+            $appSecret = empty($key) || $iv === false || $tag === false ? false : OpenSSL::decrypt($appSecret['data'], $appSecret['method'], $key, 0, $iv, $tag);
+            if ($appSecret === false) {
+                $legacySecretFailed = true;
+                $appSecret = '';
+            }
+        }
 
         $definition = $this->getOAuth2Provider($provider);
         $className = $definition['class'] ?? null;
@@ -249,7 +273,7 @@ class Get extends Base
         $nonces = \array_filter(\explode(',', $request->getCookie('a_oauth2_' . $project->getId())));
         $stateNonce = \is_string($state['nonce'] ?? null) ? $state['nonce'] : '';
         $stateBinding = \is_string($state['binding'] ?? null) ? $state['binding'] : '';
-        $bound = \array_any(EncryptionKey::accepted(), fn (string $key) => \hash_equals(\hash_hmac('sha256', $stateNonce . ':' . $user->getId(), $key), $stateBinding))
+        $bound = \array_any(SigningKey::accepted(), fn (string $key) => \hash_equals(\hash_hmac('sha256', $stateNonce . ':' . $user->getId(), $key), $stateBinding))
             || ($stateBinding === '' && $user->isEmpty());
         if (!\array_any($nonces, fn (string $held) => \hash_equals($held, $stateNonce)) || !$bound) {
             if (empty($state['token'])) {
@@ -271,9 +295,8 @@ class Get extends Base
             $failureRedirect(Exception::USER_OAUTH2_PROVIDER_ERROR, 'Missing OAuth2 code. Please contact the Appwrite team for additional support.');
         }
 
-        if (!empty($appSecret) && isset($appSecret['version'])) {
-            $key = System::getEnv('_APP_OPENSSL_KEY_V' . $appSecret['version']);
-            $appSecret = OpenSSL::decrypt($appSecret['data'], $appSecret['method'], $key, 0, \hex2bin($appSecret['iv']), \hex2bin($appSecret['tag']));
+        if ($legacySecretFailed) {
+            $failureRedirect(Exception::GENERAL_SERVER_ERROR, 'Failed to decrypt the OAuth2 provider secret.');
         }
 
         $accessToken = '';
@@ -473,6 +496,11 @@ class Get extends Base
                                 ->trigger();
                         }
                     }
+                    // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                    // revoked, so only an account whose address was already proven is refused here
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
+                    }
                 }
             }
 
@@ -486,6 +514,9 @@ class Get extends Base
                         $failureRedirect(Exception::GENERAL_BAD_REQUEST);
                     }
                     $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
+                    }
                     $grounds = ['identities' => $identityWithMatchingEmail->getId()];
                 }
             }
@@ -870,6 +901,8 @@ class Get extends Base
             $bus->dispatch(new EmailVerified(user: $user->getArrayCopy(), project: $project->getArrayCopy()));
         }
 
+        $this->afterSignIn($user);
+
         if ($state['token']) {
             $token = $created;
 
@@ -879,13 +912,22 @@ class Get extends Base
                 ->setParam('tokenId', $token->getId())
             ;
 
-            // Wrap secret in a JWT that also carries the provider name
-            $jwtEncoder = new JWT(EncryptionKey::current(), 'HS256', 60, 0);
+            // The account can hold several identities with this provider, so the token names the one that signed in
+            $identity = $dbForProject->findOne('identities', [
+                Query::equal('userInternalId', [$user->getSequence()]),
+                Query::equal('provider', [$provider]),
+                Query::equal('providerUid', [$oauth2ID]),
+            ]);
+
+            // Wrap secret in a JWT that also carries the provider name and the identity
+            $jwtEncoder = new JWT(SigningKey::current(), 'HS256', 60, 0);
             $query['secret'] = $jwtEncoder->encode([
                 'secret' => $secret,
                 'provider' => $provider,
+                'identity' => $identity->getId(),
             ]);
             $query['userId'] = $user->getId();
+            $query['tokenId'] = $token->getId();
         } else {
             $session = $created;
 

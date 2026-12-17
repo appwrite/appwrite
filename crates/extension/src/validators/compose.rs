@@ -21,13 +21,14 @@ use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
 
 use super::engine::{
     self, Callee, Declared, KeyRef, Literal, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_FALSE, MAY_BE_LONG, MAY_BE_NULL,
-    MAY_BE_STATIC, MAY_BE_STRING, Property, PropertyType, array_arg, call, call_method, get, long_arg, set,
-    str_zval_arg, string, too_few, type_error,
+    MAY_BE_STATIC, MAY_BE_STRING, MethodCache, Property, PropertyType, array_arg, call, call_method, get, long_arg,
+    set, str_zval_arg, string, too_few, type_error,
 };
 use super::leaf::{
     self, Method, PRIVATE, PUBLIC, TYPE_ARRAY, TYPE_MIXED, TYPE_OBJECT, VALIDATOR, VALUE, VALUE_MIXED, build, is_array,
     set_bool, set_built, set_literal, stored, this, value_arg,
 };
+use crate::panic::guarded;
 
 /// `FILTER_VALIDATE_URL`.
 const FILTER_VALIDATE_URL: i64 = 273;
@@ -105,6 +106,24 @@ fn return_property(ex: &mut ExecuteData, retval: &mut Zval, scope: &AtomicPtr<Cl
     }
 }
 
+/// `$rule->isValid($value)`, resolving the method once per class rather than per call: a
+/// cache for each call site, so the classes the sites see do not displace each other.
+fn is_valid(rule: &Zval, value: &Zval, cache: &MethodCache) -> Option<Zval> {
+    engine::call_method_cached(rule, &IS_VALID, cache, &[value.dereference().shallow_clone()])
+}
+
+static NULLABLE_IS_VALID: MethodCache = MethodCache::new();
+static ARRAY_LIST_IS_VALID: MethodCache = MethodCache::new();
+static OF_IS_VALID: MethodCache = MethodCache::new();
+static MULTIPLE_IS_VALID: MethodCache = MethodCache::new();
+
+/// Forgets the methods found this request (request shutdown), as their classes may go.
+pub fn request_shutdown() {
+    for cache in [&NULLABLE_IS_VALID, &ARRAY_LIST_IS_VALID, &OF_IS_VALID, &MULTIPLE_IS_VALID] {
+        cache.reset();
+    }
+}
+
 /// `$value` as `json_encode($value)` encodes it: its bytes, `None` for `false`.
 fn json_encode(value: &Zval) -> Option<Option<Vec<u8>>> {
     let encoded = call("json_encode", &[value])?;
@@ -113,12 +132,92 @@ fn json_encode(value: &Zval) -> Option<Option<Vec<u8>>> {
 
 /// `json_decode($value)` (its value), and whether `json_last_error()` then says it decoded.
 fn json_decode(value: &Zval) -> Option<(Zval, bool)> {
+    if let Some(string) = value.zend_str()
+        && json::direct()
+    {
+        return Some(json::decode(string));
+    }
     let decoded = call("json_decode", &[value])?;
     let error = call("json_last_error", &[])?;
     Some((decoded, error.long() == Some(0)))
 }
 
-// Nullable ------------------------------------------------------------------------------
+/// `json_decode()` and `json_last_error()` for a string, without calling them: what
+/// `json_decode($string)` does with its default arguments (ext/json/json.c), through the
+/// decoder and error code ext/json exports for other extensions. Used once the first call
+/// has checked that the error code is where this reads it.
+mod json {
+    use std::ffi::c_int;
+    use std::sync::OnceLock;
+
+    use ext_php_rs::ffi::zend_long;
+    use ext_php_rs::types::{ZendStr, Zval};
+
+    use super::call;
+    use crate::ffi::php_json_decode_ex;
+
+    /// `zend_json_globals` (ext/json/php_json.h).
+    #[repr(C)]
+    struct Globals {
+        encoder_depth: c_int,
+        encode_max_depth: c_int,
+        error_code: c_int,
+    }
+
+    unsafe extern "C" {
+        static mut json_globals: Globals;
+    }
+
+    const ERROR_NONE: c_int = 0;
+    const ERROR_SYNTAX: c_int = 4;
+    /// `PHP_JSON_PARSER_DEFAULT_DEPTH`, `json_decode()`'s default `$depth`.
+    const DEPTH: zend_long = 512;
+
+    fn error_code() -> c_int {
+        // SAFETY: ext/json's globals, which live for the process; read on the request's thread.
+        unsafe { (*std::ptr::addr_of!(json_globals)).error_code }
+    }
+
+    fn set_error_code(code: c_int) {
+        // SAFETY: as in `error_code`; `json_decode()` writes the same field.
+        unsafe { (*std::ptr::addr_of_mut!(json_globals)).error_code = code };
+    }
+
+    /// Whether `json_last_error()` reads the field this writes: checked once, on the first
+    /// call, against the PHP functions themselves. Otherwise the functions are called.
+    pub(super) fn direct() -> bool {
+        static DIRECT: OnceLock<bool> = OnceLock::new();
+        *DIRECT.get_or_init(|| {
+            let agrees = |input: &[u8], expected: c_int| {
+                let input = super::string(input);
+                let Some(_) = call("json_decode", &[&input]) else { return false };
+                let Some(last) = call("json_last_error", &[]) else { return false };
+                last.long() == Some(i64::from(expected)) && error_code() == expected
+            };
+            let direct = agrees(b"[", ERROR_SYNTAX) && agrees(b"[]", ERROR_NONE);
+            // Leave the error as a successful decode left it, whichever path is taken.
+            set_error_code(ERROR_NONE);
+            direct
+        })
+    }
+
+    /// `json_decode($string)` and whether `json_last_error()` is then `JSON_ERROR_NONE`.
+    pub(super) fn decode(string: &ZendStr) -> (Zval, bool) {
+        let bytes = string.as_bytes();
+        let mut decoded = Zval::new();
+        if bytes.is_empty() {
+            set_error_code(ERROR_SYNTAX);
+            return (decoded, false);
+        }
+        set_error_code(ERROR_NONE);
+        // SAFETY: a live string and a fresh return value, as `json_decode()` passes them; with
+        // no `JSON_THROW_ON_ERROR` the decoder sets the error code rather than throwing.
+        unsafe {
+            php_json_decode_ex(&raw mut decoded, bytes.as_ptr().cast(), bytes.len(), 0, DEPTH);
+        }
+        (decoded, error_code() == ERROR_NONE)
+    }
+}
 
 static NULLABLE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static NULLABLE_VALIDATOR: Property = Property::new("validator");
@@ -126,22 +225,34 @@ static NULLABLE_VALIDATOR: Property = Property::new("validator");
 const NULLABLE_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: nullable_construct,
+        handler: guarded!(nullable_construct),
         flags: PUBLIC,
         params: &[("validator", VALIDATOR, None)],
         returns: 0,
     },
     Method {
         name: "getDescription",
-        handler: nullable_description,
+        handler: guarded!(nullable_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: nullable_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getValidator", handler: nullable_validator, flags: PUBLIC, params: &[], returns: VALIDATOR },
-    Method { name: "isValid", handler: nullable_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(nullable_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getValidator",
+        handler: guarded!(nullable_validator),
+        flags: PUBLIC,
+        params: &[],
+        returns: VALIDATOR,
+    },
+    Method {
+        name: "isValid",
+        handler: guarded!(nullable_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn nullable_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -150,7 +261,7 @@ fn nullable_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, NULLABLE_METHODS, tables, &[]);
 }
 
-extern "C" fn nullable_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn nullable_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Nullable::__construct", passed, 1, 1);
@@ -162,7 +273,7 @@ extern "C" fn nullable_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn nullable_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn nullable_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(validator) = get(stored(&NULLABLE), this, &NULLABLE_VALIDATOR) else { return };
     let Some(description) = call_method(&validator, &GET_DESCRIPTION, &[]) else { return };
@@ -173,7 +284,7 @@ extern "C" fn nullable_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn nullable_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn nullable_type(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(validator) = get(stored(&NULLABLE), this, &NULLABLE_VALIDATOR) else { return };
     let Some(kind) = call_method(&validator, &GET_TYPE, &[]) else { return };
@@ -182,11 +293,11 @@ extern "C" fn nullable_type(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn nullable_validator(ex: &mut ExecuteData, retval: &mut Zval) {
+fn nullable_validator(ex: &mut ExecuteData, retval: &mut Zval) {
     return_property(ex, retval, &NULLABLE, &NULLABLE_VALIDATOR);
 }
 
-extern "C" fn nullable_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn nullable_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Nullable::isValid") else { return };
     if value.dereference().is_null() {
         set_bool(retval, true);
@@ -194,13 +305,11 @@ extern "C" fn nullable_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
     let Some(this) = this(ex) else { return };
     let Some(validator) = get(stored(&NULLABLE), this, &NULLABLE_VALIDATOR) else { return };
-    let Some(valid) = call_method(&validator, &IS_VALID, &[&*value]) else { return };
+    let Some(valid) = is_valid(&validator, value, &NULLABLE_IS_VALID) else { return };
     if let Some(valid) = engine::verify_return(ex, valid, MAY_BE_BOOL, true) {
         *retval = valid;
     }
 }
-
-// ArrayList -----------------------------------------------------------------------------
 
 static ARRAY_LIST: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static ARRAY_LIST_VALIDATOR: Property = Property::new("validator");
@@ -209,22 +318,34 @@ static ARRAY_LIST_LENGTH: Property = Property::new("length");
 const ARRAY_LIST_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: array_list_construct,
+        handler: guarded!(array_list_construct),
         flags: PUBLIC,
         params: &[("validator", VALIDATOR, None), ("length", MAY_BE_LONG, Some("0"))],
         returns: 0,
     },
     Method {
         name: "getDescription",
-        handler: array_list_description,
+        handler: guarded!(array_list_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array_true, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: array_list_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getValidator", handler: array_list_validator, flags: PUBLIC, params: &[], returns: VALIDATOR },
-    Method { name: "isValid", handler: array_list_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array_true), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(array_list_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getValidator",
+        handler: guarded!(array_list_validator),
+        flags: PUBLIC,
+        params: &[],
+        returns: VALIDATOR,
+    },
+    Method {
+        name: "isValid",
+        handler: guarded!(array_list_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn array_list_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -234,11 +355,11 @@ fn array_list_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, ARRAY_LIST_METHODS, tables, &[]);
 }
 
-extern "C" fn is_array_true(_: &mut ExecuteData, retval: &mut Zval) {
+fn is_array_true(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, true);
 }
 
-extern "C" fn array_list_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn array_list_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\ArrayList::__construct", passed, 1, 2);
@@ -259,7 +380,7 @@ extern "C" fn array_list_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn array_list_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn array_list_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let scope = stored(&ARRAY_LIST);
     let Some(length) = get(scope, this, &ARRAY_LIST_LENGTH) else { return };
@@ -284,7 +405,7 @@ extern "C" fn array_list_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn array_list_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn array_list_type(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(validator) = get(stored(&ARRAY_LIST), this, &ARRAY_LIST_VALIDATOR) else { return };
     let Some(kind) = call_method(&validator, &GET_TYPE, &[]) else { return };
@@ -293,11 +414,11 @@ extern "C" fn array_list_type(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn array_list_validator(ex: &mut ExecuteData, retval: &mut Zval) {
+fn array_list_validator(ex: &mut ExecuteData, retval: &mut Zval) {
     return_property(ex, retval, &ARRAY_LIST, &ARRAY_LIST_VALIDATOR);
 }
 
-extern "C" fn array_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn array_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\ArrayList::isValid") else { return };
     // `foreach ($value as $element)` walks the array as it was passed, whatever a validator
     // does meanwhile.
@@ -310,7 +431,7 @@ extern "C" fn array_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let scope = stored(&ARRAY_LIST);
     for element in engine::values(elements) {
         let Some(validator) = get(scope, this, &ARRAY_LIST_VALIDATOR) else { return };
-        let Some(valid) = call_method(&validator, &IS_VALID, &[element]) else { return };
+        let Some(valid) = is_valid(&validator, element, &ARRAY_LIST_IS_VALID) else { return };
         if !engine::condition(&valid) {
             set_bool(retval, false);
             return;
@@ -321,8 +442,6 @@ extern "C" fn array_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let count = i64::try_from(elements.len()).unwrap_or(i64::MAX);
     set_bool(retval, length == 0 || count <= length);
 }
-
-// AllOf, AnyOf, NoneOf ------------------------------------------------------------------
 
 /// Which of the three a method serves: what each asks of its validators.
 #[derive(Clone, Copy)]
@@ -362,28 +481,70 @@ const OF_PARAMS: &[leaf::Param] =
     &[("validators", MAY_BE_ARRAY, None), ("type", MAY_BE_STRING, Some("self::TYPE_MIXED"))];
 
 const ALL_OF_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: all_of_construct, flags: PUBLIC, params: OF_PARAMS, returns: 0 },
-    Method { name: "getDescription", handler: all_of_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: all_of_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: all_of_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array_true, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "__construct", handler: guarded!(all_of_construct), flags: PUBLIC, params: OF_PARAMS, returns: 0 },
+    Method {
+        name: "getDescription",
+        handler: guarded!(all_of_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method {
+        name: "isValid",
+        handler: guarded!(all_of_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "getType", handler: guarded!(all_of_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isArray", handler: guarded!(is_array_true), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
 ];
 
 const ANY_OF_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: any_of_construct, flags: PUBLIC, params: OF_PARAMS, returns: 0 },
-    Method { name: "getValidators", handler: any_of_validators, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
-    Method { name: "getDescription", handler: any_of_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: any_of_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: any_of_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array_true, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "__construct", handler: guarded!(any_of_construct), flags: PUBLIC, params: OF_PARAMS, returns: 0 },
+    Method {
+        name: "getValidators",
+        handler: guarded!(any_of_validators),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_ARRAY,
+    },
+    Method {
+        name: "getDescription",
+        handler: guarded!(any_of_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method {
+        name: "isValid",
+        handler: guarded!(any_of_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "getType", handler: guarded!(any_of_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isArray", handler: guarded!(is_array_true), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
 ];
 
 const NONE_OF_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: none_of_construct, flags: PUBLIC, params: OF_PARAMS, returns: 0 },
-    Method { name: "getDescription", handler: none_of_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: none_of_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: none_of_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array_true, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "__construct", handler: guarded!(none_of_construct), flags: PUBLIC, params: OF_PARAMS, returns: 0 },
+    Method {
+        name: "getDescription",
+        handler: guarded!(none_of_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method {
+        name: "isValid",
+        handler: guarded!(none_of_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "getType", handler: guarded!(none_of_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isArray", handler: guarded!(is_array_true), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
 ];
 
 /// `protected ?Validator $failedRule = null;`, then the promoted `$validators` and `$type`.
@@ -464,7 +625,7 @@ fn of_is_valid(of: Of, ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(validators) = get(scope, this, &OF_VALIDATORS) else { return };
     let Some(list) = validators.array() else { return };
     for rule in engine::values(list) {
-        let Some(valid) = call_method(rule, &IS_VALID, &[&*value]) else { return };
+        let Some(valid) = is_valid(rule, value, &OF_IS_VALID) else { return };
         // `$this->failedRule = $rule`: a Validator straight into the slot, anything else
         // through the engine's type check.
         let record = |this: &mut ZendObject| {
@@ -514,47 +675,45 @@ fn of_type(of: Of, ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn all_of_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn all_of_construct(ex: &mut ExecuteData, _: &mut Zval) {
     of_construct(Of::All, ex);
 }
-extern "C" fn any_of_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn any_of_construct(ex: &mut ExecuteData, _: &mut Zval) {
     of_construct(Of::Any, ex);
 }
-extern "C" fn none_of_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn none_of_construct(ex: &mut ExecuteData, _: &mut Zval) {
     of_construct(Of::None, ex);
 }
-extern "C" fn all_of_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn all_of_description(ex: &mut ExecuteData, retval: &mut Zval) {
     of_description(Of::All, ex, retval);
 }
-extern "C" fn any_of_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn any_of_description(ex: &mut ExecuteData, retval: &mut Zval) {
     of_description(Of::Any, ex, retval);
 }
-extern "C" fn none_of_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn none_of_description(ex: &mut ExecuteData, retval: &mut Zval) {
     of_description(Of::None, ex, retval);
 }
-extern "C" fn all_of_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn all_of_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     of_is_valid(Of::All, ex, retval);
 }
-extern "C" fn any_of_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn any_of_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     of_is_valid(Of::Any, ex, retval);
 }
-extern "C" fn none_of_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn none_of_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     of_is_valid(Of::None, ex, retval);
 }
-extern "C" fn all_of_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn all_of_type(ex: &mut ExecuteData, retval: &mut Zval) {
     of_type(Of::All, ex, retval);
 }
-extern "C" fn any_of_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn any_of_type(ex: &mut ExecuteData, retval: &mut Zval) {
     of_type(Of::Any, ex, retval);
 }
-extern "C" fn none_of_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn none_of_type(ex: &mut ExecuteData, retval: &mut Zval) {
     of_type(Of::None, ex, retval);
 }
-extern "C" fn any_of_validators(ex: &mut ExecuteData, retval: &mut Zval) {
+fn any_of_validators(ex: &mut ExecuteData, retval: &mut Zval) {
     return_property(ex, retval, &ANY_OF, &OF_VALIDATORS);
 }
-
-// Multiple ------------------------------------------------------------------------------
 
 static MULTIPLE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static MULTIPLE_RULES: Property = Property::new("rules");
@@ -563,28 +722,34 @@ static MULTIPLE_TYPE: Property = Property::new("type");
 const MULTIPLE_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: multiple_construct,
+        handler: guarded!(multiple_construct),
         flags: PUBLIC,
         params: &[("rules", MAY_BE_ARRAY, None), ("type", MAY_BE_STRING | MAY_BE_NULL, Some("self::TYPE_MIXED"))],
         returns: 0,
     },
     Method {
         name: "addRule",
-        handler: multiple_add_rule,
+        handler: guarded!(multiple_add_rule),
         flags: PUBLIC,
         params: &[("rule", VALIDATOR, None)],
         returns: MAY_BE_STATIC,
     },
     Method {
         name: "getDescription",
-        handler: multiple_description,
+        handler: guarded!(multiple_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isValid", handler: multiple_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: multiple_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array_true, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method {
+        name: "isValid",
+        handler: guarded!(multiple_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "getType", handler: guarded!(multiple_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isArray", handler: guarded!(is_array_true), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
 ];
 
 fn multiple_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -596,7 +761,7 @@ fn multiple_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, MULTIPLE_METHODS, tables, &["rules"]);
 }
 
-extern "C" fn multiple_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn multiple_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Multiple::__construct", passed, 1, 2);
@@ -635,7 +800,7 @@ fn multiple_append(this: &mut ZendObject, rule: &Zval) -> bool {
         .is_some_and(|rules| rules.push(rule.dereference().shallow_clone()).is_ok())
 }
 
-extern "C" fn multiple_add_rule(ex: &mut ExecuteData, retval: &mut Zval) {
+fn multiple_add_rule(ex: &mut ExecuteData, retval: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Multiple::addRule", passed, 1, 1);
@@ -691,7 +856,7 @@ extern "C" fn multiple_add_rule(ex: &mut ExecuteData, retval: &mut Zval) {
     retval.set_object(this);
 }
 
-extern "C" fn multiple_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn multiple_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(rules) = get(stored(&MULTIPLE), this, &MULTIPLE_RULES) else { return };
     let Some(items) = engine::foreach_items(&rules) else { return };
@@ -716,14 +881,14 @@ extern "C" fn multiple_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn multiple_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn multiple_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Multiple::isValid") else { return };
     let Some(this) = this(ex) else { return };
     let Some(rules) = get(stored(&MULTIPLE), this, &MULTIPLE_RULES) else { return };
     let Some(items) = engine::foreach_items(&rules) else { return };
     if let Some(items) = items.array() {
         for rule in engine::values(items) {
-            let Some(valid) = call_method(rule, &IS_VALID, &[&*value]) else { return };
+            let Some(valid) = is_valid(rule, value, &MULTIPLE_IS_VALID) else { return };
             // `false === $rule->isValid($value)`.
             if valid.dereference().bool() == Some(false) {
                 set_bool(retval, false);
@@ -734,7 +899,7 @@ extern "C" fn multiple_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, true);
 }
 
-extern "C" fn multiple_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn multiple_type(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(kind) = get(stored(&MULTIPLE), this, &MULTIPLE_TYPE) else { return };
     // `?string $type` returned as `string`: `null` is the engine's return `TypeError`.
@@ -743,23 +908,27 @@ extern "C" fn multiple_type(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Assoc ---------------------------------------------------------------------------------
-
 static ASSOC: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static ASSOC_LENGTH: Property = Property::new("length");
 
 const ASSOC_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: assoc_construct,
+        handler: guarded!(assoc_construct),
         flags: PUBLIC,
         params: &[("length", MAY_BE_LONG, Some("65535"))],
         returns: 0,
     },
-    Method { name: "getDescription", handler: assoc_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_object, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: assoc_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(assoc_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_object), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isValid", handler: guarded!(assoc_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
 ];
 
 fn assoc_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -768,7 +937,7 @@ fn assoc_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, ASSOC_METHODS, tables, &[]);
 }
 
-extern "C" fn type_object(_: &mut ExecuteData, retval: &mut Zval) {
+fn type_object(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_OBJECT);
 }
 
@@ -786,15 +955,15 @@ fn length_construct(ex: &mut ExecuteData, scope: &AtomicPtr<ClassEntry>, propert
     }
 }
 
-extern "C" fn assoc_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn assoc_construct(ex: &mut ExecuteData, _: &mut Zval) {
     length_construct(ex, &ASSOC, &ASSOC_LENGTH, 65535);
 }
 
-extern "C" fn assoc_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn assoc_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &ASSOC_DESCRIPTION);
 }
 
-extern "C" fn assoc_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn assoc_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Assoc::isValid") else { return };
     let value = value.dereference().shallow_clone();
     let Some(array) = value.array() else {
@@ -815,24 +984,34 @@ extern "C" fn assoc_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, array.is_empty() || !is_list(&value));
 }
 
-// JSON ----------------------------------------------------------------------------------
-
 const JSON_METHODS: &[Method] = &[
-    Method { name: "getDescription", handler: json_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_object, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: json_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(json_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_object), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(json_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn json_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, JSON_METHODS, tables, &[]);
 }
 
-extern "C" fn json_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn json_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &JSON_DESCRIPTION);
 }
 
-extern "C" fn json_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\JSON::isValid") else { return };
     let value = value.dereference();
     if value.is_array() {
@@ -848,8 +1027,6 @@ extern "C" fn json_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// JSON\ArrayValidator, JSON\ObjectValidator ----------------------------------------------
-
 static JSON_ARRAY: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static JSON_OBJECT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 // Both declare `$length` alone, at the same offset.
@@ -859,20 +1036,32 @@ const LENGTH_PARAMS: &[leaf::Param] = &[("length", MAY_BE_LONG, Some("0"))];
 const ENCODED_PARAMS: &[leaf::Param] = &[("encoded", MAY_BE_STRING | MAY_BE_FALSE, None)];
 
 const JSON_ARRAY_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: json_array_construct, flags: PUBLIC, params: LENGTH_PARAMS, returns: 0 },
+    Method {
+        name: "__construct",
+        handler: guarded!(json_array_construct),
+        flags: PUBLIC,
+        params: LENGTH_PARAMS,
+        returns: 0,
+    },
     Method {
         name: "getDescription",
-        handler: json_array_description,
+        handler: guarded!(json_array_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array_true, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_array, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: json_array_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array_true), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_array), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(json_array_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
     Method {
         name: "hasValidLength",
-        handler: json_array_length,
+        handler: guarded!(json_array_length),
         flags: PRIVATE,
         params: ENCODED_PARAMS,
         returns: MAY_BE_BOOL,
@@ -880,20 +1069,32 @@ const JSON_ARRAY_METHODS: &[Method] = &[
 ];
 
 const JSON_OBJECT_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: json_object_construct, flags: PUBLIC, params: LENGTH_PARAMS, returns: 0 },
+    Method {
+        name: "__construct",
+        handler: guarded!(json_object_construct),
+        flags: PUBLIC,
+        params: LENGTH_PARAMS,
+        returns: 0,
+    },
     Method {
         name: "getDescription",
-        handler: json_object_description,
+        handler: guarded!(json_object_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_object, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: json_object_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_object), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(json_object_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
     Method {
         name: "hasValidLength",
-        handler: json_object_length,
+        handler: guarded!(json_object_length),
         flags: PRIVATE,
         params: ENCODED_PARAMS,
         returns: MAY_BE_BOOL,
@@ -912,15 +1113,15 @@ fn json_object_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, JSON_OBJECT_METHODS, tables, &[]);
 }
 
-extern "C" fn type_array(_: &mut ExecuteData, retval: &mut Zval) {
+fn type_array(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_ARRAY);
 }
 
-extern "C" fn json_array_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn json_array_construct(ex: &mut ExecuteData, _: &mut Zval) {
     length_construct(ex, &JSON_ARRAY, &JSON_LENGTH, 0);
 }
 
-extern "C" fn json_object_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn json_object_construct(ex: &mut ExecuteData, _: &mut Zval) {
     length_construct(ex, &JSON_OBJECT, &JSON_LENGTH, 0);
 }
 
@@ -929,7 +1130,7 @@ fn json_length_of(scope: &AtomicPtr<ClassEntry>, this: &mut ZendObject) -> Optio
     get(stored(scope), this, &JSON_LENGTH).map(|length| length.long().unwrap_or(0))
 }
 
-extern "C" fn json_array_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_array_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(length) = json_length_of(&JSON_ARRAY, this) {
         set_built(retval, |out, _| {
@@ -939,7 +1140,7 @@ extern "C" fn json_array_description(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn json_object_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_object_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(length) = json_length_of(&JSON_OBJECT, this) {
         set_built(retval, |out, _| {
@@ -988,11 +1189,11 @@ fn json_shape_is_valid(ex: &mut ExecuteData, retval: &mut Zval, array: bool) {
     set_bool(retval, utopia_validators::json_length(length, encoded.as_deref()));
 }
 
-extern "C" fn json_array_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_array_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     json_shape_is_valid(ex, retval, true);
 }
 
-extern "C" fn json_object_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_object_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     json_shape_is_valid(ex, retval, false);
 }
 
@@ -1009,34 +1210,44 @@ fn json_has_valid_length(ex: &mut ExecuteData, retval: &mut Zval, scope: &Atomic
     set_bool(retval, utopia_validators::json_length(length, bytes(&encoded)));
 }
 
-extern "C" fn json_array_length(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_array_length(ex: &mut ExecuteData, retval: &mut Zval) {
     json_has_valid_length(ex, retval, &JSON_ARRAY, "Utopia\\Validator\\JSON\\ArrayValidator::hasValidLength");
 }
 
-extern "C" fn json_object_length(ex: &mut ExecuteData, retval: &mut Zval) {
+fn json_object_length(ex: &mut ExecuteData, retval: &mut Zval) {
     json_has_valid_length(ex, retval, &JSON_OBJECT, "Utopia\\Validator\\JSON\\ObjectValidator::hasValidLength");
 }
-
-// JSON\FCM ------------------------------------------------------------------------------
 
 static FCM: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static FCM_ERROR: Property = Property::new("error");
 
 const FCM_METHODS: &[Method] = &[
-    Method { name: "getDescription", handler: fcm_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_object, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: fcm_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(fcm_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_object), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(fcm_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
     Method {
         name: "isNonEmptyString",
-        handler: fcm_non_empty,
+        handler: guarded!(fcm_non_empty),
         flags: PRIVATE,
         params: VALUE_MIXED,
         returns: MAY_BE_BOOL,
     },
     Method {
         name: "isHttpsUrl",
-        handler: fcm_https_url,
+        handler: guarded!(fcm_https_url),
         flags: PRIVATE,
         params: &[("value", MAY_BE_STRING, None)],
         returns: MAY_BE_BOOL,
@@ -1080,7 +1291,7 @@ fn fcm_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, FCM_METHODS, tables, &[]);
 }
 
-extern "C" fn fcm_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn fcm_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(error) = get(stored(&FCM), this, &FCM_ERROR) else { return };
     if error.is_null() {
@@ -1106,7 +1317,7 @@ fn https_url(value: &Zval) -> Option<bool> {
     Some(utopia_validators::https_scheme(bytes(&scheme).unwrap_or_default()))
 }
 
-extern "C" fn fcm_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn fcm_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\JSON\\FCM::isValid") else { return };
     let mut value = value.dereference().shallow_clone();
     let Some(this) = this(ex) else { return };
@@ -1176,12 +1387,12 @@ extern "C" fn fcm_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, true);
 }
 
-extern "C" fn fcm_non_empty(ex: &mut ExecuteData, retval: &mut Zval) {
+fn fcm_non_empty(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\JSON\\FCM::isNonEmptyString") else { return };
     set_bool(retval, non_empty_string(Some(value.dereference())));
 }
 
-extern "C" fn fcm_https_url(ex: &mut ExecuteData, retval: &mut Zval) {
+fn fcm_https_url(ex: &mut ExecuteData, retval: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\JSON\\FCM::isHttpsUrl", passed, 1, 1);
@@ -1193,8 +1404,6 @@ extern "C" fn fcm_https_url(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Globstar ------------------------------------------------------------------------------
-
 static GLOBSTAR: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static GLOBSTAR_PATTERNS: Property = Property::new("patterns");
 
@@ -1203,25 +1412,43 @@ const MATCH_PARAMS: &[leaf::Param] = &[("subject", MAY_BE_STRING, None), ("patte
 const GLOBSTAR_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: globstar_construct,
+        handler: guarded!(globstar_construct),
         flags: PUBLIC,
         params: &[("patterns", MAY_BE_ARRAY, None)],
         returns: 0,
     },
     Method {
         name: "getDescription",
-        handler: globstar_description,
+        handler: guarded!(globstar_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isValid", handler: globstar_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: leaf::type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "match", handler: globstar_match, flags: PRIVATE, params: MATCH_PARAMS, returns: MAY_BE_BOOL },
+    Method {
+        name: "isValid",
+        handler: guarded!(globstar_is_valid),
+        flags: PUBLIC,
+        params: VALUE,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method {
+        name: "getType",
+        handler: guarded!(leaf::type_string),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method {
+        name: "match",
+        handler: guarded!(globstar_match),
+        flags: PRIVATE,
+        params: MATCH_PARAMS,
+        returns: MAY_BE_BOOL,
+    },
     Method {
         name: "matchGlobstar",
-        handler: globstar_match_globstar,
+        handler: guarded!(globstar_match_globstar),
         flags: PRIVATE,
         params: MATCH_PARAMS,
         returns: MAY_BE_BOOL,
@@ -1236,7 +1463,7 @@ fn globstar_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, GLOBSTAR_METHODS, tables, &[]);
 }
 
-extern "C" fn globstar_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn globstar_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Globstar::__construct", passed, 1, 1);
@@ -1250,7 +1477,7 @@ extern "C" fn globstar_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn globstar_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn globstar_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &GLOBSTAR_DESCRIPTION);
 }
 
@@ -1295,7 +1522,7 @@ fn match_pattern(pattern: &Zval) -> Option<Vec<u8>> {
     }
 }
 
-extern "C" fn globstar_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn globstar_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Globstar::isValid") else { return };
     let Some(subject) = bytes(value).map(<[u8]>::to_vec) else {
         set_bool(retval, false);
@@ -1384,11 +1611,11 @@ fn globstar_private_match(ex: &mut ExecuteData, retval: &mut Zval, name: &str) {
     }
 }
 
-extern "C" fn globstar_match(ex: &mut ExecuteData, retval: &mut Zval) {
+fn globstar_match(ex: &mut ExecuteData, retval: &mut Zval) {
     globstar_private_match(ex, retval, "Utopia\\Validator\\Globstar::match");
 }
 
-extern "C" fn globstar_match_globstar(ex: &mut ExecuteData, retval: &mut Zval) {
+fn globstar_match_globstar(ex: &mut ExecuteData, retval: &mut Zval) {
     globstar_private_match(ex, retval, "Utopia\\Validator\\Globstar::matchGlobstar");
 }
 

@@ -3,12 +3,16 @@
 namespace Tests\E2E\Services\Organization;
 
 use Appwrite\Extend\Exception;
+use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
 use Utopia\System\System;
+
+use function Swoole\Coroutine\run;
 
 trait TransfersBase
 {
@@ -125,19 +129,40 @@ trait TransfersBase
         return self::$members[$teamId . ':' . $role];
     }
 
-    protected function createOwnerProject(): string
+    protected function createOwnerProject(?string $projectId = null, string $name = 'Transfer Project'): string
     {
         $project = $this->client->call(Client::METHOD_POST, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => 'console',
         ], $this->getOwnerHeaders()), [
-            'projectId' => Id::unique(),
-            'name' => 'Transfer Project',
+            'projectId' => $projectId ?? Id::unique(),
+            'name' => $name,
             'region' => System::getEnv('_APP_REGION', 'default'),
         ]);
         $this->assertSame(201, $project['headers']['status-code']);
 
         return $project['body']['$id'];
+    }
+
+    /**
+     * Delete the project's document alone. Deleting through the API also queues the cleanup that removes
+     * its transfers, so this holds the window before that cleanup runs open.
+     */
+    protected function deleteProjectDocument(string $projectId): void
+    {
+        $delete = function () use ($projectId): void {
+            global $register;
+            $authorization = new Authorization();
+            $database = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization)->platform();
+
+            $this->assertTrue($authorization->skip(fn () => $database->deleteDocument('projects', $projectId)));
+        };
+
+        if (Coroutine::getCid() >= 0) {
+            $delete();
+        } else {
+            run($delete);
+        }
     }
 
     /**
@@ -300,6 +325,7 @@ trait TransfersBase
         $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $this->getClaimer()['headers'], ['secret' => $secret]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('Transfer Project', $response['body']['resourceName']);
+        $this->assertSame('pending', $response['body']['status']);
         $this->assertSame('', $response['body']['secret']);
 
         /**
@@ -374,6 +400,36 @@ trait TransfersBase
         ]);
         $this->assertSame(200, $users['headers']['status-code']);
 
+        // Ephemeral keys are not stored, so the claim cannot delete them
+        $ephemeral = $this->client->call(Client::METHOD_POST, '/organization/projects/' . $projectId . '/keys/ephemeral', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()), [
+            'scopes' => ['users.read'],
+            'duration' => 3600,
+        ]);
+        $this->assertSame(201, $ephemeral['headers']['status-code']);
+
+        // The project route mints them too, for a console session in admin mode
+        $projectEphemeral = $this->client->call(Client::METHOD_POST, '/project/keys/ephemeral', array_merge($this->getOwnerHeaders(), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-mode' => 'admin',
+        ]), [
+            'scopes' => ['users.read'],
+            'duration' => 3600,
+        ]);
+        $this->assertSame(201, $projectEphemeral['headers']['status-code']);
+
+        foreach ([$ephemeral, $projectEphemeral] as $minted) {
+            $users = $this->client->call(Client::METHOD_GET, '/users', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $minted['body']['secret'],
+            ]);
+            $this->assertSame(200, $users['headers']['status-code']);
+        }
+
         /**
          * Test for FAILURE
          */
@@ -394,16 +450,21 @@ trait TransfersBase
         /**
          * Test for SUCCESS
          */
-        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $claimer['headers'], ['secret' => $secret]);
+        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $claimer['headers'], [
+            'secret' => $secret,
+            'name' => 'Claimed Project',
+        ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame($projectId, $response['body']['$id']);
         $this->assertSame($claimer['teamId'], $response['body']['teamId']);
+        $this->assertSame('Claimed Project', $response['body']['name']);
 
         $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
             'x-appwrite-project' => 'console',
         ], $claimer['headers']));
         $this->assertSame(200, $project['headers']['status-code']);
         $this->assertSame($claimer['teamId'], $project['body']['teamId']);
+        $this->assertSame('Claimed Project', $project['body']['name']);
 
         $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
             'x-appwrite-project' => 'console',
@@ -412,8 +473,63 @@ trait TransfersBase
 
         // The transfer is single use, and the previous owner's other links stop working
         $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $claimer['headers'], ['secret' => $secret]);
-        $this->assertSame(404, $response['headers']['status-code']);
-        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_ALREADY_ACCEPTED, $response['body']['type']);
+
+        // Its link still answers, as accepted, and names the recipient only to its members
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $claimer['headers'], ['secret' => $secret]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('accepted', $response['body']['status']);
+        $this->assertSame('Claimed Project', $response['body']['resourceName']);
+        $this->assertSame($claimer['teamId'], $response['body']['recipientId']);
+        $this->assertSame('Transfer Claimer', $response['body']['recipientName']);
+        $this->assertSame('', $response['body']['secret']);
+
+        // A member of the claiming organization sees where it went from any of their organizations
+        $elsewhere = $this->createTeamFixture(array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], ['cookie' => $claimer['headers']['cookie']]), [
+            'teamId' => Id::unique(),
+            'name' => 'Transfer Claimer Elsewhere',
+        ]);
+        $this->assertSame(200, $elsewhere['headers']['status-code']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, array_merge($claimer['headers'], [
+            'x-appwrite-organization' => $elsewhere['body']['$id'],
+        ]), ['secret' => $secret]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('accepted', $response['body']['status']);
+        $this->assertSame($claimer['teamId'], $response['body']['recipientId']);
+        $this->assertSame('Transfer Claimer', $response['body']['recipientName']);
+
+        $bystander = $this->createTeamFixture(array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getConsoleHeaders()), [
+            'teamId' => Id::unique(),
+            'name' => 'Transfer Bystander',
+        ]);
+        $this->assertSame(200, $bystander['headers']['status-code']);
+        $bystanderHeaders = array_merge($this->getConsoleHeaders(), [
+            'x-appwrite-organization' => $bystander['body']['$id'],
+        ]);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $bystanderHeaders, ['secret' => $secret]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('accepted', $response['body']['status']);
+        $this->assertSame('', $response['body']['recipientId']);
+        $this->assertSame('', $response['body']['recipientName']);
+
+        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $bystanderHeaders, ['secret' => $secret]);
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_ALREADY_ACCEPTED, $response['body']['type']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '', $this->getOwnerHeaders(), ['projectId' => $projectId]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(1, $response['body']['total']);
+        $this->assertSame($transferId, $response['body']['transfers'][0]['$id']);
+        $this->assertSame('accepted', $response['body']['transfers'][0]['status']);
 
         $response = $this->callTransfers(Client::METHOD_GET, '/' . $other['body']['$id'], $claimer['headers'], ['secret' => $other['body']['secret']]);
         $this->assertSame(404, $response['headers']['status-code']);
@@ -425,6 +541,15 @@ trait TransfersBase
             'x-appwrite-key' => $key['body']['secret'],
         ]);
         $this->assertSame(401, $users['headers']['status-code']);
+
+        foreach ([$ephemeral, $projectEphemeral] as $minted) {
+            $users = $this->client->call(Client::METHOD_GET, '/users', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $minted['body']['secret'],
+            ]);
+            $this->assertSame(401, $users['headers']['status-code']);
+        }
 
         $keys = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId . '/keys', array_merge([
             'x-appwrite-project' => 'console',
@@ -478,6 +603,26 @@ trait TransfersBase
         ]), ['secret' => $transfer['body']['secret']]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame($third['body']['$id'], $response['body']['teamId']);
+
+        // A project moved straight to the recipient takes its pending link with it, rather than reading as claimed
+        $projectId = $this->createOwnerProject();
+        $transfer = $this->createTransfer($projectId, ['recipientId' => $third['body']['$id']]);
+        $this->assertSame(201, $transfer['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/team', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()), [
+            'teamId' => $third['body']['$id'],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($third['body']['$id'], $response['body']['teamId']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transfer['body']['$id'], array_merge($this->getConsoleHeaders(), [
+            'x-appwrite-organization' => $third['body']['$id'],
+        ]), ['secret' => $transfer['body']['secret']]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
     }
 
     public function testProjectTransferExpired(): void
@@ -510,6 +655,80 @@ trait TransfersBase
             'x-appwrite-project' => 'console',
         ], $this->getOwnerHeaders()));
         $this->assertSame(200, $project['headers']['status-code']);
+
+        // An expired link the project then reaches its recipient by another way stays expired, not accepted
+        $recipient = $this->createTeamFixture(array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getConsoleHeaders()), [
+            'teamId' => Id::unique(),
+            'name' => 'Transfer Late Recipient',
+        ]);
+        $this->assertSame(200, $recipient['headers']['status-code']);
+        $recipientHeaders = array_merge($this->getConsoleHeaders(), [
+            'x-appwrite-organization' => $recipient['body']['$id'],
+        ]);
+
+        $reserved = $this->createTransfer($projectId, [
+            'recipientId' => $recipient['body']['$id'],
+            'expire' => DateTime::addSeconds(new \DateTime(), 2),
+        ]);
+        $this->assertSame(201, $reserved['headers']['status-code']);
+
+        $this->assertEventually(function () use ($reserved, $recipientHeaders) {
+            $response = $this->callTransfers(Client::METHOD_GET, '/' . $reserved['body']['$id'], $recipientHeaders, [
+                'secret' => $reserved['body']['secret'],
+            ]);
+            $this->assertSame(410, $response['headers']['status-code']);
+        }, 10_000, 500);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/team', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()), [
+            'teamId' => $recipient['body']['$id'],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $reserved['body']['$id'], $recipientHeaders, [
+            'secret' => $reserved['body']['secret'],
+        ]);
+        $this->assertSame(410, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_EXPIRED, $response['body']['type']);
+    }
+
+    public function testProjectTransferOfRecreatedProject(): void
+    {
+        $projectId = $this->createOwnerProject();
+        $transfer = $this->createTransfer($projectId);
+        $this->assertSame(201, $transfer['headers']['status-code']);
+        $claimer = $this->getClaimer();
+
+        $this->deleteProjectDocument($projectId);
+        $this->createOwnerProject($projectId, 'Transfer Replacement');
+
+        /**
+         * Test for FAILURE
+         */
+        // The link moves the project it was created for, not a later one with the same ID
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transfer['body']['$id'], $claimer['headers'], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
+
+        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transfer['body']['$id'] . '/status', $claimer['headers'], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
+
+        $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()));
+        $this->assertSame(200, $project['headers']['status-code']);
+        $this->assertSame(self::$ownerTeamId, $project['body']['teamId']);
+        $this->assertSame('Transfer Replacement', $project['body']['name']);
     }
 
     public function testProjectTransferRequiresOwner(): void

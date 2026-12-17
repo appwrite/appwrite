@@ -3,6 +3,7 @@
  * create form; nothing is saved until the monitor is created.
  */
 
+import { Cpu, Globe, HardDrive, Zap, type LucideIcon } from 'lucide-react'
 import type { RuleForm } from './RuleFields'
 
 export type AlertPreset = {
@@ -63,3 +64,59 @@ export const PRESETS: AlertPreset[] = [
     },
   },
 ]
+
+/**
+ * Basic monitors a function or site page offers for itself. Usage presets
+ * leave the threshold out, so the form suggests one from the resource's own
+ * history; `uptime` checks the site's URL over HTTP.
+ */
+export type ResourcePreset = {
+  id: string
+  title: string
+  description: string
+  icon: LucideIcon
+  form?: Partial<RuleForm>
+  uptime?: boolean
+}
+
+const COMPUTE_PRESETS: ResourcePreset[] = [
+  {
+    id: 'executions',
+    title: 'Execution spike',
+    description: 'Executions in an hour pass a limit.',
+    icon: Zap,
+    form: { metric: 'executions', comparator: 'greaterThan', window: 3600 },
+  },
+  {
+    id: 'compute',
+    title: 'Compute usage',
+    description: 'GB-hours in a day pass a limit.',
+    icon: Cpu,
+    form: {
+      metric: 'executions.mbSeconds',
+      comparator: 'greaterThan',
+      window: 86400,
+    },
+  },
+  {
+    id: 'storage',
+    title: 'Deployment storage',
+    description: 'Deployments and builds grow past a size.',
+    icon: HardDrive,
+    form: { metric: 'storage', comparator: 'greaterThan' },
+  },
+]
+
+export const RESOURCE_PRESETS: Record<'function' | 'site', ResourcePreset[]> = {
+  function: COMPUTE_PRESETS,
+  site: [
+    {
+      id: 'uptime',
+      title: 'Uptime',
+      description: 'Checks the site responds every minute.',
+      icon: Globe,
+      uptime: true,
+    },
+    ...COMPUTE_PRESETS,
+  ],
+}

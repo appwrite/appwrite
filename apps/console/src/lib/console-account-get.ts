@@ -1,5 +1,13 @@
-import { AppwriteException, type Models } from '@appwrite.io/console'
-import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
+import type { Models } from '@appwrite.io/console'
+import { getApiEndpoint } from '@/lib/appwrite/endpoint'
+import {
+  createAppwriteExceptionLike,
+  isAppwriteExceptionType,
+} from '@/lib/appwrite/exception'
+import {
+  getConsoleAccountQueryRevision,
+  readConsoleImpersonationTargetUserId,
+} from '@/lib/console-impersonation'
 import {
   clearConsoleAccountCache,
   clearConsoleAccountInflight,
@@ -12,6 +20,7 @@ import {
   setConsoleAccountUnauthenticatedError,
 } from '@/lib/console-account-cache'
 import { CONSOLE_SESSION_COOKIE_NAME } from '@/lib/console-session-cookie'
+import { getActiveLanguage } from '@/lib/i18n/active-language'
 import { isLocalDevelopmentHost } from '@/lib/sentry/environment-shared'
 import { isHttpUnauthorizedError } from '@/lib/utils/error-formatting'
 
@@ -72,10 +81,77 @@ export function registerConsoleAccountGet(fn: RawConsoleAccountGet): void {
 
 /** Partial auth (MFA pending) is not a guest session - do not cache or replay as 401. */
 function isConsoleMfaRequiredError(error: unknown): boolean {
-  return (
-    error instanceof AppwriteException &&
-    error.type === 'user_more_factors_required'
-  )
+  return isAppwriteExceptionType(error, 'user_more_factors_required')
+}
+
+/**
+ * Lightweight `GET /v1/account` fallback used on marketing/docs/guest pages
+ * before `sdk.ts` (and the monolithic `@appwrite.io/console` bundle) is loaded.
+ * Mirrors the exact headers, credentials, cookieFallback handling, and error
+ * shape of `sdk.forConsole.account.get()`.
+ */
+async function fetchConsoleAccountDirect(): Promise<Models.User> {
+  const endpoint = getApiEndpoint().replace(/\/$/, '')
+  const headers: Record<string, string> = {
+    'X-Appwrite-Project': 'console',
+    'X-Appwrite-Response-Format': '2.9.0',
+  }
+
+  const locale = getActiveLanguage()
+  if (locale) {
+    headers['X-Appwrite-Locale'] = locale
+  }
+
+  const impersonateUserId = readConsoleImpersonationTargetUserId()
+  if (impersonateUserId) {
+    headers['X-Appwrite-Impersonate-User-Id'] = impersonateUserId
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const cookieFallback = window.localStorage.getItem('cookieFallback')
+      if (cookieFallback) {
+        headers['X-Fallback-Cookies'] = cookieFallback
+      }
+    } catch {
+      // Private mode or restricted storage
+    }
+  }
+
+  const response = await fetch(`${endpoint}/account`, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  })
+
+  const fallbackCookies = response.headers.get('X-Fallback-Cookies')
+  if (fallbackCookies && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem('cookieFallback', fallbackCookies)
+    } catch {
+      // Ignore storage failures
+    }
+  }
+
+  const contentType = response.headers.get('content-type') || ''
+  const isJson = contentType.includes('application/json')
+  const rawText = await response.text()
+  const payload = isJson && rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null
+
+  if (!response.ok) {
+    const message =
+      (payload && typeof payload.message === 'string' && payload.message) ||
+      response.statusText ||
+      'Request failed'
+    const code =
+      (payload && typeof payload.code === 'number' && payload.code) ||
+      response.status
+    const type =
+      (payload && typeof payload.type === 'string' && payload.type) || ''
+    throw createAppwriteExceptionLike(message, code, type, rawText)
+  }
+
+  return payload as unknown as Models.User
 }
 
 function shouldCacheConsoleAccountUnauthenticatedError(error: unknown): boolean {
@@ -96,9 +172,7 @@ export type FetchConsoleAccountOptions = {
 export async function fetchConsoleAccount(
   revisionOrOptions?: number | FetchConsoleAccountOptions,
 ): Promise<Models.User> {
-  if (!rawConsoleAccountGet) {
-    throw new Error('Console account getter is not registered')
-  }
+  const accountGet = rawConsoleAccountGet ?? fetchConsoleAccountDirect
 
   let revision = getConsoleAccountQueryRevision()
   let force = false
@@ -127,7 +201,7 @@ export async function fetchConsoleAccount(
   const existing = getConsoleAccountInflight(revision)
   if (existing) return existing
 
-  const promise = rawConsoleAccountGet()
+  const promise = accountGet()
     .then((account) => {
       setConsoleAccountCache(account, revision)
       clearConsoleAccountUnauthenticatedError(revision)

@@ -11,7 +11,13 @@ A PHP library for building type-safe, dialect-aware queries and DDL statements. 
 composer require utopia-php/query
 ```
 
-**Requires PHP 8.4+**
+The classifiers, tokenizers, builders, schemas and `Query` are classes of the
+[utopia PHP extension](https://github.com/appwrite/appwrite/tree/main/crates/extension), which
+this package requires as `ext-utopia`. Their signatures are in `stubs/`. Version 0.8 is the last
+that runs on PHP alone.
+
+
+**Requires PHP 8.5+**
 
 ## Table of Contents
 
@@ -1660,6 +1666,20 @@ Ship the result over the HTTP interface by passing `$statement->query` as the `?
 $statement = (new Builder())
     ->into('events')
     ->bulkInsert(Format::JSONEachRow, $rows, ['id', 'event', 'time']);
+```
+
+When rows in the same batch carry different subsets of columns — or omit keys so ClickHouse applies column `DEFAULT` expressions rather than explicit `null` — use `bulkInsertSparse()`. It emits a columnless `INSERT INTO <table> FORMAT JSONEachRow` envelope and serializes each row independently (positional formats like `Format::TabSeparated` are rejected):
+
+```php
+$statement = (new Builder())
+    ->into('events')
+    ->bulkInsertSparse(Format::JSONEachRow, [
+        ['id' => 1, 'is_bot' => 0],
+        ['id' => 2, 'city' => 'Berlin'],
+    ]);
+// INSERT INTO `events` FORMAT JSONEachRow
+// {"id":1,"is_bot":0}
+// {"id":2,"city":"Berlin"}
 ```
 
 The `Format` enum currently supports `Format::JSONEachRow` and `Format::TabSeparated`. JSONEachRow rows are encoded with `JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE` (slashes and non-ASCII are preserved verbatim); TabSeparated escapes `\\`, `\t`, `\n`, `\r` and emits `\N` for `null`. An empty row iterable produces an empty body, which ClickHouse accepts as a zero-row ingest. The iterable is consumed eagerly — pass a generator if you want to defer row construction, but the serialized body is materialized in full before the statement is returned.

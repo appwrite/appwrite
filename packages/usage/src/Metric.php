@@ -76,7 +76,7 @@ class Metric extends ArrayObject
     /**
      * Gauge-specific column names that are extracted from tags into dedicated columns.
      */
-    public const GAUGE_COLUMNS = ['service', 'resourceType', 'teamId', 'teamInternalId', 'resourceId', 'resourceInternalId', 'ordinal'];
+    public const GAUGE_COLUMNS = ['service', 'resourceType', 'teamId', 'teamInternalId', 'resourceId', 'resourceInternalId', 'ordinal', 'parentInternalId'];
 
     /**
      * Construct a new metric object.
@@ -111,6 +111,7 @@ class Metric extends ArrayObject
      * Gauge-only dimension columns (see GAUGE_COLUMNS):
      * - teamId / teamInternalId / resourceId / resourceInternalId
      * - ordinal: replica ordinal for multi-node resources (0 is the first member)
+     * - parentInternalId: the parent project's internal id when the tenant is an environment
      *
      * @param  array<string, mixed>  $input  Metric data
      */
@@ -756,6 +757,7 @@ class Metric extends ArrayObject
             $stringColumn('resourceId', 255),
             $stringColumn('resourceInternalId', 255),
             $stringColumn('ordinal', 255),
+            $stringColumn('parentInternalId', 255),
         ];
     }
 
@@ -836,7 +838,7 @@ class Metric extends ArrayObject
      */
     public static function getGaugeIndexes(): array
     {
-        $indexed = ['service', 'resourceType', 'resourceId', 'resourceInternalId', 'teamId', 'teamInternalId', 'ordinal'];
+        $indexed = ['service', 'resourceType', 'resourceId', 'resourceInternalId', 'teamId', 'teamInternalId', 'ordinal', 'parentInternalId'];
 
         $setIndexed = ['service', 'resourceType', 'ordinal'];
 

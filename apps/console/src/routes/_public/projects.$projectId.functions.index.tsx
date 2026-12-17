@@ -8,7 +8,8 @@ import {
   FUNCTIONS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { pageTitle } from '@/lib/utils/page-title'
 
 const DEFAULT_PAGE = 1
@@ -17,7 +18,8 @@ export const Route = createFileRoute('/_public/projects/$projectId/functions/')(
   {
     head: () => ({ meta: [{ title: pageTitle('Functions') }] }),
     validateSearch: listSearchSchema,
-    loader: async ({ params, context, search: routeSearch }) => {
+    loaderDeps: ({ search }) => search,
+    loader: async ({ params, context, deps: routeSearch }) => {
       if (typeof window === 'undefined') return
 
       const { projectId } = params

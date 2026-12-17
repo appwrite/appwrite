@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   type CSSProperties,
+  type ReactNode,
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
@@ -18,7 +19,8 @@ import { resolveInitBrowseDisplayCurrentDay } from '@/lib/init/init-event-browse
 import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { Route } from '@/routes/_public/init'
 import { useInitLiveClock } from '@/lib/init/use-init-live-clock'
-import { isLaunchEventDayLocked } from '@/lib/init/types'
+import { useInitOffscreenLoops } from '@/lib/init/use-init-offscreen-loops'
+import { getLaunchWeekLastDay, isLaunchEventDayLocked } from '@/lib/init/types'
 import {
   InitPresenceProvider,
   useInitPresence,
@@ -66,22 +68,19 @@ import type { InitDisplayEvent } from '@/lib/init/types'
 /** Launch weeks that wear the hero's light: day card borders, the globe. */
 const ELECTRIC_EVENT_IDS = new Set(['init-nov-2026'])
 
-function InitPageContent({
+/**
+ * Merges live presence into the event for the parts that show who is online.
+ * Only this subtree re-renders on presence updates (heartbeats, hovers), not
+ * the schedule, day cards, tickets and prizes.
+ */
+function InitPresenceEvent({
   baseEvent,
-  account,
+  children,
 }: {
   baseEvent: InitDisplayEvent
-  account?: Models.User | null
+  children: (event: InitDisplayEvent) => ReactNode
 }) {
-  const [commandCenterOpen, setCommandCenterOpen] = useState(false)
-  const [onlineNavOpen, setOnlineNavOpen] = useState(false)
-  const preLaunch = isPreLaunchModeEnabled()
   const presence = useInitPresence()
-  const raffle = useInitGiveawayRaffleContext()
-  const communityGlobe = useInitCommunityGlobeData(baseEvent, {
-    enabled: Boolean(baseEvent.presenceEnabled && !baseEvent.isRecapMode),
-  })
-
   const event = useMemo(() => {
     if (!baseEvent.presenceEnabled) {
       return baseEvent
@@ -96,6 +95,45 @@ function InitPageContent({
       othersOnlineCount: presence.othersOnlineCount,
     }
   }, [baseEvent, presence])
+
+  return children(event)
+}
+
+function InitCommunityGlobeSection({
+  baseEvent,
+  isAuthenticated,
+}: {
+  baseEvent: InitDisplayEvent
+  isAuthenticated: boolean
+}) {
+  const communityGlobe = useInitCommunityGlobeData(baseEvent, { enabled: true })
+
+  return (
+    <InitGlobalCommunitySection
+      electric={ELECTRIC_EVENT_IDS.has(baseEvent.id)}
+      countries={communityGlobe.countries}
+      developerCount={communityGlobe.developerCount}
+      developerCountCapped={communityGlobe.developerCountCapped}
+      isLive={communityGlobe.isLive}
+      isAuthenticated={isAuthenticated}
+    />
+  )
+}
+
+function InitPageContent({
+  baseEvent,
+  account,
+}: {
+  baseEvent: InitDisplayEvent
+  account?: Models.User | null
+}) {
+  const [commandCenterOpen, setCommandCenterOpen] = useState(false)
+  const [onlineNavOpen, setOnlineNavOpen] = useState(false)
+  const preLaunch = isPreLaunchModeEnabled()
+  const raffle = useInitGiveawayRaffleContext()
+  useInitOffscreenLoops()
+  // Presence fields are merged in only where they are shown; see InitPresenceEvent.
+  const event = baseEvent
 
   useKeyboardShortcut(
     'meta+k',
@@ -116,6 +154,12 @@ function InitPageContent({
     const frame = requestAnimationFrame(() => scrollToInitDayFromHash())
     return () => cancelAnimationFrame(frame)
   }, [event.days.length])
+
+  // The Reddit AMA after the launch week; "One more thing" does not move it.
+  const lastLaunchDay = getLaunchWeekLastDay(event.days)
+  const amaItems = event.schedule.filter(
+    (item) => item.platform === 'reddit' && item.day > lastLaunchDay,
+  )
 
   const showOnlineNav =
     !event.isRecapMode &&
@@ -141,12 +185,16 @@ function InitPageContent({
                 onMobileClose: () => setOnlineNavOpen(false),
                 onMenuClick: () => setOnlineNavOpen(true),
                 content: (
-                  <OnlineUsersNav
-                    event={event}
-                    showPanel
-                    mobileOpen={onlineNavOpen}
-                    onMobileClose={() => setOnlineNavOpen(false)}
-                  />
+                  <InitPresenceEvent baseEvent={baseEvent}>
+                    {(presenceEvent) => (
+                      <OnlineUsersNav
+                        event={presenceEvent}
+                        showPanel
+                        mobileOpen={onlineNavOpen}
+                        onMobileClose={() => setOnlineNavOpen(false)}
+                      />
+                    )}
+                  </InitPresenceEvent>
                 ),
               }
             : undefined
@@ -160,11 +208,21 @@ function InitPageContent({
             <LiveBannerBar liveBanner={event.liveBanner} />
           ) : null}
 
-          {event.id === 'init-nov-2026' ? (
-            <Init5EventHero event={event} liveBanner={event.liveBanner} />
-          ) : (
-            <EventHero event={event} liveBanner={event.liveBanner} />
-          )}
+          <InitPresenceEvent baseEvent={baseEvent}>
+            {(presenceEvent) =>
+              event.id === 'init-nov-2026' ? (
+                <Init5EventHero
+                  event={presenceEvent}
+                  liveBanner={event.liveBanner}
+                />
+              ) : (
+                <EventHero
+                  event={presenceEvent}
+                  liveBanner={event.liveBanner}
+                />
+              )
+            }
+          </InitPresenceEvent>
 
           <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-8 sm:px-6">
             <EventSchedule event={event} fullWidth />
@@ -198,19 +256,21 @@ function InitPageContent({
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
               <div className="space-y-6">
                 {event.days.map((day) => {
+                  // The AMA after the week has its own card below.
+                  const dayItems = event.schedule.filter(
+                    (item) => item.day === day.day && !amaItems.includes(item),
+                  )
                   const card = isLaunchEventDayLocked(day) ? (
                     <LockedDayDetailCard
                       day={day}
-                      eventStartDate={event.startDate}
+                      event={event}
                       currentDay={event.currentDay}
                     />
                   ) : (
                     <DayDetailCard
                       event={event}
                       day={day}
-                      scheduleItems={event.schedule.filter(
-                        (item) => item.day === day.day,
-                      )}
+                      scheduleItems={dayItems}
                       currentDay={event.currentDay}
                       isRecapMode={event.isRecapMode}
                     />
@@ -239,11 +299,7 @@ function InitPageContent({
                 })}
                 <InitAmaCard
                   event={event}
-                  items={event.schedule.filter(
-                    (item) =>
-                      item.platform === 'reddit' &&
-                      item.day > (event.days.at(-1)?.day ?? 0),
-                  )}
+                  items={amaItems}
                   isRecapMode={event.isRecapMode}
                 />
               </div>
@@ -261,12 +317,8 @@ function InitPageContent({
           <InitPrizesSection event={event} />
 
           {event.presenceEnabled && !event.isRecapMode ? (
-            <InitGlobalCommunitySection
-              electric={ELECTRIC_EVENT_IDS.has(event.id)}
-              countries={communityGlobe.countries}
-              developerCount={communityGlobe.developerCount}
-              developerCountCapped={communityGlobe.developerCountCapped}
-              isLive={communityGlobe.isLive}
+            <InitCommunityGlobeSection
+              baseEvent={baseEvent}
               isAuthenticated={Boolean(account)}
             />
           ) : null}
@@ -285,7 +337,11 @@ function InitPageContent({
 
       {event.presenceEnabled && account && !event.isRecapMode ? (
         <>
-          <InitReactionConfetti onlineUsers={event.onlineUsers} />
+          <InitPresenceEvent baseEvent={baseEvent}>
+            {(presenceEvent) => (
+              <InitReactionConfetti onlineUsers={presenceEvent.onlineUsers} />
+            )}
+          </InitPresenceEvent>
           {raffle ? (
             <InitGiveawayRaffleConfetti pulse={raffle.raffleWinnerPulse} />
           ) : null}

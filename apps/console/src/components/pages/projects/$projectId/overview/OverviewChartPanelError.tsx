@@ -39,7 +39,7 @@ export function OverviewChartPanelError({
           <Link
             to="/upgrade"
             search={{ orgId: upgradeOrgId! }}
-            {...analyticsAttrs('upgrade-clicked')}
+            {...analyticsAttrs('chart-error-upgrade')}
           >
             {t('Upgrade plan')}
           </Link>

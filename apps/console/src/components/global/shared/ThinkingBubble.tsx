@@ -535,7 +535,7 @@ export const ThinkingBubble = memo(function ThinkingBubble({
     container.addEventListener('pointerleave', handlePointerLeave)
     container.addEventListener('pointerdown', handlePointerDown)
 
-    let startTime = performance.now()
+    const startTime = performance.now()
     let lastFrameTime = performance.now()
     let rotationY = 0.4
     let rotationX = 0.4

@@ -1,5 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
-import { cn } from '@/lib/utils'
+import { useCallback, useState, useEffect, useMemo, useRef } from 'react'
 import { Globe, Search, Plus, ShoppingCart, ArrowLeftRight } from 'lucide-react'
 import {
   useOrganizationDomains,
@@ -26,15 +25,16 @@ import {
 } from '@/lib/table-filters'
 import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
-import {
-  ResourceCard,
-  RESOURCE_CARD_GRID_CLASSNAME,
-} from '@/components/pages/projects/$projectId/shared/ResourceCard'
-import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { DomainsEmptyState } from './_components/DomainsEmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import {
+  SERVICE_HEADER_CONTAINER,
+  serviceHeaderIconOnlyButton,
+  serviceHeaderShowLabel,
+} from '@/components/pages/projects/$projectId/shared/service-header-container'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -52,7 +52,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  Link,
   useNavigate,
   useParams,
   useLocation,
@@ -62,15 +61,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { isOrganizationDomainClaimError } from '@/lib/utils/proxy-domains'
 import { CreateDomainDialog } from './CreateDomain'
-import { DomainContextMenu } from './_components/DomainContextMenu'
+import { DomainsList } from './_components/DomainsList'
 import { useOrganizationDomainsPlanLimit } from './_components/useOrganizationDomainsPlanLimit'
 import {
   useCreateOrganizationDomain,
   useDeleteOrganizationDomain,
 } from '@/lib/react-query/hooks'
 import {
-  GRID_DEFAULT_PAGE_SIZE,
+  DOMAINS_DEFAULT_PAGE_SIZE,
   ROWS_DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks/constants'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -100,11 +100,11 @@ export function View() {
 
   const isDomainsIndex =
     location.pathname.replace(/\/$/, '') === `/organizations/${orgId}/domains`
-  const defaultDomainsSort = {
-    sortBy: DOMAINS_DEFAULT_SORT_BY,
-    sortOrder: DOMAINS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
-  }
   const domainsListParams = useMemo(() => {
+    const defaultDomainsSort = {
+      sortBy: DOMAINS_DEFAULT_SORT_BY,
+      sortOrder: DOMAINS_DEFAULT_SORT_ORDER as 'asc' | 'desc',
+    }
     if (!isDomainsIndex || typeof search !== 'object') return null
     const url = urlFromRouterLocation(location, window.location.origin)
     const parsed =
@@ -131,7 +131,7 @@ export function View() {
     const limit =
       Number.isInteger(limitFromSearch) && (limitFromSearch ?? 0) >= 1
         ? limitFromSearch!
-        : getLimit(url, GRID_DEFAULT_PAGE_SIZE)
+        : getLimit(url, DOMAINS_DEFAULT_PAGE_SIZE)
     return {
       search: getSearch(url) ?? (search.search as string | undefined),
       page,
@@ -142,10 +142,10 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isDomainsIndex, search, location.pathname, location.search, orgId])
+  }, [isDomainsIndex, search, location])
 
   const urlPage = domainsListParams?.page ?? 1
-  const urlLimit = domainsListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
+  const urlLimit = domainsListParams?.limit ?? DOMAINS_DEFAULT_PAGE_SIZE
   const urlSearch = domainsListParams?.search
   const urlSortBy = domainsListParams?.sortBy ?? DOMAINS_DEFAULT_SORT_BY
   const urlSortOrder =
@@ -210,6 +210,52 @@ export function View() {
     filterQueryString,
   ])
 
+  const navigateToDomainsList = useCallback(
+    (params: DomainsListSearch) => {
+      const hasQueryKey = 'query' in params
+      const hasSearchKey = 'search' in params
+      const hasSortKey = 'sort' in params
+      navigate({
+        to: '/organizations/$orgId/domains',
+        params: { orgId: orgId! },
+        search: (prev: Record<string, unknown>) => {
+          const built = buildListSearchParams({
+            search: hasSearchKey ? params.search : (urlSearch ?? undefined),
+            query: hasQueryKey ? params.query : filterQueryString || undefined,
+            page: params.page ?? 1,
+            limit: params.limit ?? urlLimit,
+            sort: hasSortKey
+              ? params.sort
+              : urlSortBy !== DOMAINS_DEFAULT_SORT_BY ||
+                  urlSortOrder !== DOMAINS_DEFAULT_SORT_ORDER
+                ? encodeSort(urlSortBy, urlSortOrder)
+                : undefined,
+          })
+          const next = { ...prev, ...built }
+          if (params.page === 1) delete next.page
+          if (hasQueryKey && params.query === undefined) delete next.query
+          if (
+            hasSearchKey &&
+            (params.search === undefined || params.search === '')
+          )
+            delete next.search
+          if (hasSortKey && params.sort === undefined) delete next.sort
+          return next
+        },
+        replace: true,
+      })
+    },
+    [
+      navigate,
+      orgId,
+      urlSearch,
+      filterQueryString,
+      urlLimit,
+      urlSortBy,
+      urlSortOrder,
+    ],
+  )
+
   useEffect(() => {
     if (!isDomainsIndex) return
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -217,67 +263,12 @@ export function View() {
       const trimmed = searchInput.trim()
       if (trimmed === (urlSearch ?? '')) return
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
-      navigateToDomainsList({
-        search: trimmed || undefined,
-        query: filterQueryString || undefined,
-        page: 1,
-        limit: urlLimit,
-        sort:
-          urlSortBy !== DOMAINS_DEFAULT_SORT_BY ||
-          urlSortOrder !== DOMAINS_DEFAULT_SORT_ORDER
-            ? encodeSort(urlSortBy, urlSortOrder)
-            : undefined,
-      })
+      navigateToDomainsList({ search: trimmed || undefined, page: 1 })
     }, 300)
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-  }, [
-    searchInput,
-    urlSearch,
-    urlLimit,
-    urlSortBy,
-    urlSortOrder,
-    filterQueryString,
-    isDomainsIndex,
-    navigate,
-    orgId,
-  ])
-
-  const navigateToDomainsList = (params: DomainsListSearch) => {
-    const hasQueryKey = 'query' in params
-    const hasSearchKey = 'search' in params
-    const hasSortKey = 'sort' in params
-    navigate({
-      to: '/organizations/$orgId/domains',
-      params: { orgId: orgId! },
-      search: (prev: Record<string, unknown>) => {
-        const built = buildListSearchParams({
-          search: hasSearchKey ? params.search : (urlSearch ?? undefined),
-          query: hasQueryKey ? params.query : filterQueryString || undefined,
-          page: params.page ?? 1,
-          limit: params.limit ?? urlLimit,
-          sort: hasSortKey
-            ? params.sort
-            : urlSortBy !== DOMAINS_DEFAULT_SORT_BY ||
-                urlSortOrder !== DOMAINS_DEFAULT_SORT_ORDER
-              ? encodeSort(urlSortBy, urlSortOrder)
-              : undefined,
-        })
-        const next = { ...prev, ...built }
-        if (params.page === 1) delete next.page
-        if (hasQueryKey && params.query === undefined) delete next.query
-        if (
-          hasSearchKey &&
-          (params.search === undefined || params.search === '')
-        )
-          delete next.search
-        if (hasSortKey && params.sort === undefined) delete next.sort
-        return next
-      },
-      replace: true,
-    })
-  }
+  }, [isDomainsIndex, searchInput, urlSearch, navigateToDomainsList])
 
   const handleDomainsSortChange = (
     sortBy: string,
@@ -545,6 +536,9 @@ export function View() {
         params: { orgId: orgId!, domainId },
       })
     } catch (error) {
+      // Another organization holds the domain: the dialog asks for the claim
+      // record and sends the create again.
+      if (isOrganizationDomainClaimError(error)) throw error
       toast.error(getErrorMessage(error))
     } finally {
       setIsCreateDomainSubmitting(false)
@@ -555,9 +549,14 @@ export function View() {
     <div className="flex h-full flex-col">
       {/* Toolbar: Search + Filters + View Toggle (start) | Buy + Add (end) */}
       {!showsFirstRunEmptyState && (
-      <div className="mb-4 flex items-center gap-3">
-        <div className="flex items-center gap-2">
-          <div className="relative w-64">
+      <div
+        className={cn(
+          SERVICE_HEADER_CONTAINER,
+          'mb-4 flex min-w-0 flex-nowrap items-center gap-2 @[640px]:gap-3',
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2 @[640px]:gap-3">
+          <div className="relative min-w-0 flex-1 @[520px]:w-64 @[520px]:flex-none">
             <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder={t('Search domains...')}
@@ -603,7 +602,7 @@ export function View() {
             teamId={orgId}
           />
         </div>
-        <div className="ms-auto flex items-center gap-2">
+        <div className="ms-auto flex shrink-0 items-center gap-1.5 @[640px]:gap-2">
           <TooltipProvider delayDuration={0}>
             {showBuyAndTransfer ? (
               <>
@@ -611,7 +610,8 @@ export function View() {
                   <TooltipTrigger asChild>
                     <span className="inline-flex">
                       <Button
-                        variant="outline"
+                        variant="ghost"
+                        aria-label={t('Transfer in')}
                         disabled={isDomainLimitReached}
                         onClick={() =>
                           navigate({
@@ -619,36 +619,15 @@ export function View() {
                             params: { orgId: orgId! },
                           })
                         }
-                        className="h-9 gap-1.5 text-[13px] font-medium"
+                        className={cn(
+                          serviceHeaderIconOnlyButton,
+                          'text-[13px] font-medium',
+                        )}
                       >
                         <ArrowLeftRight className="h-4 w-4" />
-                        {t('Transfer in')}
-                      </Button>
-                    </span>
-                  </TooltipTrigger>
-                  {domainLimitTooltip ? (
-                    <TooltipContent className="max-w-xs text-xs">
-                      {domainLimitTooltip}
-                    </TooltipContent>
-                  ) : null}
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <Button
-                        variant="outline"
-                        disabled={isDomainLimitReached}
-                        onClick={() =>
-                          navigate({
-                            to: '/organizations/$orgId/domains/buy',
-                            params: { orgId: orgId! },
-                          })
-                        }
-                        className="h-9 gap-1.5 text-[13px] font-medium"
-                        {...analyticsAttrs('buy-domain')}
-                      >
-                        <ShoppingCart className="h-4 w-4" />
-                        {t('Buy domain')}
+                        <span className={serviceHeaderShowLabel}>
+                          {t('Transfer in')}
+                        </span>
                       </Button>
                     </span>
                   </TooltipTrigger>
@@ -664,14 +643,20 @@ export function View() {
               <TooltipTrigger asChild>
                 <span className="inline-flex">
                   <Button
-                    variant="brandCta"
+                    variant="outline"
                     onClick={() => setCreateDialogOpen(true)}
                     disabled={isDomainLimitReached}
-                    className="h-9 gap-1.5 text-[13px] font-medium"
+                    aria-label={t('Add domain')}
+                    className={cn(
+                      serviceHeaderIconOnlyButton,
+                      'text-[13px] font-medium',
+                    )}
                     {...analyticsAttrs('add-org-domain')}
                   >
                     <Plus className="h-4 w-4" />
-                    {t('Add domain')}
+                    <span className={serviceHeaderShowLabel}>
+                      {t('Add domain')}
+                    </span>
                   </Button>
                 </span>
               </TooltipTrigger>
@@ -681,6 +666,40 @@ export function View() {
                 </TooltipContent>
               ) : null}
             </Tooltip>
+            {showBuyAndTransfer ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex">
+                      <Button
+                        variant="brandCta"
+                        disabled={isDomainLimitReached}
+                        onClick={() =>
+                          navigate({
+                            to: '/organizations/$orgId/domains/buy',
+                            params: { orgId: orgId! },
+                          })
+                        }
+                        aria-label={t('Buy domain')}
+                        className={cn(
+                          serviceHeaderIconOnlyButton,
+                          'text-[13px] font-medium',
+                        )}
+                        {...analyticsAttrs('buy-domain')}
+                      >
+                        <ShoppingCart className="h-4 w-4" />
+                        <span className={serviceHeaderShowLabel}>
+                          {t('Buy domain')}
+                        </span>
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  {domainLimitTooltip ? (
+                    <TooltipContent className="max-w-xs text-xs">
+                      {domainLimitTooltip}
+                    </TooltipContent>
+                  ) : null}
+                </Tooltip>
+            ) : null}
           </TooltipProvider>
         </div>
       </div>
@@ -688,65 +707,19 @@ export function View() {
 
       <div className="flex-1">
         {showLoading ? (
-          <div className="rounded-lg border border-border bg-card py-12 text-center">
+          <div className="rounded-xl border border-border bg-card/50 py-12 text-center">
             <p className="text-[13px] text-muted-foreground">
               {t('Loading domains...')}
             </p>
           </div>
         ) : paginatedDomains.length > 0 ? (
           <>
-            <div className={RESOURCE_CARD_GRID_CLASSNAME}>
-              {paginatedDomains.map((domain) => (
-                  <DomainContextMenu
-                    key={domain.$id}
-                    orgId={orgId!}
-                    domain={domain}
-                  >
-                    <Link
-                      to="/organizations/$orgId/domains/$domainId"
-                      params={{ orgId: orgId!, domainId: domain.$id }}
-                    >
-                      <ResourceCard
-                        title={domain.domain}
-                        resourceId={domain.$id}
-                        metadata={[
-                          {
-                            label: t('Nameservers'),
-                            value: (
-                              <span
-                                className={cn(
-                                  'text-[11px] font-medium',
-                                  domain.nameservers?.toLowerCase() ===
-                                    'appwrite'
-                                    ? 'text-green-600 dark:text-green-500'
-                                    : 'text-yellow-600 dark:text-yellow-500',
-                                )}
-                              >
-                                {domain.nameservers || t('3rd party')}
-                              </span>
-                            ),
-                          },
-                          {
-                            label: t('Created'),
-                            value: (
-                              <DateTooltip
-                                date={domain.$createdAt}
-                                className="text-[11px] font-medium text-muted-foreground"
-                              />
-                            ),
-                          },
-                        ]}
-                      />
-                    </Link>
-                  </DomainContextMenu>
-                ))}
-            </div>
+            <DomainsList orgId={orgId!} domains={paginatedDomains} />
             {!showLoading && paginatedDomains.length > 0 && (
               <Pagination
                 currentPage={displayedPage}
                 totalItems={paginationTotal}
                 pageSize={urlLimit}
-                pageSizeOptions={[12, 18, 36, 72]}
                 onPageChange={handlePageChange}
                 onPageSizeChange={handlePageSizeChange}
                 itemLabel={t('domains')}
@@ -854,6 +827,7 @@ export function View() {
         onOpenChange={setCreateDialogOpen}
         onCreate={handleCreateDomain}
         isLoading={isCreateDomainSubmitting}
+        organizationId={orgId!}
       />
     </div>
   )

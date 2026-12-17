@@ -165,10 +165,7 @@ export function AddDomainWizard({
           to: '/projects/$projectId/settings/domains',
           params: { projectId: projectId! },
         })
-      } else if (
-        updated.status === 'created' ||
-        updated.status === 'unverified'
-      ) {
+      } else if (updated.status === 'unverified') {
         setVerificationError(dnsPendingVerificationError(t))
       } else {
         toast.success(t('Verification in progress'))

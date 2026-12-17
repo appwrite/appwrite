@@ -9,14 +9,6 @@ import {
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 
-function getSiteFramework(site: Models.Site) {
-  return (
-    (site as unknown as { buildFramework?: string }).buildFramework ||
-    (site as unknown as { buildFrameworkId?: string }).buildFrameworkId ||
-    (site as unknown as { framework?: string }).framework
-  )
-}
-
 interface SitesListPreviewCellProps {
   site: Models.Site
   screenshotUrl: string | null
@@ -57,7 +49,7 @@ export function SitesListPreviewCell({
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-muted/80">
           <FrameworkIcon
-            framework={getSiteFramework(site)}
+            framework={site.framework}
             size="sm"
             className="text-muted-foreground/70"
           />

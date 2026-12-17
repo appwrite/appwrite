@@ -31,4 +31,12 @@ class Project extends Document
     {
         return 'appwrite-callback-' . $this->getId();
     }
+
+    /**
+     * Get the route an OAuth2 provider sends a person back to after signing in to the project with $provider.
+     */
+    public function getOAuth2CallbackPath(string $provider): string
+    {
+        return '/v1/account/sessions/oauth2/callback/' . $provider . '/' . $this->getId();
+    }
 }

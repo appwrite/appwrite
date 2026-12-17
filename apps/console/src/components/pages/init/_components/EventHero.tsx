@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { ChevronRight } from 'lucide-react'
 import { EventCtaButton } from '../shared/EventCtas'
+import { InitRevealCta, resolveInitReveal } from './init5/InitRevealCta'
 import { InitCollapsedDayNav } from './InitCollapsedDayNav'
 import { InitHeroBackground } from './InitHeroBackground'
 import { Init5HeroContent } from './init5/Init5HeroContent'
@@ -270,7 +271,7 @@ function CollapsedHeroBar({
                           ? { target: '_blank', rel: 'noopener noreferrer' }
                           : {})}
                       >
-                        {t('Watch')}
+                        {t(liveBanner.actionLabel ?? 'Watch')}
                         <ChevronRight className="size-3.5" />
                       </a>
                     </Button>
@@ -312,7 +313,7 @@ function CollapsedHeroBar({
                         ? { target: '_blank', rel: 'noopener noreferrer' }
                         : {})}
                     >
-                      {t('Watch')}
+                      {t(liveBanner.actionLabel ?? 'Watch')}
                       <ChevronRight className="size-3.5" />
                     </a>
                   </Button>
@@ -360,6 +361,8 @@ export function EventHero({
     setTransientActivity(null)
   }, [setTransientActivity])
 
+  const reveal = useMemo(() => resolveInitReveal(event), [event])
+
   const giveawayDiscordCta = useMemo(() => {
     if (!event.giveaway?.secondaryCtaHref) return null
     return {
@@ -386,11 +389,16 @@ export function EventHero({
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         const rect = main.getBoundingClientRect()
-        setMainBounds({
-          left: rect.left,
-          width: rect.width,
-          top: rect.top,
-        })
+        // Scrolling `main` rarely moves `main` itself; keep the same object so the
+        // hero and sticky bar do not re-render on every scroll frame.
+        setMainBounds((previous) =>
+          previous &&
+          previous.left === rect.left &&
+          previous.width === rect.width &&
+          previous.top === rect.top
+            ? previous
+            : { left: rect.left, width: rect.width, top: rect.top },
+        )
       })
     }
 
@@ -472,7 +480,10 @@ export function EventHero({
             headerAddon={headerAddon}
             reduceMotion={Boolean(reduceMotion)}
             actions={
-              event.isRecapMode ? null : !account ? (
+              reveal ? (
+                // Once a day is revealed, its launch film leads the hero.
+                <InitRevealCta reveal={reveal} />
+              ) : event.isRecapMode ? null : !account ? (
                 <EventCtaButton
                   cta={event.primaryCta}
                   variant="brandCta"

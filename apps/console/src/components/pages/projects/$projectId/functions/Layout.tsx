@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useIsFetching } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
+import { MonitorMenu } from '../monitors/_components/MonitorMenu'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { DeploymentInfo } from '@/components/global/shared/DeploymentInfo'
 import type { Models } from '@appwrite.io/console'
@@ -54,6 +55,7 @@ import {
 import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { CreateExecutionDrawer } from './CreateExecutionDrawer'
+import { useReviewsAccess } from '../reviews/_components/useReviewsAccess'
 import { CreateDeploymentDropdown } from '../shared/CreateDeploymentDropdown'
 import { CreateGitDeploymentModal } from '../shared/CreateGitDeploymentModal'
 import { CreateCliDeploymentModal } from '../shared/CreateCliDeploymentModal'
@@ -113,6 +115,7 @@ function FunctionLayoutContent() {
           [
             'overview',
             'deployments',
+            'reviews',
             'executions',
             'runtime-logs',
             'domains',
@@ -160,6 +163,7 @@ function FunctionLayoutContent() {
     isCloudProfile() && canSeeProjectNavItem(access, features, 'firewall')
   // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
   const showRuntimeLogsTab = isCloudProfile() && features.runtimeLogs
+  const { visible: showReviewsTab } = useReviewsAccess(projectId)
 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const functionFilterMap = useMemo(() => {
@@ -293,6 +297,19 @@ function FunctionLayoutContent() {
             },
           ]
         : []),
+      ...(showReviewsTab
+        ? [
+            {
+              id: 'reviews' as const,
+              label: t('Reviews'),
+              to: '/projects/$projectId/functions/$functionId/reviews',
+              params: {
+                projectId: projectId as string,
+                functionId: functionId as string,
+              },
+            },
+          ]
+        : []),
       ...(showFirewallTab
         ? [
             {
@@ -345,6 +362,7 @@ function FunctionLayoutContent() {
     showUsageTab,
     showFirewallTab,
     showRuntimeLogsTab,
+    showReviewsTab,
     showSecuritySettings,
     t,
   ])
@@ -610,6 +628,14 @@ function FunctionLayoutContent() {
                 params: { projectId: projectId! },
                 'aria-label': t('Back to functions'),
               }}
+            />
+          }
+          titleRightContent={
+            <MonitorMenu
+              projectId={projectId!}
+              resourceType="function"
+              resourceId={func.$id}
+              resourceName={func.name || func.$id}
             />
           }
           tabs={tabs}

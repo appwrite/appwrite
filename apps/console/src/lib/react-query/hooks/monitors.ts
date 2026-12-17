@@ -5,21 +5,24 @@
 import { useCallback, useMemo } from 'react'
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   type InfiniteData,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ID, Query } from '@appwrite.io/console'
+import {
+  ID,
+  Query,
+  type MonitorMethod,
+  type MonitorRecord,
+  type MonitorSeverity,
+  type MonitorTlsMode,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
-  createEscalation,
-  deleteEscalation,
-  listEscalations,
-  listOrganizationMonitors,
   parseMonitor,
-  updateEscalation,
   type Alert,
   type AlertMetric,
   type AlertResourceType,
@@ -37,6 +40,26 @@ import { nextCursorAfter } from './cursor'
 
 /** The API caps a page at 100; the tabs list them all client-side like webhooks. */
 const PAGE_LIMIT = 100
+
+/**
+ * The SDK types its enums as TypeScript enums, which a string literal does not
+ * assign to; the console's unions hold the same strings.
+ */
+function withSdkEnums<
+  T extends {
+    method?: string
+    record?: string
+    tlsMode?: string
+    severity?: string
+  },
+>(params: T) {
+  return params as Omit<T, 'method' | 'record' | 'tlsMode' | 'severity'> & {
+    method?: MonitorMethod
+    record?: MonitorRecord
+    tlsMode?: MonitorTlsMode
+    severity?: MonitorSeverity
+  }
+}
 
 export async function fetchMonitors(projectId: string) {
   if (!projectId) {
@@ -76,6 +99,16 @@ export async function fetchMonitor(
   return parseMonitor(
     await sdk.forProject(projectId).monitors.get({ monitorId }),
   )
+}
+
+/** One monitor, under the list's key so updates that refetch the list refresh it too. */
+export function monitorQueryOptions(projectId: string, monitorId: string) {
+  return queryOptions({
+    queryKey: ['monitors', 'project', projectId, 'monitor', monitorId],
+    queryFn: () => fetchMonitor(projectId, monitorId),
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
 }
 
 export function monitorsQueryOptions(projectId: string | null | undefined) {
@@ -141,6 +174,98 @@ export function alertsInfiniteQueryOptions(
     enabled: !!projectId,
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
+  })
+}
+
+/** Alerts read per request while measuring uptime. */
+const UPTIME_PAGE_LIMIT = 500
+
+/** Pages read at most, so a check that flaps all quarter still loads quickly. */
+const UPTIME_MAX_PAGES = 10
+
+/**
+ * Every alert an endpoint check had open between `from` and `to`: the ones
+ * that started in the period, and the ones from before that were still open
+ * when it began. Kept under its own key, not `alerts`, since the feed's
+ * mutations rewrite cached alert pages in place.
+ */
+export function uptimeAlertsQueryOptions(
+  projectId: string | null | undefined,
+  from: Date,
+  to: Date,
+) {
+  return queryOptions({
+    queryKey: [
+      'uptime',
+      'project',
+      projectId,
+      from.toISOString(),
+      to.toISOString(),
+    ],
+    queryFn: async (): Promise<Alert[]> => {
+      const alerts = sdk.forProject(projectId!).alerts
+      const probes = Query.equal(
+        'type',
+        PROBE_TYPES.map((type) => type.value),
+      )
+      const start = from.toISOString()
+
+      const started: Alert[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < UPTIME_MAX_PAGES; page++) {
+        const response = await alerts.list({
+          queries: [
+            probes,
+            Query.greaterThanEqual('$createdAt', start),
+            Query.lessThan('$createdAt', to.toISOString()),
+            Query.orderDesc('$createdAt'),
+            Query.limit(UPTIME_PAGE_LIMIT),
+            ...(cursor ? [Query.cursorAfter(cursor)] : []),
+          ],
+          total: false,
+        })
+        const batch = (response.alerts ?? []) as Alert[]
+        started.push(...batch)
+        cursor = nextCursorAfter(batch, UPTIME_PAGE_LIMIT)
+        if (!cursor) break
+      }
+
+      // Begun before the period: resolved inside it, or still open.
+      const [resolvedLater, stillOpen] = await Promise.all([
+        alerts.list({
+          queries: [
+            probes,
+            Query.lessThan('$createdAt', start),
+            Query.greaterThanEqual('resolvedAt', start),
+            Query.limit(UPTIME_PAGE_LIMIT),
+          ],
+          total: false,
+        }),
+        alerts.list({
+          queries: [
+            probes,
+            Query.lessThan('$createdAt', start),
+            Query.equal('status', ['firing']),
+            Query.limit(UPTIME_PAGE_LIMIT),
+          ],
+          total: false,
+        }),
+      ])
+
+      const byId = new Map<string, Alert>()
+      for (const alert of [
+        ...started,
+        ...((resolvedLater.alerts ?? []) as Alert[]),
+        ...((stillOpen.alerts ?? []) as Alert[]),
+      ]) {
+        byId.set(alert.$id, alert)
+      }
+      return [...byId.values()]
+    },
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -232,25 +357,35 @@ export function useCreateMonitor(projectId: string | null | undefined) {
       const monitorId = ID.unique()
       if (!('params' in input)) {
         return parseMonitor(
-          await monitors.createUsageMonitor({ monitorId, ...input }),
+          await monitors.createUsageMonitor(
+            withSdkEnums({ monitorId, ...input }),
+          ),
         )
       }
       switch (input.type) {
         case 'http':
           return parseMonitor(
-            await monitors.createHttpMonitor({ monitorId, ...input.params }),
+            await monitors.createHttpMonitor(
+              withSdkEnums({ monitorId, ...input.params }),
+            ),
           )
         case 'dns':
           return parseMonitor(
-            await monitors.createDnsMonitor({ monitorId, ...input.params }),
+            await monitors.createDnsMonitor(
+              withSdkEnums({ monitorId, ...input.params }),
+            ),
           )
         case 'tcp':
           return parseMonitor(
-            await monitors.createTcpMonitor({ monitorId, ...input.params }),
+            await monitors.createTcpMonitor(
+              withSdkEnums({ monitorId, ...input.params }),
+            ),
           )
         case 'smtp':
           return parseMonitor(
-            await monitors.createSmtpMonitor({ monitorId, ...input.params }),
+            await monitors.createSmtpMonitor(
+              withSdkEnums({ monitorId, ...input.params }),
+            ),
           )
       }
     },
@@ -284,7 +419,7 @@ export function useUpdateMonitor(projectId: string | null | undefined) {
     }) => {
       if (!projectId) throw new Error('Project ID is required')
       const monitors = sdk.forProject(projectId).monitors
-      const params = { monitorId, ...changes }
+      const params = withSdkEnums({ monitorId, ...changes })
       const updated =
         type === 'http'
           ? monitors.updateHttpMonitor(params)
@@ -358,28 +493,6 @@ export function useDeleteMonitor(projectId: string | null | undefined) {
   })
 }
 
-/** Budget monitors an organization's budget settings keep, highest threshold first. */
-export function organizationBudgetMonitorsQueryOptions(
-  organizationId: string | null | undefined,
-) {
-  return queryOptions({
-    queryKey: ['monitors', 'organization', organizationId, 'budget'],
-    queryFn: async () => {
-      const response = await listOrganizationMonitors(sdk.forConsole.client, {
-        organizationId: organizationId!,
-        queries: [Query.equal('type', ['budget']), Query.limit(25)],
-      })
-      return (response.monitors ?? [])
-        .map(parseMonitor)
-        .filter((monitor) => monitor.type === 'budget')
-        .sort((a, b) => b.threshold - a.threshold)
-    },
-    enabled: !!organizationId,
-    staleTime: DEFAULT_STALE_TIME,
-    retry: false,
-  })
-}
-
 /** How many synthetic checks the organization holds across its projects, which its plan counts. */
 export function organizationProbeCountQueryOptions(
   organizationId: string | null | undefined,
@@ -387,7 +500,7 @@ export function organizationProbeCountQueryOptions(
   return queryOptions({
     queryKey: ['monitors', 'organization', organizationId, 'probes'],
     queryFn: async () => {
-      const response = await listOrganizationMonitors(sdk.forConsole.client, {
+      const response = await sdk.forConsole.organizations.listMonitors({
         organizationId: organizationId!,
         queries: [
           Query.equal(
@@ -405,9 +518,9 @@ export function organizationProbeCountQueryOptions(
   })
 }
 
-function organizationClient(organizationId: string | null | undefined) {
+function organization(organizationId: string | null | undefined) {
   if (!organizationId) throw new Error('Organization ID is required')
-  return sdk.forConsole.organization(organizationId).client
+  return sdk.forConsole.organization(organizationId)
 }
 
 async function collectPages<T extends { $id: string }>(
@@ -433,10 +546,10 @@ export function escalationsQueryOptions(
     queryKey: ['escalations', organizationId],
     queryFn: () =>
       collectPages(async (queries) => {
-        const response = await listEscalations(
-          organizationClient(organizationId),
-          { queries: [Query.orderAsc('name'), ...queries], total: false },
-        )
+        const response = await organization(organizationId).listEscalations({
+          queries: [Query.orderAsc('name'), ...queries],
+          total: false,
+        })
         return response.escalations
       }),
     enabled: !!organizationId,
@@ -457,7 +570,7 @@ export function useCreateEscalation(organizationId: string | null | undefined) {
 
   return useMutation({
     mutationFn: (input: EscalationInput) =>
-      createEscalation(organizationClient(organizationId), {
+      organization(organizationId).createEscalation({
         escalationId: ID.unique(),
         ...input,
       }),
@@ -481,11 +594,10 @@ export function useUpdateEscalation(organizationId: string | null | undefined) {
       escalationId: string
       changes: Partial<EscalationInput>
     }) =>
-      updateEscalation(
-        organizationClient(organizationId),
+      organization(organizationId).updateEscalation({
         escalationId,
-        changes,
-      ),
+        ...changes,
+      }),
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: ['escalations', organizationId],
@@ -500,7 +612,7 @@ export function useDeleteEscalation(organizationId: string | null | undefined) {
 
   return useMutation({
     mutationFn: (escalationId: string) =>
-      deleteEscalation(organizationClient(organizationId), escalationId),
+      organization(organizationId).deleteEscalation({ escalationId }),
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: ['escalations', organizationId],

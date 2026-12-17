@@ -147,6 +147,40 @@ final class RetentionTest extends TestCase
         );
     }
 
+    public function testRefreshResourceBeforeCountIsSkippedWhenDeploymentsFitWithinCap(): void
+    {
+        $this->createDeployment('newest', 1);
+        $this->createDeployment('second', 2);
+        $this->createDeployment('building', 3, status: 'building');
+
+        $calls = 0;
+        $refresh = function (array $resource) use (&$calls): array {
+            $calls++;
+
+            return $resource;
+        };
+
+        $this->assertSame([], $this->retire(new Retention(maxCount: 2), requested: 0, refreshResourceBeforeCount: $refresh));
+        $this->assertSame(0, $calls);
+    }
+
+    public function testRefreshResourceBeforeCountStillProtectsBoundaryDeployment(): void
+    {
+        $this->createDeployment('protected', 1);
+        $this->createDeployment('second', 2);
+        $this->createDeployment('third', 3);
+
+        $calls = 0;
+        $refresh = function (array $resource) use (&$calls): array {
+            $calls++;
+
+            return [...$resource, Query::notEqual('$id', 'protected')];
+        };
+
+        $this->assertSame([], $this->retire(new Retention(maxCount: 2), requested: 0, refreshResourceBeforeCount: $refresh));
+        $this->assertSame(1, $calls);
+    }
+
     /**
      * Runs every pass and returns the deployment IDs each reason selects.
      *

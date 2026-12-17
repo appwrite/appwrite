@@ -13,6 +13,7 @@
 //! call dispatched by the engine to its own method.
 
 pub mod hashes;
+mod native;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -20,11 +21,19 @@ use ext_php_rs::args::{Arg, ArgInfoTables};
 use ext_php_rs::builders::FunctionBuilder;
 use ext_php_rs::exception::throw;
 use ext_php_rs::flags::{ClassFlags, DataType, MethodFlags};
-use ext_php_rs::types::{ZendObject, Zval};
+use ext_php_rs::types::{ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals};
 
-use crate::classes::engine::{self, Key, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_STRING, Property, string, too_few};
+use crate::classes::engine::{
+    self, Key, KeyRef, Literal, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_STRING, Property, string, too_few,
+};
 use crate::classes::leaf::{self, Method, PUBLIC, this};
+use crate::ffi::zend_type_to_string;
+use crate::libraries::Library;
+use crate::panic::guarded;
+
+/// `auth`: `Utopia\Auth\Hash` and the hashes.
+pub const LIBRARY: Library = Library { name: "auth", startup: register, ..Library::NONE };
 
 /// The base class's name, which the hashes extend.
 pub const BASE: &str = "Utopia\\Auth\\Hash";
@@ -45,26 +54,26 @@ pub fn base_class() -> &'static ClassEntry {
 const BASE_METHODS: &[Method] = &[
     Method {
         name: "setOption",
-        handler: set_option,
+        handler: guarded!(set_option),
         flags: PUBLIC,
         params: &[("key", MAY_BE_STRING, None), ("value", MAY_BE_ANY, None)],
         returns: STATIC,
     },
     Method {
         name: "setOptions",
-        handler: set_options,
+        handler: guarded!(set_options),
         flags: PUBLIC,
         params: &[("options", MAY_BE_ARRAY, None)],
         returns: STATIC,
     },
     Method {
         name: "getOption",
-        handler: get_option,
+        handler: guarded!(get_option),
         flags: PUBLIC,
         params: &[("key", MAY_BE_STRING, None), ("default", MAY_BE_ANY, Some("null"))],
         returns: MAY_BE_ANY,
     },
-    Method { name: "getOptions", handler: get_options, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
+    Method { name: "getOptions", handler: guarded!(get_options), flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
 ];
 
 /// An abstract public method of the base, taking `args` and returning `returns`.
@@ -98,8 +107,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     hashes::register()
 }
 
-// What the methods share --------------------------------------------------------------
-
 /// Throws a new `class` (looked up by name; `Exception` if missing) with `message`.
 pub fn fail(class: &str, message: &str) {
     let class = ClassEntry::try_find(class).unwrap_or_else(ext_php_rs::zend::ce::exception);
@@ -112,34 +119,73 @@ pub fn exact(this: &ZendObject, class: &ClassEntry) -> bool {
     std::ptr::eq(this.ce, class)
 }
 
+/// `ZEND_INTERNAL_CLASS`: a class an extension registered.
+const INTERNAL_CLASS: std::ffi::c_char = 1;
+
+/// The `$options` slot of an object of this module's classes, holding an array: none of them
+/// redeclares the property, so it sits where `Hash` declared it. A PHP subclass may redeclare
+/// it (with hooks) and goes through the engine, as does a slot unset or holding a reference.
+fn options_slot(this: &mut ZendObject) -> Option<&mut Zval> {
+    // SAFETY: an object's class lives as long as the object.
+    if unsafe { (*this.ce).type_ } != INTERNAL_CLASS {
+        return None;
+    }
+    engine::private_slot(this, &OPTIONS).filter(|slot| slot.is_array())
+}
+
 /// `$this->options`, `None` with the exception pending (a subclass that unset it).
 fn options(this: &mut ZendObject) -> Option<Zval> {
+    if let Some(slot) = options_slot(this) {
+        return Some(slot.shallow_clone());
+    }
     engine::get(base_class(), this, &OPTIONS)
 }
 
-/// `$this->options[$key] = $value`.
+/// `$this->options[$key] = $value`: in place, as PHP writes it, on this module's classes.
 fn store(this: &mut ZendObject, key: &[u8], value: Zval) -> Option<()> {
+    if let Some(table) = options_slot(this).and_then(engine::separate) {
+        engine::update(table, &Key::of(key), value);
+        return Some(());
+    }
     let current = options(this)?;
     let updated = engine::array_with(&current, &Key::of(key), value);
     engine::set(base_class(), this, &OPTIONS, updated);
     (!ExecutorGlobals::has_exception()).then_some(())
 }
 
-/// `$this->options[$key] ?? $default`.
-fn lookup(this: &mut ZendObject, key: &[u8], default: Zval) -> Option<Zval> {
-    let options = options(this)?;
-    Some(match engine::array_get(&options, &Key::of(key)) {
-        Some(value) if !value.is_null() => value.shallow_clone(),
-        _ => default,
-    })
+/// `$this->options[$name] = $value` for a `name` that is not a canonical integer (a literal, or
+/// a string key of an array): the table shares the string rather than copying it.
+fn store_name(this: &mut ZendObject, name: &ZendStr, value: Zval) -> Option<()> {
+    if let Some(table) = options_slot(this).and_then(engine::separate) {
+        engine::update_name(table, name, value);
+        return Some(());
+    }
+    store(this, name.as_bytes(), value)
 }
 
-/// `$this->setOption($key, $value)` on an object of `class` or a subclass.
-pub fn set_option_on(this: &mut ZendObject, class: &ClassEntry, key: &[u8], value: Zval) -> Option<()> {
-    if exact(this, class) {
-        return store(this, key, value);
+/// `$this->options[$key] ?? $default`.
+fn lookup(this: &mut ZendObject, key: &[u8], default: Zval) -> Option<Zval> {
+    let found = |options: &Zval| match engine::array_get(options, &Key::of(key)) {
+        Some(value) if !value.is_null() => Some(value.shallow_clone()),
+        _ => None,
+    };
+    if let Some(slot) = options_slot(this) {
+        return Some(found(slot).unwrap_or(default));
     }
-    engine::call_own_method(this, "setOption", &[&string(key), &value]).map(drop)
+    let options = options(this)?;
+    Some(found(&options).unwrap_or(default))
+}
+
+/// `$this->setOption($key, $value)` with a literal `key`, on an object of `class` or a subclass:
+/// the key interned, as PHP's literals are.
+pub fn set_literal_option(this: &mut ZendObject, class: &ClassEntry, key: &Literal, value: Zval) -> Option<()> {
+    if exact(this, class) {
+        return match key.zend_str() {
+            Some(name) => store_name(this, name, value),
+            None => store(this, key.text().as_bytes(), value),
+        };
+    }
+    engine::call_own_method(this, "setOption", &[&key.zval(), &value]).map(drop)
 }
 
 /// `$this->getOption($key)` on an object of `class` or a subclass.
@@ -159,9 +205,9 @@ pub fn options_of(this: &mut ZendObject, class: &ClassEntry) -> Option<Zval> {
 }
 
 /// `$this->getName()` on an object of `class` (named `name`) or a subclass.
-pub fn name_of(this: &mut ZendObject, class: &ClassEntry, name: &str) -> Option<Zval> {
+pub fn name_of(this: &mut ZendObject, class: &ClassEntry, name: &Literal) -> Option<Zval> {
     if exact(this, class) {
-        return Some(string(name.as_bytes()));
+        return Some(name.zval());
     }
     engine::call_own_method(this, "getName", &[])
 }
@@ -184,9 +230,7 @@ pub fn args<'a>(ex: &mut ExecuteData, function: &str, required: usize, total: us
     Some((0..passed.min(total)).filter_map(|i| engine::arg(ex, i)).collect())
 }
 
-// The base's methods ----------------------------------------------------------------
-
-extern "C" fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(mut args) = args(ex, "Utopia\\Auth\\Hash::setOption", 2, 2) else { return };
     let (first, rest) = args.split_at_mut(1);
     let Some(key) = engine::str_arg(ex, 1, first[0]) else { return };
@@ -197,35 +241,38 @@ extern "C" fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn set_options(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_options(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = args(ex, "Utopia\\Auth\\Hash::setOptions", 1, 1) else { return };
     let Some(list) = engine::array_arg(ex, 1, args[0]) else { return };
     let Some(this) = this(ex) else { return };
-    let base = base_class();
-    // `foreach ($options as $key => $value) { $this->setOption($key, $value); }`, the loop
-    // over the array as it was passed.
-    let entries = list.array().map(engine::entries).unwrap_or_default();
-    for (key, value) in entries {
-        let overridden = !exact(this, base) && overrides_set_option(this);
-        match key {
-            Key::Name(name) if !overridden => {
-                if store(this, &name, value).is_none() {
-                    return;
-                }
-            }
-            Key::Name(name) => {
-                if engine::call_own_method(this, "setOption", &[&string(&name), &value]).is_none() {
-                    return;
-                }
-            }
-            // `Hash.php` declares `strict_types`: an integer key is a `TypeError` for the
-            // `string $key` of `setOption()` (PHP adds where `Hash.php` made the call).
-            Key::Index(_) if !overridden => {
+    // `foreach ($options as $key => $value) { $this->setOption($key, $value); }`.
+    if exact(this, base_class()) || !overrides_set_option(this) {
+        // No PHP code runs in the loop, so it reads the passed array in place.
+        for (key, value) in list.array().into_iter().flat_map(engine::keyed_values) {
+            let KeyRef::Name(name) = key else {
+                // `Hash.php` declares `strict_types`: an integer key is a `TypeError` for the
+                // `string $key` of `setOption()` (PHP adds where `Hash.php` made the call).
                 fail(
                     "TypeError",
                     "Utopia\\Auth\\Hash::setOption(): Argument #1 ($key) must be of type string, int given",
                 );
                 return;
+            };
+            if store_name(this, name, value.dereference().shallow_clone()).is_none() {
+                return;
+            }
+        }
+        return return_this(ex, retval);
+    }
+    // A subclass's own `setOption()` runs PHP code, so the loop goes over the array as it was
+    // passed, copied first.
+    let entries = list.array().map(engine::entries).unwrap_or_default();
+    for (key, value) in entries {
+        match key {
+            Key::Name(name) => {
+                if engine::call_own_method(this, "setOption", &[&string(&name), &value]).is_none() {
+                    return;
+                }
             }
             Key::Index(i) => {
                 if let Some(error) = strict_key_error(this) {
@@ -260,10 +307,6 @@ fn overrides_set_option(this: &ZendObject) -> bool {
 
 /// `_ZEND_TYPE_LIST_BIT`: a union or intersection of class types.
 const TYPE_LIST_BIT: u32 = 1 << 22;
-
-unsafe extern "C" {
-    fn zend_type_to_string(type_: ext_php_rs::ffi::zend_type) -> *mut ext_php_rs::ffi::zend_string;
-}
 
 /// The `TypeError` of `Hash.php`'s call (under `strict_types`) of `this`'s own `setOption()`
 /// with an integer key, unless its first parameter takes one (untyped, or typed with `int` or
@@ -305,7 +348,7 @@ fn strict_key_error(this: &ZendObject) -> Option<String> {
     }
 }
 
-extern "C" fn get_option(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_option(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = args(ex, "Utopia\\Auth\\Hash::getOption", 1, 2) else { return };
     let mut args = args.into_iter();
     let Some(key) = args.next().and_then(|arg| engine::str_arg(ex, 1, arg)) else { return };
@@ -316,7 +359,7 @@ extern "C" fn get_option(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn get_options(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_options(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(value) = options(this) {
         *retval = value;

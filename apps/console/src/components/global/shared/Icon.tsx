@@ -201,6 +201,7 @@ export function PlatformIcon({
   size = 'md',
   initialIcon,
 }: PlatformIconProps) {
+  const [isFlipped, setIsFlipped] = useState(false)
   const normalized = platform.toLowerCase()
   const isFlutter = isFlutterPlatform(normalized)
   const isReactNative = isReactNativePlatform(normalized)
@@ -220,10 +221,9 @@ export function PlatformIcon({
     const iconClass = sizeClasses[size as keyof typeof sizeClasses]
     // Determine which icon shows first - use prop if provided, otherwise default to JS
     const showTSFirst = initialIcon === 'ts'
-    const [isFlipped, setIsFlipped] = useState(false)
 
     const handleMouseEnter = () => {
-      setIsFlipped(!isFlipped)
+      setIsFlipped((flipped) => !flipped)
     }
 
     const getTransform = () => {

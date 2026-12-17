@@ -7,6 +7,7 @@ namespace Tests\Unit\Auth;
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Database\Documents\User;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -350,6 +351,12 @@ final class KeyTest extends TestCase
             new Document(),
             self::generateKey($projectId, false, ['documents.read'], extra: ['projectSequence' => '1']),
         ];
+        yield 'ephemeral key from the organization that owned the project before a transfer' => [
+            new Document(['$id' => $projectId, '$sequence' => '2', 'teamInternalId' => '20']),
+            new Document(),
+            new Document(),
+            self::generateKey($projectId, false, ['documents.read'], extra: ['projectSequence' => '2', 'teamInternalId' => '10']),
+        ];
         yield 'invalid standard key' => [
             $storedStandard,
             new Document(),
@@ -422,6 +429,28 @@ final class KeyTest extends TestCase
             key: self::generateKey('other', false, ['documents.read'], extra: ['projectSequence' => '1', 'projectCheckDisabled' => true]),
         );
         $this->assertTrue($decoded->isProjectCheckDisabled());
+    }
+
+    public function testDecodeEphemeralBoundToTheOwningOrganization(): void
+    {
+        $project = new Document(['$id' => 'test', '$sequence' => '42', 'teamInternalId' => '7']);
+
+        $decoded = Key::decode(
+            project: $project,
+            team: new Document(),
+            user: new Document(),
+            key: self::generateKey('test', false, ['documents.read'], extra: ['projectSequence' => '42', 'teamInternalId' => '7']),
+        );
+        $this->assertSame('test', $decoded->getProjectId());
+
+        // Internal keys, and keys issued before the claim existed, carry none
+        $decoded = Key::decode(
+            project: $project,
+            team: new Document(),
+            user: new Document(),
+            key: self::generateKey('test', false, ['documents.read'], extra: ['projectSequence' => '42']),
+        );
+        $this->assertSame('test', $decoded->getProjectId());
     }
 
     public static function rules(): \Iterator
@@ -595,10 +624,12 @@ final class KeyTest extends TestCase
 
     public function testDecodeRefusesEphemeralKeySignedWithRetiredKey(): void
     {
-        $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST'];
+        $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST', '_APP_SIGNING_KEY_V1'];
         $previous = \array_map(\getenv(...), $variables);
         $project = new Document(['$id' => 'test']);
-        $old = self::generateKey('test', false, ['documents.read']);
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+        // Signed with the encryption key, as before a signing key was configured
+        $old = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
 
         try {
             \putenv('_APP_OPENSSL_KEY_V2=unit-test-next-key');
@@ -622,16 +653,53 @@ final class KeyTest extends TestCase
         }
     }
 
+    public function testDecodeAcceptsSigningKeyAndEncryptionKeysUpToCurrent(): void
+    {
+        $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_SIGNING_KEY_V1'];
+        $previous = \array_map(\getenv(...), $variables);
+        $project = new Document(['$id' => 'test']);
+        // Keys signed with the encryption key, as before a signing key was configured
+        $first = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
+
+        try {
+            \putenv('_APP_OPENSSL_KEY_V2=unit-test-second-key');
+            \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+            $second = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
+            \putenv('_APP_OPENSSL_KEY_V3=unit-test-third-key');
+            \putenv('_APP_OPENSSL_KEY_CURRENT=3');
+            $third = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
+            \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+            \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+            $signed = self::generateKey('test', false, ['documents.read']);
+
+            $this->assertSame('test', Key::decode($project, new Document(), new Document(), $signed)->getProjectId());
+            $this->assertSame('test', Key::decode($project, new Document(), new Document(), $first)->getProjectId(), 'Keys made before the signing key keep working');
+            $this->assertSame('test', Key::decode($project, new Document(), new Document(), $second)->getProjectId());
+
+            try {
+                Key::decode($project, new Document(), new Document(), $third);
+                $this->fail('A key signed with an encryption key above the current version was accepted');
+            } catch (Exception $exception) {
+                $this->assertSame(Exception::USER_UNAUTHORIZED, $exception->getType());
+            }
+        } finally {
+            foreach ($variables as $i => $name) {
+                \putenv($previous[$i] === false ? $name : $name . '=' . $previous[$i]);
+            }
+        }
+    }
+
     private static function generateKey(
         string $projectId,
         bool $usage,
         array $scopes,
         int $maxAge = 86400,
         ?int $timestamp = null,
-        array $extra = []
+        array $extra = [],
+        ?string $key = null
     ): string {
         $jwt = new JWT(
-            key: EncryptionKey::current(),
+            key: $key ?? SigningKey::current(),
             algo: 'HS256',
             maxAge: $maxAge,
             leeway: 0,

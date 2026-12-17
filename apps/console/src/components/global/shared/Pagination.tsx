@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useT } from '@/lib/i18n/translate'
 import { formatPaginationTotal, isListTotalCapped } from '@/lib/list-total'
 import { cn, scrollConsoleMainToTop } from '@/lib/utils'
@@ -214,11 +214,11 @@ export function Pagination({
   const prevPageRef = useRef(currentPage)
   const isUserInitiatedRef = useRef(false)
 
-  const scrollToTop = () => {
+  const scrollToTop = useCallback(() => {
     if (scrollToTopOnPageChange) {
       scrollConsoleMainToTop()
     }
-  }
+  }, [scrollToTopOnPageChange])
 
   // Scroll to top when page changes programmatically (not via button clicks)
   useEffect(() => {
@@ -230,7 +230,7 @@ export function Pagination({
       isUserInitiatedRef.current = false
       prevPageRef.current = currentPage
     }
-  }, [currentPage])
+  }, [currentPage, scrollToTop])
 
   const handleFirstPage = () => {
     if (canGoPrevious) {

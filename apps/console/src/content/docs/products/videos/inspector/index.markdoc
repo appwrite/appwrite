@@ -10,7 +10,8 @@ The **inspector** shows what the player in the Console is doing while it plays a
 
 1. Open **Videos** in your project and select a video with at least one ready rendition.
 2. Play the video on its **Overview**. The inspector shows under the player and fills in as the session runs.
-3. To give it more room, select **Inspector** under **Playback** in the video menu, or click **Inspector** in the player controls. It opens in its own window, so you can keep the video and the inspector side by side.
+
+To give it more room, [open it in a new window](#open-in-a-new-window).
 
 {% only_dark %}
 ![Inspector overview with an excellent experience score, no issues detected, and startup, bitrate, and upscaling metrics](/images/docs/videos/dark/inspector.avif)
@@ -21,13 +22,29 @@ The **inspector** shows what the player in the Console is doing while it plays a
 
 The inspector measures the session in your browser on your connection. To see how a stream behaves for slower viewers, throttle the network in your browser's developer tools and play again.
 
+# Open in a new window {% #open-in-a-new-window %}
+
+The inspector can open in its own window, so you can keep the video and the inspector side by side, or put them on separate screens. To open it:
+
+- Click **Open in new window** in the inspector's header.
+- Select **Inspector** in the player's settings menu.
+- Select **Inspector** under **Playback** in the video menu.
+
+While the window is open, a bar under the player says **The inspector is open in a separate window**. Click **Show window** to bring it to the front, or **Close** to close it. Closing the Console tab closes the window too.
+
+The window follows the video playing on a video's **Overview**. If you leave that page, the window waits for the player, with a **Go to overview** button to get back.
+
+If no window opens, your browser blocked the pop-up. Allow pop-ups for the Console's site and try again.
+
+The [embedded player](/docs/products/videos/player) has **Inspector** in its settings menu too, so you can inspect a stream where it plays on your own site.
+
 # Key metrics {% #key-metrics %}
 
 If you are new to video, these few numbers tell you most of what matters:
 
 | Metric | What it means | What good looks like |
 |--------|---------------|----------------------|
-| **Time to first frame** | How long from pressing play until the picture appears | As low as possible. Viewers notice anything near a second |
+| **Time to first frame** | How long the player takes to have the first frame ready once the manifest has loaded. The manifest's load time shows under it and is not counted | As low as possible. Viewers notice anything near a second |
 | **Rebuffering** | Time spent paused waiting for data after playback started | Zero, or close to it |
 | **Average bitrate** | The quality the player sustained, on average | Close to your top rendition on a fast connection |
 | **Quality switches** | How often the player changed rendition | A few early on, then stable |
@@ -46,9 +63,11 @@ The **experience score** rolls these into one number for the session, built from
 | **Manifests** | The master manifest and media playlists the player loaded, to copy, reload, or open in a new tab |
 | **Device** | Codec support and playback capabilities of this device and browser, and whether each rendition can play smoothly here |
 
+Press `1` to `6` to switch sections. To hold the numbers still while you read them, use **Pause live updates**, and **Resume live updates** to pick up again.
+
 # Read the results {% #read-the-results %}
 
-- **Slow start**: Check time to first frame, and the first segment requests in **Network**. A large first segment or a slow time to first byte delays the picture.
+- **Slow start**: Check time to first frame and the manifest time under it, and the first segment requests in **Network**. A slow manifest, a large first segment, or a slow time to first byte delays the picture.
 - **Rebuffering**: Check buffer health against the bandwidth estimate. If the player stays on a rendition above the available bandwidth, add a lower [profile](/docs/products/videos/profiles) to the ladder.
 - **Soft picture**: Check **Upscaling** and the time spent per rendition. A ladder without a rendition near the player size forces upscaling.
 - **A rendition never plays**: Check **Device**. The device may not support that rendition's codec.

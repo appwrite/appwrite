@@ -97,6 +97,7 @@ export function PoliciesCard({ projectId }: { projectId: string }) {
             )}{' '}
             <UpgradePlanLink
               orgId={project?.teamId}
+              analytics="auth-policies-upgrade"
               className="font-medium text-foreground underline hover:no-underline"
             >
               {t('Upgrade for more')}
