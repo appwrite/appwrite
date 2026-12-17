@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Encryption;
 
 use Appwrite\Database\Factory;
-use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\KeyCache;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
@@ -143,8 +142,9 @@ final class EncryptWriteTest extends TestCase
         $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
 
         $stored = $this->stored($database, 'secrets', 'one', 'secret');
+        // The method and master version live on the key row, never in the value
+        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($stored));
         $this->assertSame($sequence . ':1', $stored['key']);
-        $this->assertSame(Cipher::METHOD, $stored['method']);
         $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
     }
 
