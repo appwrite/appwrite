@@ -54,9 +54,12 @@ pub async fn load_user(db: &Database, id: &str) -> Result<User> {
 /// `user_not_found`. A hit serves PHP's whole entry; a miss reads less and
 /// fills nothing, and the change purges the entry anyway.
 pub async fn user_for_change(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
-    let db = context.db()?;
+    load_for_change(&context.db()?, id, keep).await
+}
+
+pub async fn load_for_change(db: &Database, id: &str, keep: &[&str]) -> Result<User> {
     let skipped = skipped(keep);
-    let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
+    let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(db, id)).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
 }
 
@@ -72,14 +75,17 @@ pub fn user_payload(context: &Context, user: &User) -> Bytes {
 /// run them on its locked read of the user too. The kept ones run once on
 /// its result, as its decode would.
 pub async fn update_user(context: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
-    let db = context.db()?;
+    store_user(&context.db()?, id, updates, keep).await
+}
+
+pub async fn store_user(db: &Database, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
     let skipped = skipped(&[]);
     let mut updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", id, updates)).await?;
     if updated.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
     for filter in keep {
-        let value = filters::sub_query(&db, filter, &updated).await?;
+        let value = filters::sub_query(db, filter, &updated).await?;
         updated.put(sub_query_attribute(filter), value);
     }
     Ok(User::from(&updated))

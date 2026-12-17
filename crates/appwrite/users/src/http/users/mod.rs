@@ -33,7 +33,7 @@ use utopia_validators::object::{Text, Validator};
 
 use appwrite_core::Result;
 use appwrite_core::database::documents::User;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::UserModel;
 use appwrite_core::validators::CustomId;
 use utopia_emails::EmailValidator;
@@ -46,12 +46,20 @@ pub(super) async fn respond(context: &mut Context, user: &User) -> Result<Respon
 }
 
 /// `getDocument('users', $userId)` then `updateDocument` with one attribute.
-pub(super) async fn update_one(context: &mut Context, user_id: &str, key: &str, value: DbValue) -> Result<Response> {
-    let user = base::user_for_change(context, user_id, &[]).await?;
+async fn update_attribute(context: &mut ActionContext<'_>, user_id: &str, key: &str, value: DbValue) -> Result<User> {
+    let db = context.db()?;
+    let user = base::load_for_change(&db, user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put(key, value);
-    let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
-    respond(context, &user).await
+    context.commit();
+    let updated = base::store_user(&db, &user.id, updates, &[base::TARGETS]).await?;
+    context.event_param("userId", updated.id.clone());
+    Ok(updated)
+}
+
+async fn update_one(context: &mut ActionContext<'_>, user_id: &str, key: &str, value: DbValue) -> Result<Response> {
+    let user = update_attribute(context, user_id, key, value).await?;
+    Ok(context.ok(&UserModel { user: &user, render: context.render() }))
 }
 
 pub(super) struct Common {
