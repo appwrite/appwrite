@@ -3,7 +3,7 @@ use appwrite_core::platform::params::{ProjectUid, Text};
 use appwrite_core::{ok, param, params};
 
 use crate::PROVIDERS_WRITE;
-use crate::http::providers::fields::Field;
+use crate::http::fields::Field;
 
 params! { spec Params {
     param!("providerId", ProjectUid, "Provider ID."),

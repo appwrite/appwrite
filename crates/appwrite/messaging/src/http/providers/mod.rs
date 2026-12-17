@@ -1,7 +1,6 @@
 //! Provider reads and PHP-served write declarations.
 
 pub mod delete;
-mod fields;
 pub mod get;
 pub mod list;
 

@@ -20,6 +20,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
+use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
@@ -32,7 +33,9 @@ use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
@@ -42,7 +45,9 @@ use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Integer;
 use Utopia\Validator\JSON\FCM;
+use Utopia\Validator\JSON\ObjectValidator;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -76,8 +81,8 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException("Missing Rust $module declarations");
             }
 
-            // Only partially declared services still need PHP actions.
-            if (!\in_array($module, ['users', 'messaging'], true)) {
+            // Users still has PHP declarations until its last write group lands.
+            if ($module !== 'users') {
                 $service = new class () extends Service {
                 };
                 $service->setType(Service::TYPE_HTTP);
@@ -170,9 +175,14 @@ final class SpecPlatform extends Appwrite
                 'Bcrypt' => new Bcrypt(),
                 'PHPass' => new PHPass(),
                 'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
+                'CompoundUID' => new CompoundUID(),
+                'FutureDatetime' => new Datetime(requireDateInFuture: true),
+                'Integer' => new Integer(),
+                'JSONObject' => new ObjectValidator(),
                 'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
                 'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
+                'SubscriptionRoles' => new Roles($param['max']),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Redirect' => static fn ($redirectValidator) => $redirectValidator,
                 'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),

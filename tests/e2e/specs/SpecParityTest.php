@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Specs;
 
+use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\Platform\Tasks\Specs;
@@ -95,6 +96,20 @@ final class SpecParityTest extends TestCase
         $this->assertEqualsCanonicalizing(
             \array_keys((new TeamsService())->getActions()),
             \array_column($routes['teams'], 'name'),
+        );
+    }
+
+    #[RunInSeparateProcess]
+    public function testMessagingContractsCoverTheServiceWithoutLoadingItsActions(): void
+    {
+        $routes = $this->loadRustDeclarations();
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Messaging\\Http\\'));
+        $this->assertSame([], $loaded);
+
+        // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
+        $this->assertSame(
+            \array_keys((new MessagingService())->getActions()),
+            \array_column($routes['messaging'], 'name'),
         );
     }
 
