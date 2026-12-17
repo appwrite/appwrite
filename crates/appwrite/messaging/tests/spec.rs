@@ -63,22 +63,22 @@ fn every_route_is_its_php_action() {
     assert_eq!(routes.len(), files.len());
     for (route, (file, resource)) in routes.iter().zip(files) {
         let source = php(file);
-        assert_eq!(quoted(&source, "->setHttpPath('"), [route.path], "{file}");
+        assert_eq!(quoted(&source, "->setHttpPath('"), [route.path()], "{file}");
         assert!(source.contains("setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)"), "{file}");
-        assert_eq!(route.method.as_str(), "GET", "{file}");
+        assert_eq!(route.method().as_str(), "GET", "{file}");
         let name = source.split_once("function getName()").map(|(_, rest)| quoted(rest, "return '")[0].clone());
-        assert_eq!(name.as_deref(), Some(route.name), "{file}");
+        assert_eq!(name.as_deref(), Some(route.name()), "{file}");
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
-        assert_eq!(sdk.as_deref(), Some(route.sdk_method), "{file}");
-        assert_eq!(quoted(&source, "namespace: '"), [route.namespace], "{file}");
-        assert_eq!(label(&source, "scope"), route.scopes, "{file}");
+        assert_eq!(sdk.as_deref(), Some(route.sdk_method()), "{file}");
+        assert_eq!(quoted(&source, "namespace: '"), [route.namespace()], "{file}");
+        assert_eq!(label(&source, "scope"), route.scopes(), "{file}");
         assert_eq!(label(&source, "resourceType"), [resource], "{file}");
         assert_eq!(
-            route.labels.resource_type.map(|kind| format!("RESOURCE_TYPE_{}", kind.to_uppercase())).as_deref(),
+            route.labels().resource_type.map(|kind| format!("RESOURCE_TYPE_{}", kind.to_uppercase())).as_deref(),
             Some(resource),
             "{file}"
         );
-        assert!(label(&source, "usage.resource").is_empty() && route.labels.usage_resource.is_empty(), "{file}");
+        assert!(label(&source, "usage.resource").is_empty() && route.labels().usage_resource.is_empty(), "{file}");
         assert!(source.contains("->groups(['api', 'messaging'])"), "{file}");
         let spec = route.spec().expect("Messaging reads must declare SDK metadata");
         let declared: Vec<_> = spec["params"]

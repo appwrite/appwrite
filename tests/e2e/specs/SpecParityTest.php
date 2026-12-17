@@ -31,27 +31,29 @@ final class SpecParityTest extends TestCase
     {
         $root = \dirname(__DIR__, 3);
         $directory = $root . '/app/config/specs';
-        $this->assertSame([], \glob("$directory/*"), 'Requires a disposable container with an empty specs directory');
+        $this->assertSame([], $this->outputs($directory), 'Requires a disposable container with an empty specs directory');
+        $version = $preview === 'enabled' ? 'preview' : 'latest';
         \putenv("_APP_SDK_PREVIEW=$preview");
         Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
         require $root . '/app/controllers/general.php';
-        (new Specs())->action('latest', $mode, 'no', null, null);
-        $reference = $this->collect($directory);
-        $version = $mode === 'mocks' ? 'mocks' : 'latest';
+        (new Specs())->action($version, $mode, 'no', null, null);
+        $reference = $this->collect($directory, 'php');
+        $prefix = $mode === 'mocks' ? 'mocks' : $version;
+        $this->assertCount(4, $reference);
         foreach (['', '-client', '-server', '-console'] as $suffix) {
-            $this->assertArrayHasKey("open-api3-$version$suffix.json", $reference);
+            $this->assertArrayHasKey("open-api3-$prefix$suffix.json", $reference);
         }
 
         $command = (new Command(PHP_BINARY))
             ->argument($root . '/app/cli.php')
             ->argument('specs')
-            ->argument('--version=latest')
+            ->argument("--version=$version")
             ->argument("--mode=$mode")
             ->argument('--git=no');
         $stdout = '';
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
-        $this->assertSame($reference, $this->collect($directory));
+        $this->assertSame($reference, $this->collect($directory, 'rust'));
     }
 
     #[RunInSeparateProcess]
@@ -74,14 +76,27 @@ final class SpecParityTest extends TestCase
         );
     }
 
-    /** @return array<string, string> */
-    private function collect(string $directory): array
+    /** @return list<string> */
+    private function outputs(string $directory): array
     {
+        return \array_values(\array_diff(\scandir($directory), ['.', '..', 'php', 'rust']));
+    }
+
+    /** @return array<string, string> */
+    private function collect(string $directory, string $source): array
+    {
+        if (!\is_dir("$directory/$source")) {
+            $this->assertTrue(\mkdir("$directory/$source"));
+        }
+
         $files = [];
-        foreach (\glob("$directory/*") as $file) {
+        foreach ($this->outputs($directory) as $name) {
+            $file = "$directory/$name";
+            $destination = "$directory/$source/$name";
+            $this->assertFileDoesNotExist($destination);
             $this->assertGreaterThan(0, \filesize($file));
-            $files[\basename($file)] = \hash_file('sha256', $file);
-            \unlink($file);
+            $files[$name] = \hash_file('sha256', $file);
+            $this->assertTrue(\rename($file, $destination));
         }
 
         return $files;

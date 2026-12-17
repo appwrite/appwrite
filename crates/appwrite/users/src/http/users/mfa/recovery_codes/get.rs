@@ -25,7 +25,7 @@ pub const ROUTE: Route = route!(
     params: Params,
     responses: &[ok!("mfaRecoveryCodes")],
     sdk_aliases: &[("getMfaRecoveryCodes", "1.8.0")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/users/:userId/mfa/recovery-codes`.

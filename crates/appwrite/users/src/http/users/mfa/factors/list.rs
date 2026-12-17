@@ -25,7 +25,7 @@ pub const ROUTE: Route = route!(
     params: Params,
     responses: &[ok!("mfaFactors")],
     sdk_aliases: &[("listMfaFactors", "1.8.0")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/users/:userId/mfa/factors`.

@@ -8,7 +8,7 @@
 //! `utopia_image::Canvas`, the library PHP's `Utopia\Image\Canvas` (ext-utopia) is built from,
 //! with the same pure-Rust codecs and libwebp, so its bytes are PHP's. Anything else is refused
 //! to PHP ([`Unported`]): automatic gravity, borders, radius, opacity, rotation, background,
-//! AVIF and HEIC, a file previewed by its type's logo, and a preview Cloud may cache publicly.
+//! AVIF and HEIC, and a file previewed by its type's logo.
 
 use bytes::Bytes;
 use serde_json::Value as Json;
@@ -90,16 +90,12 @@ const PROJECT_ACCESS: i64 = 24 * 60 * 60;
 const ABUSE: &[Limit] =
     &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, Part::UserId, Part::Param("fileId")], 60, 60)];
 
-pub const ROUTE: Route = Route {
-    method: crate::Method::GET,
-    path: PATH,
-    aliases: &[],
-    name: "getFilePreview",
+pub const ROUTE: Route = appwrite_core::route!(
+    crate::Method::GET, PATH,
     namespace: "storage",
-    sdk_method: "getFilePreview",
+    name: "getFilePreview",
+    sdk: "getFilePreview",
     scopes: FILES_READ,
-    event: None,
-    audit: None,
     groups: GROUPS,
     labels: appwrite_core::platform::Labels {
         usage_resource: "bucket/{request.bucketId}/file/{request.fileId}",
@@ -109,8 +105,8 @@ pub const ROUTE: Route = Route {
         cache_negotiate: &[("output", OUTPUTS_AUTO)],
         ..LABELS
     },
-    action: appwrite_core::action!(action),
-};
+    action: action,
+);
 
 /// The preview: a cached one when there is one, else one rendered here or refused to PHP.
 pub async fn action(context: &mut Context) -> Result<Response> {
@@ -234,9 +230,6 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         "webp" => OutputFormat::Webp,
         _ => return Err(refuse(context, Unported::Codec)),
     };
-    if cacheable_publicly(context, &bucket, &file, negotiated_output) {
-        return Err(refuse(context, Unported::PublicCache));
-    }
 
     let source = contents::whole(context, device, &file, &path).await?;
     if matches!(Format::detect(&source), Ok(Format::Avif | Format::Heic)) {
@@ -273,6 +266,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         transformed(&db, &file).await?;
     }
 
+    let cache_control = context.state.hooks.storage_cache_control(context, &bucket, &file, MAX_AGE, negotiated_output);
     let mut response = Response::new();
     if !shadow {
         // The init hook's miss.
@@ -285,7 +279,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     if negotiated_output {
         response.add_header("Vary", "Accept");
     }
-    response.add_header("Cache-Control", format!("private, max-age={MAX_AGE}"));
+    response.add_header("Cache-Control", cache_control);
     response.set_content_type(content_type, "");
     response.stage(data.clone());
 
@@ -316,6 +310,7 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
 
     let privileged = context.is_privileged();
     let key_user = context.is_key();
+    let mut cache_control = format!("private, max-age={}", response_cache::TTL);
     let resource_type = log.string_or_empty("resourceType");
     let mut parts = resource_type.split('/');
     if parts.next() == Some("bucket") {
@@ -355,9 +350,8 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
             store.purge(key).await?;
             return Ok(None);
         }
-        if cacheable_publicly(context, &bucket, &file, negotiated) {
-            return Err(refuse(context, Unported::PublicCache));
-        }
+        cache_control =
+            context.state.hooks.storage_cache_control(context, &bucket, &file, response_cache::TTL, negotiated);
         if !privileged {
             transformed(&db, &file).await?;
         }
@@ -374,7 +368,7 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
 
     let mime = log.string_or_empty("mimeType");
     let mut response = Response::with_body(http::StatusCode::OK, &mime, data);
-    response.add("cache-control", &format!("private, max-age={}", response_cache::TTL));
+    response.add("cache-control", &cache_control);
     response.add("x-appwrite-cache", "hit");
     if negotiated {
         response.add("vary", "Accept");
@@ -392,17 +386,6 @@ async fn transformed(db: &utopia_database::Database, file: &Document) -> Result<
         db.authorization().skip(db.update_document(&collection, file.id(), updates)).await?;
     }
     Ok(())
-}
-
-/// Whether Cloud's `cacheControlForStorage` may answer `public, max-age=...`: on Cloud, for a
-/// preview not negotiated and without a token that anyone may read (the bucket, or the file
-/// under file security). CE's is always private.
-fn cacheable_publicly(context: &Context, bucket: &Document, file: &Document, negotiated: bool) -> bool {
-    if context.state.config.edition != "cloud" || negotiated || context.resource_token.is_some() {
-        return false;
-    }
-    let readers = if bucket.boolean("fileSecurity").unwrap_or(false) { file } else { bucket };
-    readers.permissions_by_type(PermissionType::Read).unwrap_or_default().iter().any(|role| role == "any")
 }
 
 /// An integer param, as PHP's `int` argument receives it.

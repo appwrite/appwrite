@@ -9,6 +9,7 @@ use utopia_validators::object::Validator;
 
 use appwrite_core::auth::{self, device, jwt, proofs};
 use appwrite_core::database::documents::{self, Attributes, Session, User};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
@@ -24,20 +25,17 @@ use crate::url::{Parts, parse_query, unparse_query};
 use crate::{GROUPS_SESSION, PUBLIC, audit};
 
 /// No SDK method, so no namespace.
-pub const ROUTE: Route = Route {
-    namespace: "",
-    ..route!(
-        GET "/v1/account/sessions/oauth2/:provider/redirect",
-        name: "getOAuth2Redirect",
-        sdk: "",
-        scopes: PUBLIC,
-        event: "users.[userId].sessions.[sessionId].create",
-        audit: audit("session.create", "user/{user.$id}"),
-        groups: GROUPS_SESSION,
-        labels: Labels { abuse: LIMITS, session_allow_active: true, error_page: true, ..Labels::NONE },
-        action: action
-    )
-};
+pub const ROUTE: Route = route!(
+    GET "/v1/account/sessions/oauth2/:provider/redirect",
+    name: "getOAuth2Redirect",
+    sdk: "",
+    scopes: PUBLIC,
+    event: "users.[userId].sessions.[sessionId].create",
+    audit: audit("session.create", "user/{user.$id}"),
+    groups: GROUPS_SESSION,
+    labels: Labels { abuse: LIMITS, session_allow_active: true, error_page: true, ..Labels::NONE },
+    serve: Rust(action)
+);
 
 /// `APP_LIMIT_USERS`.
 const LIMIT_USERS: i64 = 10_000;
@@ -148,14 +146,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let provider = provider_param(context)?;
     let [code, state_param, provider_error, error_description, device_id] = callback::params(context)?;
 
-    let protocol = protocol(context);
-    let callback = super::callback_url(context, &provider);
+    let request = ActionContext::new(context);
+    let protocol = protocol(&request);
+    let callback = super::callback_url(&request, &provider);
     let mut default_state = Map::new();
-    default_state.insert("success".into(), Json::String(context.project.url.clone()));
+    default_state.insert("success".into(), Json::String(request.project().url.clone()));
     default_state.insert("failure".into(), Json::String(String::new()));
-    let app_id = super::app_id(context, &provider);
-    let app_secret = super::app_secret(context, &provider);
-    let provider_enabled = super::enabled(context, &provider);
+    let app_id = super::app_id(request.project(), &provider);
+    let app_secret = super::app_secret(request.project(), &provider);
+    let provider_enabled = super::enabled(&request, &provider);
 
     let Some(definition) = config::definition(&provider) else {
         return Err(Error::new(ErrorType::ProjectProviderUnsupported));
@@ -243,7 +242,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     // says which browser started the flow, and the binding which user. A token flow started by
     // the app's server goes on unbound, as a guest.
     let mut user: Option<User> = context.user.clone();
-    let held = context.request.cookie(&super::nonce_cookie(context)).unwrap_or("").to_owned();
+    let nonce_cookie = super::nonce_cookie(&ActionContext::new(context));
+    let held = context.request.cookie(&nonce_cookie).unwrap_or("").to_owned();
     let nonces: Vec<&str> = held.split(',').filter(|held| !php_empty(held)).collect();
     let state_nonce = state_string(&state, "nonce");
     let state_binding = state_string(&state, "binding");
@@ -505,7 +505,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             document.put("search", Value::from([user_id.as_str(), email.as_str(), name.as_str()].join(" ").as_str()));
             document.put("accessedAt", now);
             parsed.apply(&mut document);
-            let created = match store_user(context, document).await {
+            let created = match store_user(&mut ActionContext::new(context), document).await {
                 Ok(created) => created,
                 Err(error) if error.kind == ErrorType::UserAlreadyExists => {
                     return Err(failing.fail(context, error));
@@ -595,16 +595,17 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         Parts::parse(&success_url).ok_or_else(|| Error::internal(format!("Invalid URL: {success_url}")))?;
     let mut query = parse_query(success.query.as_deref().unwrap_or(""));
 
-    let duration = base::max_duration(context);
+    let duration = base::max_duration(&ActionContext::new(context));
     let expire = Timestamp::now().add_seconds(duration);
     let token_flow = state.get("token").is_some_and(php_std::value::truthy);
     let device = context.auth_device().await?;
+    let request = ActionContext::new(context);
     let secret;
     let record = if token_flow {
         secret = proofs::token(TOKEN_LENGTH)?;
         let hash = proofs::token_hash(&secret)?;
         base::token_document(
-            context,
+            &request,
             &user.id,
             documents::internal_id(user.sequence),
             proofs::TOKEN_TYPE_OAUTH2,
@@ -614,7 +615,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     } else {
         secret = proofs::session_secret();
         let mut session =
-            base::new_session(context, &user, device.as_ref(), &provider, &["email", "oauth2"], &secret, expire)
+            base::new_session(&request, &user, device.as_ref(), &provider, &["email", "oauth2"], &secret, expire)
                 .await?;
         session.put("$permissions", owner_permissions(&user.id));
         session.put("providerUid", Value::from(oauth2_id.as_str()));
@@ -772,7 +773,10 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         claims.insert("secret".into(), Json::String(secret.clone()));
         claims.insert("provider".into(), Json::String(provider.clone()));
         claims.insert("identity".into(), Json::String(identity.id().to_owned()));
-        query.insert("secret".into(), Json::String(jwt::encode(super::current_key(context), claims, 60)));
+        query.insert(
+            "secret".into(),
+            Json::String(jwt::encode(super::current_key(&ActionContext::new(context)), claims, 60)),
+        );
         query.insert("userId".into(), Json::String(user.id.clone()));
         query.insert("tokenId".into(), Json::String(created.id().to_owned()));
         response = redirect("");

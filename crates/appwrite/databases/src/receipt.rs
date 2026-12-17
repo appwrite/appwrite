@@ -103,7 +103,7 @@ pub(crate) async fn record_with_commit<T>(
     let receipt = Arc::new(Receipt {
         build: context.state.config.version.clone(),
         counter: context.state.telemetry.counter(COMMITTED, Some("{write}"), None),
-        operation: context.route.name,
+        operation: context.route.name(),
         project: context.project.sequence.parse().ok(),
         database: parents.database_sequence().parse().ok(),
         table: sequence_text(&parents.collection).parse().ok(),

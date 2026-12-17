@@ -42,7 +42,8 @@ macro_rules! route {
         $(event: $event:literal,)?
         $(audit: $audit:expr,)?
         $(dry_run: $dry_run:literal,)?
-        action: $action:path
+        $(serve: $serve:ident $(($handler:path))?)?
+        $(action: $action:path)?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -63,7 +64,8 @@ macro_rules! route {
                 responses: $responses,
                 $(sdk_aliases: $sdk_aliases,)?
             )?
-            action: $action,
+            $(serve: $serve $(($handler))?,)?
+            $(action: $action,)?
         }
     };
     (@event) => { None };
@@ -94,8 +96,8 @@ mod tests {
     #[test]
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
         for route in Users.routes() {
-            let write = route.method.as_str() != "GET";
-            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+            let write = route.method().as_str() != "GET";
+            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
         }
     }
 
@@ -103,7 +105,7 @@ mod tests {
     fn routes_keep_their_order() {
         let routes = Users.routes();
         let routes: Vec<(&str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+            routes.iter().map(|route| (route.method().as_str(), route.path(), route.name())).collect();
         let expected = [
             ("POST", "/v1/users", "createUser"),
             ("POST", "/v1/users/argon2", "createArgon2User"),
