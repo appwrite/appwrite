@@ -44,7 +44,7 @@ export function useSmartNavigation({
   const goBack = useCallback(() => {
     // Priority 1: If explicit path is provided, always use it
     if (fallbackPath) {
-      navigate({ to: fallbackPath as unknown })
+      navigate({ to: fallbackPath })
       return
     }
 
@@ -58,13 +58,13 @@ export function useSmartNavigation({
         navigationHistory.popUntil(previous.path)
         // A step back: the page being closed is not history to return to.
         navigationHistory.skipNextPush()
-        navigate({ to: previous.path as unknown })
+        navigate({ to: previous.path })
         return
       }
     }
 
     // Priority 3: No internal history, go to root
-    navigate({ to: '/' as unknown })
+    navigate({ to: '/' })
   }, [navigate, fallbackPath, navigationHistory, pathname])
 
   return goBack

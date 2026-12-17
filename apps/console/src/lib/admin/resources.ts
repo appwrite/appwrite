@@ -314,3 +314,15 @@ export const TOP_LEVEL_RESOURCE_KINDS = (
 export function isResourceKind(value: unknown): value is ResourceKind {
   return typeof value === 'string' && value in RESOURCE_KINDS
 }
+
+/**
+ * The listable kind behind a block or threat resource type, such as
+ * `sites`. Child kinds (files, deployments, subscribers) need their parent,
+ * so they have none.
+ */
+export function resourceKindOf(type: string | undefined): ResourceKind | undefined {
+  if (!type) return undefined
+  return TOP_LEVEL_RESOURCE_KINDS.find(
+    (kind) => RESOURCE_KINDS[kind].blockType === type || RESOURCE_KINDS[kind].threatType === type,
+  )
+}

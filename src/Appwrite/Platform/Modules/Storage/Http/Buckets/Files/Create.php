@@ -131,6 +131,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('locks')
             ->inject('uploads')
+            ->inject('plan')
             ->inject('projectKeys')
             ->callback($this->action(...));
     }
@@ -155,6 +156,7 @@ class Create extends Action
         Authorization $authorization,
         callable $locks,
         Uploads $uploads,
+        array $plan,
         Keys $projectKeys
     ): ?Document {
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
@@ -210,8 +212,10 @@ class Create extends Action
             }
         }
 
-        $maximumFileSize = $bucket->getAttribute('maximumFileSize', 0);
-        if ($maximumFileSize > (int) System::getEnv('_APP_STORAGE_LIMIT', 0)) {
+        $storageLimit = (int) System::getEnv('_APP_STORAGE_LIMIT', 0);
+        // 0 inherits the plan limit, capped by the server limit
+        $maximumFileSize = $bucket->getAttribute('maximumFileSize', 0) ?: (empty($plan['fileSize']) ? $storageLimit : \min($plan['fileSize'] * 1000 * 1000, $storageLimit));
+        if ($maximumFileSize > $storageLimit) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Maximum bucket file size is larger than _APP_STORAGE_LIMIT');
         }
 
@@ -515,7 +519,7 @@ class Create extends Action
 
                 $allowed = $bucket->getAttribute('allowedFileExtensions', []);
                 $signed = isset($formats['signatures'][\strtolower(\pathinfo($fileName, PATHINFO_EXTENSION))]);
-                $types = \array_merge(...\array_map(fn (string $extension): array => $formats['signatures'][\strtolower($extension)] ?? [], $allowed));
+                $types = \array_merge(...\array_map(fn (string $extension): array => $formats['signatures'][\strtolower(\ltrim(\trim($extension), '.'))] ?? [], $allowed));
                 if (!empty($allowed) && $signed && !\in_array($mimeType, $types, true)) {
                     $removed = $deviceForFiles->delete($path);
 

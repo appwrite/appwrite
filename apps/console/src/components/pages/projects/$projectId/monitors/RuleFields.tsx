@@ -541,20 +541,16 @@ export function ConditionFields({
     setSuggested(seriesKey)
     onChange(thresholdFromPeak(form.metric, peak))
   }
-  const { isCloud, features } = useConsoleProfile()
+  const { isCloud } = useConsoleProfile()
   const definition = metricDefinition(form.metric)
   // Dedicated databases and analytics exist only on the cloud profile, and
   // video metrics only where Videos are on.
   const metrics = METRIC_NAMES.filter(
     (metric) =>
-      (isCloud ||
-        (!metricDefinition(metric).resourceTypes.includes(
-          'dedicatedDatabase',
-        ) &&
-          metricDefinition(metric).category !== 'analytics' &&
-          !metricDefinition(metric).cloud)) &&
-      (Boolean(features.videos) ||
-        metricDefinition(metric).category !== 'videos'),
+      isCloud ||
+      (!metricDefinition(metric).resourceTypes.includes('dedicatedDatabase') &&
+        metricDefinition(metric).category !== 'analytics' &&
+        !metricDefinition(metric).cloud),
   )
   const groups = METRIC_CATEGORIES.map((category) => ({
     ...category,

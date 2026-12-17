@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import '@/styles/home.css'
 import type { CSSProperties, ReactNode } from 'react'
 import { syntax } from '@/components/pages/home/product-bento/MockSyntax'
 import { productFeaturePublicIconMaskStyle } from '@/components/pages/products/features/_components/ProductFeaturePublicIcon'
@@ -198,9 +199,11 @@ export function ArtConnector({
       <div className="absolute inset-x-0 top-0 -translate-y-1/2 border-t border-dashed border-foreground/20" />
       {travel ? (
         <span
-          className="product-hero-travel absolute start-0 top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tone-ink)] opacity-0 shadow-[0_0_10px_rgb(var(--tone-rgb))]"
+          className="product-hero-travel pointer-events-none absolute inset-0 opacity-0"
           style={{ '--travel-delay': `${travelDelayMs}ms` } as CSSProperties}
-        />
+        >
+          <span className="absolute start-0 top-0 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tone-ink)] shadow-[0_0_10px_rgb(var(--tone-rgb))] rtl:translate-x-1/2" />
+        </span>
       ) : null}
     </div>
   )

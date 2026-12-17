@@ -36,7 +36,6 @@ jobs:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
 
-      # rs/query/0.2.0 is crates/utopia/query, the package utopia-query, at 0.2.0.
       - name: Resolve the crate
         id: crate
         env:
@@ -46,12 +45,11 @@ jobs:
           name="${TAG#rs/}"
           version="${name##*/}"
           name="${name%/*}"
-          directory="crates/utopia/$name"
-          [ -f "$directory/Cargo.toml" ] || { echo "no crate named $name" >&2; exit 1; }
-          package=$(cargo metadata --no-deps --format-version 1 |
-            jq -r --arg manifest "$PWD/$directory/Cargo.toml" '.packages[] | select(.manifest_path == $manifest) | .name')
-          stated=$(cargo metadata --no-deps --format-version 1 |
-            jq -r --arg manifest "$PWD/$directory/Cargo.toml" '.packages[] | select(.manifest_path == $manifest) | .version')
+          package="utopia-$name"
+          read -r manifest stated < <(cargo metadata --no-deps --format-version 1 |
+            jq -r --arg package "$package" '.packages[] | select(.name == $package) | "\(.manifest_path) \(.version)"')
+          case "$manifest" in "$PWD"/crates/utopia/*) ;; *) echo "no crate named $name" >&2; exit 1 ;; esac
+          directory="$(dirname "${manifest#"$PWD"/}")"
           [ "$stated" = "$version" ] || { echo "$directory/Cargo.toml is at $stated, not $version" >&2; exit 1; }
           {
             echo "commit=$(git rev-parse HEAD)"

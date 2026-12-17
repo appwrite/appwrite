@@ -136,7 +136,7 @@ return [
             ],
             [
                 'name' => '_APP_OPENSSL_KEY_CURRENT',
-                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It also signs new tokens until `_APP_SIGNING_KEY_V1` is set. Defaults to 1.',
+                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It never signs tokens; `_APP_SIGNING_KEY_V{version}` does. Defaults to 1.',
                 'introduction' => '2.7.0',
                 'default' => '1',
                 'required' => false,
@@ -145,7 +145,7 @@ return [
             ],
             [
                 'name' => '_APP_OPENSSL_KEY_OLDEST',
-                'description' => 'Oldest key version still accepted when verifying tokens and signatures, such as JWTs and ephemeral API keys. Every configured version from this one up is accepted; once a signing key is set, only versions up to `_APP_OPENSSL_KEY_CURRENT` are. Raise it to retire a key. Stored data keeps decrypting with the version it records. Defaults to 1.',
+                'description' => 'Oldest key version still accepted when verifying tokens and signatures, such as JWTs and ephemeral API keys. These are tokens signed before `_APP_SIGNING_KEY_V1` was set. Every version from this one up to `_APP_OPENSSL_KEY_CURRENT` is accepted. Raise it to retire a key. Stored data keeps decrypting with the version it records. Defaults to 1.',
                 'introduction' => '2.7.0',
                 'default' => '1',
                 'required' => false,
@@ -154,7 +154,7 @@ return [
             ],
             [
                 'name' => '_APP_SIGNING_KEY_V1',
-                'description' => 'Secret that signs tokens and signatures, such as JWTs, ephemeral API keys, resource tokens and OAuth2 state. The installer generates a unique value. Tokens signed with `_APP_OPENSSL_KEY_V{version}` before it was set keep working. When it is empty, `_APP_OPENSSL_KEY_V{version}` signs tokens as before. **Keep it a secret**.',
+                'description' => 'Secret that signs tokens and signatures, such as JWTs, ephemeral API keys, resource tokens and OAuth2 state. Required: anything that signs fails with an error naming this variable when it is not set, and the Rust API and the functions and screenshots workers do not start. `_APP_OPENSSL_KEY_V{version}` never signs in its place. The installer generates a unique value, also on upgrade. Tokens signed with `_APP_OPENSSL_KEY_V{version}` before it was set keep verifying. **Keep it a secret**.',
                 'introduction' => '2.9.0',
                 'default' => '',
                 'required' => false,
@@ -2193,6 +2193,15 @@ return [
                 'filter' => ''
             ],
             [
+                'name' => '_APP_VIDEOS_PRESET',
+                'description' => 'The encoder speed preset for rendition encodes in the videos worker, one of ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow or placebo. H.264 and HEVC use it as their x264/x265 preset, and VP9 maps it to a -cpu-used speed (medium is speed 2). A faster preset uses less CPU for slightly lower quality at the same bitrate. An unknown value falls back to faster. The default value is faster.',
+                'introduction' => '2.8.0',
+                'default' => 'faster',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
                 'name' => '_APP_VIDEOS_SPECIFICATION',
                 'description' => 'The billed ceiling for each rendition encode as executions.mbSeconds with service videos. Set it to the catalog slug that matches the videos worker CPU and memory limits in this environment, for example s-4vcpu-4gb. Encode size is the smaller of the container cgroup and this row, so unbounded workers do not bill the host. An unknown slug falls back to s-4vcpu-4gb. The default value is s-4vcpu-4gb.',
                 'introduction' => '2.8.0',
@@ -2362,6 +2371,15 @@ return [
                 'description' => 'Maximum depth of a GraphQL query. One nested field level adds one to query depth. The default value is 3.',
                 'introduction' => '1.2.0',
                 'default' => '3',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_RUST_GRAPHQL_ENDPOINT',
+                'description' => 'Internal URL of the live Rust API for supported GraphQL Users reads. Leave empty to execute fields in PHP.',
+                'introduction' => '',
+                'default' => '',
                 'required' => false,
                 'question' => '',
                 'filter' => ''

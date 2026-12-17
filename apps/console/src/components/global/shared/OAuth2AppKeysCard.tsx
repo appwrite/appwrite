@@ -131,7 +131,12 @@ export function OAuth2AppKeysCard({
   return (
     <>
       <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-        <div className={cn(padding, 'flex items-start justify-between gap-4')}>
+        <div
+          className={cn(
+            padding,
+            'flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4',
+          )}
+        >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h3

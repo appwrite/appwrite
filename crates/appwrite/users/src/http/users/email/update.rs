@@ -35,7 +35,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         if base::identity_email_taken(&db, &email, Some(user.sequence)).await? {
             return Err(Error::new(ErrorType::UserEmailAlreadyExists));
         }
-        if base::target_by_identifier(&db, &email).await?.is_some() {
+        if base::target_by_identifier(&db, &email, Some(user.sequence)).await?.is_some() {
             return Err(Error::new(ErrorType::UserTargetAlreadyExists));
         }
     }

@@ -101,7 +101,7 @@ function useAgentChatController(): AgentChatContextValue {
       const orgId = await resolveAgentOrgId()
       if (!orgId) return
       const path = hrefForOrg ? hrefForOrg(orgId) : agentIndexPath(orgId)
-      void navigate({ to: path as never })
+      void navigate({ to: path })
     },
     [navigate, resolveAgentOrgId],
   )

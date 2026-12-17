@@ -29,7 +29,6 @@ import {
   getDedicatedDatabaseCreatePricing,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
 } from '@/lib/database-create-pricing'
-import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
 import {
   dedicatedDatabaseSafeguardsBannerId,
   DEDICATED_DB_DAILY_BACKUP_POLICY,
@@ -45,6 +44,7 @@ import {
   useDatabaseSpecifications,
   useDismissConsoleBanner,
   useUpdateDedicatedDatabaseHa,
+  useUpdateMongoDatabase,
   useUpdateMysqlDatabase,
   useUpdatePostgresDatabase,
 } from '@/lib/react-query/hooks'
@@ -54,7 +54,7 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDatabaseAdminOperationsAccess } from './DatabaseOperationsLockContext'
 import { useDedicatedDatabaseSafeguards } from './useDedicatedDatabaseSafeguards'
 
-type NativeDedicatedEngine = 'postgresql' | 'mysql'
+type NativeDedicatedEngine = 'postgresql' | 'mysql' | 'mongodb'
 
 type DedicatedDatabaseSafeguardsBannerProps = {
   projectId: string
@@ -195,18 +195,11 @@ function SafeguardDialogs({
     String(DEFAULT_DEDICATED_DB_PITR_RETENTION_DAYS),
   )
 
-  const pricing = useMemo(
-    () =>
-      getDedicatedDatabaseCreatePricing(plan, specifications?.pricing ?? null),
-    [plan, specifications?.pricing],
+  const specification = specifications?.specifications.find(
+    (spec) => spec.slug === database.specification,
   )
-  const basePriceUsd = useMemo(
-    () =>
-      mapDedicatedDatabaseSpecifications(specifications?.specifications).find(
-        (spec) => spec.id === database.specification,
-      )?.priceUsd ?? 0,
-    [database.specification, specifications?.specifications],
-  )
+  const pricing = getDedicatedDatabaseCreatePricing(plan, specification)
+  const basePriceUsd = specification?.price ?? 0
   // Without a price for this tier, say nothing rather than "$0".
   const priced = showPrices && basePriceUsd > 0
   const cost = calculateDedicatedDatabaseMonthlyCost({
@@ -221,7 +214,13 @@ function SafeguardDialogs({
   const updateHa = useUpdateDedicatedDatabaseHa(projectId, databaseId, source)
   const updatePostgres = useUpdatePostgresDatabase(projectId, databaseId)
   const updateMysql = useUpdateMysqlDatabase(projectId, databaseId)
-  const updateDatabase = engine === 'postgresql' ? updatePostgres : updateMysql
+  const updateMongo = useUpdateMongoDatabase(projectId, databaseId)
+  const updateDatabase =
+    engine === 'postgresql'
+      ? updatePostgres
+      : engine === 'mysql'
+        ? updateMysql
+        : updateMongo
 
   const createPolicy = useMutation({
     mutationFn: () => {
@@ -234,7 +233,9 @@ function SafeguardDialogs({
       }
       return engine === 'postgresql'
         ? projectSdk.postgresql.createBackupPolicy(policy)
-        : projectSdk.mysql.createBackupPolicy(policy)
+        : engine === 'mysql'
+          ? projectSdk.mysql.createBackupPolicy(policy)
+          : projectSdk.mongo.createBackupPolicy(policy)
     },
     onSuccess: async () => {
       toast.success(t('Daily backup policy created'))

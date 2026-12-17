@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useRef, useEffect, useId, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Globe, Loader2, TriangleAlert } from 'lucide-react'
@@ -61,14 +61,14 @@ export function EnablePasskeys({
   const [choice, setChoice] = useState(initialChoice)
   const [custom, setCustom] = useState('')
 
+  const wasOpen = useRef(false)
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpen.current) {
       setChoice(initialChoice)
       setCustom('')
     }
-    // Reset only when the dialog opens, not while the user is choosing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+    wasOpen.current = open
+  }, [open, initialChoice])
 
   const rpId = choice === OTHER ? custom.trim() : choice
   const rpIdError = choice === OTHER ? passkeyRpIdError(rpId) : null

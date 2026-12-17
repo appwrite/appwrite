@@ -36,9 +36,16 @@
 //!
 //! Providers send through any [`utopia_client::Adapter`] (the
 //! [`DefaultClient`] unless given another with `with_client`), so tests can
-//! record and answer their requests without reaching a vendor.
+//! record and answer their requests without reaching a vendor. The
+//! Cloudflare and Fastly providers take their optional settings as `with_*`
+//! methods (`with_service_id`, `with_soft_purge`, `with_api_base`,
+//! `with_client`, ...); the CloudFront providers take every setting in
+//! `new`, `None` for a default, and a client ([`default_client()`] for the
+//! default one).
 //!
-//! PHP: ports `utopia-php/cdn`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/cdn`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -66,14 +73,13 @@
 //! | `Exception\Purge` (`getErrors()`) | [`Error::Purge`] |
 //! | `Exception\Configuration`, `UnsupportedOperation` | [`Error::Configuration`], [`Error::UnsupportedOperation`] |
 //!
-//! PHP passes optional constructor arguments positionally; for the
-//! Cloudflare and Fastly providers each is a `with_*` method
-//! (`with_service_id`, `with_soft_purge`, `with_api_base`, `with_client`,
-//! ...), while the CloudFront providers take every argument in PHP's order,
-//! `None` standing for PHP's default (the client is required: pass
-//! [`default_client()`] for PHP's). Certificate statuses are a
-//! [`certificates::Status`] enum rather than strings.
+//! PHP passes optional constructor arguments positionally. The Cloudflare
+//! and Fastly providers take each as a `with_*` method instead, while the
+//! CloudFront providers take every argument in PHP's order, `None` standing
+//! for PHP's default and [`default_client()`] for PHP's client. Certificate
+//! statuses are a [`certificates::Status`] enum rather than strings.
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod api;
 pub mod aws;

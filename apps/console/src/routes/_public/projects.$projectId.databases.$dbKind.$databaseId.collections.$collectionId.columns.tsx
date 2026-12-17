@@ -21,29 +21,9 @@ const TABLES_PER_PAGE = 100
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/columns',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          (
-            loaderData as
-              | {
-                  database?: { name?: string }
-                  collection?: { name?: string }
-                }
-              | undefined
-          )?.collection?.name ??
-            (loaderData as { database?: { name?: string } } | undefined)
-              ?.database?.name ??
-            'Database',
-          'Databases',
-        ),
-      },
-    ],
-  }),
   validateSearch: listSearchSchema,
-  // @ts-expect-error - route tree may infer loader as never; loader returns { database } on client
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
       return
@@ -144,6 +124,18 @@ export const Route = createFileRoute(
     )
     return { database, collection }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.collection?.name ??
+            loaderData?.database?.name ??
+            'Database',
+          'Databases',
+        ),
+      },
+    ],
+  }),
   component: ColumnsPage,
 })
 

@@ -53,8 +53,6 @@ export type ConsoleProfileFeatures = {
    * consents, a Cloud-only API, so it is off on self-hosted.
    */
   agents: boolean
-  /** Console notifications center (header bell and inbox popover). On for Cloud and self-hosted. */
-  notifications: boolean
   /** Account browser alerts and build-completion desktop notifications */
   browserAlerts: boolean
   /** Database backup policies and archives */
@@ -65,16 +63,8 @@ export type ConsoleProfileFeatures = {
   databaseSpecifications: boolean
   /** Native MongoDB databases via the `mongo` SDK service. */
   nativeDbsMongo: boolean
-  /**
-   * Videos product (transcoding, renditions, subtitles, HLS/DASH playback)
-   * via the `videos` SDK service. Generally available on Cloud and
-   * self-hosted.
-   */
-  videos: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
-  /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
-  alertCtas: boolean
   /**
    * Internal only, switched on from the debug menu. Sandboxes product (live
    * workspaces you run commands, files, processes and terminals in) via the
@@ -97,13 +87,6 @@ export type ConsoleProfileFeatures = {
    * API for it.
    */
   sso: boolean
-  /**
-   * Usage monitors and the alerts they raise: the Usage sidebar's Monitors
-   * and Alerts pages, their quick actions, budget monitors in billing, the
-   * alert events in the webhook event picker, and the Monitors and Beep docs.
-   * Generally available on Cloud and self-hosted.
-   */
-  alerts: boolean
   /** Multi-region support (region picker/labels in project UX). */
   multiRegion: boolean
   /**
@@ -132,8 +115,6 @@ export type ConsoleProfileFeatures = {
    * metrics. Generally available on Cloud; off on self-hosted.
    */
   analytics: boolean
-  /** Appwrite push messaging provider (create wizard and its QoS/expiry settings). */
-  appwritePush: boolean
   /** Runtime logs: the project Logs page, the Runtime logs tabs on functions and sites, and the deployment page Build / Runtime switch. Cloud only: served by `/v1/logs`. */
   runtimeLogs: boolean
   /**
@@ -173,20 +154,16 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   orgApiKeys: 'Partners keys',
   agent: 'Agent',
   agents: 'Agents',
-  notifications: 'Notifications',
   browserAlerts: 'Browser alerts',
   databaseBackups: 'Database backups',
   databasePitrRestore: 'Database PITR restore',
   databaseSpecifications: 'Database specifications',
   nativeDbsMongo: 'Native DBs: MongoDB',
-  videos: 'Videos',
   gitInstallationReuse: 'Git installation reuse',
-  alertCtas: 'Alert CTAs',
   sandboxes: 'Sandboxes',
   functionFrameworks: 'Function frameworks',
   uptime: 'Uptime',
   sso: 'Single sign-on',
-  alerts: 'Alerts',
   multiRegion: 'Multi-region',
   edgeNetwork: 'Edge network',
   userVerification: 'User verification',
@@ -194,7 +171,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   cookieBanner: 'Cookie banner',
   blogDrafts: 'Blog drafts',
   analytics: 'Analytics',
-  appwritePush: 'Appwrite push',
   runtimeLogs: 'Runtime logs',
   zero: 'Zero',
   beep: 'Beep',
@@ -235,20 +211,16 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       orgApiKeys: false,
       agent: false,
       agents: true,
-      notifications: true,
       browserAlerts: false,
       databaseBackups: true,
       databasePitrRestore: false,
       databaseSpecifications: true,
       nativeDbsMongo: false,
-      videos: true,
       gitInstallationReuse: false,
-      alertCtas: false,
       sandboxes: false,
       functionFrameworks: false,
       uptime: false,
       sso: true,
-      alerts: true,
       multiRegion: true,
       edgeNetwork: true,
       userVerification: true,
@@ -256,7 +228,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: true,
       blogDrafts: false,
       analytics: true,
-      appwritePush: true,
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
       zero: true,
@@ -277,7 +248,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       multiTenancy: false,
       orgRoles: false,
       systemStatus: false,
-      accountMfa: false,
+      accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
       accountPasskeys: false,
@@ -286,20 +257,16 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       orgApiKeys: false,
       agent: false,
       agents: false,
-      notifications: true,
       browserAlerts: false,
       databaseBackups: false,
       databasePitrRestore: false,
       databaseSpecifications: false,
       nativeDbsMongo: false,
-      videos: true,
       gitInstallationReuse: false,
-      alertCtas: false,
       sandboxes: false,
       functionFrameworks: false,
       uptime: false,
       sso: false,
-      alerts: true,
       multiRegion: false,
       edgeNetwork: false,
       userVerification: false,
@@ -307,7 +274,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
-      appwritePush: true,
       runtimeLogs: false,
       zero: false,
       beep: false,
@@ -421,6 +387,11 @@ const REMOVED_PROFILE_FEATURE_KEYS = [
   'extraVcsOAuth',
   'vcsOrigin',
   'projectEnvironments',
+  'videos',
+  'alerts',
+  'appwritePush',
+  'notifications',
+  'alertCtas',
 ] as const
 
 function migrateStoredProfileFeatures(
@@ -474,6 +445,7 @@ function syncDebugProfileCookie(profile: StoredConsoleProfile | null) {
   if (typeof document === 'undefined') return
   const secure = window.location.protocol === 'https:' ? '; Secure' : ''
   if (!profile) {
+    if (!document.cookie.includes(`${DEBUG_PROFILE_COOKIE}=`)) return
     document.cookie = `${DEBUG_PROFILE_COOKIE}=; path=/; max-age=0; SameSite=Lax${secure}`
     return
   }

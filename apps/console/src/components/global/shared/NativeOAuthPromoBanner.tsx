@@ -7,7 +7,7 @@ import {
   getConsoleBannerById,
   NATIVE_OAUTH_PROMO_BANNER_ID,
   NATIVE_OAUTH_PROMO_CARD_SIZE_PX,
-  NATIVE_OAUTH_PROMO_LEARN_MORE_PATH,
+  NATIVE_OAUTH_PROMO_SLUG,
   useNativeOAuthPromoVisibility,
 } from '@/lib/console-banners'
 import { cn } from '@/lib/utils'
@@ -88,7 +88,8 @@ export function NativeOAuthPromoBanner() {
             {t('Configure OAuth')}
           </Link>
           <Link
-            to={NATIVE_OAUTH_PROMO_LEARN_MORE_PATH}
+            to="/blog/post/$slug"
+            params={{ slug: NATIVE_OAUTH_PROMO_SLUG }}
             {...analyticsAttrs('native-oauth-promo-banner-learn-more')}
             className="inline-flex h-9 min-w-0 flex-1 items-center justify-center rounded-md border border-[#3f4346] bg-transparent px-3 text-[13px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >

@@ -227,6 +227,7 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         ("names the key of the project it was copied to", "does not decrypt with project key 43:1."),
         ("tampered tag", "does not decrypt with project key 42:1."),
         ("truncated tag", "is malformed."),
+        ("carries a method and a version", "has unexpected fields: method, version."),
     ];
     for (at, reject) in fixture["rejects"].as_array().unwrap().iter().enumerate() {
         let name = text(reject, "name");

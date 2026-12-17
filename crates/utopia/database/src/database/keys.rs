@@ -470,7 +470,7 @@ mod tests {
     use crate::query::Query;
     use crate::value::Value;
 
-    /// The keys PHP (utopia-php/database 10.4.0) computes for the same database (recorded with
+    /// The keys PHP (utopia-php/database 10.5.0) computes for the same database (recorded with
     /// `Adapter\Memory`, which has no connection, as the stub).
     #[test]
     fn cache_keys_match_php() {

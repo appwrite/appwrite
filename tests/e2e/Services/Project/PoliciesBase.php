@@ -3,6 +3,7 @@
 namespace Tests\E2E\Services\Project;
 
 use Tests\E2E\Client;
+use Utopia\Database\Document;
 use Utopia\Database\Query;
 
 trait PoliciesBase
@@ -303,6 +304,34 @@ trait PoliciesBase
         $this->assertSame(200, $listOffset['headers']['status-code']);
         $this->assertCount(\count($listAll['body']['policies']) - 1, $listOffset['body']['policies']);
         $this->assertSame($listAll['body']['total'], $listOffset['body']['total']);
+    }
+
+    public function testListPoliciesWithQueries(): void
+    {
+        // Test for SUCCESS
+        $response = $this->listPolicies([
+            Query::equal('$id', ['password-history', 'session-limit'])->toString(),
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['password-history', 'session-limit'], \array_column($response['body']['policies'], '$id'));
+        $this->assertSame(2, $response['body']['total']);
+        $this->assertArrayHasKey('total', $response['body']['policies'][0]);
+
+        $response = $this->listPolicies([
+            Query::cursorAfter(new Document(['$id' => 'password-dictionary']))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['password-history'], \array_column($response['body']['policies'], '$id'));
+
+        // Test for FAILURE
+        $response = $this->listPolicies([
+            Query::equal('enabled', [true])->toString(),
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
     }
 
     public function testListPoliciesWithoutAuthentication(): void

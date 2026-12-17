@@ -1,4 +1,8 @@
-import { useState, useMemo, useEffect } from 'react'
+import {
+  getMessageData,
+  getMessagePreview,
+} from '@/lib/messaging/message-preview'
+import { useRef, useState, useMemo, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { useParams, useNavigate, useLocation } from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
@@ -242,6 +246,8 @@ export function View({
     refetch: refetchMessage,
   } = useMessage(projectId, messageId, initialMessage)
 
+  const payload = useMemo(() => message && getMessageData(message), [message])
+
   const { buckets } = useProjectBuckets(projectId ?? null, 0, 100, '')
 
   useEffect(() => {
@@ -388,77 +394,60 @@ export function View({
     ].join('\0')
   }, [message])
 
+  const lastLists = useRef<string | null>(null)
   useEffect(() => {
+    if (lastLists.current === messageServerListsKey) return
+    lastLists.current = messageServerListsKey
     if (!message) return
     setSelectedUserIds(new Set(message.users || []))
     setSelectedTopicIds(new Set(message.topics || []))
     setSelectedTargetIds(new Set(message.targets || []))
-    // `message` omitted on purpose: including it would reset lists on every refetch even when server lists are unchanged.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messageServerListsKey])
+  }, [message, messageServerListsKey])
 
   /** Message body / options from API - only re-hydrate when id, channel, or payload changes. */
   const messagePayloadSyncKey = useMemo(
-    () =>
-      message?.data != null ? JSON.stringify(message.data) : '',
-    [message?.data],
+    () => JSON.stringify([message?.$id, message?.providerType, message?.data]),
+    [message?.$id, message?.providerType, message?.data],
   )
-
-  // Initialize form state when opening a different message or when server payload changes
+  const lastPayload = useRef<string | null>(null)
   useEffect(() => {
-    if (!message) return
+    if (lastPayload.current === messagePayloadSyncKey) return
+    lastPayload.current = messagePayloadSyncKey
+    if (!message || !payload) return
 
     if (message.providerType === 'email') {
-      setEmailSubject(message.data?.subject || '')
-      setEmailContent(message.data?.content || '')
-      setEmailHtml(message.data?.html || false)
-      const raw = message.data as Record<string, unknown>
-      setCcTargetIds(new Set(parseIdArray(raw?.cc)))
-      setBccTargetIds(new Set(parseIdArray(raw?.bcc)))
-      setAttachmentCompoundIds(parseMessagingEmailAttachments(raw?.attachments))
+      setEmailSubject(payload.subject)
+      setEmailContent(payload.content)
+      setEmailHtml(payload.html)
+      setCcTargetIds(new Set(parseIdArray(payload.cc)))
+      setBccTargetIds(new Set(parseIdArray(payload.bcc)))
+      setAttachmentCompoundIds(
+        parseMessagingEmailAttachments(payload.attachments),
+      )
     } else if (message.providerType === 'sms') {
-      setSmsContent(message.data?.content || '')
+      setSmsContent(payload.content)
     } else if (message.providerType === 'push') {
-      setPushTitle(message.data?.title || '')
-      setPushBody(message.data?.body || '')
-      const d = message.data as Record<string, unknown>
-      setPushAction(typeof d?.action === 'string' ? d.action : '')
-      setPushIcon(typeof d?.icon === 'string' ? d.icon : '')
-      setPushSound(typeof d?.sound === 'string' ? d.sound : '')
-      setPushColor(typeof d?.color === 'string' ? d.color : '')
-      setPushTag(typeof d?.tag === 'string' ? d.tag : '')
-      setPushBadge(
-        typeof d?.badge === 'number'
-          ? String(d.badge)
-          : typeof d?.badge === 'string'
-            ? d.badge
-            : '',
+      setPushTitle(payload.title)
+      setPushBody(payload.body)
+      setPushAction(payload.action)
+      setPushIcon(payload.icon)
+      setPushSound(payload.sound)
+      setPushColor(payload.color)
+      setPushTag(payload.tag)
+      setPushBadge(payload.badge)
+      setPushPriority(payload.priority)
+      setPushContentAvailable(payload.contentAvailable)
+      setPushCritical(payload.critical)
+      const dataPairs = Object.entries(payload.data).map(([key, value]) => ({
+        key,
+        value: String(value),
+      }))
+      setPushCustomData(
+        dataPairs.length > 0 ? dataPairs : [{ key: '', value: '' }],
       )
-      setPushPriority(
-        d?.priority === MessagePriority.High
-          ? MessagePriority.High
-          : MessagePriority.Normal,
-      )
-      setPushContentAvailable(Boolean(d?.contentAvailable))
-      setPushCritical(Boolean(d?.critical))
-      if (message.data?.data && typeof message.data.data === 'object') {
-        const dataPairs = Object.entries(message.data.data).map(
-          ([key, value]) => ({
-            key,
-            value: String(value),
-          }),
-        )
-        setPushCustomData(
-          dataPairs.length > 0 ? dataPairs : [{ key: '', value: '' }],
-        )
-      } else {
-        setPushCustomData([{ key: '', value: '' }])
-      }
     }
     setPushImage(null)
-    // Intentionally not depending on `message` - same keys as before avoid re-hydrating from every refetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [message?.$id, message?.providerType, messagePayloadSyncKey])
+  }, [message, payload, messagePayloadSyncKey])
 
   useEffect(() => {
     setDraftTargetDetailsById({})
@@ -565,9 +554,7 @@ export function View({
       })
 
       let image: string | undefined =
-        typeof message?.data?.image === 'string'
-          ? (message.data.image as string)
-          : undefined
+        typeof payload?.image === 'string' ? payload.image : undefined
       if (pushImage) {
         if (!pushBucketId) {
           throw new Error('Select a storage bucket before uploading an image')
@@ -683,47 +670,39 @@ export function View({
     )
   }, [message, selectedUserIds])
 
-  const parseDataStringIds = (key: string) => {
-    if (!message || message.providerType !== 'email') return new Set<string>()
-    const raw = message.data as Record<string, unknown>
-    return new Set(parseIdArray(raw?.[key]))
-  }
-
   const hasCcChanged = useMemo(() => {
     if (!message || message.providerType !== 'email') return false
-    const cur = parseDataStringIds('cc')
+    const cur = new Set(parseIdArray(payload?.cc))
     return (
       ccTargetIds.size !== cur.size ||
       Array.from(ccTargetIds).some((id) => !cur.has(id)) ||
       Array.from(cur).some((id) => !ccTargetIds.has(id))
     )
-  }, [message, ccTargetIds])
+  }, [message, payload?.cc, ccTargetIds])
 
   const hasBccChanged = useMemo(() => {
     if (!message || message.providerType !== 'email') return false
-    const cur = parseDataStringIds('bcc')
+    const cur = new Set(parseIdArray(payload?.bcc))
     return (
       bccTargetIds.size !== cur.size ||
       Array.from(bccTargetIds).some((id) => !cur.has(id)) ||
       Array.from(cur).some((id) => !bccTargetIds.has(id))
     )
-  }, [message, bccTargetIds])
+  }, [message, payload?.bcc, bccTargetIds])
 
   const hasAttachmentsChanged = useMemo(() => {
     if (!message || message.providerType !== 'email') return false
-    const cur = parseMessagingEmailAttachments(
-      (message.data as Record<string, unknown>)?.attachments,
-    )
+    const cur = parseMessagingEmailAttachments(payload?.attachments)
     if (cur.length !== attachmentCompoundIds.length) return true
     return cur.some((id, i) => id !== attachmentCompoundIds[i])
-  }, [message, attachmentCompoundIds])
+  }, [message, payload?.attachments, attachmentCompoundIds])
 
   const hasEmailChanges = useMemo(() => {
-    if (!message || message.providerType !== 'email') return false
+    if (!message || !payload || message.providerType !== 'email') return false
     return (
-      emailSubject !== (message.data?.subject || '') ||
-      emailContent !== (message.data?.content || '') ||
-      emailHtml !== (message.data?.html || false) ||
+      emailSubject !== payload.subject ||
+      emailContent !== payload.content ||
+      emailHtml !== payload.html ||
       hasUsersChanged ||
       hasCcChanged ||
       hasBccChanged ||
@@ -731,6 +710,7 @@ export function View({
     )
   }, [
     message,
+    payload,
     emailSubject,
     emailContent,
     emailHtml,
@@ -741,18 +721,16 @@ export function View({
   ])
 
   const hasSMSChanges = useMemo(() => {
-    if (!message || message.providerType !== 'sms') return false
-    return (
-      smsContent !== (message.data?.content || '') || hasUsersChanged
-    )
-  }, [message, smsContent, hasUsersChanged])
+    if (!message || !payload || message.providerType !== 'sms') return false
+    return smsContent !== payload.content || hasUsersChanged
+  }, [message, payload, smsContent, hasUsersChanged])
 
   const hasPushChanges = useMemo(() => {
-    if (!message || message.providerType !== 'push') return false
-    const titleChanged = pushTitle !== (message.data?.title || '')
-    const bodyChanged = pushBody !== (message.data?.body || '')
+    if (!message || !payload || message.providerType !== 'push') return false
+    const titleChanged = pushTitle !== payload.title
+    const bodyChanged = pushBody !== payload.body
     const imageChanged = pushImage !== null
-    const currentData = message.data?.data || {}
+    const currentData = payload.data
     const newData: Record<string, string> = {}
     pushCustomData.forEach(({ key, value }) => {
       if (key.trim()) {
@@ -760,25 +738,16 @@ export function View({
       }
     })
     const dataChanged = JSON.stringify(currentData) !== JSON.stringify(newData)
-    const d = message.data as Record<string, unknown>
     const advChanged =
-      pushAction !== (typeof d?.action === 'string' ? d.action : '') ||
-      pushIcon !== (typeof d?.icon === 'string' ? d.icon : '') ||
-      pushSound !== (typeof d?.sound === 'string' ? d.sound : '') ||
-      pushColor !== (typeof d?.color === 'string' ? d.color : '') ||
-      pushTag !== (typeof d?.tag === 'string' ? d.tag : '') ||
-      pushBadge !==
-        (typeof d?.badge === 'number'
-          ? String(d.badge)
-          : typeof d?.badge === 'string'
-            ? d.badge
-            : '') ||
-      pushPriority !==
-        (d?.priority === MessagePriority.High
-          ? MessagePriority.High
-          : MessagePriority.Normal) ||
-      pushContentAvailable !== Boolean(d?.contentAvailable) ||
-      pushCritical !== Boolean(d?.critical)
+      pushAction !== payload.action ||
+      pushIcon !== payload.icon ||
+      pushSound !== payload.sound ||
+      pushColor !== payload.color ||
+      pushTag !== payload.tag ||
+      pushBadge !== payload.badge ||
+      pushPriority !== payload.priority ||
+      pushContentAvailable !== payload.contentAvailable ||
+      pushCritical !== payload.critical
     return (
       titleChanged ||
       bodyChanged ||
@@ -789,6 +758,7 @@ export function View({
     )
   }, [
     message,
+    payload,
     pushTitle,
     pushBody,
     pushImage,
@@ -842,19 +812,10 @@ export function View({
 
   // Get message description for delete dialog
   const getMessageDescription = () => {
-    if (message?.providerType === 'email' && message.data?.subject) {
-      return message.data.subject
-    }
-    if (message?.providerType === 'sms' && message.data?.content) {
-      return (
-        message.data.content.substring(0, 50) +
-        (message.data.content.length > 50 ? '...' : '')
-      )
-    }
-    if (message?.providerType === 'push' && message.data?.title) {
-      return message.data.title
-    }
-    return null
+    const preview = message && getMessagePreview(message)
+    return message?.providerType === 'sms' && preview && preview.length > 50
+      ? preview.slice(0, 50) + '...'
+      : (preview ?? null)
   }
 
   const isMessageSettingsPath = useMemo(
@@ -1516,10 +1477,10 @@ export function View({
                             {t('Selected:')} {pushImage.name}
                           </p>
                         )}
-                        {!pushImage && parseMessagingPushImage(message.data?.image) && (
+                        {!pushImage && parseMessagingPushImage(payload?.image) && (
                           <p className="mt-1.5 text-[12px] text-muted-foreground">
                             {t('Current image:')}{' '}
-                            {parseMessagingPushImage(message.data?.image)}
+                            {parseMessagingPushImage(payload?.image)}
                           </p>
                         )}
                       </div>
@@ -1700,7 +1661,7 @@ export function View({
                         <Select
                           value={pushPriority}
                           onValueChange={(v) =>
-                            setPushPriority(v as MessagePriority)
+                            setPushPriority(v === MessagePriority.High ? MessagePriority.High : MessagePriority.Normal)
                           }
                           disabled={!isDraft}
                         >

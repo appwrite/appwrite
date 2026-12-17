@@ -238,18 +238,18 @@ return function (Container $context): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
+    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Request $request) => $databaseFactory->platform(
         APP_DATABASE_TIMEOUT_MILLISECONDS_API,
         APP_DATABASE_QUERY_MAX_VALUES,
-        ['host' => \gethostname(), 'project' => 'console']
-    ), ['databaseFactory']);
+        ['host' => \gethostname(), 'project' => 'console', 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
+    ), ['databaseFactory', 'request']);
 
     // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
     $context->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
-    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
+    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Request $request) {
 
-        return function (Document $project) use ($databaseFactory, $dbForPlatform) {
+        return function (Document $project) use ($databaseFactory, $dbForPlatform, $request) {
             if ($project->isEmpty() || $project->getId() === 'console') {
                 return $dbForPlatform;
             }
@@ -263,10 +263,10 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
         };
-    }, ['databaseFactory', 'dbForPlatform']);
+    }, ['databaseFactory', 'dbForPlatform', 'request']);
 
     /**
      * List of allowed request hostnames for the request: where it may come from and redirect to.
@@ -842,7 +842,7 @@ return function (Container $context): void {
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_API,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId()]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
         );
 
         $queueForEventsClone = new Event($publisher);
@@ -1188,7 +1188,7 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
 
             $timeout = \intval($request->getHeaderLine('x-appwrite-timeout'));

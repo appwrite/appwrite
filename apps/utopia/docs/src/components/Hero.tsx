@@ -3,10 +3,12 @@ import { ArrowRight } from 'lucide-react'
 import { Circuit } from './Circuit'
 import { CodeBlock, CopyButton } from './Code'
 import { Factory, type Plan } from './Factory'
-import { formatCount, progress, type Index } from '@/lib/docs'
+import { Time } from './Time'
+import { crates, type Index } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
+import { epoch } from '@/lib/time'
 
-// The user-agent guide's first example, compiled and run in CI, beside the PHP Appwrite calls: the
-// extension answers that PHP from the same crate.
+// The user-agent guide's first example, compiled and run in CI.
 const RUST = `use utopia_user_agent::UserAgent;
 
 let agent = UserAgent::parse(
@@ -18,15 +20,6 @@ assert!(client.is_browser());
 assert_eq!(client.name.as_deref(), Some(&b"Chrome"[..]));
 assert_eq!(client.version.as_deref(), Some(&b"126.0"[..]));`
 
-const PHP = `use Utopia\\UserAgent\\UserAgent;
-
-$agent = UserAgent::parse('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.127 Safari/537.36');
-$client = $agent->client();
-
-var_dump($client->isBrowser()); // bool(true)
-echo $client->name, "\\n";      // Chrome
-echo $client->version, "\\n";   // 126.0`
-
 /** What the libraries give you, each a claim the site and the repository back up. */
 const VALUES = [
   {
@@ -34,8 +27,8 @@ const VALUES = [
     text: 'Depend on a DSN parser without pulling in an image library. Each crate is small and documents its own API.',
   },
   {
-    title: 'Same API as PHP',
-    text: 'Each crate keeps the shape of its Utopia PHP library, so code and knowledge move across with it.',
+    title: 'Released on its own',
+    text: 'Each crate is versioned and published to crates.io on its own, with its reference here and on docs.rs.',
   },
   {
     title: 'Examples that run',
@@ -43,45 +36,57 @@ const VALUES = [
   },
   {
     title: 'Running in Appwrite',
-    text: "Appwrite's PHP extension serves these crates as the PHP classes Appwrite already calls, under its full test suite.",
+    text: 'Appwrite, the open-source cloud platform, runs these crates under its full test suite.',
   },
 ]
 
-/** The home page's opening: how far Appwrite has moved to Rust, Appwrite drawn as the board the crates build, one API in both languages, and what the libraries give you. */
+/** The home page's opening: the latest release, the claim and how to start, Appwrite drawn as the board the crates build, an example, and what the libraries give you. */
 export function Hero({ index, factory }: { index: Index; factory: Plan | null }) {
-  const p = progress(index.libraries)
   const start = index.libraries.find((l) => l.slug === 'user-agent' && l.rust)
   const install = `cargo add ${start?.rust?.name ?? 'utopia-user-agent'}`
-  const stats = [
-    { value: `${p.rust} / ${p.total}`, label: 'Utopia libraries with a Rust crate' },
-    { value: formatCount(index.classes.rust), label: 'PHP classes Appwrite runs from Rust' },
-    { value: formatCount(index.size.rust.total), label: 'lines of Rust' },
-  ]
+  const latest = crates(index.libraries, useDebug()).sort((a, b) => epoch(b.released) - epoch(a.released))[0]
   return (
-    <section className="grid grid-cols-[minmax(0,1fr)] gap-24 pt-10 pb-4 sm:pt-20">
-      {/* The opening: one centred column (claim, pitch, numbers, actions, install), and the board on the same axis below. */}
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-20 pt-10 pb-4 sm:pt-16">
+      {/* The opening: one centred column (news, claim, pitch, actions, install), and the board on the same axis below. */}
       <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-16">
-        <Circuit className="pointer-events-none absolute inset-x-0 top-48 h-[340px] w-full" />
-        <div className="relative mx-auto grid w-full max-w-[1000px] min-w-0 grid-cols-[minmax(0,1fr)] justify-items-center gap-8 text-center">
+        <Circuit className="pointer-events-none absolute inset-x-0 top-40 h-[340px] w-full" />
+        <div className="relative mx-auto grid w-full max-w-[1000px] min-w-0 grid-cols-[minmax(0,1fr)] justify-items-center gap-7 text-center">
+          {latest?.rust && latest.released ? (
+            <Link
+              to="/$lib"
+              params={{ lib: latest.slug }}
+              className="group inline-flex h-8 max-w-full items-center gap-2.5 border border-border bg-background/80 pr-2.5 pl-3 font-mono text-[11px] tracking-[0.08em] text-ink-soft uppercase backdrop-blur transition-colors hover:border-ring hover:text-foreground"
+            >
+              <span className="marker" aria-hidden />
+              <span className="truncate">Latest release</span>
+              <span className="h-3.5 w-px bg-border" aria-hidden />
+              <span className="truncate text-foreground normal-case">
+                {latest.rust.name} {latest.rust.version}
+              </span>
+              <Time date={latest.released} className="hidden whitespace-nowrap sm:inline" />
+              <ArrowRight className="size-3 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-highlight" />
+            </Link>
+          ) : null}
           <h1 className="m-0 text-[42px] leading-[1] tracking-[-0.04em] sm:text-[60px] xl:text-[72px]">
-            Appwrite is moving to Rust, <br className="hidden sm:block" />
+            Run at speed of Rust, <br className="hidden sm:block" />
             <span className="text-[1.22em] text-muted-foreground">
               one crate at a time<span className="text-highlight">.</span>
             </span>
           </h1>
-          <p className="m-0 max-w-[56ch] text-[17px] leading-relaxed text-ink-soft">
-            Appwrite is built on Utopia, its open-source PHP libraries. Each is being rewritten as a Rust crate, and Appwrite's PHP extension serves the crate in
-            place of the PHP it replaces. The crates stand on their own too: use one in any Rust project.
+          <p className="m-0 max-w-[54ch] text-[17px] leading-relaxed text-ink-soft">
+            Small, focused crates for HTTP, validation, authentication, databases, queues and storage. Use one on its own, or combine them to build products, microservices
+            and distributed systems. Built and maintained by{' '}
+            <a
+              href="https://appwrite.io"
+              target="_blank"
+              rel="noopener"
+              className="text-foreground underline decoration-ring decoration-1 underline-offset-[5px] transition-colors hover:text-highlight hover:decoration-highlight"
+            >
+              Appwrite
+            </a>
+            , the open-source cloud platform.
           </p>
-          <dl className="m-0 grid w-full max-w-[760px] grid-cols-1 border-y border-foreground sm:grid-cols-3">
-            {stats.map((s) => (
-              <div key={s.label} className="grid gap-1 py-5 sm:[&:not(:first-child)]:border-l sm:[&:not(:first-child)]:border-border">
-                <dt className="order-2 font-mono text-[11px] tracking-[0.06em] text-muted-foreground uppercase">{s.label}</dt>
-                <dd className="order-1 m-0 font-display text-[34px] leading-none tabular-nums">{s.value}</dd>
-              </div>
-            ))}
-          </dl>
-          <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-6 gap-y-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-6 gap-y-3 pt-1">
             <Link
               to="/libraries"
               className="inline-flex h-11 items-center gap-3 bg-primary px-5 font-mono text-[11.5px] tracking-[0.1em] text-primary-foreground uppercase transition-colors hover:bg-highlight"
@@ -96,22 +101,24 @@ export function Hero({ index, factory }: { index: Index; factory: Plan | null })
               See the map
             </Link>
           </div>
-          <div className="-mt-3 flex max-w-full min-w-0 items-center gap-1 border border-code-border bg-code py-1 pr-1 pl-4 font-mono text-[12.5px] text-zinc-200">
+          <div className="-mt-2 flex max-w-full min-w-0 items-center gap-1 border border-code-border bg-code py-1 pr-1 pl-4 font-mono text-[12.5px] text-zinc-200">
             <span className="text-highlight select-none">$</span>
             <span className="min-w-0 truncate px-2 text-left">{install}</span>
             <CopyButton text={install} label="Copy" kind="install" />
           </div>
         </div>
-        {factory ? <Factory plan={factory} libraries={index.libraries} /> : null}
+        {/* The board's drawing keeps room for its shadow below; let the code come up into it on wide screens. */}
+        {factory ? (
+          <div className="md:-mb-24">
+            <Factory plan={factory} libraries={index.libraries} />
+          </div>
+        ) : null}
       </div>
 
       <figure className="m-0 grid min-w-0 gap-3">
-        <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-          <CodeBlock code={RUST} lang="rust" title="main.rs" />
-          <CodeBlock code={PHP} lang="php" title="index.php" />
-        </div>
+        <CodeBlock code={RUST} lang="rust" title="main.rs" />
         <figcaption className="font-mono text-[11px] text-muted-foreground">
-          One user-agent parser, called from Rust and from PHP. In Appwrite the PHP call runs the Rust crate through the extension.
+          Parse a user agent with {start?.rust?.name ?? 'utopia-user-agent'}: the first example of its guide, compiled and run in CI.
         </figcaption>
       </figure>
 

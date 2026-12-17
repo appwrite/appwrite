@@ -391,6 +391,8 @@ export function View() {
       </div>
 
       <CreateSandbox
+        projectId={projectId}
+        orgId={project?.teamId}
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreate={handleCreate}
