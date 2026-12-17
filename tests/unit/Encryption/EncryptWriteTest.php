@@ -92,6 +92,12 @@ final class EncryptWriteTest extends TestCase
             Attribute::string(key: 'password', size: 16384, filters: ['encrypt']),
         ]));
 
+        $this->dbForPlatform->createCollection(Collection::create(id: 'webhooks', attributes: [
+            Attribute::id(key: 'projectInternalId'),
+            Attribute::string(key: 'name', size: 128),
+            Attribute::text(key: 'httpPass', size: 65535, filters: ['encrypt']),
+        ]));
+
         $this->projectKeys = new Keys($this->dbForPlatform, new Env());
     }
 
@@ -231,6 +237,17 @@ final class EncryptWriteTest extends TestCase
 
         $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', 'one', 'secret')['key']);
         $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+    }
+
+    public function testAnUpdateThatOmitsAnEncryptedValueKeepsItsPlaintext(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $this->skip(fn () => $this->dbForPlatform->createDocument('webhooks', new Document(['$id' => 'hook', 'projectInternalId' => $sequence, 'name' => 'before', 'httpPass' => 'secret'])));
+
+        $this->skip(fn () => $this->dbForPlatform->updateDocument('webhooks', 'hook', new Document(['name' => 'after'])));
+
+        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'webhooks', 'hook', 'httpPass')['key']);
+        $this->assertSame('secret', $this->read($this->dbForPlatform, 'webhooks', 'hook', 'httpPass'));
     }
 
     public function testConsoleValuesUseTheConsoleKey(): void
