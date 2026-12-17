@@ -85,6 +85,19 @@ final class SpecParityTest extends TestCase
         }
     }
 
+    #[RunInSeparateProcess]
+    public function testTransactionReadsDoNotLoadPhpActions(): void
+    {
+        $names = \array_column($this->loadRustDeclarations()['databases'], 'name');
+        foreach (['Databases', 'TablesDB', 'DocumentsDB', 'VectorsDB'] as $api) {
+            $prefix = $api === 'TablesDB' ? '' : $api;
+            foreach (['Get' => "get{$prefix}Transaction", 'XList' => "list{$prefix}Transactions"] as $class => $name) {
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\$class", false), $name);
+            }
+        }
+    }
+
     public static function completeServices(): \Generator
     {
         yield 'Teams' => ['Teams', TeamsService::class];

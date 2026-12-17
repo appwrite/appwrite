@@ -1,7 +1,7 @@
 //! Transaction lists for Databases and TablesDB (Transactions/XList.php).
 
 use appwrite_core::database::{collections::Schema, documents};
-use appwrite_core::platform::params::{Bool, QueryList};
+use appwrite_core::platform::params::{Bool, QueryList, SdkOptions};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Result, ok, params};
 use utopia_http::{Method, Response};
@@ -29,12 +29,13 @@ pub const ROUTE: Route = appwrite_core::route!(
     groups: GROUPS,
     labels: LABELS,
     summary: "List transactions",
-    description: "List transactions across all databases.",
+    description: "/docs/references/databases/list-transactions.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transactionList")],
-    action: action,
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.listTransactions" },
+    serve: Rust(action),
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

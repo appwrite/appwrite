@@ -10,6 +10,7 @@ use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
+use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
@@ -32,6 +33,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
+use Appwrite\Utopia\Database\Validator\Queries\Transactions;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
@@ -67,6 +69,7 @@ final class SpecPlatform extends Appwrite
         foreach ($services as $service) {
             $module = match (true) {
                 $service instanceof AccountService => 'account',
+                $service instanceof DatabasesService => 'databases',
                 $service instanceof MessagingService => 'messaging',
                 $service instanceof TeamsService => 'teams',
                 $service instanceof UsersService => 'users',
@@ -81,9 +84,12 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException("Missing Rust $module declarations");
             }
 
-            $service = new class () extends Service {
-            };
-            $service->setType(Service::TYPE_HTTP);
+            // Preserve registration order for database actions still documented by PHP.
+            if (!$service instanceof DatabasesService) {
+                $service = new class () extends Service {
+                };
+                $service->setType(Service::TYPE_HTTP);
+            }
             foreach ($this->routes[$module] as $definition) {
                 $service->addAction($definition['name'], $this->declaration($definition));
             }
@@ -177,6 +183,7 @@ final class SpecPlatform extends Appwrite
                 'Boolean' => new Boolean($param['loose'] ?? true),
                 'Teams' => new Teams(),
                 'Topics' => new Topics(),
+                'Transactions' => new Transactions(),
                 'Users' => new Users(),
                 'Messages' => new Messages(),
                 'Passkeys' => new Passkeys(),

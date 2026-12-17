@@ -20,10 +20,10 @@ pub const ROUTE: Route = appwrite_core::route!(
     groups: GROUPS,
     labels: LABELS,
     summary: "List transactions",
-    description: "List transactions across all databases.",
+    description: "/docs/references/tablesdb/list-transactions.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transactionList")],
-    action: action,
+    serve: Rust(action),
 );

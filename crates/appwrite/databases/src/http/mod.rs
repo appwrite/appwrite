@@ -1,8 +1,10 @@
 //! HTTP actions, one file per route (`Modules/Databases/Http`).
 
 pub mod databases;
+pub mod documentsdb;
 mod schema;
 pub mod tablesdb;
+pub mod vectorsdb;
 
 use appwrite_core::platform::Route;
 
@@ -54,4 +56,8 @@ pub const ROUTES: &[Route] = &[
     tablesdb::tables::columns::get::ROUTE,
     tablesdb::tables::indexes::list::ROUTE,
     tablesdb::tables::indexes::get::ROUTE,
+    documentsdb::transactions::list::ROUTE,
+    documentsdb::transactions::get::ROUTE,
+    vectorsdb::transactions::list::ROUTE,
+    vectorsdb::transactions::get::ROUTE,
 ];

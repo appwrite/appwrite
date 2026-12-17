@@ -301,6 +301,22 @@ mod tests {
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/columns/:key", "getColumn", "tablesDB", "getColumn"),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/indexes", "listColumnIndexes", "tablesDB", "listIndexes"),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key", "getColumnIndex", "tablesDB", "getIndex"),
+            ("GET", "/v1/documentsdb/transactions", "listDocumentsDBTransactions", "documentsDB", "listTransactions"),
+            (
+                "GET",
+                "/v1/documentsdb/transactions/:transactionId",
+                "getDocumentsDBTransaction",
+                "documentsDB",
+                "getTransaction",
+            ),
+            ("GET", "/v1/vectorsdb/transactions", "listVectorsDBTransactions", "vectorsDB", "listTransactions"),
+            (
+                "GET",
+                "/v1/vectorsdb/transactions/:transactionId",
+                "getVectorsDBTransaction",
+                "vectorsDB",
+                "getTransaction",
+            ),
         ];
         assert_eq!(routes, expected);
     }

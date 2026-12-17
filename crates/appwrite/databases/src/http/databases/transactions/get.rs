@@ -5,7 +5,7 @@
 use utopia_http::{Method, Response};
 
 use appwrite_core::database::documents;
-use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::params::{ProjectUid, SdkOptions};
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::{Error, ErrorType, Result, ok, params};
 
@@ -29,12 +29,13 @@ pub const ROUTE: Route = appwrite_core::route!(
     groups: GROUPS,
     labels: Labels { usage_resource: "transaction/{request.transactionId}", ..LABELS },
     summary: "Get transaction",
-    description: "Get a transaction by its unique ID.",
+    description: "/docs/references/databases/get-transaction.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transaction")],
-    action: action,
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.getTransaction" },
+    serve: Rust(action),
 );
 
 /// `GET /v1/databases/transactions/:transactionId`, and TablesDB's.
