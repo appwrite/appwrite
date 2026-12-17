@@ -808,8 +808,12 @@ export async function mockAIApi(
         interval: '1h',
         metrics: metrics.map((metric) => ({
           metric,
+          // An hour ago, so a chart of the last 24 hours has it.
           points: [
-            { time: NOW, value: metric === 'ai.requests' ? 57 : 18_400 },
+            {
+              time: new Date(Date.now() - 3_600_000).toISOString(),
+              value: metric === 'ai.requests' ? 57 : 18_400,
+            },
           ],
         })),
       })
