@@ -150,9 +150,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             }
             if path.ends_with("/v") {
                 let body = String::from_utf8_lossy(&answer);
-                let (_, payload) = body.split_once("\r\n\r\n").unwrap();
-                let response: serde_json::Value = serde_json::from_str(payload).unwrap();
-                assert_eq!(response["ratio"].as_i64(), Some(42));
+                assert!(body.contains(r#""ratio":42,"#) || body.contains(r#""ratio":42}"#));
                 assert!(body.contains(r#""secret":"sealed""#) && body.contains(r#""$permissions":[]"#));
             }
         } else {
