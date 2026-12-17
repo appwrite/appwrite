@@ -454,12 +454,19 @@ async fn php_serves_what_rust_declines() {
             }]}),
         ),
     ] {
+        let assert_forwarded_once = |requests: &mut Vec<String>| {
+            assert_eq!(requests.len(), 1, "{path}");
+            let request = requests.pop().unwrap();
+            let (head, payload) = request.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
+            for header in ["x-appwrite-fallback: 1", "x-appwrite-project: p1", "content-type: application/json"] {
+                assert_eq!(head.lines().filter(|line| *line == header).count(), 1, "{path}: {header}");
+            }
+            assert_eq!(payload, body.to_string(), "{path}");
+        };
         let reply = support::send_json(&rollback, "POST", path, &[auth], Some(&body)).await;
         assert_eq!(reply.body, json!({"php":true}));
-        let request = sent.lock().unwrap().pop().unwrap();
-        assert!(request.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
-        assert!(request.contains("\r\nx-appwrite-fallback: 1\r\n"));
-        assert!(request.ends_with(&format!("\r\n\r\n{body}")));
+        assert_forwarded_once(&mut sent.lock().unwrap());
 
         let marked = [auth, ("x-appwrite-fallback", "1")];
         let refused = support::send_json(&rollback, "POST", path, &marked, Some(&body)).await;
@@ -471,9 +478,7 @@ async fn php_serves_what_rust_declines() {
         let lost = support::send_json(&silent, "POST", path, &[auth], Some(&body)).await;
         assert_eq!((lost.status, lost.kind()), (405, "general_not_implemented"));
         assert_eq!(lost.headers["x-appwrite-unported-reason"], "disabled");
-        let mut requests = received.lock().unwrap();
-        assert_eq!(requests.len(), 1, "{path}");
-        assert!(requests.pop().unwrap().ends_with(&format!("\r\n\r\n{body}")));
+        assert_forwarded_once(&mut received.lock().unwrap());
     }
 
     // Test for FAILURE
