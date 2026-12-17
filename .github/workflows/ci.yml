@@ -1426,6 +1426,7 @@ jobs:
             /v1/databases/unknown/collections/unknown/attributes/unknown
             /v1/databases/unknown/collections/unknown/indexes
             /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/databases/unknown/collections/unknown/documents
             /v1/databases/unknown/collections/unknown/documents/unknown
             /v1/tablesdb /v1/tablesdb/unknown
             /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
@@ -1433,6 +1434,7 @@ jobs:
             /v1/tablesdb/unknown/tables/unknown/columns/unknown
             /v1/tablesdb/unknown/tables/unknown/indexes
             /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+            /v1/tablesdb/unknown/tables/unknown/rows
             /v1/tablesdb/unknown/tables/unknown/rows/unknown
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
@@ -1493,7 +1495,7 @@ jobs:
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
-          schema+='|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
@@ -1579,9 +1581,7 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
-      # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
-      # runtime must serve the lists the other cached in the shared Redis.
-      - name: Run list cache, SQL readback and transaction staging tests against PHP and Rust
+      - name: Run SQL readback and transaction staging tests against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
@@ -1589,18 +1589,19 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
-              /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
 
-      - name: Compare model bytes and transaction reads against PHP and Rust
+      # Both runtimes must serve lists cached by the other on every engine.
+      - name: Compare list cache, model bytes and transaction reads against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 5
         run: >-
           docker compose exec -T
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
-          appwrite test tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
           tests/e2e/Services/SerializerRustCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 

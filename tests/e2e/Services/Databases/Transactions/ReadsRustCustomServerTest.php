@@ -331,13 +331,15 @@ final class ReadsRustCustomServerTest extends Scope
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
                 foreach ([[], ['transactionId' => $id]] as $transaction) {
                     $params = $transaction + ['queries' => [Query::equal('position', [1])->toString()], 'total' => false];
-                    $reference = $this->php->call(Client::METHOD_POST, "$path/query", $headers, $params, followRedirects: false);
-                    $actual = $this->rust->call(Client::METHOD_POST, "$path/query", $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
-                    $this->assertSame(200, $reference['headers']['status-code']);
-                    $this->assertSame(200, $actual['headers']['status-code']);
-                    $this->assertSame(0, $actual['body']['total']);
-                    $this->assertSame($transaction === [] ? [] : ['staged'], \array_column($actual['body'][$resource], '$id'));
-                    $this->assertEquals($reference['body'], $actual['body']);
+                    foreach ([Client::METHOD_GET => $path, Client::METHOD_POST => "$path/query"] as $method => $url) {
+                        $reference = $this->php->call($method, $url, $headers, $params, followRedirects: false);
+                        $actual = $this->rust->call($method, $url, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                        $this->assertSame(200, $reference['headers']['status-code']);
+                        $this->assertSame(200, $actual['headers']['status-code']);
+                        $this->assertSame(0, $actual['body']['total']);
+                        $this->assertSame($transaction === [] ? [] : ['staged'], \array_column($actual['body'][$resource], '$id'));
+                        $this->assertEquals($reference['body'], $actual['body']);
+                    }
                 }
             }
         } finally {
