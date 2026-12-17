@@ -1,4 +1,4 @@
-//! Temporary Cloud rollout check for live single creates. Count at the
+//! Temporary Cloud rollout check for live single creates and updates. Count at the
 //! commit boundary, even if the request never reaches a successful flush.
 
 use std::sync::{Arc, Mutex};
@@ -6,13 +6,18 @@ use std::time::Duration;
 
 use appwrite_core::platform::Context;
 use utopia_async::sync::{Semaphore, SemaphorePermit};
-use utopia_database::database::readback::{Created, Verdict};
+use utopia_database::database::readback::{Mismatch, Snapshot, Verdict};
 use utopia_http::Response;
 use utopia_telemetry::Counter;
 
-static SLOTS: Semaphore = Semaphore::const_new(4);
+// Bound retained snapshots across in-flight writes, queued checks and active reads.
+// A burst may fill the queue without taking that many database connections.
+static SNAPSHOTS: Semaphore = Semaphore::const_new(64);
 
-type Slot = SemaphorePermit<'static>;
+pub(crate) struct Slot {
+    _snapshot: SemaphorePermit<'static>,
+    readers: Arc<Semaphore>,
+}
 
 pub(crate) fn sample(context: &Context) -> Result<Slot, &'static str> {
     if context.state.config.edition != "cloud"
@@ -22,7 +27,8 @@ pub(crate) fn sample(context: &Context) -> Result<Slot, &'static str> {
     {
         return Err("sampling");
     }
-    SLOTS.try_acquire().map_err(|_| "capacity")
+    let permit = SNAPSHOTS.try_acquire().map_err(|_| "capacity")?;
+    Ok(Slot { _snapshot: permit, readers: context.state.readback_readers.clone() })
 }
 
 /// Only the live receipt observer can arm this guard. If the request is
@@ -43,7 +49,12 @@ impl Commit {
         }
     }
 
-    pub(crate) fn schedule(self, response: &mut Response, slot: Result<Slot, &'static str>, snapshot: Option<Created>) {
+    pub(crate) fn schedule(
+        self,
+        response: &mut Response,
+        slot: Result<Slot, &'static str>,
+        snapshot: Option<Snapshot>,
+    ) {
         let Some(mut outcome) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
@@ -54,24 +65,63 @@ impl Commit {
                 return;
             }
         };
-        let Some(created) = snapshot else {
+        let Some(snapshot) = snapshot else {
             outcome.skip = Some("snapshot");
             return;
         };
         outcome.skip = Some("send");
         response.after_send(async move {
-            let _permit = permit;
+            let slot = permit;
             outcome.skip = Some("cancelled");
-            let word = match utopia_async::timeout(Duration::from_secs(2), created.verify()).await {
-                Ok(Ok(Verdict::Match)) => "match",
-                Ok(Ok(Verdict::Mismatch)) => "mismatch",
-                Ok(Ok(Verdict::Changed)) => "changed",
-                Ok(Ok(Verdict::Missing)) => "missing",
-                Ok(Err(_)) | Err(_) => "error",
+            // Queue only after transport flush. Never wait for capacity in the handler.
+            let Ok(Ok(_reader)) = utopia_async::timeout(Duration::from_millis(250), slot.readers.acquire()).await
+            else {
+                outcome.skip = None;
+                outcome.record("skipped", "capacity");
+                return;
+            };
+            let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose()).await {
+                Ok(Ok((Verdict::Match, _))) => "match",
+                Ok(Ok((Verdict::Mismatch, Some(detail)))) => {
+                    // The initial mismatch is final even if the diagnostic read fails or is cancelled.
+                    outcome.skip = None;
+                    outcome.count("mismatch", "none");
+                    let mut log = MismatchLog { route: outcome.route, detail, recheck: "cancelled" };
+                    utopia_async::sleep(Duration::from_millis(50)).await;
+                    log.recheck = match utopia_async::timeout(Duration::from_secs(2), log.detail.changed()).await {
+                        Ok(Ok(true)) => "changed",
+                        Ok(Ok(false)) => "unchanged",
+                        Ok(Err(_)) | Err(_) => "error",
+                    };
+                    return;
+                }
+                Ok(Ok((Verdict::Changed, _))) => "changed",
+                Ok(Ok((Verdict::Missing, _))) => "missing",
+                Ok(Ok((Verdict::Mismatch, None))) | Ok(Err(_)) | Err(_) => "error",
             };
             outcome.skip = None;
             outcome.record(word, "none");
         });
+    }
+}
+
+// Only log the comparison labels, never a document or a driver error.
+struct MismatchLog {
+    route: &'static str,
+    detail: Mismatch,
+    recheck: &'static str,
+}
+
+impl Drop for MismatchLog {
+    fn drop(&mut self) {
+        let fields = self.detail.fields();
+        let recheck = self.recheck;
+        let route = self.route;
+        if matches!(route, "updateDocument" | "updateRow") {
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, "database update readback");
+        } else {
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, "database create readback");
+        }
     }
 }
 
@@ -84,9 +134,17 @@ struct Outcome {
 }
 
 impl Outcome {
-    fn record(&self, word: &'static str, reason: &'static str) {
+    fn count(&self, word: &'static str, reason: &'static str) {
         self.counter.add(1, &[("operation", self.route.into()), ("word", word.into()), ("reason", reason.into())]);
-        tracing::info!(parent: None, route = self.route, word, reason, "database create readback");
+    }
+
+    fn record(&self, word: &'static str, reason: &'static str) {
+        self.count(word, reason);
+        if matches!(self.route, "updateDocument" | "updateRow") {
+            tracing::info!(parent: None, route = self.route, word, reason, "database update readback");
+        } else {
+            tracing::info!(parent: None, route = self.route, word, reason, "database create readback");
+        }
     }
 }
 
